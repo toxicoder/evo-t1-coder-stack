@@ -508,45 +508,54 @@ dropdown_fields() {
   done
 }
 
-@test "grok_profile: the workspace twin pins [ui.notifications] and the devcontainer twin carries no such table" {
-  # The two twins diverge here on purpose, so both halves are asserted and neither
-  # reads as drift. A workspace terminal is code-server's xterm.js behind tmux,
-  # which Grok reads as unknown because tmux rewrites TERM_PROGRAM, and an unknown
-  # terminal gets BEL with focus tracking unavailable
+@test "grok_profile: both config twins pin the same [ui.notifications] table" {
+  # Both twins render into a Coder workspace, where the terminal is code-server's
+  # xterm.js behind tmux, which Grok reads as unknown because tmux rewrites
+  # TERM_PROGRAM, and an unknown terminal gets BEL with focus tracking unavailable
   # (~/.grok/docs/user-guide/05-configuration.md:510-524): "bel" names the protocol
   # the operator already gets, and with no focus report "always" is the only
-  # condition a notification can fire under. A laptop has no such wall --
-  # //scripts:seed-dev-env renders the devcontainer twin into a native terminal
-  # that answers the protocol query, so pinning "bel" there would take OSC 777
-  # away from a Ghostty. The one-[ui]-table and theme-first rules are pinned by
-  # the two tests above; the counts below re-assert them for the twin this table
-  # was added to, since a duplicated header there is a TOML parse error.
-  local tf notif pm ni
-  tf="$(twin_file workspace grok-config.toml.tftpl)"
-  require_count "one [ui] table in the workspace twin" 1 '^\[ui\][[:space:]]*$' "${tf}" || return 1
-  require_count "one permission_mode line in the workspace twin" 1 \
-    '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" || return 1
-  require_count "one [ui.notifications] table in the workspace twin" 1 \
-    '^\[ui\.notifications\][[:space:]]*$' "${tf}" || return 1
-  notif="$(awk '/^\[ui\.notifications\][[:space:]]*$/{inn=1; next} /^\[/{inn=0} inn' "${tf}")"
-  require_in "method takes bel" \
-    '^[[:space:]]*method[[:space:]]*=[[:space:]]*"bel"[[:space:]]*$' "${notif}" || return 1
-  require_in "condition takes always" \
-    '^[[:space:]]*condition[[:space:]]*=[[:space:]]*"always"[[:space:]]*$' "${notif}" || return 1
-  # The table has to sit below every bare [ui] key: the operator carry-over in
-  # templates/workspace/startup.sh.tftpl folds an operator's own [ui] keys in right
-  # after the [ui] header and stops at the next [, so a sub-table header sitting
-  # above permission_mode would make that merged file invalid TOML.
-  pm="$(grep -nE '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" | cut -d: -f1)"
-  ni="$(grep -nE '^\[ui\.notifications\][[:space:]]*$' "${tf}" | cut -d: -f1)"
-  if [[ -z "${pm}" || -z "${ni}" || "${ni}" -le "${pm}" ]]; then
-    printf 'FAIL: %s: [ui.notifications] opens at line %s, not below the permission_mode line at %s\n' \
-      "${tf}" "${ni}" "${pm}" >&2
-    return 1
-  fi
-  tf="$(twin_file devcontainer grok-config.toml.tftpl)"
-  require_absent "the devcontainer twin pins no notification table" \
-    '^\[ui\.notifications\][[:space:]]*$' "${tf}" || return 1
+  # condition a notification can fire under. The contributor home is the one place
+  # the table must not land -- scripts/seed-dev-env.sh:465 renders the workspace twin
+  # into a laptop whose native terminal answers the protocol query and reports focus,
+  # so that render drops the block. The one-[ui]-table and theme-first rules are
+  # pinned by the two tests above; the counts below re-assert them for each twin,
+  # since a duplicated header there is a TOML parse error.
+  local twin tf notif keys want pm ni
+  want=""
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    require_count "one [ui] table in the ${twin} twin" 1 '^\[ui\][[:space:]]*$' "${tf}" || return 1
+    require_count "one permission_mode line in the ${twin} twin" 1 \
+      '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" || return 1
+    require_count "one [ui.notifications] table in the ${twin} twin" 1 \
+      '^\[ui\.notifications\][[:space:]]*$' "${tf}" || return 1
+    notif="$(awk '/^\[ui\.notifications\][[:space:]]*$/{inn=1; next} /^\[/{inn=0} inn' "${tf}")"
+    require_in "${twin} twin: method takes bel" \
+      '^[[:space:]]*method[[:space:]]*=[[:space:]]*"bel"[[:space:]]*$' "${notif}" || return 1
+    require_in "${twin} twin: condition takes always" \
+      '^[[:space:]]*condition[[:space:]]*=[[:space:]]*"always"[[:space:]]*$' "${notif}" || return 1
+    # The table has to sit below every bare [ui] key: the operator carry-over in
+    # templates/workspace/startup.sh.tftpl folds an operator's own [ui] keys in right
+    # after the [ui] header and stops at the next [, so a sub-table header sitting
+    # above permission_mode would make that merged file invalid TOML.
+    pm="$(grep -nE '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" | cut -d: -f1)"
+    ni="$(grep -nE '^\[ui\.notifications\][[:space:]]*$' "${tf}" | cut -d: -f1)"
+    if [[ -z "${pm}" || -z "${ni}" || "${ni}" -le "${pm}" ]]; then
+      printf 'FAIL: %s: [ui.notifications] opens at line %s, not below the permission_mode line at %s\n' \
+        "${tf}" "${ni}" "${pm}" >&2
+      return 1
+    fi
+    # One decision in two files that must not drift: the header plus both key lines,
+    # with comments and blanks dropped, are byte-identical between the twins.
+    keys="$(awk '/^\[ui\.notifications\][[:space:]]*$/{print; inn=1; next} /^\[/{inn=0} inn && NF && $0 !~ /^[[:space:]]*#/' "${tf}")"
+    if [[ -z "${want}" ]]; then
+      want="${keys}"
+    elif [[ "${keys}" != "${want}" ]]; then
+      printf 'FAIL: the [ui.notifications] table is not identical in both twins:\nworkspace:\n%s\n%s:\n%s\n' \
+        "${want}" "${twin}" "${keys}" >&2
+      return 1
+    fi
+  done
 }
 
 # require_page <file> - fail naming the payload groups that have to ship an operator
