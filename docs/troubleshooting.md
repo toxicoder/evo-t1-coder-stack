@@ -3548,7 +3548,7 @@ wrong one.
 Read the 401 before you touch a credential. Authelia, session dead, XHR `Accept`,
 answers a bare 401 with the sign-in page:
 
-```
+```text
 HTTP/2 401
 content-type: text/html; charset=utf-8
 location: https://authelia.overeazy.io/?rd=...api%2Fauthenticate&rm=POST
@@ -3558,7 +3558,7 @@ body: <a href="https://authelia.overeazy.io/?rd=...">401 Unauthorized</a>
 Kasm's own 401, for a credential that really is wrong, is JSON, and it answers the same
 35-byte body to junk credentials and to any `Origin`:
 
-```
+```text
 HTTP/1.1 401
 Content-Type: application/json
 {"error_message": "Access Denied!"}
@@ -3578,7 +3578,7 @@ Content-Type: application/json
   as the sign-in redirect it should have been. The hashed bundles and fonts keep their
   long cache:
 
-```
+```nginx
 map $uri $kasm_doc_cache_control {
     default        "";
     /              "no-store";
