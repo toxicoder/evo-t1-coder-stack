@@ -415,6 +415,27 @@ run_strict() {
   [ "${status}" -eq 0 ]
 }
 
+@test "push-template: preset_desc_guard measures the preset's own description, not a nested one" {
+  load_guard preset_desc_guard
+  dir="${BATS_TEST_TMPDIR}/tpl"
+  mkdir -p "${dir}"
+  long="$(printf 'x%.0s' {1..129})"
+  # A nested block that carries a description of its own used to win the slot, so
+  # the guard measured that short string and passed a preset whose real
+  # description was over the limit. The nested key is text inside the preset, and
+  # the over-long value has to be the one the guard reads.
+  printf 'resource "coder_workspace_preset" "big" {\n  name = "big"\n  parameters = {\n    name = "wrong"\n    description = "tiny"\n  }\n  description = "%s"\n}\n' "${long}" >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 1 ]
+  assert_match "limit" '128' "${output}"
+  assert_match "names the preset" 'big' "${output}"
+  # A nested block closed on its own line is the same case, and the preset's own
+  # short description still has to pass the guard rather than trip it.
+  printf 'resource "coder_workspace_preset" "small" {\n  parameters = { description = "also wrong" }\n  name = "small"\n  description = "short enough"\n}\n' >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 0 ]
+}
+
 @test "push-template: preset_desc_guard notes an interpolated description instead of passing it" {
   load_guard preset_desc_guard
   dir="${BATS_TEST_TMPDIR}/tpl"

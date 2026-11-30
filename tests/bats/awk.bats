@@ -841,6 +841,69 @@ preset_records() {
   [ "${output}" = $'DESC:first:a:da\nSKIP:second:b' ]
 }
 
+@test "preset_desc: a brace inside the value neither closes the block nor holds it open" {
+  local dir="${BATS_TEST_TMPDIR}/brace-value"
+  mkdir -p "${dir}"
+  # Counting a brace wherever it appears, the opening brace in this prose leaves
+  # the block permanently open, so every preset after it goes unmeasured and the
+  # over-long description the guard exists for slips through in silence.
+  printf '%s\n' \
+    'data "coder_workspace_preset" "opener" {' \
+    '  name        = "a"' \
+    '  description = "a brace { inside the prose"' \
+    '}' \
+    'data "coder_workspace_preset" "next" {' \
+    '  name        = "b"' \
+    '  description = "the one the guard actually needs to measure"' \
+    '}' >"${dir}/open-brace.tf"
+  run preset_records "${dir}/open-brace.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:opener:a:a brace { inside the prose\nDESC:next:b:the one the guard actually needs to measure' ]
+
+  # The mirror case: the closing brace in a nested quoted label ends the block
+  # early, and because the parser reads nothing at depth 0 the preset's own
+  # description, still to come, is never captured at all.
+  printf '%s\n' \
+    'data "coder_workspace_preset" "closer" {' \
+    '  name        = "a"' \
+    '  parameters  = { label = "a } b" }' \
+    '  description = "the description that must still be measured"' \
+    '}' \
+    'data "coder_workspace_preset" "later" {' \
+    '  name        = "b"' \
+    '  description = "short"' \
+    '}' >"${dir}/close-brace.tf"
+  run preset_records "${dir}/close-brace.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:closer:a:the description that must still be measured\nDESC:later:b:short' ]
+}
+
+@test "preset_desc: a nested block's own name and description cannot take the slot" {
+  local dir="${BATS_TEST_TMPDIR}/nested-key"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'data "coder_workspace_preset" "nested" {' \
+    '  parameters = {' \
+    '    name        = "wrong"' \
+    '    description = "tiny"' \
+    '  }' \
+    '  name        = "right"' \
+    '  description = "the description Coder will measure against its limit"' \
+    '}' \
+    'data "coder_workspace_preset" "sameline" {' \
+    '  parameters = { description = "also wrong" }' \
+    '  name        = "second"' \
+    '  description = "measured from the preset block itself"' \
+    '}' >"${dir}/nested-key.tf"
+
+  # The first description line the parser met used to win wherever it sat, so a
+  # nested key handed the guard a short string and the preset's real, possibly
+  # over-long, description went unmeasured. Only the block's own depth counts.
+  run preset_records "${dir}/nested-key.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:nested:right:the description Coder will measure against its limit\nDESC:sameline:second:measured from the preset block itself' ]
+}
+
 @test "preset_desc: tab-indented and tight assignments both parse" {
   local dir="${BATS_TEST_TMPDIR}/indent"
   mkdir -p "${dir}"
