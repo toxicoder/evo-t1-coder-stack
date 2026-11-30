@@ -342,6 +342,110 @@ assert_no_router_vhost() {
   fi
 }
 
+# router_server_block <file> <dns-name> - print the server block that answers
+# <dns-name> (from its `server {` line through the closing brace in column 0),
+# so a directive can be pinned to one vhost instead of to the whole file.
+router_server_block() {
+  awk -v target="server_name $2;" '
+    /^server[[:space:]]+\{/ { inside = 1; buf = ""; hit = 0 }
+    inside {
+      buf = buf $0 "\n"
+      if (index($0, target)) hit = 1
+    }
+    inside && /^\}/ { inside = 0; if (hit) printf "%s", buf }
+  ' "$1"
+}
+
+@test "bootstrap: the kasm vhost no-stores the login document behind Authelia" {
+  # The trap this directive pays for: Authelia answers an XHR whose Accept names
+  # JSON with a bare 401 once the session dies, Kasm renders any 401 from
+  # /api/authenticate as "invalid credentials", and Kasm's own nginx caches the
+  # login document for four hours -- so a stale tab refuses good passwords.
+  local conf="${REPO_ROOT}/proxy/router.conf" block
+  block="$(router_server_block "${conf}" kasm-gmktecbeast.overeazy.io)"
+  [ -n "${block}" ] || {
+    printf 'FAIL: no server block answers kasm-gmktecbeast.overeazy.io\n' >&2
+    return 1
+  }
+  if ! printf '%s\n' "${block}" |
+    grep -qE 'add_header[[:space:]]+Cache-Control[[:space:]]+\$kasm_doc_cache_control[[:space:]]+always;'; then
+    printf 'FAIL: the kasm vhost must add_header Cache-Control $kasm_doc_cache_control always\n' >&2
+    return 1
+  fi
+}
+
+# router_doc_cache_map <file> - print the $kasm_doc_cache_control map block,
+# so its entries are counted inside the map and not across the whole file.
+router_doc_cache_map() {
+  awk '
+    /^map \$uri \$kasm_doc_cache_control \{/ { inside = 1 }
+    inside { print }
+    inside && /^\}/ { exit }
+  ' "$1"
+}
+
+@test "bootstrap: the doc-cache map no-stores only the two document paths" {
+  local conf="${REPO_ROOT}/proxy/router.conf" map n
+  map="$(router_doc_cache_map "${conf}")"
+  [ -n "${map}" ] || {
+    printf 'FAIL: no map $uri $kasm_doc_cache_control in %s\n' "${conf}" >&2
+    return 1
+  }
+  printf '%s\n' "${map}" | grep -qE '^[[:space:]]+/[[:space:]]+"no-store";' || {
+    printf 'FAIL: the map does not no-store the / document\n' >&2
+    return 1
+  }
+  printf '%s\n' "${map}" | grep -qE '^[[:space:]]+/index\.html[[:space:]]+"no-store";' || {
+    printf 'FAIL: the map does not no-store /index.html\n' >&2
+    return 1
+  }
+  # Only the two document URIs join the map, and the default MUST stay empty:
+  # an empty add_header value adds no header, which is what keeps the stream,
+  # the hashed assets and every other Kasm path on their own upstream cache.
+  printf '%s\n' "${map}" | grep -qE '^[[:space:]]+default[[:space:]]+"";' || {
+    printf 'FAIL: the map lost its empty default, so non-document paths would get a Cache-Control\n' >&2
+    return 1
+  }
+  n="$(printf '%s\n' "${map}" | grep -cE '"no-store";' || true)"
+  [ "${n}" -eq 2 ] || {
+    printf 'FAIL: %s no-store entries in the map, expected exactly the two document paths\n' "${n}" >&2
+    return 1
+  }
+}
+
+@test "bootstrap: the no-store override rides the kasm vhost alone" {
+  local conf="${REPO_ROOT}/proxy/router.conf" name block n
+  local others=(
+    gmktecbeast.overeazy.io coder-gmktecbeast.overeazy.io
+    litellm-gmktecbeast.overeazy.io hermes-gmktecbeast.overeazy.io
+    grafana-gmktecbeast.overeazy.io infisical-gmktecbeast.overeazy.io
+  )
+  # The override belongs to kasm alone: the five other interactive names and
+  # the LiteLLM API keep whatever cache their own upstream sets.
+  for name in "${others[@]}"; do
+    block="$(router_server_block "${conf}" "${name}")"
+    [ -n "${block}" ] || {
+      printf 'FAIL: no server block answers %s\n' "${name}" >&2
+      return 1
+    }
+    n="$(printf '%s\n' "${block}" | grep -cE 'add_header[[:space:]]+Cache-Control' || true)"
+    [ "${n}" -eq 0 ] || {
+      printf 'FAIL: %s carries %s Cache-Control add_header lines, expected none\n' "${name}" "${n}" >&2
+      return 1
+    }
+  done
+  # The kasm vhost stays a single location: add_header does not inherit once a
+  # sibling location declares its own, so a second location block here could
+  # serve a document path without the no-store and without X-Evo-Proxy while
+  # every textual pin above still passes.
+  block="$(router_server_block "${conf}" kasm-gmktecbeast.overeazy.io)"
+  n="$(printf '%s\n' "${block}" | grep -cE '^[[:space:]]*location ' || true)"
+  [ "${n}" -eq 1 ] || {
+    printf 'FAIL: the kasm vhost holds %s location blocks, expected the single one whose add_header chain carries the no-store\n' "${n}" >&2
+    return 1
+  }
+}
+
 @test "bootstrap: render_public_router_conf carries STACK_ENV_LABEL into the vhosts" {
   export STACK_ENV_LABEL=dev
   run render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" router.dev.conf
