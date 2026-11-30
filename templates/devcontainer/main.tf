@@ -682,16 +682,17 @@ resource "coder_agent" "main" {
   # after creating a workspace. They take precedence over ~/.gitconfig.
   env = merge({
     # The container's clock, resolved here, on the host that runs the provisioner.
-    # Three sources in order: TZ in this process's environment (compose publishes
-    # it on the coder service), then the host's /etc/timezone, which compose
-    # bind-mounts into that container read-only, then Etc/UTC. try() is there
+    # Three sources in order: var.tz, the IANA zone pinned when this template was
+    # pushed (scripts/push-template.sh forwards it from TZ in the stack's .env),
+    # then the host's /etc/timezone, which compose bind-mounts into the coder
+    # server container read-only for this read, then Etc/UTC. try() is there
     # because an image that ships no /etc/timezone makes that file() read fail
     # outright rather than answer empty; try() answers "" for it, and coalesce
     # skips an empty string, so the read falls through to Etc/UTC. The agent
     # inherits the answer as TZ, which is source 1 of the probe coder_script
-    # .tz_setup runs -- without it the probe would read the workspace image's own
+    # "tz_setup" runs -- without it the probe would read the workspace image's own
     # /etc/timezone and answer the baked default instead of the host's.
-    TZ = coalesce(env("TZ"), try(trimspace(file("/etc/timezone")), ""), "Etc/UTC")
+    TZ = coalesce(var.tz, try(trimspace(file("/etc/timezone")), ""), "Etc/UTC")
 
     GIT_AUTHOR_NAME     = coalesce(data.coder_workspace_owner.me.full_name, data.coder_workspace_owner.me.name)
     GIT_AUTHOR_EMAIL    = "${data.coder_workspace_owner.me.email}"
