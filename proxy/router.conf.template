@@ -53,6 +53,24 @@ map $http_upgrade $connection_upgrade {
     ''      close;
 }
 
+# Kasm's login document must never come back from the browser cache. The reason
+# sits one hop ahead of this box: Authelia answers a request whose Accept names
+# JSON with a bare 401 when the session is dead (it redirects only requests whose
+# Accept names HTML), Kasm's front end renders any 401 from /api/authenticate as
+# "invalid username or password", and Kasm's own nginx hands the login document a
+# four-hour max-age. A tab whose Authelia session expired therefore keeps
+# re-rendering the cached login page, POSTs into a dead session, and refuses good
+# passwords until a hard reload. no-store on the two document paths only, so every
+# load revalidates through Authelia and an expired session surfaces as its sign-in
+# redirect; the hashed bundles and fonts keep their long cache. no-store wins the
+# union when the upstream Cache-Control headers ride along beside it, and nginx
+# adds nothing for the empty default, so no other Kasm path is touched.
+map $uri $kasm_doc_cache_control {
+    default        "";
+    /              "no-store";
+    /index.html    "no-store";
+}
+
 # Coder template uploads are zip archives of a whole template directory, and
 # Kasm accepts file transfers and profile images from inside a stream. The 1m
 # nginx default would reject those with a 413 that reads like an application bug.
@@ -146,6 +164,9 @@ server {
         # stops matching the next time the container is rebuilt.
         proxy_ssl_verify off;
         add_header X-Evo-Proxy             kasm always;
+        # The document-path no-store from the map above; empty for every other
+        # URI, which makes this line a no-op on the hashed assets and the stream.
+        add_header Cache-Control           $kasm_doc_cache_control always;
         # A streaming desktop session is a long-lived socket that looks idle
         # between input and frame packets.
         proxy_read_timeout 3600s;

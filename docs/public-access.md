@@ -395,6 +395,24 @@ This repo cannot verify any of it; check it on the Traefik box.
   bypass - and then `LITELLM_MASTER_KEY` is the only credential in front of an
   endpoint that went from LAN-only to reachable WAN-wide (see
   [SECURITY.md](https://github.com/toxicoder/evo-t1-coder-stack/blob/main/SECURITY.md)).
+- The redirect rule is Accept-shaped, and that is what makes a dead session read as a
+  bad password inside a gated app. An HTML navigation gets a followable `302` to the
+  sign-in page; an XHR whose `Accept` names JSON - Kasm's `POST /api/authenticate` is
+  the measured one - gets a bare `401` that only carries that same
+  `Location: https://authelia.overeazy.io/?rd=...&rm=POST` in a header no XHR follows,
+  and Kasm renders any `401` from `/api/authenticate` as invalid credentials. The
+  `no-store` the kasm vhost sets on `/` and `/index.html` in `proxy/router.conf` is what
+  makes a plain reload recover: each load revalidates through Authelia, so the dead
+  session becomes that followable `302` instead of a cached page posting into it.
+  Hashed bundles and fonts keep their long cache.
+- A browser fetches a PWA manifest without cookies, so
+  `kasm-gmktecbeast.overeazy.io/api/basemanifest/manifest.webmanifest` is challenged on
+  every load, signed in or not: Authelia 302s it to its own sign-in page, the answer
+  comes back cross-origin with no `Access-Control-Allow-Origin`, and the console shows a
+  CORS error. Cosmetic, and it costs only the install prompt. A bypass rule on the
+  Authelia side for that exact path (plus the `/img/` icons if the install prompt is
+  wanted) is an Authelia-side choice like every other one here, and nothing in this repo
+  requires it.
 - Workspace agents never reach Authelia either way. The template rewrites the agent URL
   to `http://host.docker.internal:3002`, the plain listener published through
   `CODER_AGENT_TUNNEL_PORT`, so agent traffic stays on the box.
