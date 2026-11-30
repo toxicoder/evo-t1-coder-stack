@@ -3537,6 +3537,118 @@ not this public path. Full notes: [hermes.md](hermes.md).
   the stack first, and use the name your stack owns: `evo-t1-coder-stack_kasm-data` for
   the stable stack, `evo-t1-dev_kasm-data` for the dev one.
 
+### Kasm login says `invalid username or password` with the right password -> Authelia answered the XHR
+
+Cause: the sign-in POST to `/api/authenticate` never reached Kasm. With an expired or
+absent Authelia session, the forward-auth on the Traefik box answers that request, and
+Kasm's front end renders *any* 401 from that endpoint as
+`auth.login-failed-invalid-credentials-description`, so a correct password reads as a
+wrong one.
+
+Read the 401 before you touch a credential. Authelia, session dead, XHR `Accept`,
+answers a bare 401 with the sign-in page:
+
+```
+HTTP/2 401
+content-type: text/html; charset=utf-8
+location: https://authelia.overeazy.io/?rd=...api%2Fauthenticate&rm=POST
+body: <a href="https://authelia.overeazy.io/?rd=...">401 Unauthorized</a>
+```
+
+Kasm's own 401, for a credential that really is wrong, is JSON, and it answers the same
+35-byte body to junk credentials and to any `Origin`:
+
+```
+HTTP/1.1 401
+Content-Type: application/json
+{"error_message": "Access Denied!"}
+```
+
+- The HTML 401 with a `location` is Authelia's and is not a credential failure. Authelia
+  issues a followable redirect only for an HTML `Accept` (a plain POST gets `303` plus
+  `location`, an HTML `GET` a `302`), so the XHR cannot bounce itself to the sign-in page
+  and the SPA just reports invalid credentials.
+- A cached login document is what makes that unrecoverable. Kasm's nginx sends the
+  document with `ETag`, an `Expires` about 4h out, and two `Cache-Control` headers
+  (`max-age=14400` and `private`), so a refresh re-renders the login SPA from the tab's
+  own cache without touching the network; the session stays dead underneath it and every
+  attempt meets the bare 401 again.
+- Fix (landed): the Kasm vhost in `proxy/router.conf` pins the two document paths to
+  `no-store`, so each load revalidates through Authelia and an expired session surfaces
+  as the sign-in redirect it should have been. The hashed bundles and fonts keep their
+  long cache:
+
+```
+map $uri $kasm_doc_cache_control {
+    default        "";
+    /              "no-store";
+    /index.html    "no-store";
+}
+
+add_header Cache-Control           $kasm_doc_cache_control always;
+```
+
+- Triage: reload the page. Reaching the Authelia sign-in page means the session was the
+  problem and the fix is doing its job. Signing in fresh and then meeting the JSON 401
+  above is a real Kasm credential problem: the wizard users are `admin@kasm.local` and
+  `user@kasm.local`, a reset goes through the Kasm admin UI, and removing the
+  `kasm-data` volume is the documented last resort under
+  [Kasm wizard gone after install -> expected](#kasm-wizard-gone-after-install---expected).
+- A tab that was already stuck holds the pre-fix document, so hard-reload it once
+  (`Ctrl-Shift-R`, or `Cmd-Shift-R` on macOS); an ordinary reload is enough from then
+  on.
+- To split this box's router from the two hops in front of it, replay the path on the
+  published `:8080` (or your `STACK_PROXY_HTTP_PORT`) the way the `Bad Gateway` triage
+  above does:
+
+```sh
+curl -sS --noproxy '*' -o /dev/null -D - \
+  -H 'Host: kasm-gmktecbeast.overeazy.io' http://host.docker.internal:8080/
+```
+
+  `X-Evo-Proxy: kasm` names the vhost that matched here, and the reply carries the
+  `no-store` above once the `router` sidecar runs this conf: compose mounts
+  `./proxy/${STACK_ROUTER_CONF:-router.conf}` read-only, so the sidecar has to be
+  recreated to pick the file up, and on a public-auto box -- where that name is the
+  gitignored `router.gen.conf` -- `bazelisk run //scripts:bootstrap` has to re-render it
+  from the template first. That probe bypasses Traefik and Authelia, so a reply there
+  that differs from the browser's `https://` URL puts the fault on the cloud hops rather
+  than here. The Traefik and Authelia files are not in this repo, so read
+  [public-access.md](public-access.md#traefik-configuration) for them.
+
+### Kasm login console noise: manifest CORS, the OTS font error, the user-info logs -> harmless
+
+Three lines that sit beside the 401 above and mean nothing. None of them is a proxy
+fault: replay the curl above from a workspace once per path -- substitute each path for
+the `/` -- and each answers `200` at the router hop alone.
+
+- `Access to manifest ... has been blocked by CORS policy`, redirected from
+  `/api/basemanifest/manifest.webmanifest`. Cause: the document links
+  `<link id="manifest-link" rel="manifest" href="api/basemanifest/manifest.webmanifest">`,
+  and a browser fetches a manifest without cookies, so Authelia always challenges it with
+  a 302 to `https://authelia.overeazy.io/?rd=...manifest.webmanifest&rm=GET`, which is
+  cross-origin and carries no `Access-Control-Allow-Origin`. Harmless: it costs the PWA
+  install prompt and nothing else. Optional cure: a bypass rule on the Authelia side for
+  that exact path on the kasm host, plus the `/img/` icons if the install prompt is
+  wanted. That config lives on the Traefik box and this repo only documents it; see
+  [public-access.md](public-access.md#authelia).
+- `Failed to decode downloaded font` with
+  `OTS parsing error: invalid sfntVersion: 1702391919`. Cause: `index.css` references
+  root-relative hashed font urls (`1949a82d17027134836d.woff?s3g3t9` and its siblings),
+  and those paths answer `200` with a ~100-byte webpack asset-module stub instead of a
+  font, for example
+  `export default __webpack_public_path__ + "./fonts/notification.c392cd33d9d9de730f9d5c95e42b7c84.woff";`.
+  `expo`, the first four bytes of that stub, is `0x6578706F` = 1702391919, exactly the
+  `sfntVersion` the console rejects. The real font is one level down under `/fonts/`,
+  same hash, served as `font/woff` with the `wOFF` magic. Harmless: it is a
+  `linuxserver/kasm` build artifact whose bytes are identical at the origin, and the LAN
+  route to `https://<host>:4443` reaches Kasm with no proxy in the path and shows the
+  same errors with neither the router nor Authelia involved.
+- `Cannot parse user info. No user info stored` and `Success: https://<kasm-name>/`.
+  Cause: Kasm's own front end. The first is the login page reading storage before any
+  user info exists; the second is the service-worker registration success log. Harmless,
+  nothing to fix.
+
 ### Coder login problems -> the admin account, and `CODER_ACCESS_URL`
 
 - The first registered account is the site admin.
