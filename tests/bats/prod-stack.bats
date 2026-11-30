@@ -59,6 +59,16 @@ setup() {
   # And no test may write under the real ~/.local/state, which is where
   # host_timezone_bind_source puts the stand-in when nothing overrides it.
   export HOST_TIMEZONE_FALLBACK_DIR="${BATS_TEST_TMPDIR}/tz-standin"
+  # The reboot tripwire (host_state.sh: host_reboot_scheduled_report) reads two more
+  # pieces of live host state, and both differ from host to host: a pending shutdown
+  # exists whenever an operator or an updater ran 'shutdown -r +30', and
+  # /etc/apt/apt.conf.d on a desktop may genuinely carry Automatic-Reboot "true".
+  # Either one left at its default would decide whether these cases see a Host reboot
+  # section, so both are pinned to names this suite keeps inert. A case that wants the
+  # warning plants a fixture at one of these paths itself.
+  export HOST_SHUTDOWN_SCHEDULED_FILE="${BATS_TEST_TMPDIR}/no-scheduled-shutdown"
+  export HOST_APT_CONF_DIR="${BATS_TEST_TMPDIR}/empty-apt-conf"
+  mkdir -p "${HOST_APT_CONF_DIR}"
 }
 
 @test "prod-stack: an unknown subcommand prints the usage and touches nothing" {
@@ -1123,6 +1133,196 @@ clock_zoneinfo() {
   assert_not_match "no vault phase line" 'vault: refreshing' "${output}"
   assert_match "refused" 'compose up refused: this host lacks a clock file' "${stderr}"
   assert_not_match "compose never ran" 'up -d' "$(stub_log docker)"
+}
+
+# --- the reboot promise is said out loud before compose is asked -----------------
+# A box that systemd or apt has already promised to go down takes this bring-up, and
+# any agent session attached to it, down with it, and nothing in a compose file hints
+# at it - which is how this stack's host was last rebooted, by the desktop package
+# updater, unattended and mid-session. `up` says so after the clock preflight and
+# before the vault is dialed, and says nothing at all on a host that promised neither.
+# What is pinned here is that the advice never gates: every case below still hands
+# compose the same `up -d`, and a run that warns gains exactly one warning in the
+# summary. The seams are the two setup() pins; a case that wants a finding plants its
+# fixture at the path the verb will read and hands that path over itself.
+
+# reboot_pending <path> <mode> - the file logind leaves behind for a scheduled
+# shutdown, in the shape it writes it. MODE= is the promise and USEC= the instant;
+# MONOTONIC= and WARN_WALL= sit in the same file and mean nothing to this report.
+reboot_pending() {
+  local path="${1}" mode="${2}"
+  mkdir -p "$(dirname "${path}")"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nWARN_WALL=1\nMODE=%s\n' \
+    "${mode}" >"${path}"
+}
+
+# apt_reboot_opted_in <dir> - an apt conf dir whose unattended upgrade is allowed to
+# reboot the box when it finishes: the line a desktop updater uncomments, next to a
+# commented neighbour the matcher has to leave alone.
+apt_reboot_opted_in() {
+  local dir="${1}"
+  mkdir -p "${dir}"
+  printf '//Unattended-Upgrade::Automatic-Reboot-Time "02:00";\nUnattended-Upgrade::Automatic-Reboot "true";\n' \
+    >"${dir}/50unattended-upgrades"
+}
+
+# apt_reboot_shipped <dir> - the same conf dir as the Ubuntu default: the Automatic-Reboot
+# line present but commented out with //, which is every line of it a host that has
+# promised nothing carries. A matcher that reads the key without the comment guard sees
+# an opt-in on every box this stack is deployed on.
+apt_reboot_shipped() {
+  local dir="${1}"
+  mkdir -p "${dir}"
+  printf '//Unattended-Upgrade::Automatic-Reboot-Time "02:00";\n//Unattended-Upgrade::Automatic-Reboot "true";\n//Unattended-Upgrade::Automatic-Reboot-WithUsers "true";\n' \
+    >"${dir}/50unattended-upgrades"
+}
+
+@test "prod-stack: up warns about a pending systemd reboot and still brings the stack up" {
+  # 'shutdown -r +30' by anyone on the host parks this file under /run and nothing
+  # else in the verb ever mentions it. The report has to name the mode, the file and
+  # the undo - and still let the bring-up through, because bringing the stack back is
+  # exactly what a host that keeps rebooting needs.
+  local workspace compose clock tz lt scheduled
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  reboot_pending "${scheduled}" reboot
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    HOST_SHUTDOWN_SCHEDULED_FILE="${scheduled}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  assert_match "the warning names the pending reboot and the file" \
+    "^warning: systemd has this box scheduled to reboot .*\\(${scheduled}\\)\$" "${output}"
+  assert_match "the note names the undo" 'sudo shutdown --cancel' "${output}"
+  assert_not_match "nothing is refused" 'compose up refused' "${output}${stderr}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+}
+
+@test "prod-stack: up warns when apt may reboot the box and still brings the stack up" {
+  # The other door, and the one that actually took this host down: an unattended
+  # upgrade with Automatic-Reboot "true" reboots on its own once it finishes. The
+  # warning names the file that opted in, because that file is the fix.
+  local workspace compose clock tz lt apt
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  apt="${BATS_TEST_TMPDIR}/opted-in-apt-conf"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  apt_reboot_opted_in "${apt}"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    HOST_APT_CONF_DIR="${apt}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  assert_match "the warning names apt and the file that opted in" \
+    "^warning: apt's unattended upgrade is allowed to reboot this box when it finishes \\(50unattended-upgrades sets Unattended-Upgrade::Automatic-Reboot \"true\"\\)\$" \
+    "${output}"
+  assert_match "the note names the undo" 'sudo shutdown --cancel' "${output}"
+  assert_not_match "no systemd promise was invented" 'systemd has this box' "${output}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+}
+
+@test "prod-stack: up on a host that promised nothing prints no Host reboot section" {
+  # Silence is the contract on the common path, and it is the reason the section can be
+  # read at all when it does appear. The apt dir is not left empty here: a real Ubuntu
+  # host always carries 50unattended-upgrades with Automatic-Reboot commented out with
+  # //, and that host has promised nothing either. The two setup() pins are what make
+  # this a claim about the code rather than about the gate host. The section title is
+  # pinned whole, because an assertion on the bare word 'reboot' would be satisfied by
+  # any unrelated line.
+  local workspace compose clock tz lt
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  apt_reboot_shipped "${HOST_APT_CONF_DIR}"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_not_match "no reboot section at all" '^== Host reboot ==$' "${output}"
+  assert_not_match "not even its bare title" 'Host reboot' "${output}"
+  assert_not_match "no systemd promise" 'systemd has this box scheduled' "${output}"
+  assert_not_match "no apt promise" 'unattended upgrade is allowed to reboot' "${output}"
+  assert_not_match "no undo note" 'sudo shutdown --cancel' "${output}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+}
+
+@test "prod-stack: a reboot warning costs one warning in the summary and nothing else" {
+  # The advice is counted, never obeyed: the same bring-up closes 0 ok, 0 warnings,
+  # 0 failed on a host that promised nothing and exactly one warning on one that did,
+  # with compose handed the identical argv either way. Should the report ever start
+  # refusing, the failed count moves and this is the case that says so.
+  local workspace compose clock tz lt scheduled log clean_log
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  log="${STUB_LOG}/docker.log"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "a quiet bring-up still closes clean" \
+    '^summary: 0 ok, 0 warnings, 0 failed$' "${output}"
+  clean_log="$(stub_log docker)"
+
+  reboot_pending "${scheduled}" poweroff
+  : >"${log}"
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    HOST_SHUTDOWN_SCHEDULED_FILE="${scheduled}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "the warned bring-up gains one warning and no failure" \
+    '^summary: 0 ok, 1 warnings, 0 failed$' "${output}"
+  assert_eq "and compose was handed the same argv" "${clean_log}" "$(stub_log docker)"
 }
 
 # --- public_deploy_env: composed public names for a stable deploy -------------

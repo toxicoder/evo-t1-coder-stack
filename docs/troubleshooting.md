@@ -140,6 +140,71 @@ daemon line this heading quotes, because outside the runners
 That is deliberate: the daemon is the backstop for anyone who bypasses the
 runners, and it is why `create_host_path: false` stays.
 
+### `== Host reboot ==` and `systemd has this box scheduled to reboot` -> something already promised this host a reboot
+
+Cause: `up` asks one question the compose file cannot answer, because the answer is not
+in any file the stack owns. Two doors let a box running this stack be taken down from
+under a bring-up or an agent session, and `host_reboot_scheduled_report`
+(`scripts/lib/host_state.sh`) names whichever is open before compose runs:
+
+- a pending scheduled shutdown, read from `/run/systemd/shutdown/scheduled` — the file
+  `shutdown -r +30` and any GUI "restart later" leave behind;
+- `Unattended-Upgrade::Automatic-Reboot "true";` **uncommented** in
+  `/etc/apt/apt.conf.d`, which lets apt's unattended run reboot when it finishes. The
+  shipped `50unattended-upgrades` carries that line commented with `//`, which is why the
+  matcher ignores it.
+
+The check is advice, never a refusal, and it prints nothing on a host that has promised
+neither. Refusing `up` would be backwards: bringing the stack back is exactly what you
+want to do on a box that has been rebooting.
+
+To see the same thing by hand:
+
+```bash
+ls -l /run/systemd/shutdown/scheduled            # absent means nothing is pending
+systemd-inhibit --list                           # who is holding shutdown and sleep
+grep -rn Automatic-Reboot /etc/apt/apt.conf.d/   # // lines are the default, not a door
+```
+
+Cancel a pending one with `sudo shutdown --cancel`, and make the apt answer explicit so a
+refreshed `50unattended-upgrades` cannot change it under you:
+
+```bash
+printf 'Unattended-Upgrade::Automatic-Reboot "false";\n' |
+  sudo tee /etc/apt/apt.conf.d/99-no-autoreboot
+```
+
+**Neither of those closes the door this host actually came down through.** On
+2026-11-29 a gmktec-beast boot lasted 18 minutes: `AptDaemon: CommitPackages() was
+called` took ~200 packages (`systemd`, `udev`, `docker-ce`, `containerd.io`, `tailscale`),
+and `systemd-logind: The system will reboot now!` fired 15 minutes later.
+`unattended-upgrades` was not the actor — its `Automatic-Reboot` is commented out — and
+`gnome-software` is not installed. The packages went in through **aptdaemon**, driven from
+a desktop session, and `update-notifier` is the installed piece that drives it. logind
+does not record who scheduled the reboot, so that attribution rests on AptDaemon's own
+log line plus the fact that it is the only updater with a live session path.
+
+Three levers, least to most firm, all reversible:
+
+```bash
+# 1. Stop the desktop notifier nagging, and the two timers that feed it.
+gsettings set com.ubuntu.update-notifier no-show-notifications true
+sudo systemctl disable --now update-notifier-download.timer update-notifier-motd.timer
+
+# 2. Take PackageKit's unattended path away.
+sudo systemctl mask packagekit.service packagekit-offline-update.service
+
+# 3. Stop booting the desktop session that owns the whole update path. This box boots
+#    graphical.target; Kasm already serves the browser desktop, so nothing in the stack
+#    needs a local GNOME. Reverse it with `sudo systemctl set-default graphical.target`.
+sudo systemctl set-default multi-user.target
+```
+
+Confirm what you are giving up before lever 3: `update-notifier` is a dependency of
+`ubuntu-desktop-minimal`, and `aptdaemon` of `language-selector-gnome`, so prefer masking
+over removing packages. `scripts/setup-host.sh` does not touch any of this — it is host
+policy, and the operator's call.
+
 ### `FileAccessException` / `Permission denied` on `homepage/assets/icons/evo-t1.svg` -> leftover runfiles bind-mount
 
 Cause: an older `bazelisk run` used the runfiles copy of `docker-compose.yml`, so

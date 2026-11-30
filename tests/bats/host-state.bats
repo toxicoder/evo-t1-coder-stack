@@ -14,10 +14,17 @@
 # host_timezone_bind_source grows a stack-owned stand-in and the pre-flight is
 # left explaining only what no stand-in can cover.
 #
+# The fourth thing this lib speaks about is not a leftover it repairs but a promise
+# it only reports: host_reboot_scheduled_report says out loud, before a bring-up,
+# that systemd already has this box scheduled to go down, or that apt's unattended
+# upgrade is allowed to reboot it. It never blocks, and it stays silent on a host
+# that made neither promise.
+#
 # Usage: bazelisk test //tests:bats_host_state_test   (from any cwd)
 # Safety: hermetic. Writes only under the per-test scratch; no daemon, no
-# sudo, no real /etc/resolv.conf, no real /etc/timezone or /etc/localtime, and no
-# real ~/.local/state (every case that can grow a stand-in names a scratch tree).
+# sudo, no real /etc/resolv.conf, no real /etc/timezone or /etc/localtime, no real
+# ~/.local/state, no real /run/systemd/shutdown/scheduled and no real
+# /etc/apt/apt.conf.d (every case that can read or grow one names a scratch tree).
 
 bats_require_minimum_version 1.5.0
 
@@ -41,6 +48,11 @@ setup() {
   # left behind, and a leaked fallback dir would write under the real ~/.local/state.
   unset HOST_TIMEZONE_FILE HOST_LOCALTIME_LINK HOST_ZONEINFO_DIR \
     STACK_TIMEZONE_SOURCE HOST_TIMEZONE_FALLBACK_DIR || true
+  # Same reason for the two reboot seams: with no argument a report reads the pending
+  # shutdown file and the apt conf dir these name, and a HOST_* the operator's own
+  # shell exported would have a case judge the host instead of its scratch. Every
+  # reboot case below still passes both paths explicitly.
+  unset HOST_SHUTDOWN_SCHEDULED_FILE HOST_APT_CONF_DIR || true
 }
 
 @test "host_state: host_nameservers reads nameserver lines and skips comments" {
@@ -1178,4 +1190,269 @@ setup() {
   assert_not_match "the real /etc path is still never named" '/etc/timezone' "${stderr}"
   assert_not_match "the report never preaches the retired route" \
     'dpkg-reconfigure tzdata writes both files' "${output}"
+}
+
+# --- host_reboot_scheduled_report ------------------------------------------------
+# A box that is already promised to go down takes a bring-up, and any agent session
+# attached to it, down with it, and nothing in a compose file says so. logind parks a
+# pending shutdown in one file under /run (USEC=, MONOTONIC=, WARN_WALL=, MODE=) and
+# apt reboots on its own once an operator opts the unattended upgrade into it. This
+# report is advice: it prints a section when it finds either promise and prints
+# nothing at all on a host that made neither, and it returns 0 whatever it found,
+# because "this host keeps rebooting" is exactly the host an operator may want to
+# bring the stack back up on. Every case hands both paths over explicitly, so the
+# real /run/systemd/shutdown/scheduled and the real /etc/apt/apt.conf.d never decide
+# an answer here.
+
+@test "host_state: host_reboot_scheduled_report is silent on a host that promised neither" {
+  # Silence is the whole contract on a healthy host, and it has to be total: this
+  # runs on every single bring-up, so a section printed for no reason is noise the
+  # operator learns to skip - and the one line that would matter then goes unread.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${apt}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report names a pending reboot and the command that cancels it" {
+  # The case the tripwire exists for: an updater ran 'shutdown -r +30', nobody said
+  # so, and the box went down mid-session. The mode, the file it read, and the undo
+  # all have to be in the report, and the run still has to answer 0.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nWARN_WALL=1\nMODE=reboot\n' >"${scheduled}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  assert_eq "exactly one section" "1" \
+    "$(grep -c -e '^== Host reboot ==$' <<<"${output}" || true)"
+  assert_match "the warning names the pending reboot" \
+    '^warning: systemd has this box scheduled to reboot' "${output}"
+  assert_match "the warning names the file it read" "\\(${scheduled}\\)" "${output}"
+  assert_match "the note names the undo" "sudo shutdown --cancel" "${output}"
+}
+
+@test "host_state: host_reboot_scheduled_report reads the mode instead of calling every promise a reboot" {
+  # MODE is what logind writes, and it also says halt, poweroff and kexec. A report
+  # that hardcoded 'reboot' would tell an operator to cancel a shutdown that is not
+  # coming, and hide the one that is.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMODE=halt\n' >"${scheduled}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"scheduled to halt"* ]]
+  assert_not_match "the mode was read, not assumed" 'scheduled to reboot' "${output}"
+  assert_match "the note still names the undo" "sudo shutdown --cancel" "${output}"
+}
+
+@test "host_state: host_reboot_scheduled_report renders a numeric USEC as the instant it names" {
+  # USEC is microseconds since the epoch. The rendered wall clock is what tells an
+  # operator whether they have an hour or a week, so the unit is pinned here: read
+  # the same digits as seconds or as nanoseconds and this line no longer answers.
+  if ! date -d "@0" '+%Y-%m-%d' >/dev/null 2>&1; then
+    skip "this runtime's date has no -d, so there is no wall clock to render"
+  fi
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  local when line
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nMODE=reboot\n' >"${scheduled}"
+  when="$(date -d '@1767225600' '+%Y-%m-%d %H:%M:%S %Z')"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "the warning carries the instant USEC names" \
+    "warning: systemd has this box scheduled to reboot at ${when} (${scheduled})" \
+    "${line}"
+}
+
+@test "host_state: host_reboot_scheduled_report still reports the mode when USEC renders no time" {
+  # Three shapes with no usable instant: junk where the digits should be, no USEC
+  # line at all, and a date that refuses the value it is handed. An operator who is
+  # not told the mode is worse off than one told the mode without the hour, and none
+  # of the three is a reason to print nothing or to die on the parse.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  local no_date="${BATS_TEST_TMPDIR}/date-refuses"
+  local line saved_path
+  mkdir -p "$(dirname "${scheduled}")" "${apt}" "${no_date}"
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"${no_date}/date"
+  chmod 755 "${no_date}/date"
+
+  printf 'USEC=soon\nMODE=poweroff\n' >"${scheduled}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "junk USEC: the mode, no time" \
+    "warning: systemd has this box scheduled to poweroff (${scheduled})" "${line}"
+
+  printf 'MONOTONIC=42949672960\nMODE=poweroff\n' >"${scheduled}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "no USEC line: the mode, no time" \
+    "warning: systemd has this box scheduled to poweroff (${scheduled})" "${line}"
+
+  # Digits that the host's own date cannot turn into a time: the || true on that
+  # substitution is what keeps this a mode-only line instead of an empty report.
+  printf 'USEC=1767225600000000\nMODE=kexec\n' >"${scheduled}"
+  saved_path="${PATH}"
+  PATH="${no_date}:${PATH}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  PATH="${saved_path}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "date refuses the instant: the mode, no time, no crash" \
+    "warning: systemd has this box scheduled to kexec (${scheduled})" "${line}"
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report contributes nothing for a pending file that names no MODE" {
+  # USEC, MONOTONIC and WARN_WALL sit in the same file and none of them promises
+  # anything: only the MODE line is the promise, so a file without it stays quiet
+  # rather than announcing a shutdown whose kind is unknown.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nWARN_WALL=1\n' >"${scheduled}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report stays silent when the pending path is a directory" {
+  # /run/systemd/shutdown/scheduled is not ours, and anything that leaves a directory
+  # there has to read as 'no promise', not as a report of its own. -r alone is true of
+  # a directory, and reading from one makes the shell itself print the complaint
+  # ahead of anything this function says, so the -f test plus the cat subshell are
+  # what keep the section clean: silence, and no raw error line in either stream.
+  local pending_dir="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${pending_dir}" "${apt}"
+
+  run --separate-stderr host_reboot_scheduled_report "${pending_dir}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+  assert_not_match "no raw shell error reaches the report" 'read error' "${output}${stderr}"
+  assert_not_match "and no read complaint at all" 'Is a directory' "${output}${stderr}"
+}
+
+@test "host_state: host_reboot_scheduled_report is silent about a pending file it cannot read" {
+  # A file this shell may not open proves no promise: it cannot be parsed, so nothing
+  # is claimed. A raw cat or read complaint would be the operator's own permissions
+  # problem leaking into a bring-up report.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMODE=reboot\n' >"${scheduled}"
+  chmod 000 "${scheduled}"
+  if [[ -r ${scheduled} ]]; then
+    skip "this runtime reads a 000 file, so no unreadable pending file can be built here"
+  fi
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report fires on an apt conf that lets the unattended upgrade reboot" {
+  # The other door, and the one the reboot this branch was cut for came through: an
+  # operator who set Automatic-Reboot "true" gets the box back up on its own after a
+  # package run, stack included. The warning has to name the file that opted in,
+  # because that is the file they have to edit.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  local line
+  mkdir -p "${apt}"
+  printf 'Unattended-Upgrade::Remove-Unused-Dependencies "false";\nUnattended-Upgrade::Automatic-Reboot "true";\n' \
+    >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  line="$(grep -F 'unattended upgrade is allowed to reboot' <<<"${output}" | head -n 1)"
+  assert_eq "one warning naming the file that opted in" \
+    'warning: apt'"'"'s unattended upgrade is allowed to reboot this box when it finishes (50unattended-upgrades sets Unattended-Upgrade::Automatic-Reboot "true")' \
+    "${line}"
+  assert_match "the note names the undo" "sudo shutdown --cancel" "${output}"
+}
+
+@test "host_state: host_reboot_scheduled_report ignores the commented opt-in the shipped conf carries" {
+  # The exact line from the /etc/apt/apt.conf.d/50unattended-upgrades that ships:
+  # commented out with //, because Ubuntu does not opt a host into a reboot. A matcher
+  # that reads the key without the comment guard warns on every Ubuntu box, which is
+  # how an advisory check loses its right to be read. The two commented neighbours
+  # below are the sloppier matcher's trap: -WithUsers "true" is one .* away.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${apt}"
+  printf '//Unattended-Upgrade::Automatic-Reboot "true";\n//Unattended-Upgrade::Automatic-Reboot-WithUsers "true";\n//Unattended-Upgrade::Automatic-Reboot-Time "02:00";\n' \
+    >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report is silent about a commented false, a missing apt dir and an empty one" {
+  # Three more shapes that must not print: the same commented key carrying "false"
+  # (the line above it in the shipped file, so a matcher that stopped at the key would
+  # fire), a host with no unattended-upgrades installed at all, and a directory that
+  # exists but holds nothing.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${apt}"
+  printf '//Unattended-Upgrade::Automatic-Reboot "false";\n' >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+
+  rm -rf "${apt}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+
+  mkdir -p "${apt}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report reports both promises and answers 0 anyway" {
+  # It is advice, never a gate: two findings print two warnings, the summary stays
+  # the caller's, and the return is 0 so no bring-up is refused by a host that merely
+  # has a reboot queued. The systemd line leads and the apt line follows, one per
+  # finding, so an operator can tell which door to close.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMODE=reboot\n' >"${scheduled}"
+  printf 'Unattended-Upgrade::Automatic-Reboot "true";\n' >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  assert_eq "one warning per promise" "2" \
+    "$(grep -c -e '^warning: ' <<<"${output}" || true)"
+  [[ "${output}" == *"systemd has this box scheduled"* ]]
+  [[ "${output}" == *"unattended upgrade is allowed to reboot"* ]]
+  assert_match "the note closes the section" "sudo shutdown --cancel" "${output}"
 }

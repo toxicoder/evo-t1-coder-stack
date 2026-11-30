@@ -680,6 +680,12 @@ main() {
         "$(env_get "${ENV_FILE:-$(dirname "${COMPOSE_FILE}")/.env}" TZ)" || true
       host_clock_files_report "${COMPOSE_FILE}" ||
         die "compose up refused: this host lacks a clock file the coder service mounts read-only (the fix is the note above)"
+      # Advisory, and silent on a host that has promised nothing: a box that systemd or
+      # apt has already scheduled to go down takes this bring-up, and any agent session
+      # attached to it, down with it, and nothing else in this verb would ever mention
+      # the promise. It never refuses the up — bringing the stack back is exactly what
+      # you want to do on a host that has been rebooting.
+      host_reboot_scheduled_report || true
       # Only `up` interpolates: the exports have to be in place before the first
       # compose call here, and status/logs must stay byte-identical on a host that
       # is configured for public mode.

@@ -43,7 +43,8 @@
 # nothing. Test seams: SETUP_SKIP_DNS=1, SETUP_DNS_DRY_RUN=1, SETUP_DNS_OS,
 # SETUP_DNS_LOOKUP, SETUP_RESOLV_CONF, SETUP_RESOLVED_DROPIN,
 # HOST_TIMEZONE_FILE, HOST_LOCALTIME_LINK, HOST_ZONEINFO_DIR,
-# HOST_TIMEZONE_FALLBACK_DIR (and STACK_TIMEZONE_SOURCE, which the stand-in exports).
+# HOST_TIMEZONE_FALLBACK_DIR (and STACK_TIMEZONE_SOURCE, which the stand-in exports),
+# HOST_SHUTDOWN_SCHEDULED_FILE, HOST_APT_CONF_DIR.
 #
 # Usage (from an entry script, after `set -euo pipefail`):
 #   # shellcheck source=lib/host_state.sh disable=SC1091
@@ -969,5 +970,82 @@ host_clock_files_report() {
     fi
     return 1
   fi
+  return 0
+}
+
+# @function host_reboot_scheduled_report
+# Say out loud, before a bring-up, that this box is already promised to go down. systemd
+# keeps a pending scheduled shutdown in a file under /run, and apt's unattended-upgrade
+# path reboots on its own once an operator opts in; neither shows up in a compose file,
+# and both have taken a stack host down mid-session with an agent attached to it. This is
+# the tripwire: it reports the promise, it never blocks, and it stays silent on a host
+# that has made neither.
+# Globals:
+#   HOST_SHUTDOWN_SCHEDULED_FILE - the logind pending-shutdown file
+#   (default /run/systemd/shutdown/scheduled)
+#   HOST_APT_CONF_DIR - the directory holding 50unattended-upgrades
+#   (default /etc/apt/apt.conf.d)
+# Arguments:
+#   $1 - pending-shutdown file  (default $HOST_SHUTDOWN_SCHEDULED_FILE)
+#   $2 - apt conf directory     (default $HOST_APT_CONF_DIR)
+# Outputs:
+#   One section of warning lines, and only when something really is scheduled; silence on
+#   a host that has promised nothing, so a healthy bring-up gains no extra noise
+# Returns:
+#   0 always - this is advice. A host that is about to reboot is still a host the operator
+#   may legitimately want to bring the stack up on
+host_reboot_scheduled_report() {
+  local scheduled="${1:-${HOST_SHUTDOWN_SCHEDULED_FILE:-/run/systemd/shutdown/scheduled}}"
+  local apt_dir="${2:-${HOST_APT_CONF_DIR:-/etc/apt/apt.conf.d}}"
+  local findings="" mode="" usec="" when="" line="" conf="" hit=""
+
+  # -f and not just -r: a directory is readable, and redirecting from one makes the loop
+  # itself print "read error: Is a directory" ahead of anything this function says. The
+  # redirect is left unshielded on purpose — swallowing that stderr would make the guard
+  # unobservable, and tests/bats/host-state.bats pins the message to prove the guard holds.
+  if [[ -f ${scheduled} && -r ${scheduled} ]]; then
+    mode=""
+    usec=""
+    while IFS= read -r line; do
+      case ${line} in
+        MODE=*) mode="${line#MODE=}" ;;
+        USEC=*) usec="${line#USEC=}" ;;
+      esac
+    done <"${scheduled}"
+    if [[ -n ${mode} ]]; then
+      when=""
+      if [[ ${usec} =~ ^[0-9]+$ ]] && has_tool date; then
+        when="$(date -d "@$((usec / 1000000))" '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || true)"
+      fi
+      if [[ -n ${when} ]]; then
+        findings+="systemd has this box scheduled to ${mode} at ${when} (${scheduled})"$'\n'
+      else
+        findings+="systemd has this box scheduled to ${mode} (${scheduled})"$'\n'
+      fi
+    fi
+  fi
+
+  if [[ -d ${apt_dir} ]]; then
+    for conf in "${apt_dir}"/*; do
+      [[ -f ${conf} && -r ${conf} ]] || continue
+      hit="$(
+        grep -E '^[[:space:]]*Unattended-Upgrade::Automatic-Reboot[[:space:]]+"true"' \
+          "${conf}" 2>/dev/null | head -n 1 || true
+      )"
+      if [[ -n ${hit} ]]; then
+        findings+="apt's unattended upgrade is allowed to reboot this box when it finishes"
+        findings+=" (${conf##*/} sets Unattended-Upgrade::Automatic-Reboot \"true\")"$'\n'
+        break
+      fi
+    done
+  fi
+
+  [[ -n ${findings} ]] || return 0
+  section "Host reboot"
+  while IFS= read -r line; do
+    [[ -n ${line} ]] || continue
+    warn "${line}"
+  done <<<"${findings}"
+  note "a reboot takes this bring-up and any agent session on the box with it; undo a scheduled one with 'sudo shutdown --cancel', and leave Unattended-Upgrade::Automatic-Reboot unset on a host that runs a stack"
   return 0
 }
