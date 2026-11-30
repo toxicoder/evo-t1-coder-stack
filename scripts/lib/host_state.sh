@@ -763,8 +763,10 @@ host_clock_zone_name() {
 #   Nothing
 # Returns:
 #   0 when it is one or more [A-Za-z0-9_+-] segments separated by single slashes, and
-#   1 for anything else - the empty string, an absolute path, a POSIX rule string
-#   (EST5EDT, UTC+8), or a name carrying a dot component
+#   1 for anything else - the empty string, a leading, doubled or trailing slash,
+#   whitespace, or a dot component. '+' stays in the class because Etc/GMT+8 is a real
+#   zoneinfo name, so a bare POSIX rule string (EST5EDT, UTC+8) reads as SHAPED here;
+#   rejecting one is host_clock_zone_name's job, the function that can ask the tree.
 host_clock_zone_shape_ok() {
   local candidate="${1:-}"
   [[ -n ${candidate} ]] || return 1
@@ -775,28 +777,20 @@ host_clock_zone_shape_ok() {
 # @function host_timezone_bind_source
 # Give the coder service's /etc/timezone bind a source this host can actually hand
 # over. That file is a Debian convention Ubuntu 26.04 retired: its tzdata postinst
-# deletes it as "now unused" on upgrade and neither the postinst nor tzdata.config nor
-# dpkg-reconfigure writes it again, so a current LTS host can lack the path outright
-# while /etc/localtime stays a healthy link. Refusing the bring-up in that case holds
-# Coder, LiteLLM, Ollama, Kasm, Homepage and Hermes down over a file the distribution
-# no longer ships. When the host has a readable file this changes nothing and leaves
-# STACK_TIMEZONE_SOURCE alone; when the path is simply absent, the zone this host
-# already answers goes into one stack-owned file and the bind reads that instead, at
-# the same container target:
-#   - source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}
-# Only an absent path is filled. Anything else sitting there - the root-owned DIRECTORY
-# the old KEY:TARGET:ro short form used to create, or a dangling link - is left for
-# host_clock_files_report to name, because that needs a human with sudo to clear and a
-# stand-in would bury the evidence. A host that cannot name a zone at all is left alone
-# for the same reason: an empty stand-in would move the UTC bug inside the container,
-# which is the one thing this seam exists to prevent.
+# deletes it as "now unused" on upgrade and nothing writes it again, so a current LTS
+# host can lack the path outright while /etc/localtime stays a healthy link. Refusing
+# the bring-up there holds the whole stack down over a file the distro no longer ships.
+# A readable host file is left alone; only an ABSENT path is filled, with the zone this
+# host already answers, into one stack-owned file the bind reads at the same container
+# target:  - source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}
+# A dangling link, a root-owned DIRECTORY, or a host that names no zone is left for
+# host_clock_files_report to explain: an empty stand-in would move the UTC bug inside.
 # Globals:
 #   HOST_TIMEZONE_FILE, HOST_LOCALTIME_LINK, HOST_ZONEINFO_DIR - the same path seams
 #   host_clock_files_report reads
 #   HOST_TIMEZONE_FALLBACK_DIR - where the stand-in lives (default
 #   ${XDG_STATE_HOME:-$HOME/.local/state}/evo-t1-coder-stack)
-#   STACK_TIMEZONE_SOURCE - exported with the stand-in path when one is written, and
-#   read by docker-compose.yml's coder volumes to pick up that path
+#   STACK_TIMEZONE_SOURCE - exported with the stand-in path, read by the compose bind
 # Arguments:
 #   $1 - timezone file path  (default $HOST_TIMEZONE_FILE or /etc/timezone)
 #   $2 - the zone the operator pinned in the env file, taken ahead of the host's own
@@ -808,7 +802,7 @@ host_clock_zone_shape_ok() {
 # Returns:
 #   0 when the bind has a source this run can satisfy - the host's own file, or a
 #   stand-in just written; 1 when the path is occupied by something unservable or no
-#   zone could be named at all, which is the case host_clock_files_report then explains
+#   zone could be named, the case host_clock_files_report then explains
 host_timezone_bind_source() {
   local tz_file="${1:-${HOST_TIMEZONE_FILE:-/etc/timezone}}"
   local pinned="${2:-}"

@@ -72,9 +72,15 @@ the stack script starts; that spelling has its own heading below.
 
 Cause: the `coder` service bind-mounts the host's `/etc/timezone` and
 `/etc/localtime` read-only, and this host has no `/etc/timezone` to hand over.
-That file is a Debian-derivative convention: a Fedora, Arch, or alpine-based
-host carries only `/etc/localtime`, and an Ubuntu or Debian host whose `tzdata`
-postinst never ran - or a hand-cleaned image - can lack it too. Ask with
+That file is a Debian-derivative convention current releases retire: a Fedora,
+Arch, or alpine-based host carries only `/etc/localtime`, and on Ubuntu 26.04
+the tzdata postinst deletes the file as "Removing now unused /etc/timezone"
+(`/var/lib/dpkg/info/tzdata.postinst:18-22`, gated at `:57-72` to an upgrade
+from Debian trixie or older, from Ubuntu 25.10 "questing" or older, or from
+tzdata earlier than 2025c-2). Nothing writes it back on that release - not that
+postinst, not `tzdata.config`, not `dpkg-reconfigure tzdata`, which runs the
+postinst as `configure <version>` (`/usr/sbin/dpkg-reconfigure:111-112`) and so
+rewrites only the `/etc/localtime` symlink. Ask with
 `ls -l /etc/timezone /etc/localtime`; that says which of the two is missing.
 
 Both binds are there so `file("/etc/timezone")` in both `templates/*/main.tf`
@@ -82,13 +88,37 @@ reads the machine under the container and every workspace's agent env `TZ`
 resolves from it, and each carries `bind: {create_host_path: false}` so a host
 that ships neither gets a refused create instead of a root-owned **directory**
 Docker invented at that path - on the host as well as in the container, where it
-outlives `compose down` and misleads the next `dpkg-reconfigure tzdata`.
+outlives `compose down` and misleads anything that later reads the host clock
+off that path.
 
 Fix: `bazelisk run //scripts:prod-stack -- up`, and the same `dev-stack` verb,
-now ask that question before the vault is dialed or compose runs, through
-`host_clock_files_report` (`scripts/lib/host_state.sh`), and print the host
-command with the zone read off this machine's own `/etc/localtime`. Run that
-line, then re-run:
+ask that question before the vault is dialed or compose runs, and need nothing
+from you when the path is simply absent and the host still knows its own zone.
+`host_timezone_bind_source` (`scripts/lib/host_state.sh`) takes the zone from
+the `TZ=<zone>` pin in the env file when there is one - it is the same string
+compose hands the service as `TZ` - and otherwise off the `/etc/localtime`
+symlink, writes it into a one-line stack-owned file, and exports
+`STACK_TIMEZONE_SOURCE` for the bind to read through
+`source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}`. The container target is
+unchanged, so `file("/etc/timezone")` still reads one zone name. That file is
+named `timezone` and sits at `$HOST_TIMEZONE_FALLBACK_DIR`, else
+`${XDG_STATE_HOME%/}/evo-t1-coder-stack`, else
+`~/.local/state/evo-t1-coder-stack`.
+
+So `TZ` in the env file does rescue a host that lacks the file: it is what the
+stand-in is written from. Set it, re-run the same `up`.
+
+What still refuses, and loudly, is what a stand-in would only disguise: the
+path held by the root-owned **directory** the old short-form bind left behind,
+a `/etc/localtime` whose target is gone, or a host that names no zone anywhere.
+`host_clock_files_report` (`scripts/lib/host_state.sh`) says which of the three
+before compose starts, `up` stops there with `compose up refused: ...`, and the
+notes print the host remedy - the `sudo tee` line below for the missing file,
+and `sudo timedatectl set-timezone Area/City` where a link is wanted, because
+that command refuses a zone it cannot resolve while a hand-made `ln` at an
+unverified name leaves a dangling `/etc/localtime`, and glibc answers UTC for
+that. Writing the real file is the optional way to retire the stand-in, and it
+is one line as root, ahead of the re-run:
 
 ```sh
 printf '%s\n' America/Chicago | sudo tee /etc/timezone >/dev/null
@@ -98,17 +128,17 @@ bazelisk run //scripts:prod-stack -- up
 The zone in that line is the one the check read off the host, so your run names
 your own; a host whose clock config answers nothing prints `Area/City` there and
 you substitute the real name. The `sudo ln -sfn` line for `/etc/localtime`
-appears only when that zone names a real file under `/usr/share/zoneinfo` - with
-nothing to copy the check points at `dpkg-reconfigure tzdata` rather than print a
-link that would dangle, because a dangling `/etc/localtime` answers UTC. Setting
-`TZ` in the env file pins the zone the containers get but does not rescue the
-missing bind source, because the bind is checked before the container starts.
+appears only when that zone names a real file under `/usr/share/zoneinfo`. A
+host whose own clock is wrong is the `timedatectl` case instead: it repoints
+`/etc/localtime`, and on this release it writes no `/etc/timezone`.
 
 If `ls` showed a directory rather than nothing, that is the leftover of the old
-short-form bind: `sudo rm -rf /etc/timezone` first, then write the file. On a
-Debian-derivative host `sudo dpkg-reconfigure tzdata` writes both files. A
-hand-run `docker compose up` still answers with the daemon line this heading
-quotes, since the preflight lives in the stack runners.
+short-form bind, and no stand-in is written over it: `sudo rm -rf /etc/timezone`
+first, then write the file. A hand-run `docker compose up` still answers with the
+daemon line this heading quotes, because outside the runners
+`STACK_TIMEZONE_SOURCE` is unset and that bind names the real `/etc/timezone`.
+That is deliberate: the daemon is the backstop for anyone who bypasses the
+runners, and it is why `create_host_path: false` stays.
 
 ### `FileAccessException` / `Permission denied` on `homepage/assets/icons/evo-t1.svg` -> leftover runfiles bind-mount
 
