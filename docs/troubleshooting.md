@@ -3264,20 +3264,20 @@ bazelisk run //scripts:push-template
 ```
 
 - Then restart the workspace. The six are agent environment values Coder renders per start
-  (`templates/workspace/main.tf:549`, `:639-653`) and the body is `run_on_start` (`:720`),
+  (`templates/workspace/main.tf:549`, `:639-653`) and the body is `run_on_start` (`:837-842`),
   so a running workspace keeps the empty set until it starts again.
 
 #### What the push log does not prove
 
 - The push prints only the key each value came from, never the value
-  (`scripts/push-template.sh:696-700`), so a CI log that shows
+  (`scripts/push-template.sh:712-716`), so a CI log that shows
   `infisical_project_id passed from INFISICAL_PROJECT_ID in .env (value not shown)` proves
   the key was read, not that it was right. `check` is the read that answers.
 
   The instance
   URL is the one vault value the log does print, because the push composes it rather than
   forwarding it: a workspace is handed `http://host.docker.internal:<INFISICAL_PORT>`
-  (`scripts/push-template.sh:652-661`), never the host's own `INFISICAL_URL`.
+  (`scripts/push-template.sh:668-677`), never the host's own `INFISICAL_URL`.
 
 ### `infisical: pull-on-start is off (INFISICAL_PULL_ON_START)` -> this boot never dials the vault, which is the shipped state
 
@@ -3292,11 +3292,11 @@ infisical: pull-on-start is off (INFISICAL_PULL_ON_START), so this boot keeps th
 - Cause: the body's second gate, `templates/common/infisical-secrets.sh.tftpl:27-30`.
 
   Each twin declares `infisical_pull_on_start` with `default = false`
-  (`templates/workspace/coder.tf:270-274`, `templates/devcontainer/coder.tf:257-261`), and
+  (`templates/workspace/coder.tf:330-334`, `templates/devcontainer/coder.tf:312-316`), and
   the push forwards
   `--var infisical_pull_on_start=true` only when `.env` carries a truthy
   `INFISICAL_PULL_ON_START` *under* a truthy `INFISICAL_ENABLED`
-  (`scripts/push-template.sh:636`, `:668-671`), so an adopted vault still ships a boot that never
+  (`scripts/push-template.sh:652`, `:684-687`), so an adopted vault still ships a boot that never
   waits on the network.
 
   That off is the safe side of a real trade: a fetch that reaches the

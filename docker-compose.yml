@@ -135,23 +135,27 @@ services:
       # Autostop deadlines are clamped to quiet hours, so the timezone is not
       # optional: UTC here force-stops workspaces at the wrong wall-clock hour.
       CODER_QUIET_HOURS_DEFAULT_SCHEDULE: ${CODER_QUIET_HOURS:-CRON_TZ=UTC 0 3 * * *}
-      # The zone this server's clock runs in, and the one every workspace inherits.
-      # Two readers share this one key and neither can tolerate an empty value, so
-      # the value here is a deliberate null, not an omission of the default:
+      # The zone this server's own clock runs in. It has one reader and that reader
+      # cannot tolerate an empty value, so the value here is a deliberate null, not
+      # an omission of the default:
       #   - Go reads a PRESENT-AND-EMPTY TZ as UTC and ignores /etc/localtime
       #     entirely (time.initLocal: "$TZ=\"\" means use UTC"), which would defeat
       #     the /etc/localtime bind under volumes: below and print a UTC clock on a
-      #     host that runs in another zone;
-      #   - both templates/*/main.tf resolve the agent env's TZ as
-      #     coalesce(env("TZ"), try(trimspace(file("/etc/timezone")), ""), "Etc/UTC"),
-      #     and Terraform reads that env inside THIS container, so a real value set
-      #     here outranks the two read-only timezone binds below.
+      #     host that runs in another zone.
+      # This key no longer feeds the templates, and no workspace inherits it: HCL
+      # cannot read this container's environment and Terraform has no env()
+      # function, so both templates/*/main.tf resolve the agent env's TZ as
+      # coalesce(var.tz, try(trimspace(file("/etc/timezone")), ""), "Etc/UTC").
+      # var.tz is a declared template variable that scripts/push-template.sh
+      # forwards from TZ in the stack's .env at push time, so a pin there needs a
+      # template re-push. What still crosses from this container to the
+      # provisioner is the FILESYSTEM: the two read-only zone binds under volumes:
+      # below are what that coalesce falls back to.
       # A null takes its value from the environment compose was handed, .env
-      # included, and DROPS the key when nothing set it. That is the pair this needs:
-      # unset -> no TZ in the container, so Go reads the mounted /etc/localtime and
-      # Terraform's env("TZ") answers "" and coalesce falls through to the mounted
-      # /etc/timezone, both answering the host; set -> one real IANA name, both
-      # readers follow the pin. Use the pin on a host whose own zone is wrong.
+      # included, and DROPS the key when nothing set it. That is what this needs:
+      # unset -> no TZ in the container, so Go opens the mounted /etc/localtime and
+      # the server prints the host's own clock; set -> one real IANA name, and the
+      # server's clock follows it. Use it on a host whose own zone is wrong.
       # Do NOT restore a default here. ${TZ:-} and ${TZ-} both render TZ: "", and a
       # .env carrying `TZ=` resolves to the same present-and-empty string, so either
       # form silently puts the server on UTC; measured with compose v5.5.1. A host

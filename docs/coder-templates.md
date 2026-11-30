@@ -474,6 +474,7 @@ Nothing else about GitHub travels in a `--var`.
 | `CODER_AGENT_URL` | `--var coder_agent_url=` | only when the key is present at all |
 | `GROK_PROFILE_MODE` | `--var grok_profile_mode=` | when non-empty; the retired `GROK_PROFILE_SHARE` maps (`true` to `shared`, `false` to `private`) |
 | `REPO_URL` | `--var repo_url=` | only when present and non-empty |
+| `TZ` | `--var tz=` | only when present and non-empty; blank or absent passes nothing, so the template's `default = ""` stands and the provisioner follows the host's mounted `/etc/timezone`. Compose reads the same key off `env_file:` for the coder server's own clock, which is a separate decision |
 | `GITHUB_MCP` | `--var github_mcp=false` | only when the value is `false` (the github MCP server is on by default; any other value pushes nothing and the template default stands) |
 | `CONTEXT7_MCP` | `--var context7_mcp=false` | only when the value is `false` (the cached context7 MCP server is on by default; any other value pushes nothing and the template default stands) |
 | `CONTEXT7_API_KEY` | `--var context7_api_key=...` | only when non-empty; the value is never logged |
@@ -521,29 +522,29 @@ Nothing else about GitHub travels in a `--var`.
 #### The vault keys and their two gates
 
 - The five values the boot reads the vault with are forwarded **whether or not the flag is
-  on** (`scripts/push-template.sh:696-730`), so adopting the vault later is a re-push of one
+  on** (`scripts/push-template.sh:712-746`), so adopting the vault later is a re-push of one
   word rather than a re-config of five, and a stack that never adopted Infisical pushes none
   of them.
 
   None of the five is echoed either: a project id and a machine identity id both end up
   transcribed into whoever's CI log this output lands in, so the log line names only the
-  key a value came from (`scripts/push-template.sh:696-700`).
+  key a value came from (`scripts/push-template.sh:712-716`).
 
   The sixth value, the instance URL, is the one a workspace cannot do without and the one
   this script composes rather than forwards, inside the flag gate
-  (`scripts/push-template.sh:652-661`): `.env`'s `INFISICAL_URL` is the address the *host*
+  (`scripts/push-template.sh:668-677`): `.env`'s `INFISICAL_URL` is the address the *host*
   dials, and a container handed that spelling reaches its own loopback, where nothing
   listens.
 - Both gates are read with this script's own `env_get`, not with `infisical_enabled` from
   `scripts/lib/infisical.sh`: no push variable there reads the process environment, so a
   stray exported `INFISICAL_ENABLED` cannot change what gets pushed
-  (`scripts/push-template.sh:632-635`).
+  (`scripts/push-template.sh:648-651`).
 - The name shift on the Universal Auth pair is deliberate: the templates name the variables
   after what the values *are* (`infisical_client_id`, `infisical_client_secret`), `.env`
   names its keys after how the Infisical CLI reads them
   (`INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`, `..._SECRET`), and `bazelisk run //scripts:infisical
   -- check` is the reader that keeps the `.env` spelling honest
-  (`scripts/push-template.sh:686-689`, `:709-714`, `:725-730`).
+  (`scripts/push-template.sh:702-705`, `:725-730`, `:741-746`).
 - The vault itself is not this page's subject: the three compose services, the operator CLI,
   the managed key inventory, the outage bounds and rotation are
   [operate/secrets.md](operate/secrets.md). What the templates do with what these keys
@@ -729,19 +730,20 @@ alias (`templates/workspace/coder.tf:19-22`).
 | `dind` | `false` | Turns on the per-workspace privileged daemon described below. Does not exist in `devcontainer`. |
 | `repo_url` | `""` in `workspace`, `https://github.com/coder/coder` in `devcontainer` (Terraform); `.env.sample` `REPO_URL` overrides both to this stack's GitHub URL | Prefills the **Git repository** field. Both templates clone that URL on the first start; a later start leaves a folder that already holds a `.git` alone. `REPO_URL` in `.env` overrides the default. The sample value is this stack's own repo so **VS Code Web** opens `~/workspace/evo-t1-coder-stack`. |
 | `additional_repos` | `""` | The **Git repositories (additional)** textarea under the repository field. Extra URLs cloned into their own folder beside `repo_url`. |
+| `tz` | `""` | Optional IANA zone name pinned for every workspace started from this template, e.g. `America/New_York`. Empty follows the host, because the coder server mounts the host's `/etc/timezone` read-only and the provisioner reads that file. `scripts/push-template.sh` forwards it from `TZ` in the stack's `.env` at push time, so changing it means re-pushing the templates; that same `.env` key is also what compose hands the coder server for its own clock. |
 | `grok_profile_mode` | `shared` | `shared` mounts the owner's three Grok state volumes (`grok-notes-<owner-id>`, `grok-memory-<owner-id>`, `grok-sessions-<owner-id>`) at `~/.grok/notes`, `~/.grok/memory` and `~/.grok/sessions`, inside that workspace's own home volume; `private` mounts none of them and the workspace starts with an empty `~/.grok`. Also the default behind the per-workspace **Grok profile** dropdown; switching a live workspace between the two modes needs a rebuild. |
 | `github_mcp` | `true` | Wires the `github` MCP HTTP server into Grok's rendered `config.toml`. Its `Authorization` header names `$GH_TOKEN` and nothing else, so no token value is ever part of a template variable. Set `GITHUB_MCP=false` and re-push to drop the block. |
 | `context7_mcp` | `true` | Wires the cached `context7` MCP stdio server into Grok's rendered `config.toml`. The key is optional, so it ships without one. Set `CONTEXT7_MCP=false` and re-push to drop the block. |
 | `context7_api_key` | `""`, `sensitive` | Handed to the workspace as `CONTEXT7_API_KEY`. The rendered file names the variable. |
 | `grok_config_extra` | `""` | The **Grok config extras** textarea: free-form TOML appended verbatim, under a comment header, to that workspace's rendered `~/.grok/config.toml`. |
-| `infisical_enabled` | `false` | The vault's switch, and the first of two gates. Off means the workspace cannot tell Infisical exists: no `INFISICAL_*` key in the agent env, no `coder_script.infisical_secrets` at all (`templates/workspace/main.tf:720-721`), no boot log line. Forwarded only as `--var infisical_enabled=true` for a truthy `.env` `INFISICAL_ENABLED` (`scripts/push-template.sh:636-638`), which is the deliberate inverse of `OBSERVABILITY_ENABLED` - that bundle ships on, so here an absent key is off (`scripts/push-template.sh:623-630`). All eight `infisical_*` variables exist in both twins (`templates/workspace/coder.tf:207-274`, `templates/devcontainer/coder.tf:194-261`). |
-| `infisical_url` | `""` | Handed to the boot fetch as `INFISICAL_DOMAIN`: the base URL of the self-hosted instance, e.g. `http://host.docker.internal:8182`. The CLI dials Infisical Cloud when handed no domain, so an empty value disables the fetch rather than guessing one, and a self-hosted vault nobody names is a wrong-server bug (`templates/workspace/coder.tf:215-219`). `//scripts:push-template` composes the value as `http://host.docker.internal:<INFISICAL_PORT>` rather than forwarding `.env`'s `INFISICAL_URL`, because that key is the address the stack host dials and a workspace has to reach the host gateway instead (`scripts/push-template.sh:652-661`). |
+| `infisical_enabled` | `false` | The vault's switch, and the first of two gates. Off means the workspace cannot tell Infisical exists: no `INFISICAL_*` key in the agent env, no `coder_script.infisical_secrets` at all (`templates/workspace/main.tf:720-721`), no boot log line. Forwarded only as `--var infisical_enabled=true` for a truthy `.env` `INFISICAL_ENABLED` (`scripts/push-template.sh:652-654`), which is the deliberate inverse of `OBSERVABILITY_ENABLED` - that bundle ships on, so here an absent key is off (`scripts/push-template.sh:639-646`). All eight `infisical_*` variables exist in both twins (`templates/workspace/coder.tf:207-274`, `templates/devcontainer/coder.tf:194-261`). |
+| `infisical_url` | `""` | Handed to the boot fetch as `INFISICAL_DOMAIN`: the base URL of the self-hosted instance, e.g. `http://host.docker.internal:8182`. The CLI dials Infisical Cloud when handed no domain, so an empty value disables the fetch rather than guessing one, and a self-hosted vault nobody names is a wrong-server bug (`templates/workspace/coder.tf:215-219`). `//scripts:push-template` composes the value as `http://host.docker.internal:<INFISICAL_PORT>` rather than forwarding `.env`'s `INFISICAL_URL`, because that key is the address the stack host dials and a workspace has to reach the host gateway instead (`scripts/push-template.sh:668-677`). |
 | `infisical_project_id` | `""` | → `INFISICAL_PROJECT_ID`. The project the export reads. Not a credential, but no read works without it, so an empty value disables the fetch the way an empty URL does (`templates/workspace/coder.tf:221-227`). |
 | `infisical_machine_identity_id` | `""` | → `INFISICAL_MACHINE_IDENTITY_ID`. The machine identity the boot authenticates as - the id, never the token. It has no slot in any CLI argv, since the client id/secret are the credential, so it gates the fetch and records which identity the stack means (`templates/common/infisical-secrets.sh.tftpl:10-13`). |
-| `infisical_client_id` | `""` | → `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`. The Universal Auth client id; **not** sensitive, because it identifies the identity but cannot authenticate alone. `.env` spells this key the way the Infisical CLI reads it, which is the one name pair here that differs (`scripts/push-template.sh:709-714`). |
+| `infisical_client_id` | `""` | → `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`. The Universal Auth client id; **not** sensitive, because it identifies the identity but cannot authenticate alone. `.env` spells this key the way the Infisical CLI reads it, which is the one name pair here that differs (`scripts/push-template.sh:725-730`). |
 | `infisical_client_secret` | `""`, `sensitive` | → `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`, and only when non-empty: it keeps its own conditional so an empty secret omits the key rather than handing the boot script a credential it would try to authenticate with (`templates/workspace/main.tf:654-657`). Never printed, and never interpolated into the body, which only names the variable (`templates/workspace/coder.tf:244-252`). |
 | `infisical_environment` | `prod` | → `INFISICAL_ENVIRONMENT`. Which Infisical environment the export reads; the CLI takes `--env` on every read, so a fork that keeps another environment slug has no default that fits it (`templates/workspace/coder.tf:254-261`). |
-| `infisical_pull_on_start` | `false` | The second gate, under `infisical_enabled`, and it decides only whether a start *waits* on the vault. Forwarded only when both `.env` keys are truthy (`scripts/push-template.sh:636`, `:668-671`). Off leaves the script present but idle: one log line naming the gate and exit 0 (`templates/common/infisical-secrets.sh.tftpl:27-30`). Handed over as the string `"true"`/`"false"`, because a `coder_agent` env value has to be a string and the body compares it against a literal (`templates/workspace/main.tf:649-652`). |
+| `infisical_pull_on_start` | `false` | The second gate, under `infisical_enabled`, and it decides only whether a start *waits* on the vault. Forwarded only when both `.env` keys are truthy (`scripts/push-template.sh:652`, `:684-687`). Off leaves the script present but idle: one log line naming the gate and exit 0 (`templates/common/infisical-secrets.sh.tftpl:27-30`). Handed over as the string `"true"`/`"false"`, because a `coder_agent` env value has to be a string and the body compares it against a literal (`templates/workspace/main.tf:649-652`). |
 
 ### Notes on the two dropdowns that take a custom value
 
@@ -1056,34 +1058,44 @@ and takes one IANA name from it - the `TZ` the agent env injects first, then the
 file, then the localtime link - writes that name to `/etc/timezone`, repoints
 `/etc/localtime` at the matching file under the zoneinfo tree, and exports `TZ`.
 
-The `TZ` that env injects is resolved on the stack host, where the provisioner runs, from
-the three sources compose hands it:
+The `TZ` that env injects is resolved by the provisioner, which runs inside the coder
+server's own container, from the two sources that line can actually read:
 
 ```hcl
-TZ = coalesce(env("TZ"), try(trimspace(file("/etc/timezone")), ""), "Etc/UTC")
+TZ = coalesce(var.tz, try(trimspace(file("/etc/timezone")), ""), "Etc/UTC")
 ```
 
-`docker-compose.yml` carries `TZ` on the `coder` service as a **null** (`TZ: ~`) and
-bind-mounts the host's `/etc/timezone` and `/etc/localtime` into that container read-only,
-which is what the two reads above see. Without them the probe would answer the *workspace
-image's* own `/etc/timezone`, the baked default, and the feature would do nothing.
+`var.tz` is a declared template variable (`variable "tz"`, alongside the other
+parameters in that twin's `coder.tf`), not a lookup of anyone's environment: Terraform has
+no `env()` function, and HCL cannot read the coder container's environment at all.
+That `TZ` in the stack's `.env` has two readers, and each one answers for its own clock.
+`scripts/push-template.sh` reads it at push time and forwards it as `--var tz`, so the pin
+is baked into the template version and changing it means re-pushing the templates. Compose
+reads the same key for the server: the `coder` service declares `env_file:`
+(`docker-compose.yml:96`), and its `TZ: ~` (`docker-compose.yml:165`) takes the value from
+the environment compose was handed, `.env` included, so `docker compose config` prints
+`TZ: Europe/Berlin` under `coder` when that file says so and `TZ: null` when nothing does.
+Set the key and both clocks move; unset it and both follow the host.
+Empty, and the line falls back to `file("/etc/timezone")`. That read is why
+`docker-compose.yml` still bind-mounts the host's `/etc/timezone` and `/etc/localtime` into
+that container read-only: the bind is what makes the read answer the machine under the
+container. Without it the provisioner would answer the *coder image's* own baked default and
+every workspace would inherit it.
 
-The null is the whole shape of the seam, because two readers share that one key and
-neither tolerates an empty value:
-
-- the server itself, which is Go, and Go reads a **present-and-empty** `TZ` as UTC and
-  ignores `/etc/localtime` outright (`time.initLocal`: `$TZ="" means use UTC`);
-- the resolver above, which runs in that same container and asks `env("TZ")`.
+The `TZ: ~` null on that service is still deliberate, because the reader it feeds cannot
+tolerate an empty value: the server itself is Go, and Go reads a **present-and-empty** `TZ`
+as UTC and ignores `/etc/localtime` outright (`time.initLocal`: `$TZ="" means use UTC`). It
+decides the coder server's own clock and nothing else - a workspace no longer inherits it,
+since the agent env above reads `var.tz` and then the mounted file.
 
 A null takes its value from the environment compose was handed, `.env` included, and drops
-the key entirely when nothing set it. Unset, and neither reader sees a `TZ` at all: Go
-loads the mounted `/etc/localtime`, `coalesce` falls through to the mounted
-`/etc/timezone`, and both answer the host. Set, and one IANA name answers both. An
-`TZ: ${TZ:-}` default, or an `.env` carrying a bare `TZ=`, is the failure mode that shape
-avoids - compose resolves either of them to a present-and-empty value and the server
-quietly runs on UTC while the host runs somewhere else. `.env.example` therefore ships the
-key commented out rather than empty, and `tests/bats/workspace-tz.bats` pins the null, the
-two binds, and this line.
+the key entirely when nothing set it. Unset, and the server sees no `TZ` at all: Go loads
+the mounted `/etc/localtime` and prints the host's own clock. Set, and one IANA name answers
+the server. A `TZ: ${TZ:-}` default, or an `.env` carrying a bare `TZ=`, is the failure mode
+that shape avoids - compose resolves either of them to a present-and-empty value and the
+server quietly runs on UTC while the host runs somewhere else. `.env.example` therefore ships
+the key commented out rather than empty, and `tests/bats/workspace-tz.bats` pins the null,
+the two binds, and the `coalesce` chain.
 
 **A host that ships no `/etc/timezone`.** That file is a Debian-derivative convention, and
 current releases retire it rather than ship it: a Fedora, Arch, or alpine-based host carries
@@ -1143,6 +1155,11 @@ unset, still binds the real `/etc/timezone` and still takes the daemon's own ref
 `bind source path does not exist: /etc/timezone`, and no directory created at either end.
 The daemon is the backstop for anyone who bypasses the runners, which is why
 `create_host_path: false` is kept rather than traded for a source compose invents.
+
+Setting `TZ` in `.env` reaches both readers at once: compose hands it to the coder
+server, which sets its own clock from it, and re-pushing the templates bakes the same
+name into every workspace started afterwards. Neither rescues a missing file, because
+the bind is checked before the container starts.
 
 `try()` in the resolver stays as the guard for the file that exists but answers empty:
 `trimspace` makes that `""`, `coalesce` skips it, and the read falls through to `Etc/UTC`.
@@ -1881,7 +1898,7 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   Neither is inferred from absence the way
   `OBSERVABILITY_ENABLED` is: that bundle ships on and an explicit `false` drops it, while
   here an absent key is off, and `push-template.sh` therefore passes no `--var` at all
-  rather than passing `false` (`scripts/push-template.sh:623-630`).
+  rather than passing `false` (`scripts/push-template.sh:639-646`).
 - With the first gate off the `coder_script` is not merely idle - its `count` is `0`, so the
   template renders no script, no boot log line, and no `INFISICAL_*` agent-env key, and a
   workspace whose stack never adopted Infisical cannot tell the difference
