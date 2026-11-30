@@ -267,7 +267,10 @@ plain drag is due the same pass before it is restated as measured under `mouse o
   machine clipboard the way a native terminal hands them to it. Passthrough is no
   part of that route - measured on the shipped tmux 3.4 with a read-only client
   attached, the escape arrives with `allow-passthrough off` and arrives nowhere with
-  `set-clipboard off`.
+  `set-clipboard off`. That probe ran while the seed still held the option off, and
+  nothing about it turns on with the seed's current value: the option governs the
+  `ESC Ptmux;`-wrapped class below, and an unwrapped OSC is outside what it can add
+  or take away.
   - Over ssh from Ghostty, kitty, WezTerm or iTerm2 that copy lands.
   - code-server's browser build drops the escape before any clipboard call: a
     hand-written `printf '\033]52;c;<base64>\a'` was just as silent with
