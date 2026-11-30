@@ -9,11 +9,22 @@
 # next bazelisk run dies creating prod-stack.runfiles on evo-t1.svg), and a host
 # that ships no /etc/timezone or /etc/localtime while the coder service
 # bind-mounts both read-only with create_host_path: false (compose up then dies
-# mid-create with bind source path does not exist, which names no remedy).
+# mid-create with bind source path does not exist, which names no remedy). The
+# last one gained a second half: Ubuntu 26.04 retires /etc/timezone outright, so
+# host_timezone_bind_source grows a stack-owned stand-in and the pre-flight is
+# left explaining only what no stand-in can cover.
+#
+# The fourth thing this lib speaks about is not a leftover it repairs but a promise
+# it only reports: host_reboot_scheduled_report says out loud, before a bring-up,
+# that systemd already has this box scheduled to go down, or that apt's unattended
+# upgrade is allowed to reboot it. It never blocks, and it stays silent on a host
+# that made neither promise.
 #
 # Usage: bazelisk test //tests:bats_host_state_test   (from any cwd)
 # Safety: hermetic. Writes only under the per-test scratch; no daemon, no
-# sudo, no real /etc/resolv.conf, no real /etc/timezone or /etc/localtime.
+# sudo, no real /etc/resolv.conf, no real /etc/timezone or /etc/localtime, no real
+# ~/.local/state, no real /run/systemd/shutdown/scheduled and no real
+# /etc/apt/apt.conf.d (every case that can read or grow one names a scratch tree).
 
 bats_require_minimum_version 1.5.0
 
@@ -32,7 +43,16 @@ setup() {
     SETUP_RESOLV_CONF SETUP_RESOLVED_DROPIN || true
   # The clock checks take their three paths from these, so a HOST_* the developer's
   # own shell happens to export must never point a case at a tree it never built.
-  unset HOST_TIMEZONE_FILE HOST_LOCALTIME_LINK HOST_ZONEINFO_DIR || true
+  # STACK_TIMEZONE_SOURCE is what the stand-in exports and HOST_TIMEZONE_FALLBACK_DIR
+  # is where it lands: a leaked source would have a case judge a stand-in another run
+  # left behind, and a leaked fallback dir would write under the real ~/.local/state.
+  unset HOST_TIMEZONE_FILE HOST_LOCALTIME_LINK HOST_ZONEINFO_DIR \
+    STACK_TIMEZONE_SOURCE HOST_TIMEZONE_FALLBACK_DIR || true
+  # Same reason for the two reboot seams: with no argument a report reads the pending
+  # shutdown file and the apt conf dir these name, and a HOST_* the operator's own
+  # shell exported would have a case judge the host instead of its scratch. Every
+  # reboot case below still passes both paths explicitly.
+  unset HOST_SHUTDOWN_SCHEDULED_FILE HOST_APT_CONF_DIR || true
 }
 
 @test "host_state: host_nameservers reads nameserver lines and skips comments" {
@@ -294,11 +314,14 @@ setup() {
 
 # The coder service bind-mounts /etc/timezone and /etc/localtime read-only with
 # create_host_path: false, so a host that ships neither gets a refused create mid-up
-# naming no remedy. These cases pin the three functions that replace that daemon line:
+# naming no remedy. These cases pin the five functions that replace that daemon line:
 # compose_binds_host_path decides whether a compose file asks for the bind at all,
 # host_clock_zone_name reads the zone the host already answers (timezone file first,
-# the localtime link second, the order templates/common/tz.sh walks), and
-# host_clock_files_report names the path and the one host command that is safe to paste.
+# the localtime link second, the order templates/common/tz.sh walks),
+# host_clock_zone_shape_ok judges a zone name the stack is about to WRITE where there
+# is no source left to cross-check it against, host_timezone_bind_source grows the
+# stand-in for the /etc/timezone Ubuntu 26.04 retires, and host_clock_files_report
+# names the path and the one host command that is safe to paste.
 
 @test "host_state: compose_binds_host_path answers for the two bind spellings only" {
   # This predicate is what keeps the clock check out of a bring-up it has nothing to
@@ -336,22 +359,78 @@ setup() {
   [ "${status}" -eq 1 ]
 }
 
-@test "host_state: compose_binds_host_path refuses a source it cannot resolve" {
-  # An unresolvable interpolation must NOT count as a bind: `${VAR:-/etc/timezone}`
-  # cuts to `${VAR` at the first colon and a bare `${VAR}` stays itself, so answering 1
-  # is what stops the pre-flight blocking a bring-up over a spelling only compose and
-  # the daemon can read. A named volume's host side is a volume name, not a path, and a
-  # compose file this shell cannot read is no evidence about the daemon either.
+@test "host_state: compose_binds_host_path resolves a \${VAR:-default} source the way compose does" {
+  # The shipped coder bind is spelled `source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}`,
+  # and compose resolves that from the environment it was handed. A parser that stopped
+  # at the first colon saw `${STACK_TIMEZONE_SOURCE` and called the one bind this check
+  # exists for "not bound", so the pre-flight went silent on exactly the host that was
+  # about to be refused. Compose has three answers for that spelling and the parser has
+  # to agree with all three: the variable unset, set, and set to empty.
   local compose="${BATS_TEST_TMPDIR}/compose.yml"
   local want="${BATS_TEST_TMPDIR}/etc/timezone"
+  local other="${BATS_TEST_TMPDIR}/etc/other-timezone"
 
+  unset TZ_FILE STACK_TIMEZONE_SOURCE
   printf '        source: ${TZ_FILE:-%s}\n' "${want}" >"${compose}"
   run --separate-stderr compose_binds_host_path "${compose}" "${want}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+
+  # Set and non-empty: compose uses the value, so the default is no longer a bind.
+  export TZ_FILE="${other}"
+  run --separate-stderr compose_binds_host_path "${compose}" "${other}"
+  [ "${status}" -eq 0 ]
+  run --separate-stderr compose_binds_host_path "${compose}" "${want}"
   [ "${status}" -eq 1 ]
+
+  # Set but empty is compose's third answer, and it is the default, not the empty string.
+  TZ_FILE=""
+  run --separate-stderr compose_binds_host_path "${compose}" "${want}"
+  [ "${status}" -eq 0 ]
+  unset TZ_FILE
+
+  # The shipped spelling both ways: with no stand-in exported this run, the bind is the
+  # plain host path a hand-run `docker compose up` always got; with one exported by
+  # host_timezone_bind_source, it is the stand-in.
+  printf '        source: ${STACK_TIMEZONE_SOURCE:-%s}\n' "${want}" >"${compose}"
+  run --separate-stderr compose_binds_host_path "${compose}" "${want}"
+  [ "${status}" -eq 0 ]
+  export STACK_TIMEZONE_SOURCE="${other}"
+  run --separate-stderr compose_binds_host_path "${compose}" "${other}"
+  [ "${status}" -eq 0 ]
+  run --separate-stderr compose_binds_host_path "${compose}" "${want}"
+  [ "${status}" -eq 1 ]
+  unset STACK_TIMEZONE_SOURCE
+
+  # A default that is not absolute resolves to something that is still not a bind of any
+  # host path, so the absolute filter runs after the interpolation, not before it.
+  printf '        source: ${TZ_FILE:-timezone}\n' >"${compose}"
+  run --separate-stderr compose_binds_host_path "${compose}" "${want}"
+  [ "${status}" -eq 1 ]
+  export TZ_FILE="${want}"
+  run --separate-stderr compose_binds_host_path "${compose}" "${want}"
+  [ "${status}" -eq 0 ]
+  unset TZ_FILE
+}
+
+@test "host_state: compose_binds_host_path refuses a source it cannot resolve" {
+  # The one interpolation that stays unresolvable is the bare one: with no `:-` there is
+  # no default in the file and no answer this shell may invent, so `${VAR}` stays itself
+  # and answering 1 is what stops the pre-flight blocking a bring-up over a spelling only
+  # compose and the daemon can read -- even when the caller's environment does name that
+  # variable. A named volume's host side is a volume name, not a path, and a compose file
+  # this shell cannot read is no evidence about the daemon either.
+  local compose="${BATS_TEST_TMPDIR}/compose.yml"
+  local want="${BATS_TEST_TMPDIR}/etc/timezone"
 
   printf '        source: ${TZ_FILE}\n' >"${compose}"
   run --separate-stderr compose_binds_host_path "${compose}" "${want}"
   [ "${status}" -eq 1 ]
+  export TZ_FILE="${want}"
+  run --separate-stderr compose_binds_host_path "${compose}" "${want}"
+  [ "${status}" -eq 1 ]
+  unset TZ_FILE
 
   # A named volume is not a bind of either clock path: its host side is a volume name,
   # so the clock check has to stay out of a bring-up whose only volumes are `coder-home`
@@ -408,7 +487,7 @@ setup() {
   local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
   local tz="${BATS_TEST_TMPDIR}/etc/timezone"
   local link="${BATS_TEST_TMPDIR}/etc/localtime"
-  local fix_line
+  local fix_line closing
 
   mkdir -p "${zi}/America" "$(dirname "${tz}")"
   printf 'TZif2\n' >"${zi}/America/Chicago"
@@ -420,8 +499,16 @@ setup() {
     'does not exist on this host, and the coder service bind-mounts it read-only with create_host_path: false, so docker compose will refuse the create' \
     "${stderr}"
   [[ "${stderr}" == *"error: ${tz} does not exist on this host"* ]]
-  assert_match "the tzdata route is offered" 'dpkg-reconfigure tzdata writes both files' "${output}"
   assert_not_match "a file that exists is not complained about" 'etc/localtime' "${stderr}"
+
+  # The closing note retires the route this check used to hand out. Ubuntu 26.04's
+  # tzdata postinst deletes the file and dpkg-reconfigure no longer writes it, so an
+  # operator who ran it came back with no file and the same daemon line; naming the
+  # zone for the bring-up is the remedy that needs no root.
+  closing="$(grep -F 'is a Debian convention current releases retire' <<<"${output}" | head -n 1)"
+  assert_eq "the closing note retires dpkg-reconfigure and offers the stand-in" \
+    "note: ${tz} is a Debian convention current releases retire; sudo dpkg-reconfigure tzdata will not bring it back. Either tee the line above as root, or name the zone for the bring-up (TZ=<zone> in the env file, or a host clock that answers one) and the runner grows the stand-in itself." \
+    "${closing}"
 
   fix_line="$(grep -F 'Fix on the host:' <<<"${output}" | head -n 1)"
   assert_eq "the write line carries the zone the link names" \
@@ -518,7 +605,7 @@ setup() {
   local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
   local tz="${BATS_TEST_TMPDIR}/etc/timezone"
   local link="${BATS_TEST_TMPDIR}/etc/localtime"
-  local tz_fix lt_note
+  local tz_fix lt_note lt_closing
 
   mkdir -p "${zi}" "$(dirname "${tz}")"
 
@@ -534,10 +621,21 @@ setup() {
     "note: Fix on the host: printf '%s\\n' Area/City | sudo tee ${tz} >/dev/null" \
     "${tz_fix}"
   assert_eq "the link path is told what it needs, not handed a dead link" \
-    "note: ${link} needs a link at a real file under ${zi}; sudo dpkg-reconfigure tzdata writes both files." \
+    "note: ${link} needs a link at a real file under ${zi}; sudo timedatectl set-timezone Area/City writes one." \
     "${lt_note}"
   assert_not_match "no paste-able link at a zone nobody named" 'ln -sfn' "${output}"
-  [ "$(grep -c 'dpkg-reconfigure tzdata writes both files; setting TZ' <<<"${output}")" -eq 1 ]
+
+  # Both closing notes speak in the one pass, so the operator gets the whole remedy
+  # without running the up twice: timedatectl for the link (it refuses a zone it cannot
+  # resolve, so it cannot leave the dangling link glibc reads as UTC), and the env-file
+  # pin for the file. And the claim this suite used to pin to exactly one occurrence is
+  # gone outright -- dpkg-reconfigure no longer grows either path on a current release,
+  # so following it ended the run back at the daemon line it started at.
+  lt_closing="$(grep -F 'mounts the host' <<<"${output}" | head -n 1)"
+  assert_eq "the closing note sends the link to timedatectl and the env file" \
+    "note: The coder service mounts the host's own clock: sudo timedatectl set-timezone Area/City repoints ${link}, and TZ=<zone> in the env file pins the zone the containers get." \
+    "${lt_closing}"
+  [ "$(grep -c 'dpkg-reconfigure tzdata writes both files' <<<"${output}" || true)" -eq 0 ]
 }
 
 @test "host_state: host_clock_zone_name rejects a POSIX rule string and a name outside the tree" {
@@ -602,7 +700,7 @@ setup() {
   local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
   local tz="${BATS_TEST_TMPDIR}/etc/timezone"
   local link="${BATS_TEST_TMPDIR}/etc/localtime"
-  local note_line fix_line
+  local note_line fix_line lt_closing
 
   mkdir -p "${zi}/America" "$(dirname "${tz}")"
   printf 'TZif2\n' >"${zi}/America/Chicago"
@@ -625,8 +723,16 @@ setup() {
 
   note_line="$(grep -F 'needs a link at a real file under' <<<"${output}" | head -n 1)"
   assert_eq "the note names the path and the tree to look in" \
-    "note: ${link} needs a link at a real file under ${zi}; sudo dpkg-reconfigure tzdata writes both files." \
+    "note: ${link} needs a link at a real file under ${zi}; sudo timedatectl set-timezone Area/City writes one." \
     "${note_line}"
+  # And the closing note for a bad localtime names the two things the host can still do
+  # without a file nobody ships: repoint the link, or pin TZ for the bring-up.
+  lt_closing="$(grep -F 'mounts the host' <<<"${output}" | head -n 1)"
+  assert_eq "the closing note repoints the link and pins the zone" \
+    "note: The coder service mounts the host's own clock: sudo timedatectl set-timezone Area/City repoints ${link}, and TZ=<zone> in the env file pins the zone the containers get." \
+    "${lt_closing}"
+  assert_not_match "the retired tzdata claim is gone from the report" \
+    'dpkg-reconfigure tzdata writes both files' "${output}"
 
   # Now the same broken link with a zone this host can actually name: the paste-able
   # ln -sfn line is the right advice and has to come back.
@@ -736,4 +842,617 @@ setup() {
   assert_eq "still one error line" "1" "$(grep -c '^error: ' <<<"${stderr}" || true)"
   assert_eq "one removal" "1" "$(grep -c 'Remove the leftover first:' <<<"${output}" || true)"
   assert_eq "one write" "1" "$(grep -c 'Fix on the host:' <<<"${output}" || true)"
+}
+
+@test "host_state: host_clock_zone_shape_ok judges the shape and never the tree" {
+  # This is the check on what the stack is about to write, where the caller holds a name
+  # and has no source left to cross-check it against, so it judges shape alone and stays
+  # silent either way: a name this host cannot resolve still passes here and is refused by
+  # the caller that looks in the tree. The accepted class is wider than Area/City on
+  # purpose -- single segments, +/- offsets, underscores -- and that width is what the
+  # second block pins, because it is also why host_clock_zone_name cannot use shape alone
+  # to tell UTC from a POSIX rule string.
+  local good
+
+  for good in America/Chicago UTC Etc/UTC America/New_York Etc/GMT+8 A_B/C-D; do
+    run --separate-stderr host_clock_zone_shape_ok "${good}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ]
+    [ -z "${stderr}" ]
+  done
+
+  # Single-segment alnum names are shape-valid, offsets included: the character class
+  # carries + and -, so a POSIX rule string passes the shape test and only the zoneinfo
+  # tree can drop it.
+  for good in EST5EDT UTC+8; do
+    run --separate-stderr host_clock_zone_shape_ok "${good}"
+    [ "${status}" -eq 0 ]
+  done
+
+  local bad
+  for bad in "" "/etc/timezone" "/UTC" "./x" "a//b" "a/" "America/New.York" "a b"; do
+    run --separate-stderr host_clock_zone_shape_ok "${bad}"
+    [ "${status}" -eq 1 ]
+    [ -z "${output}" ]
+    [ -z "${stderr}" ]
+  done
+}
+
+@test "host_state: host_timezone_bind_source leaves a host that ships the file as it was" {
+  # A host that still has the file must not notice this function ran: the operator's own
+  # STACK_TIMEZONE_SOURCE survives untouched (so compose keeps interpolating what they
+  # set, not a path this run never needed), nothing lands in the state dir, and the run
+  # is silent, because a pre-flight that narrates every up trains the operator to ignore
+  # the one line that means compose will refuse the create.
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local state="${BATS_TEST_TMPDIR}/state"
+
+  mkdir -p "$(dirname "${tz}")"
+  printf 'America/Chicago\n' >"${tz}"
+  export STACK_TIMEZONE_SOURCE="/kept/as-is"
+
+  run --separate-stderr host_timezone_bind_source "${tz}" "America/Chicago" "${state}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+  [ ! -e "${state}" ]
+
+  # `run` keeps an export in its own subshell, so the untouched claim is made against
+  # this shell's environment, which is where a written stand-in would have landed.
+  host_timezone_bind_source "${tz}" "America/Chicago" "${state}" >/dev/null 2>&1
+  assert_eq "a host that serves the file never overrides the operator's value" \
+    "/kept/as-is" "${STACK_TIMEZONE_SOURCE:-}"
+}
+
+@test "host_state: host_timezone_bind_source grows the stand-in and exports it for compose" {
+  # Ubuntu 26.04's tzdata postinst deletes the file and nothing writes it again, so this
+  # is the current-LTS shape: no file, a healthy localtime link, and a stack-owned
+  # stand-in holding the zone, read by the shipped
+  # `source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}` at the same container target. One
+  # note line tells the operator how to retire it; stderr stays empty because nothing
+  # here is a failure.
+  local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local link="${BATS_TEST_TMPDIR}/etc/localtime"
+  local state="${BATS_TEST_TMPDIR}/state"
+  local standin="${state}/timezone"
+  local note_line rc=0
+
+  mkdir -p "${zi}/America" "$(dirname "${tz}")"
+  printf 'TZif2\n' >"${zi}/America/Chicago"
+  ln -s "${zi}/America/Chicago" "${link}"
+  export HOST_LOCALTIME_LINK="${link}" HOST_ZONEINFO_DIR="${zi}"
+
+  run --separate-stderr host_timezone_bind_source "${tz}" "America/Chicago" "${state}"
+  [ "${status}" -eq 0 ]
+  [ -z "${stderr}" ]
+  assert_eq "exactly one note line" "1" "$(grep -c '^note: ' <<<"${output}" || true)"
+  note_line="$(grep -F 'is absent on this host' <<<"${output}" | head -n 1)"
+  assert_eq "the note names both paths, the zone, and the way to retire the stand-in" \
+    "note: ${tz} is absent on this host (Ubuntu 26.04 and Debian trixie retire it), so the coder service reads 'America/Chicago' from ${standin} instead. To retire the stand-in: printf '%s\\n' America/Chicago | sudo tee ${tz} >/dev/null" \
+    "${note_line}"
+
+  # Exactly the zone and one newline: the resolver in the container reads one line and
+  # trusts it, so neither a blank nor a trailing space may ride along.
+  assert_eq "the stand-in holds the zone" 'America/Chicago' "$(cat "${standin}")"
+  assert_eq "the stand-in is the zone and one newline" "16" "$(wc -c <"${standin}" | tr -d ' ')"
+  # Write-then-move: the finished file is the only thing left in the directory, so a
+  # crashed run cannot leave a half-written .tmp for the next one to read.
+  assert_eq "no .tmp survives beside the stand-in" "${standin}" \
+    "$(find "${state}" -mindepth 1 -print)"
+
+  # The export is what compose interpolates, so this shell's environment has to be the
+  # one that changed; the `run` above kept its own.
+  host_timezone_bind_source "${tz}" "America/Chicago" "${state}" >/dev/null 2>&1 || rc=$?
+  [ "${rc}" -eq 0 ]
+  assert_eq "the bind source is exported for the compose interpolation" \
+    "${standin}" "${STACK_TIMEZONE_SOURCE:-}"
+}
+
+@test "host_state: host_timezone_bind_source takes the pin first and the host clock after" {
+  # The pin wins when it is a usable name, because compose hands that same string to the
+  # service as TZ and the file the resolver reads has to agree with it -- even when this
+  # host would have answered something else, and even when the tree holds no such file.
+  # An unusable pin (empty, or not shaped like a zone) has to fall through to the host's
+  # own clock rather than write a nonsense name the resolver would only reject.
+  local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local link="${BATS_TEST_TMPDIR}/etc/localtime"
+  local state="${BATS_TEST_TMPDIR}/state"
+  local unusable
+
+  mkdir -p "${zi}/Europe" "$(dirname "${tz}")"
+  printf 'TZif2\n' >"${zi}/Europe/Berlin"
+  ln -s "${zi}/Europe/Berlin" "${link}"
+  export HOST_LOCALTIME_LINK="${link}" HOST_ZONEINFO_DIR="${zi}"
+
+  run --separate-stderr host_timezone_bind_source "${tz}" "America/Chicago" "${state}"
+  [ "${status}" -eq 0 ]
+  assert_eq "a usable pin outranks the host's own zone" 'America/Chicago' "$(cat "${state}/timezone")"
+
+  for unusable in "" " " "/etc/timezone" "a//b" "Not A Zone" "New.York"; do
+    rm -rf "${state}"
+    run --separate-stderr host_timezone_bind_source "${tz}" "${unusable}" "${state}"
+    [ "${status}" -eq 0 ]
+    assert_eq "the unusable pin [${unusable}] falls through to the host clock" \
+      'Europe/Berlin' "$(cat "${state}/timezone")"
+  done
+}
+
+@test "host_state: host_timezone_bind_source refuses a host that names no zone" {
+  # A host that cannot name a zone is left exactly as it was, for the same reason the
+  # leftover directory is: an empty stand-in would move the UTC bug inside the container,
+  # which is the one thing this seam exists to prevent. Nothing is created at all, not
+  # even the state directory, so the report later has the untouched host to explain -- and
+  # STACK_TIMEZONE_SOURCE stays unset so compose falls through to the plain host path and
+  # meets the daemon's loud refusal rather than a file that was never written.
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local state="${BATS_TEST_TMPDIR}/state"
+
+  mkdir -p "$(dirname "${tz}")"
+  export HOST_LOCALTIME_LINK="${BATS_TEST_TMPDIR}/etc/no-such-link"
+  export HOST_ZONEINFO_DIR="${BATS_TEST_TMPDIR}/no-zoneinfo"
+
+  run --separate-stderr host_timezone_bind_source "${tz}" "" "${state}"
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+  [ ! -e "${state}" ]
+
+  # An unusable pin runs into the same wall.
+  run --separate-stderr host_timezone_bind_source "${tz}" "/etc/timezone" "${state}"
+  [ "${status}" -eq 1 ]
+  [ ! -e "${state}" ]
+
+  host_timezone_bind_source "${tz}" "" "${state}" >/dev/null 2>&1 || true
+  [ -z "${STACK_TIMEZONE_SOURCE:-}" ]
+}
+
+@test "host_state: host_timezone_bind_source leaves an occupied path for the report to name" {
+  # Only an absent path is filled. The root-owned DIRECTORY the old KEY:TARGET:ro short
+  # form used to create, a link pointing at nothing, and a file this user cannot read all
+  # need a human with sudo to clear, and a stand-in that made the bring-up succeed would
+  # bury the evidence host_clock_files_report has to print. Each answers 1 and writes
+  # nothing, so the state directory never appears.
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local state="${BATS_TEST_TMPDIR}/state"
+
+  mkdir -p "$(dirname "${tz}")"
+  mkdir -p "${tz}"
+  run --separate-stderr host_timezone_bind_source "${tz}" "America/Chicago" "${state}"
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+  [ ! -e "${state}" ]
+  rmdir "${tz}"
+
+  ln -s "${BATS_TEST_TMPDIR}/gone" "${tz}"
+  run --separate-stderr host_timezone_bind_source "${tz}" "America/Chicago" "${state}"
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ ! -e "${state}" ]
+  rm -f "${tz}"
+
+  printf 'America/Chicago\n' >"${tz}"
+  chmod 000 "${tz}"
+  if [[ -r ${tz} ]]; then
+    chmod 644 "${tz}"
+    skip "this runtime reads a 000 file, so no unreadable timezone file can be built here"
+  fi
+  run --separate-stderr host_timezone_bind_source "${tz}" "America/Chicago" "${state}"
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ ! -e "${state}" ]
+  chmod 644 "${tz}"
+}
+
+@test "host_state: host_timezone_bind_source warns when the stand-in has nowhere to go" {
+  # Both write failures answer 1 with a warning naming what they could not touch: a state
+  # dir that cannot be created (something else already sits at that path) and one that
+  # cannot be written. Neither invents a partial stand-in -- the bring-up falls through to
+  # the loud daemon refusal instead, which is the answer an operator can act on.
+  local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local blocked="${BATS_TEST_TMPDIR}/blocked"
+  local sealed="${BATS_TEST_TMPDIR}/sealed"
+  local warn_line
+
+  mkdir -p "${zi}" "$(dirname "${tz}")"
+  printf 'TZif2\n' >"${zi}/UTC"
+
+  printf 'not a directory\n' >"${blocked}"
+  run --separate-stderr host_timezone_bind_source "${tz}" "UTC" "${blocked}"
+  [ "${status}" -eq 1 ]
+  warn_line="$(grep -F 'warning: cannot create' <<<"${output}" | head -n 1)"
+  assert_eq "the create failure names the directory" \
+    "warning: cannot create ${blocked} to stand in for the missing ${tz}" "${warn_line}"
+  [ ! -e "${blocked}/timezone" ]
+
+  # The directory exists but this user cannot write it: mkdir -p succeeds and the
+  # write-then-move is what fails, so the .tmp the subshell could not create has to be
+  # cleaned up as well as the stand-in never appearing.
+  mkdir -p "${sealed}"
+  chmod a-w "${sealed}"
+  if [[ -w ${sealed} ]]; then
+    chmod 755 "${sealed}"
+    skip "this runtime writes into a chmod a-w directory, so no sealed state dir can be built here"
+  fi
+  run --separate-stderr host_timezone_bind_source "${tz}" "UTC" "${sealed}"
+  [ "${status}" -eq 1 ]
+  assert_match "the write failure names the stand-in" \
+    "warning: cannot write ${sealed}/timezone to stand in for the missing ${tz}" "${output}"
+  [ ! -e "${sealed}/timezone" ]
+  [ ! -e "${sealed}/timezone.tmp" ]
+  chmod 755 "${sealed}"
+}
+
+@test "host_state: host_timezone_bind_source resolves its state dir in one order" {
+  # Three ways to say where the stand-in lives, and the order is the contract: the
+  # argument wins (how a suite or an operator aims one run at one tree), then
+  # HOST_TIMEZONE_FALLBACK_DIR, then XDG_STATE_HOME. Only the winner is written to --
+  # a case that also grew a file under a loser would pass while writing into a tree its
+  # operator never named. The trailing slash on XDG_STATE_HOME is trimmed, so the path
+  # reads xdg/evo-t1-coder-stack and not xdg//evo-t1-coder-stack.
+  local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local by_arg="${BATS_TEST_TMPDIR}/by-arg"
+  local by_env="${BATS_TEST_TMPDIR}/by-env"
+  local xdg="${BATS_TEST_TMPDIR}/xdg/"
+  local note_line
+
+  mkdir -p "${zi}" "$(dirname "${tz}")"
+  printf 'TZif2\n' >"${zi}/UTC"
+
+  export HOST_TIMEZONE_FALLBACK_DIR="${by_env}" XDG_STATE_HOME="${xdg}"
+  run --separate-stderr host_timezone_bind_source "${tz}" "UTC" "${by_arg}"
+  [ "${status}" -eq 0 ]
+  assert_eq "the argument outranks both defaults" 'UTC' "$(cat "${by_arg}/timezone")"
+  [ ! -e "${by_env}" ]
+  [ ! -e "${xdg}" ]
+
+  run --separate-stderr host_timezone_bind_source "${tz}" "UTC"
+  [ "${status}" -eq 0 ]
+  assert_eq "the env var outranks XDG_STATE_HOME" 'UTC' "$(cat "${by_env}/timezone")"
+  [ ! -e "${xdg}" ]
+
+  unset HOST_TIMEZONE_FALLBACK_DIR
+  run --separate-stderr host_timezone_bind_source "${tz}" "UTC"
+  [ "${status}" -eq 0 ]
+  note_line="$(grep -F 'is absent on this host' <<<"${output}" | head -n 1)"
+  [[ "${note_line}" == *"/xdg/evo-t1-coder-stack/timezone instead"* ]]
+  assert_eq "XDG_STATE_HOME keeps the stack's own subdirectory" 'UTC' \
+    "$(cat "${xdg%/}/evo-t1-coder-stack/timezone")"
+}
+
+@test "host_state: host_timezone_bind_source falls back to \$HOME/.local/state with no XDG_STATE_HOME" {
+  # The last rung under nothing named is the XDG default state path below $HOME. It is
+  # pinned against a scratch HOME on purpose: a case that let this land in the real
+  # ~/.local/state would leave a stack-owned timezone file behind on every gate run.
+  local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
+  local tz="${BATS_TEST_TMPDIR}/etc/timezone"
+  local home="${BATS_TEST_TMPDIR}/home"
+  local expected
+
+  mkdir -p "${zi}" "$(dirname "${tz}")"
+  printf 'TZif2\n' >"${zi}/UTC"
+  unset HOST_TIMEZONE_FALLBACK_DIR XDG_STATE_HOME
+  export HOME="${home}"
+
+  run --separate-stderr host_timezone_bind_source "${tz}" "UTC"
+  [ "${status}" -eq 0 ]
+  expected="${home}/.local/state/evo-t1-coder-stack/timezone"
+  assert_eq "the default state dir sits under HOME" 'UTC' "$(cat "${expected}")"
+  [[ "${output}" == *"${expected} instead"* ]]
+}
+
+@test "host_state: host_clock_files_report takes its timezone path from the seam, then the stand-in" {
+  # With no $2 the path comes from HOST_TIMEZONE_FILE, then STACK_TIMEZONE_SOURCE (the
+  # stand-in host_timezone_bind_source just exported, which is now what the bind actually
+  # mounts), then /etc/timezone. The order is what keeps the pre-flight asking about the
+  # source compose will really mount: check the wrong one and it either refuses a
+  # bring-up that has a valid source or blesses one whose source is gone -- and it never
+  # reads the real /etc path to an operator who aimed both seams elsewhere.
+  local zi="${BATS_TEST_TMPDIR}/usr/share/zoneinfo"
+  local host_tz="${BATS_TEST_TMPDIR}/host/host-timezone"
+  local standin="${BATS_TEST_TMPDIR}/state/timezone"
+  local link="${BATS_TEST_TMPDIR}/host/host-localtime"
+
+  mkdir -p "${zi}/Asia" "$(dirname "${host_tz}")" "$(dirname "${standin}")"
+  printf 'TZif2\n' >"${zi}/Asia/Tokyo"
+  printf 'Asia/Tokyo\n' >"${standin}"
+  ln -s "${zi}/Asia/Tokyo" "${link}"
+  export HOST_LOCALTIME_LINK="${link}" HOST_ZONEINFO_DIR="${zi}"
+
+  # The stand-in is the source now, and it is healthy: silence, where a report still
+  # looking at /etc/timezone would have refused the create.
+  export STACK_TIMEZONE_SOURCE="${standin}"
+  run --separate-stderr host_clock_files_report
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+
+  # The seam outranks the stand-in: an operator who named their own path is answered
+  # about that path, and the stand-in compose is not mounting stays out of it.
+  export HOST_TIMEZONE_FILE="${host_tz}"
+  run --separate-stderr host_clock_files_report
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"error: ${host_tz} does not exist on this host"* ]]
+  [[ "${stderr}" != *"${standin}"* ]]
+  assert_not_match "the real /etc path is never named" '/etc/timezone' "${stderr}"
+
+  # Seam unset and only the stand-in named: THAT path is the one complained about,
+  # because it is the one compose was told to bind.
+  unset HOST_TIMEZONE_FILE
+  rm -f "${standin}"
+  run --separate-stderr host_clock_files_report
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"error: ${standin} does not exist on this host"* ]]
+  assert_not_match "the real /etc path is still never named" '/etc/timezone' "${stderr}"
+  assert_not_match "the report never preaches the retired route" \
+    'dpkg-reconfigure tzdata writes both files' "${output}"
+}
+
+# --- host_reboot_scheduled_report ------------------------------------------------
+# A box that is already promised to go down takes a bring-up, and any agent session
+# attached to it, down with it, and nothing in a compose file says so. logind parks a
+# pending shutdown in one file under /run (USEC=, MONOTONIC=, WARN_WALL=, MODE=) and
+# apt reboots on its own once an operator opts the unattended upgrade into it. This
+# report is advice: it prints a section when it finds either promise and prints
+# nothing at all on a host that made neither, and it returns 0 whatever it found,
+# because "this host keeps rebooting" is exactly the host an operator may want to
+# bring the stack back up on. Every case hands both paths over explicitly, so the
+# real /run/systemd/shutdown/scheduled and the real /etc/apt/apt.conf.d never decide
+# an answer here.
+
+@test "host_state: host_reboot_scheduled_report is silent on a host that promised neither" {
+  # Silence is the whole contract on a healthy host, and it has to be total: this
+  # runs on every single bring-up, so a section printed for no reason is noise the
+  # operator learns to skip - and the one line that would matter then goes unread.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${apt}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report names a pending reboot and the command that cancels it" {
+  # The case the tripwire exists for: an updater ran 'shutdown -r +30', nobody said
+  # so, and the box went down mid-session. The mode, the file it read, and the undo
+  # all have to be in the report, and the run still has to answer 0.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nWARN_WALL=1\nMODE=reboot\n' >"${scheduled}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  assert_eq "exactly one section" "1" \
+    "$(grep -c -e '^== Host reboot ==$' <<<"${output}" || true)"
+  assert_match "the warning names the pending reboot" \
+    '^warning: systemd has this box scheduled to reboot' "${output}"
+  assert_match "the warning names the file it read" "\\(${scheduled}\\)" "${output}"
+  assert_match "the note names the undo" "sudo shutdown --cancel" "${output}"
+}
+
+@test "host_state: host_reboot_scheduled_report reads the mode instead of calling every promise a reboot" {
+  # MODE is what logind writes, and it also says halt, poweroff and kexec. A report
+  # that hardcoded 'reboot' would tell an operator to cancel a shutdown that is not
+  # coming, and hide the one that is.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMODE=halt\n' >"${scheduled}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"scheduled to halt"* ]]
+  assert_not_match "the mode was read, not assumed" 'scheduled to reboot' "${output}"
+  assert_match "the note still names the undo" "sudo shutdown --cancel" "${output}"
+}
+
+@test "host_state: host_reboot_scheduled_report renders a numeric USEC as the instant it names" {
+  # USEC is microseconds since the epoch. The rendered wall clock is what tells an
+  # operator whether they have an hour or a week, so the unit is pinned here: read
+  # the same digits as seconds or as nanoseconds and this line no longer answers.
+  if ! date -d "@0" '+%Y-%m-%d' >/dev/null 2>&1; then
+    skip "this runtime's date has no -d, so there is no wall clock to render"
+  fi
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  local when line
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nMODE=reboot\n' >"${scheduled}"
+  when="$(date -d '@1767225600' '+%Y-%m-%d %H:%M:%S %Z')"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "the warning carries the instant USEC names" \
+    "warning: systemd has this box scheduled to reboot at ${when} (${scheduled})" \
+    "${line}"
+}
+
+@test "host_state: host_reboot_scheduled_report still reports the mode when USEC renders no time" {
+  # Three shapes with no usable instant: junk where the digits should be, no USEC
+  # line at all, and a date that refuses the value it is handed. An operator who is
+  # not told the mode is worse off than one told the mode without the hour, and none
+  # of the three is a reason to print nothing or to die on the parse.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  local no_date="${BATS_TEST_TMPDIR}/date-refuses"
+  local line saved_path
+  mkdir -p "$(dirname "${scheduled}")" "${apt}" "${no_date}"
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"${no_date}/date"
+  chmod 755 "${no_date}/date"
+
+  printf 'USEC=soon\nMODE=poweroff\n' >"${scheduled}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "junk USEC: the mode, no time" \
+    "warning: systemd has this box scheduled to poweroff (${scheduled})" "${line}"
+
+  printf 'MONOTONIC=42949672960\nMODE=poweroff\n' >"${scheduled}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "no USEC line: the mode, no time" \
+    "warning: systemd has this box scheduled to poweroff (${scheduled})" "${line}"
+
+  # Digits that the host's own date cannot turn into a time: the || true on that
+  # substitution is what keeps this a mode-only line instead of an empty report.
+  printf 'USEC=1767225600000000\nMODE=kexec\n' >"${scheduled}"
+  saved_path="${PATH}"
+  PATH="${no_date}:${PATH}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  PATH="${saved_path}"
+  [ "${status}" -eq 0 ]
+  line="$(grep -F 'systemd has this box scheduled' <<<"${output}" | head -n 1)"
+  assert_eq "date refuses the instant: the mode, no time, no crash" \
+    "warning: systemd has this box scheduled to kexec (${scheduled})" "${line}"
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report contributes nothing for a pending file that names no MODE" {
+  # USEC, MONOTONIC and WARN_WALL sit in the same file and none of them promises
+  # anything: only the MODE line is the promise, so a file without it stays quiet
+  # rather than announcing a shutdown whose kind is unknown.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nWARN_WALL=1\n' >"${scheduled}"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report stays silent when the pending path is a directory" {
+  # /run/systemd/shutdown/scheduled is not ours, and anything that leaves a directory
+  # there has to read as 'no promise', not as a report of its own. -r alone is true of
+  # a directory, and reading from one makes the shell itself print the complaint
+  # ahead of anything this function says, so the -f test plus the cat subshell are
+  # what keep the section clean: silence, and no raw error line in either stream.
+  local pending_dir="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${pending_dir}" "${apt}"
+
+  run --separate-stderr host_reboot_scheduled_report "${pending_dir}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+  assert_not_match "no raw shell error reaches the report" 'read error' "${output}${stderr}"
+  assert_not_match "and no read complaint at all" 'Is a directory' "${output}${stderr}"
+}
+
+@test "host_state: host_reboot_scheduled_report is silent about a pending file it cannot read" {
+  # A file this shell may not open proves no promise: it cannot be parsed, so nothing
+  # is claimed. A raw cat or read complaint would be the operator's own permissions
+  # problem leaking into a bring-up report.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMODE=reboot\n' >"${scheduled}"
+  chmod 000 "${scheduled}"
+  if [[ -r ${scheduled} ]]; then
+    skip "this runtime reads a 000 file, so no unreadable pending file can be built here"
+  fi
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report fires on an apt conf that lets the unattended upgrade reboot" {
+  # The other door, and the one the reboot this branch was cut for came through: an
+  # operator who set Automatic-Reboot "true" gets the box back up on its own after a
+  # package run, stack included. The warning has to name the file that opted in,
+  # because that is the file they have to edit.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  local line
+  mkdir -p "${apt}"
+  printf 'Unattended-Upgrade::Remove-Unused-Dependencies "false";\nUnattended-Upgrade::Automatic-Reboot "true";\n' \
+    >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  line="$(grep -F 'unattended upgrade is allowed to reboot' <<<"${output}" | head -n 1)"
+  assert_eq "one warning naming the file that opted in" \
+    'warning: apt'"'"'s unattended upgrade is allowed to reboot this box when it finishes (50unattended-upgrades sets Unattended-Upgrade::Automatic-Reboot "true")' \
+    "${line}"
+  assert_match "the note names the undo" "sudo shutdown --cancel" "${output}"
+}
+
+@test "host_state: host_reboot_scheduled_report ignores the commented opt-in the shipped conf carries" {
+  # The exact line from the /etc/apt/apt.conf.d/50unattended-upgrades that ships:
+  # commented out with //, because Ubuntu does not opt a host into a reboot. A matcher
+  # that reads the key without the comment guard warns on every Ubuntu box, which is
+  # how an advisory check loses its right to be read. The two commented neighbours
+  # below are the sloppier matcher's trap: -WithUsers "true" is one .* away.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${apt}"
+  printf '//Unattended-Upgrade::Automatic-Reboot "true";\n//Unattended-Upgrade::Automatic-Reboot-WithUsers "true";\n//Unattended-Upgrade::Automatic-Reboot-Time "02:00";\n' \
+    >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report is silent about a commented false, a missing apt dir and an empty one" {
+  # Three more shapes that must not print: the same commented key carrying "false"
+  # (the line above it in the shipped file, so a matcher that stopped at the key would
+  # fire), a host with no unattended-upgrades installed at all, and a directory that
+  # exists but holds nothing.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "${apt}"
+  printf '//Unattended-Upgrade::Automatic-Reboot "false";\n' >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+
+  rm -rf "${apt}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+
+  mkdir -p "${apt}"
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ -z "${stderr}" ]
+}
+
+@test "host_state: host_reboot_scheduled_report reports both promises and answers 0 anyway" {
+  # It is advice, never a gate: two findings print two warnings, the summary stays
+  # the caller's, and the return is 0 so no bring-up is refused by a host that merely
+  # has a reboot queued. The systemd line leads and the apt line follows, one per
+  # finding, so an operator can tell which door to close.
+  local scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  local apt="${BATS_TEST_TMPDIR}/etc/apt/apt.conf.d"
+  mkdir -p "$(dirname "${scheduled}")" "${apt}"
+  printf 'USEC=1767225600000000\nMODE=reboot\n' >"${scheduled}"
+  printf 'Unattended-Upgrade::Automatic-Reboot "true";\n' >"${apt}/50unattended-upgrades"
+
+  run --separate-stderr host_reboot_scheduled_report "${scheduled}" "${apt}"
+  [ "${status}" -eq 0 ]
+  assert_eq "one warning per promise" "2" \
+    "$(grep -c -e '^warning: ' <<<"${output}" || true)"
+  [[ "${output}" == *"systemd has this box scheduled"* ]]
+  [[ "${output}" == *"unattended upgrade is allowed to reboot"* ]]
+  assert_match "the note closes the section" "sudo shutdown --cancel" "${output}"
 }

@@ -1085,28 +1085,67 @@ quietly runs on UTC while the host runs somewhere else. `.env.example` therefore
 key commented out rather than empty, and `tests/bats/workspace-tz.bats` pins the null, the
 two binds, and this line.
 
-**A host that ships no `/etc/timezone`.** That file is a Debian-derivative convention: a
-Fedora, Arch, or alpine-based host carries only `/etc/localtime`. Both binds use the long
-syntax with `bind: {create_host_path: false}` instead of the `KEY:TARGET:ro` short form
-precisely for those hosts, because the short form auto-creates a source the host does not
-have as a root-owned **directory** - at the container target, where `file("/etc/timezone")`
-then reads a directory and fails, and on the host, where it survives `docker compose down`
-and misleads the next `dpkg-reconfigure tzdata`. Refusing is the better half of that trade,
-and the bring-up now asks that question first: `bazelisk run //scripts:prod-stack -- up` and
-its `dev-stack` twin call `host_clock_files_report` (`scripts/lib/host_state.sh`) before
-compose runs, and print the fix line naming the host command that grows the file. The
-daemon's own refusal - `bind source path does not exist: /etc/timezone`, and no directory
-created at either end - is what still catches a hand-run `docker compose up`. Either way the
-host grows the file in one command:
+**A host that ships no `/etc/timezone`.** That file is a Debian-derivative convention, and
+current releases retire it rather than ship it: a Fedora, Arch, or alpine-based host carries
+only `/etc/localtime`, and Ubuntu 26.04's tzdata deletes it outright - lines 18-22 of
+`/var/lib/dpkg/info/tzdata.postinst` remove it with "Removing now unused /etc/timezone.",
+behind the gate at `:57-72` that fires on an upgrade from Debian trixie or older, from
+Ubuntu 25.10 "questing" or older, or from tzdata earlier than 2025c-2. Nothing writes it
+back on that release: not the postinst, not `tzdata.config`, and not
+`dpkg-reconfigure tzdata`, which runs the postinst as `configure <version>`
+(`/usr/sbin/dpkg-reconfigure:111-112`) and so rewrites only the `/etc/localtime` symlink.
+A current LTS host can lack the path while that link stays healthy.
+
+Both binds use the long syntax with `bind: {create_host_path: false}` instead of the
+`KEY:TARGET:ro` short form precisely for those hosts, because the short form auto-creates a
+source the host does not have as a root-owned **directory** - at the container target, where
+`file("/etc/timezone")` then reads a directory and fails, and on the host, where it survives
+`docker compose down` and misleads anything that later reads the host clock off that path.
+Refusing is still the better half of that trade: the seam below moves the bind's *source*
+and never relaxes the check.
+
+What the bring-up adds is the answer for the one case that refusal could not serve - a host
+with no such file that does know its own zone. `bazelisk run //scripts:prod-stack -- up` and
+its `dev-stack` twin call `host_timezone_bind_source` (`scripts/lib/host_state.sh`) ahead of
+the clock check, and when `/etc/timezone` is simply absent they write a one-line stand-in
+holding that zone and export `STACK_TIMEZONE_SOURCE`, which the bind then reads through
+`source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}`. The zone is the operator's
+`TZ=<zone>` pin from the env file when it names one - the same string compose hands that
+service as `TZ` moments later, so the file and the environment agree - and otherwise the
+name read off the `/etc/localtime` symlink. The container target is identical either way, so
+neither the resolver above nor `tz_setup` can tell the two sources apart. The stand-in is
+named `timezone` and sits under `$HOST_TIMEZONE_FALLBACK_DIR`, else
+`${XDG_STATE_HOME%/}/evo-t1-coder-stack` when `XDG_STATE_HOME` is set, else
+`~/.local/state/evo-t1-coder-stack`, and is written to a temp name and moved into place so a
+half-written zone never reaches a reader that trusts one line. `TZ` in `.env` therefore does
+help a host missing the file: it is what the stand-in is written from, so the pin answers
+both the zone and the missing source.
+
+What still refuses is what a stand-in would only hide, and it refuses loudly. A path held by
+the root-owned directory the old short form left there, a `/etc/localtime` whose target is
+gone, and a host that can name no zone at all are each left for a human with sudo to clear -
+an empty stand-in would move the UTC bug inside the container, the one outcome this seam
+exists to prevent. `host_clock_files_report` (`scripts/lib/host_state.sh`) says which of the
+three it is before compose runs and prints the host remedy: the `tee` line below for the
+missing file, and `sudo timedatectl set-timezone Area/City` where the link is the broken
+half, because that command refuses a zone it cannot resolve and so cannot leave behind the
+dangling `/etc/localtime` glibc answers UTC for. It is also the fix for a host whose own
+clock is wrong: it repoints `/etc/localtime`, and on this release writes nothing else. The
+same `tee` is the optional way to retire the stand-in - once the real file exists the runner
+exports nothing and the bind goes back to the host path:
 
 ```sh
-printf '%s\n' Area/City >/etc/timezone # as root; or: dpkg-reconfigure tzdata
+printf '%s\n' Area/City | sudo tee /etc/timezone >/dev/null
 ```
 
-Setting `TZ` in `.env` pins the zone but does not rescue a missing file, because the bind
-is checked before the container starts. `try()` in the resolver stays as the guard for the
-file that exists but answers empty: `trimspace` makes that `""`, `coalesce` skips it, and
-the read falls through to `Etc/UTC`.
+A hand-run `docker compose up`, with no runner in front of it and `STACK_TIMEZONE_SOURCE`
+unset, still binds the real `/etc/timezone` and still takes the daemon's own refusal -
+`bind source path does not exist: /etc/timezone`, and no directory created at either end.
+The daemon is the backstop for anyone who bypasses the runners, which is why
+`create_host_path: false` is kept rather than traded for a source compose invents.
+
+`try()` in the resolver stays as the guard for the file that exists but answers empty:
+`trimspace` makes that `""`, `coalesce` skips it, and the read falls through to `Etc/UTC`.
 
 Coder starts every `run_on_start` body in one concurrent errgroup and sets *ready* only
 once all of them return, so moving the stage out of the startup body cost no ordering: the

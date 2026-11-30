@@ -72,9 +72,15 @@ the stack script starts; that spelling has its own heading below.
 
 Cause: the `coder` service bind-mounts the host's `/etc/timezone` and
 `/etc/localtime` read-only, and this host has no `/etc/timezone` to hand over.
-That file is a Debian-derivative convention: a Fedora, Arch, or alpine-based
-host carries only `/etc/localtime`, and an Ubuntu or Debian host whose `tzdata`
-postinst never ran - or a hand-cleaned image - can lack it too. Ask with
+That file is a Debian-derivative convention current releases retire: a Fedora,
+Arch, or alpine-based host carries only `/etc/localtime`, and on Ubuntu 26.04
+the tzdata postinst deletes the file as "Removing now unused /etc/timezone"
+(`/var/lib/dpkg/info/tzdata.postinst:18-22`, gated at `:57-72` to an upgrade
+from Debian trixie or older, from Ubuntu 25.10 "questing" or older, or from
+tzdata earlier than 2025c-2). Nothing writes it back on that release - not that
+postinst, not `tzdata.config`, not `dpkg-reconfigure tzdata`, which runs the
+postinst as `configure <version>` (`/usr/sbin/dpkg-reconfigure:111-112`) and so
+rewrites only the `/etc/localtime` symlink. Ask with
 `ls -l /etc/timezone /etc/localtime`; that says which of the two is missing.
 
 Both binds are there so `file("/etc/timezone")` in both `templates/*/main.tf`
@@ -82,13 +88,37 @@ reads the machine under the container and every workspace's agent env `TZ`
 resolves from it, and each carries `bind: {create_host_path: false}` so a host
 that ships neither gets a refused create instead of a root-owned **directory**
 Docker invented at that path - on the host as well as in the container, where it
-outlives `compose down` and misleads the next `dpkg-reconfigure tzdata`.
+outlives `compose down` and misleads anything that later reads the host clock
+off that path.
 
 Fix: `bazelisk run //scripts:prod-stack -- up`, and the same `dev-stack` verb,
-now ask that question before the vault is dialed or compose runs, through
-`host_clock_files_report` (`scripts/lib/host_state.sh`), and print the host
-command with the zone read off this machine's own `/etc/localtime`. Run that
-line, then re-run:
+ask that question before the vault is dialed or compose runs, and need nothing
+from you when the path is simply absent and the host still knows its own zone.
+`host_timezone_bind_source` (`scripts/lib/host_state.sh`) takes the zone from
+the `TZ=<zone>` pin in the env file when there is one - it is the same string
+compose hands the service as `TZ` - and otherwise off the `/etc/localtime`
+symlink, writes it into a one-line stack-owned file, and exports
+`STACK_TIMEZONE_SOURCE` for the bind to read through
+`source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}`. The container target is
+unchanged, so `file("/etc/timezone")` still reads one zone name. That file is
+named `timezone` and sits at `$HOST_TIMEZONE_FALLBACK_DIR`, else
+`${XDG_STATE_HOME%/}/evo-t1-coder-stack`, else
+`~/.local/state/evo-t1-coder-stack`.
+
+So `TZ` in the env file does rescue a host that lacks the file: it is what the
+stand-in is written from. Set it, re-run the same `up`.
+
+What still refuses, and loudly, is what a stand-in would only disguise: the
+path held by the root-owned **directory** the old short-form bind left behind,
+a `/etc/localtime` whose target is gone, or a host that names no zone anywhere.
+`host_clock_files_report` (`scripts/lib/host_state.sh`) says which of the three
+before compose starts, `up` stops there with `compose up refused: ...`, and the
+notes print the host remedy - the `sudo tee` line below for the missing file,
+and `sudo timedatectl set-timezone Area/City` where a link is wanted, because
+that command refuses a zone it cannot resolve while a hand-made `ln` at an
+unverified name leaves a dangling `/etc/localtime`, and glibc answers UTC for
+that. Writing the real file is the optional way to retire the stand-in, and it
+is one line as root, ahead of the re-run:
 
 ```sh
 printf '%s\n' America/Chicago | sudo tee /etc/timezone >/dev/null
@@ -98,17 +128,82 @@ bazelisk run //scripts:prod-stack -- up
 The zone in that line is the one the check read off the host, so your run names
 your own; a host whose clock config answers nothing prints `Area/City` there and
 you substitute the real name. The `sudo ln -sfn` line for `/etc/localtime`
-appears only when that zone names a real file under `/usr/share/zoneinfo` - with
-nothing to copy the check points at `dpkg-reconfigure tzdata` rather than print a
-link that would dangle, because a dangling `/etc/localtime` answers UTC. Setting
-`TZ` in the env file pins the zone the containers get but does not rescue the
-missing bind source, because the bind is checked before the container starts.
+appears only when that zone names a real file under `/usr/share/zoneinfo`. A
+host whose own clock is wrong is the `timedatectl` case instead: it repoints
+`/etc/localtime`, and on this release it writes no `/etc/timezone`.
 
 If `ls` showed a directory rather than nothing, that is the leftover of the old
-short-form bind: `sudo rm -rf /etc/timezone` first, then write the file. On a
-Debian-derivative host `sudo dpkg-reconfigure tzdata` writes both files. A
-hand-run `docker compose up` still answers with the daemon line this heading
-quotes, since the preflight lives in the stack runners.
+short-form bind, and no stand-in is written over it: `sudo rm -rf /etc/timezone`
+first, then write the file. A hand-run `docker compose up` still answers with the
+daemon line this heading quotes, because outside the runners
+`STACK_TIMEZONE_SOURCE` is unset and that bind names the real `/etc/timezone`.
+That is deliberate: the daemon is the backstop for anyone who bypasses the
+runners, and it is why `create_host_path: false` stays.
+
+### `== Host reboot ==` and `systemd has this box scheduled to reboot` -> something already promised this host a reboot
+
+Cause: `up` asks one question the compose file cannot answer, because the answer is not
+in any file the stack owns. Two doors let a box running this stack be taken down from
+under a bring-up or an agent session, and `host_reboot_scheduled_report`
+(`scripts/lib/host_state.sh`) names whichever is open before compose runs:
+
+- a pending scheduled shutdown, read from `/run/systemd/shutdown/scheduled` — the file
+  `shutdown -r +30` and any GUI "restart later" leave behind;
+- `Unattended-Upgrade::Automatic-Reboot "true";` **uncommented** in
+  `/etc/apt/apt.conf.d`, which lets apt's unattended run reboot when it finishes. The
+  shipped `50unattended-upgrades` carries that line commented with `//`, which is why the
+  matcher ignores it.
+
+The check is advice, never a refusal, and it prints nothing on a host that has promised
+neither. Refusing `up` would be backwards: bringing the stack back is exactly what you
+want to do on a box that has been rebooting.
+
+To see the same thing by hand:
+
+```bash
+ls -l /run/systemd/shutdown/scheduled            # absent means nothing is pending
+systemd-inhibit --list                           # who is holding shutdown and sleep
+grep -rn Automatic-Reboot /etc/apt/apt.conf.d/   # // lines are the default, not a door
+```
+
+Cancel a pending one with `sudo shutdown --cancel`, and make the apt answer explicit so a
+refreshed `50unattended-upgrades` cannot change it under you:
+
+```bash
+printf 'Unattended-Upgrade::Automatic-Reboot "false";\n' |
+  sudo tee /etc/apt/apt.conf.d/99-no-autoreboot
+```
+
+**Neither of those closes the door this host actually came down through.** On
+2026-11-29 a gmktec-beast boot lasted 18 minutes: `AptDaemon: CommitPackages() was
+called` took ~200 packages (`systemd`, `udev`, `docker-ce`, `containerd.io`, `tailscale`),
+and `systemd-logind: The system will reboot now!` fired 15 minutes later.
+`unattended-upgrades` was not the actor — its `Automatic-Reboot` is commented out — and
+`gnome-software` is not installed. The packages went in through **aptdaemon**, driven from
+a desktop session, and `update-notifier` is the installed piece that drives it. logind
+does not record who scheduled the reboot, so that attribution rests on AptDaemon's own
+log line plus the fact that it is the only updater with a live session path.
+
+Three levers, least to most firm, all reversible:
+
+```bash
+# 1. Stop the desktop notifier nagging, and the two timers that feed it.
+gsettings set com.ubuntu.update-notifier no-show-notifications true
+sudo systemctl disable --now update-notifier-download.timer update-notifier-motd.timer
+
+# 2. Take PackageKit's unattended path away.
+sudo systemctl mask packagekit.service packagekit-offline-update.service
+
+# 3. Stop booting the desktop session that owns the whole update path. This box boots
+#    graphical.target; Kasm already serves the browser desktop, so nothing in the stack
+#    needs a local GNOME. Reverse it with `sudo systemctl set-default graphical.target`.
+sudo systemctl set-default multi-user.target
+```
+
+Confirm what you are giving up before lever 3: `update-notifier` is a dependency of
+`ubuntu-desktop-minimal`, and `aptdaemon` of `language-selector-gnome`, so prefer masking
+over removing packages. `scripts/setup-host.sh` does not touch any of this — it is host
+policy, and the operator's call.
 
 ### `FileAccessException` / `Permission denied` on `homepage/assets/icons/evo-t1.svg` -> leftover runfiles bind-mount
 

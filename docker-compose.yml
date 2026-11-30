@@ -155,9 +155,10 @@ services:
       # Do NOT restore a default here. ${TZ:-} and ${TZ-} both render TZ: "", and a
       # .env carrying `TZ=` resolves to the same present-and-empty string, so either
       # form silently puts the server on UTC; measured with compose v5.5.1. A host
-      # that ships no /etc/timezone (Fedora, Arch, an alpine-based host) has to grow
-      # that file before it can come up at all: see the binds under volumes: and
-      # docs/coder-templates.md. The pin answers the zone, not the missing file.
+      # that ships no /etc/timezone (Fedora, Arch, an alpine base, or Ubuntu 26.04,
+      # whose tzdata now deletes the file) gets a stack-owned stand-in from the
+      # bring-up; pin the zone here when the host's own clock is the thing that is
+      # wrong. See the binds under volumes: and docs/coder-templates.md.
       TZ: ~
       # STUN defaults point at Google and buy nothing on a LAN; agents reach
       # each other directly over WireGuard and DERP stays the fallback.
@@ -228,16 +229,25 @@ services:
       # the whole source path created root-owned on the host, still there after
       # `compose down`. That is the bad half of the trade: a directory sitting at
       # /etc/timezone makes the file() read above fail quietly, and it survives to
-      # mislead the next `dpkg-reconfigure tzdata`, which then writes onto a
-      # directory. With create_host_path: false the daemon refuses instead -
+      # mislead anything that reads the host clock off that path. With
+      # create_host_path: false the daemon refuses instead -
       # `bind source path does not exist: /etc/timezone` at create, and nothing
-      # created anywhere - so a host that ships no /etc/timezone fails loudly at
-      # `up` and fixes it in one command on the host:
-      #   printf '%s\n' Area/City >| /etc/timezone   (root; or dpkg-reconfigure tzdata)
+      # created anywhere.
+      #
+      # The source is overridable because the file itself is gone from the distro:
+      # Ubuntu 26.04's tzdata postinst deletes /etc/timezone as "now unused" and neither
+      # it, tzdata.config, nor dpkg-reconfigure tzdata writes it again, so a current LTS
+      # host can lack the path while /etc/localtime stays a healthy link. Rather than
+      # hold the whole stack down for a Debian convention, the runners grow a stack-owned
+      # stand-in holding the zone the host already answers (scripts/lib/host_state.sh:
+      # host_timezone_bind_source) and export STACK_TIMEZONE_SOURCE to point this bind at
+      # it. Unset, this is the plain host path and a hand-run `docker compose up` behaves
+      # exactly as it always did - including the loud refusal on a host that has neither
+      # the file nor a zone to stand in for it.
       # Note the nesting: create_host_path belongs under bind:, and compose refuses
       # it as an additional property at the top level.
       - type: bind
-        source: /etc/timezone
+        source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}
         target: /etc/timezone
         read_only: true
         bind:

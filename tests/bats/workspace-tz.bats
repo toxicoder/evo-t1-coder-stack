@@ -439,6 +439,11 @@ CASE_TAIL
 #                     DIRECTORY, in the container and on the host, and the host copy
 #                     is still there after compose down;
 #   create_host_path: false -> the daemon refuses at create and creates nothing.
+#   source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone} -> the source is overridable because
+#                     Ubuntu 26.04's tzdata deletes the file this bind reads: the
+#                     bring-up points it at a stack-owned stand-in, and an unset
+#                     variable falls back to the default inside the braces, so a
+#                     hand-run `compose up` still binds the host's own /etc/timezone.
 #
 # docker-compose.yml is already in every suite's runfiles (it is the marker
 # bats_canonical_repo_root walks up to), so this section needs no new payload.
@@ -463,10 +468,13 @@ compose_sub_block() {
   '
 }
 
-# compose_bind_record <service> <source> - print the whole long-syntax volume record
-# whose source: is <source>, so a case asserts against one item rather than the file.
+# compose_bind_record <service> <target> - print the whole long-syntax volume record
+# mounted at <target>, so a case asserts against one item rather than the file. The
+# record is keyed on target:, not on source:: the timezone bind's source is an
+# interpolation whose value the host decides when it brings the stack up, while the
+# container path it lands on is fixed in the file and is what both readers key on.
 compose_bind_record() {
-  compose_sub_block "${1}" volumes | awk -v src="${2}" '
+  compose_sub_block "${1}" volumes | awk -v want="${2}" '
     /^      - / {
       if (have) printf "%s", rec
       have = 0
@@ -476,13 +484,20 @@ compose_bind_record() {
       rec = rec $0 "\n"
       line = $0
       sub(/^[[:space:]-]+/, "", line)
-      if (line ~ /^source:[[:space:]]/) {
-        sub(/^source:[[:space:]]*/, "", line)
-        if (line == src) { have = 1 }
+      if (line ~ /^target:[[:space:]]/) {
+        sub(/^target:[[:space:]]*/, "", line)
+        if (line == want) { have = 1 }
       }
     }
     END { if (have) printf "%s", rec }
   '
+}
+
+# compose_bind_source <service> <target> - print the source: value of the bind record
+# mounted at <target>, verbatim. The value is returned whole rather than resolved:
+# for the timezone record the braces and the default are the pin, not noise to strip.
+compose_bind_source() {
+  compose_bind_record "${1}" "${2}" | sed -n 's/^[[:space:]]*source:[[:space:]]*//p'
 }
 
 @test "compose: the coder service publishes TZ as a null, never as an empty default" {
@@ -510,27 +525,71 @@ compose_bind_record() {
   # host, where it outlives compose down and misleads the next dpkg-reconfigure tzdata.
   # create_host_path also has to nest under bind: -- compose refuses it as an additional
   # property at the top of the record, so the nesting is pinned rather than assumed.
-  local volumes src rec bind_col chp_col
+  local volumes tgt rec bind_col chp_col
   volumes="$(compose_sub_block coder volumes)"
   [[ -n ${volumes} ]] || fail "docker-compose.yml: the coder service has no volumes: block"
   ! grep -qE '^[[:space:]]*- /etc/(timezone|localtime):' <<<"${volumes}" ||
     fail "a host zone bind went back to the KEY:TARGET:ro short form, which auto-creates a missing source as a root-owned directory"
-  for src in /etc/timezone /etc/localtime; do
-    rec="$(compose_bind_record coder "${src}")"
-    [[ -n ${rec} ]] || fail "the coder service no longer mounts the host's ${src}, so the workspace can no longer learn the host's zone"
-    grep -qE '^[[:space:]-]*type:[[:space:]]*bind$' <<<"${rec}" || fail "${src}: not a long-syntax bind"
-    grep -qE "^[[:space:]]*target:[[:space:]]*${src}\$" <<<"${rec}" || fail "${src}: not mounted at its own path"
-    grep -qE '^[[:space:]]*read_only:[[:space:]]*true$' <<<"${rec}" || fail "${src}: mounted writable, and the server can rewrite the host clock config"
-    grep -qE '^[[:space:]]*bind:[[:space:]]*$' <<<"${rec}" || fail "${src}: no bind: table to carry create_host_path"
+  for tgt in /etc/timezone /etc/localtime; do
+    rec="$(compose_bind_record coder "${tgt}")"
+    [[ -n ${rec} ]] || fail "the coder service no longer mounts anything at ${tgt}, so the server can no longer learn the host's zone"
+    grep -qE '^[[:space:]-]*type:[[:space:]]*bind$' <<<"${rec}" || fail "${tgt}: not a long-syntax bind"
+    grep -qE "^[[:space:]]*target:[[:space:]]*${tgt}\$" <<<"${rec}" || fail "${tgt}: not mounted at its own path"
+    grep -qE '^[[:space:]]*read_only:[[:space:]]*true$' <<<"${rec}" || fail "${tgt}: mounted writable, and the server can rewrite the host clock config"
+    grep -qE '^[[:space:]]*bind:[[:space:]]*$' <<<"${rec}" || fail "${tgt}: no bind: table to carry create_host_path"
     chp_col="$(awk '/^[[:space:]]*create_host_path:/{match($0,/^ */); print RLENGTH; exit}' <<<"${rec}")"
     [[ -n ${chp_col} ]] ||
-      fail "${src}: no create_host_path, so a host that ships no ${src} gets a root-owned directory instead of an error"
+      fail "${tgt}: no create_host_path, so a host that ships no ${tgt} gets a root-owned directory instead of an error"
     grep -qE '^[[:space:]]*create_host_path:[[:space:]]*false$' <<<"${rec}" ||
-      fail "${src}: create_host_path is not false"
+      fail "${tgt}: create_host_path is not false"
     bind_col="$(awk '/^[[:space:]]*bind:/{match($0,/^ */); print RLENGTH; exit}' <<<"${rec}")"
     [ "${chp_col}" -gt "${bind_col}" ] ||
-      fail "${src}: create_host_path is not nested under bind:, and compose refuses it there"
+      fail "${tgt}: create_host_path is not nested under bind:, and compose refuses it there"
   done
+}
+
+@test "compose: only the timezone bind's source is overridable, and its default is the real host file" {
+  # The two sources are one decision and they are not the same. Ubuntu 26.04's tzdata
+  # postinst deletes /etc/timezone as "now unused" and neither it, tzdata.config, nor
+  # dpkg-reconfigure tzdata writes it again, so the file this bind has always read can
+  # be missing on a current LTS host while /etc/localtime stays a healthy link. The
+  # bring-up grows a stack-owned stand-in and exports STACK_TIMEZONE_SOURCE at it
+  # (scripts/lib/host_state.sh: host_timezone_bind_source), which is why the source is
+  # an interpolation now. Compared as a whole string on purpose: the default inside the
+  # braces is the pin, because an unset STACK_TIMEZONE_SOURCE is the hand-run
+  # `docker compose up`, and that has to keep binding the host's own file -- refusal
+  # included, so create_host_path: false still has something to refuse.
+  local want got
+  want='${STACK_TIMEZONE_SOURCE:-/etc/timezone}'
+  got="$(compose_bind_source coder /etc/timezone)"
+  [ "${got}" = "${want}" ] ||
+    fail "the coder service's /etc/timezone bind reads source: ${got:-<none>}; it must stay exactly ${want}, so an unset STACK_TIMEZONE_SOURCE falls back to the host's own /etc/timezone rather than to an empty or hand-picked source"
+
+  # /etc/localtime stays the plain host path and deliberately takes no override: the
+  # stand-in is one line of text, the target is a TZif binary, and that binary is what
+  # Go's initLocal opens when the compose null left TZ unset. Letting the same variable
+  # move this bind would let a text file stand in for the binary, at the one path that
+  # has no second reader to catch it.
+  got="$(compose_bind_source coder /etc/localtime)"
+  [ "${got}" = "/etc/localtime" ] ||
+    fail "the coder service's /etc/localtime bind reads source: ${got:-<none>}; it must stay the plain /etc/localtime, because a zone-name stand-in cannot replace a TZif binary"
+}
+
+@test "compose: no note tells the operator that dpkg-reconfigure tzdata writes the file" {
+  # The volumes note used to end with the fix line `printf '%s\n' Area/City >|
+  # /etc/timezone (root; or dpkg-reconfigure tzdata)`. scripts/lib/host_state.sh:
+  # host_timezone_bind_source records what that command really does on the current
+  # release -- rewrite /etc/localtime and nothing else -- so the note sent the operator
+  # to the one command that cannot produce the file: a root command for nothing, and a
+  # bring-up that still refused. A mention survives only inside the sentence that says
+  # it no longer works, so each surviving line has to carry its own negation; that
+  # also catches the bare `(root; or dpkg-reconfigure tzdata)` recommendation, which
+  # names no verb at all.
+  local advice
+  advice="$(grep -inE 'dpkg-reconfigure' "${REPO_ROOT}/docker-compose.yml" |
+    grep -vEi '\b(nor|not|no|never|nothing|neither|cannot|deletes?|retired?)\b' || true)"
+  [[ -z ${advice} ]] ||
+    fail "docker-compose.yml recommends dpkg-reconfigure tzdata to the operator (${advice}); it rewrites only /etc/localtime, so the missing file has to come from the bring-up's stand-in and the note may only say that"
 }
 
 @test "twins: the agent env resolves TZ from that container's env and mounted files" {

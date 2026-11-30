@@ -1742,6 +1742,13 @@ resource "docker_container" "workspace" {
   image    = var.image
   name     = "coder-${data.coder_workspace_owner.me.name}-${lower(data.coder_workspace.me.name)}"
   hostname = data.coder_workspace.me.name
+  # Docker's own default is "no", and the sidecar below already says otherwise, so a
+  # daemon or host restart used to leave the sidecars running and this container sitting
+  # Exited (255) until a person started it by hand. unless-stopped is the same policy the
+  # sidecar carries: it restarts the workspace with the daemon, and a workspace the
+  # operator stopped stays stopped - coder's own stop reaches count = 0 and destroys the
+  # container, which no restart policy can resurrect.
+  restart = "unless-stopped"
 
   # Two rewrites, both load-bearing, on the provider-rendered init script:
   # the inner one points a loopback access URL at the Docker host gateway, and

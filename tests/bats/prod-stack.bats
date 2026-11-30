@@ -42,13 +42,33 @@ setup() {
   use_stubs docker docker-compose
   # `up` refuses before compose when a clock file the coder service bind-mounts
   # read-only has no source on this host (scripts/lib/host_state.sh:
-  # host_clock_files_report), and the compose file every `up` test copies names
-  # the literal /etc/timezone, which a host may genuinely not ship. Point both
-  # seams at names no scratch compose file here contains, so the preflight skips
-  # and those tests drive compose exactly as they did before. The clock tests
-  # below move the two seams onto fixtures they own.
+  # host_clock_files_report), and the compose file every `up` test copies binds
+  # /etc/timezone through `${STACK_TIMEZONE_SOURCE:-/etc/timezone}`, which a host may
+  # genuinely not ship. Point both seams at names no scratch compose file here
+  # contains, so the preflight skips and those tests drive compose exactly as they
+  # did before - and so the stand-in that fills a missing timezone file finds no zone
+  # to name, and writes nothing. The clock tests below move the seams onto fixtures
+  # they own.
   export HOST_TIMEZONE_FILE="${BATS_TEST_TMPDIR}/clock-skipped-timezone"
   export HOST_LOCALTIME_LINK="${BATS_TEST_TMPDIR}/clock-skipped-localtime"
+  # A stand-in the last test grew must never reach this one, neither as the file the
+  # bind reads nor as the export that makes a `${VAR:-default}` source resolve: every
+  # clock test sets that export itself, by running the verb, and every other test
+  # expects it absent.
+  unset STACK_TIMEZONE_SOURCE
+  # And no test may write under the real ~/.local/state, which is where
+  # host_timezone_bind_source puts the stand-in when nothing overrides it.
+  export HOST_TIMEZONE_FALLBACK_DIR="${BATS_TEST_TMPDIR}/tz-standin"
+  # The reboot tripwire (host_state.sh: host_reboot_scheduled_report) reads two more
+  # pieces of live host state, and both differ from host to host: a pending shutdown
+  # exists whenever an operator or an updater ran 'shutdown -r +30', and
+  # /etc/apt/apt.conf.d on a desktop may genuinely carry Automatic-Reboot "true".
+  # Either one left at its default would decide whether these cases see a Host reboot
+  # section, so both are pinned to names this suite keeps inert. A case that wants the
+  # warning plants a fixture at one of these paths itself.
+  export HOST_SHUTDOWN_SCHEDULED_FILE="${BATS_TEST_TMPDIR}/no-scheduled-shutdown"
+  export HOST_APT_CONF_DIR="${BATS_TEST_TMPDIR}/empty-apt-conf"
+  mkdir -p "${HOST_APT_CONF_DIR}"
 }
 
 @test "prod-stack: an unknown subcommand prints the usage and touches nothing" {
@@ -593,11 +613,17 @@ ENV
 # read-only, both with bind.create_host_path: false, so a host that ships neither
 # used to fail mid-`up`: the daemon refused the create partway through the
 # project, its line named no remedy, and the only advice this verb then printed
-# was the db logs. `up` asks that question before compose runs, so what is pinned
-# here is the refusal (the fix line, nothing created, the vault never dialed), the
-# untouched bring-up on a host that does carry both sources, and the two shapes
-# the guard has to stay silent about: a compose file that binds neither path, and
-# a source spelled as an interpolation.
+# was the db logs. `up` asks that question before compose runs. Ubuntu 26.04
+# retired the timezone file outright - its tzdata postinst deletes the file and
+# dpkg-reconfigure tzdata no longer writes it - so the verb first grows one
+# stack-owned stand-in holding the zone this host already answers, or the zone the
+# env file pins, and hands compose that path through STACK_TIMEZONE_SOURCE. Only
+# what no stand-in can serve still refuses. Pinned here: the stand-in (its one note
+# line, its exact content, the bring-up it unlocks, the TZ pin that names a zone for
+# a host that answers none), the refusals that stay (no zone to name, a stand-in
+# that cannot be grown, the vault never dialed), the silent bring-up on a host that
+# carries both sources, and the two shapes the guard has to stay silent about: a
+# compose file that binds neither path, and a source no answer exists for.
 #
 # Every fixture lives in the compose file, not just on disk: before the check
 # looks at the host it asks host_state.sh:compose_binds_host_path whether a bind
@@ -605,43 +631,72 @@ ENV
 # is also how the setup() seam keeps the other `up` tests off this path - the
 # seams name paths no compose file here binds. So a refusing case writes the
 # fixture path into a `source:` line, and a proceeding case either turns that
-# record into a comment or spells it so this shell cannot resolve it.
+# record into a comment or spells it so no answer exists. A `${VAR:-path}` default
+# is NOT unresolvable: compose resolves it from the environment it is handed and so
+# does the guard, which is what keeps the shipped
+# `${STACK_TIMEZONE_SOURCE:-/etc/timezone}` bind visible to this check at all. The
+# unresolvable witness is the bare `${VAR}`, which stays one on purpose.
+
+# clock_renamed_sources <tz_src> <localtime_src> - print the shipped compose file
+# with the two clock paths rewritten to the ones the test hands it. The timezone
+# bind spells its source ${STACK_TIMEZONE_SOURCE:-/etc/timezone}, so this rewrites
+# the default inside the braces and keeps the override: with STACK_TIMEZONE_SOURCE
+# unset, which is what every `up` test here starts from, that bind is the scratch
+# path, exactly as it was when the compose file named the host path plainly.
+clock_renamed_sources() {
+  local tz_src="${1}" localtime_src="${2}"
+  sed -e "s|/etc/timezone|${tz_src}|g" \
+    -e "s|/etc/localtime|${localtime_src}|g" \
+    "${REPO_ROOT}/docker-compose.yml"
+}
 
 # clock_workspace <workspace> <tz_src> <localtime_src> - a scratch checkout whose
 # compose file names the two clock bind sources at the paths the test hands it.
 clock_workspace() {
   local workspace="${1}" tz_src="${2}" localtime_src="${3}"
   mkdir -p "${workspace}"
-  sed -e "s|/etc/timezone|${tz_src}|g" \
-    -e "s|/etc/localtime|${localtime_src}|g" \
-    "${REPO_ROOT}/docker-compose.yml" >"${workspace}/docker-compose.yml"
+  clock_renamed_sources "${tz_src}" "${localtime_src}" >"${workspace}/docker-compose.yml"
 }
 
-# clock_workspace_unbound <workspace> <tz_src> <localtime_src> - a scratch
-# checkout whose compose file keeps every coder-service mount but binds neither
-# clock path: each long-form `source:` record becomes a comment that still names
-# the host path, and the `target:` line stays under it. Reading the file as text
-# would find both paths in it; only an exact bind-source reading tells a mount
-# from a mention.
+# clock_workspace_unbound <workspace> <tz_src> <localtime_src> - a scratch checkout
+# whose compose file keeps every coder-service mount but binds neither clock path:
+# each `source:` record that carries one of the two paths becomes a comment that
+# still names the host path, and the `target:` line stays under it. Reading the file
+# as text would find both paths in it; only an exact bind-source reading tells a
+# mount from a mention. The rewrite matches the PATH, so it unbinds the record
+# whatever spelling the shipped file uses for that source.
 clock_workspace_unbound() {
   local workspace="${1}" tz_src="${2}" localtime_src="${3}"
   mkdir -p "${workspace}"
-  sed -E \
-    -e "s|^[[:space:]]*source:[[:space:]]*/etc/timezone[[:space:]]*\$|        # unbound: ${tz_src} stays inside the image|" \
-    -e "s|^[[:space:]]*source:[[:space:]]*/etc/localtime[[:space:]]*\$|        # unbound: ${localtime_src} stays inside the image|" \
-    "${REPO_ROOT}/docker-compose.yml" >"${workspace}/docker-compose.yml"
+  clock_renamed_sources "${tz_src}" "${localtime_src}" |
+    sed -E \
+      -e "s|^([[:space:]]*)source:[[:space:]]*.*${tz_src}.*\$|\1# unbound: ${tz_src} stays inside the image|" \
+      -e "s|^([[:space:]]*)source:[[:space:]]*.*${localtime_src}.*\$|\1# unbound: ${localtime_src} stays inside the image|" \
+      >"${workspace}/docker-compose.yml"
 }
 
-# clock_workspace_interpolated <workspace> <tz_src> <localtime_src> - a scratch
-# checkout that binds the two clock paths the way a parameterised compose file
-# does, as source: ${STACK_TZ:-<path>}. The guard reads no environment, so it
-# cannot resolve either spelling.
+# clock_workspace_interpolated <workspace> <tz_src> <localtime_src> [form] - a
+# scratch checkout that binds the two clock paths the way a parameterised compose
+# file does. form "default" (the shipped shape, and the one the guard has to be able
+# to read) spells each source ${STACK_TZ:-<path>}, which compose and this shell both
+# resolve to <path> while STACK_TZ is unset. form "bare" spells it ${STACK_TZ}: no
+# default, so neither has an answer for it and the guard must treat it as unbound.
 clock_workspace_interpolated() {
-  local workspace="${1}" tz_src="${2}" localtime_src="${3}"
+  local workspace="${1}" tz_src="${2}" localtime_src="${3}" form="${4:-default}"
+  local tz_expr lt_expr
+  if [[ "${form}" == "bare" ]]; then
+    tz_expr='${STACK_TZ}'
+    lt_expr='${STACK_TZ}'
+  else
+    tz_expr="\${STACK_TZ:-${tz_src}}"
+    lt_expr="\${STACK_TZ:-${localtime_src}}"
+  fi
   mkdir -p "${workspace}"
-  sed -e "s|source: /etc/timezone|source: \${STACK_TZ:-${tz_src}}|" \
-    -e "s|source: /etc/localtime|source: \${STACK_TZ:-${localtime_src}}|" \
-    "${REPO_ROOT}/docker-compose.yml" >"${workspace}/docker-compose.yml"
+  clock_renamed_sources "${tz_src}" "${localtime_src}" |
+    sed -E \
+      -e "s|^([[:space:]]*)source:[[:space:]]*.*${tz_src}.*\$|\1source: ${tz_expr}|" \
+      -e "s|^([[:space:]]*)source:[[:space:]]*.*${localtime_src}.*\$|\1source: ${lt_expr}|" \
+      >"${workspace}/docker-compose.yml"
 }
 
 # clock_zoneinfo <dir> - the one-zone tree the fix line names, under <dir>. The
@@ -653,54 +708,66 @@ clock_zoneinfo() {
   : >"${dir}/zoneinfo/Europe/Berlin"
 }
 
-@test "prod-stack: up refuses before compose when the host lacks the timezone file it binds" {
-  # The decisive assertion is the compose log: a refusal that arrived after
-  # `up -d` would have created half a project and dumped the db logs, which is
-  # the run this preflight exists to prevent. The localtime source is a live
-  # symlink into the fake tree, so only the absent file is blamed.
-  local workspace clock tz lt
+@test "prod-stack: up grows a stand-in for the timezone file the distro retired" {
+  # The regression this branch exists for: Ubuntu 26.04 deletes /etc/timezone as
+  # "now unused" and writes nothing back, so this is the shape a current LTS host
+  # actually carries - no timezone file, a healthy localtime link. The bring-up has
+  # to go through on one note line, with the zone read off the host's own link and
+  # written to one stack-owned file, and the absent host path has to stay absent:
+  # the stand-in goes under HOST_TIMEZONE_FALLBACK_DIR and nowhere else. The bind in
+  # this fixture still DEFAULTS to the absent path, so the only thing between this
+  # run and the refusal is the path the runner exports for compose to interpolate.
+  local workspace compose clock tz lt standin
   workspace="$(make_scratch)/workspace"
   clock="${BATS_TEST_TMPDIR}/clock"
   tz="${clock}/absent-timezone"
   lt="${clock}/host-localtime"
+  standin="${HOST_TIMEZONE_FALLBACK_DIR}/timezone"
   clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
   clock_zoneinfo "${clock}"
   ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  assert_contains_file "the bind still defaults to the absent host path" "${compose}" \
+    "source: .*STACK_TIMEZONE_SOURCE:-${tz}"
 
   run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
     BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
     HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
     HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
     bash "${STACK}" up
-  [ "${status}" -ne 0 ]
-  assert_match "the error names the missing source" \
-    "^error: ${tz} does not exist on this host" "${stderr}"
-  assert_match "it says why compose would refuse" \
-    'the coder service bind-mounts it read-only with create_host_path: false, so docker compose will refuse the create' \
-    "${stderr}"
-  assert_not_match "the healthy source is not blamed" "^error: ${lt}" "${stderr}"
+  [ "${status}" -eq 0 ]
 
-  local fix_line
-  fix_line="$(grep -F -e "sudo tee ${tz} >/dev/null" <<<"${output}" | head -n1 || true)"
-  assert_eq "the note carries the host command, naming the zone the host runs in" \
-    "note: Fix on the host: printf '%s\n' Europe/Berlin | sudo tee ${tz} >/dev/null" "${fix_line}"
-  assert_match "it names the one-shot repair" 'sudo dpkg-reconfigure tzdata writes both files' "${output}"
-  assert_match "refused" 'compose up refused: this host lacks a clock file' "${stderr}"
-
-  assert_not_match "compose never ran" 'up -d' "$(stub_log docker)"
-  [ "$(stub_log_count docker)" -eq 0 ]
-  assert_file_not_exists "nothing was created at the bind source" "${tz}"
+  local standin_note
+  standin_note="$(grep -F -e "is absent on this host" <<<"${output}" | head -n1 || true)"
+  assert_eq "one note, naming the zone the host's own link points at" \
+    "note: ${tz} is absent on this host (Ubuntu 26.04 and Debian trixie retire it), so the coder service reads 'Europe/Berlin' from ${standin} instead. To retire the stand-in: printf '%s\n' Europe/Berlin | sudo tee ${tz} >/dev/null" \
+    "${standin_note}"
+  assert_eq "exactly one such note" "1" \
+    "$(grep -c -e 'is absent on this host' <<<"${output}" || true)"
+  assert_file_exists "the stand-in sits at the path the note names" "${standin}"
+  assert_eq "the stand-in holds the zone" "Europe/Berlin" "$(cat "${standin}")"
+  assert_eq "on one line, and nothing after it" "1" \
+    "$(wc -l <"${standin}" | tr -d '[:space:]')"
+  assert_not_match "nothing is refused" 'compose up refused' "${output}${stderr}"
+  assert_not_match "the preflight blamed no source" '^error: ' "${stderr}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+  assert_file_not_exists "the host path itself was never invented" "${tz}"
 }
 
 @test "prod-stack: up comes up when the host carries both clock sources" {
   # The same compose file with both sources present: the preflight has nothing to
-  # say, says nothing, and the bring-up is the run the three tests above pin.
-  local workspace clock tz lt
+  # say, says nothing, grows nothing, and the bring-up is the run the tests below
+  # pin. Silence here is the contract - a host that ships the file must not read a
+  # note about one it has.
+  local workspace compose clock tz lt
   workspace="$(make_scratch)/workspace"
   clock="${BATS_TEST_TMPDIR}/clock"
   tz="${clock}/host-timezone"
   lt="${clock}/host-localtime"
   clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
   clock_zoneinfo "${clock}"
   printf 'Europe/Berlin\n' >"${tz}"
   ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
@@ -713,7 +780,13 @@ clock_zoneinfo() {
   [ "${status}" -eq 0 ]
   assert_not_match "nothing is refused" 'compose up refused' "${output}${stderr}"
   assert_not_match "no fix note on a healthy host" 'Fix on the host' "${output}"
+  assert_not_match "no stand-in note on a host that ships the file" \
+    'is absent on this host' "${output}"
   assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+  assert_file_not_exists "and no stand-in was grown beside it" \
+    "${HOST_TIMEZONE_FALLBACK_DIR}/timezone"
 }
 
 @test "prod-stack: up proceeds when the compose file binds neither clock path" {
@@ -762,26 +835,61 @@ clock_zoneinfo() {
     " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
 }
 
-@test "prod-stack: up proceeds when a clock bind source is an interpolation" {
-  # source: ${STACK_TZ:-<path>} is a source this shell cannot resolve without
-  # running compose's own interpolation, and the guard reads no environment. It
-  # answers "not bound" and stays out: holding the stack down over a value it
-  # cannot see would be worse than letting compose - and the daemon behind it -
-  # answer for the spelling the operator wrote. The fixture names the missing
-  # path inside the interpolation, so only the unresolvable form keeps this run
-  # off the refusal path.
-  local workspace bound compose tz lt log
+@test "prod-stack: up refuses when a defaulted clock bind resolves to a missing path" {
+  # `${STACK_TZ:-<path>}` is not a spelling this shell gets to walk past: compose
+  # interpolates it from the environment it is handed, and host_state.sh's parser
+  # applies the same rule from the same environment. That agreement is the only
+  # reason the shipped `${STACK_TIMEZONE_SOURCE:-/etc/timezone}` bind is checkable
+  # at all, so the defaulted form has to answer "bound" - here with both resolved
+  # paths missing, and a host that names no zone, so nothing stands in.
+  local workspace compose clock tz lt
   workspace="$(make_scratch)/workspace"
   clock="${BATS_TEST_TMPDIR}/clock"
   tz="${clock}/absent-timezone"
   lt="${clock}/absent-localtime"
   clock_workspace_interpolated "${workspace}" "${tz}" "${lt}"
   compose="${workspace}/docker-compose.yml"
-  assert_contains_file "the unresolvable source still names the path" "${compose}" \
+  assert_contains_file "the defaulted source names the missing path" "${compose}" \
     "source: .*STACK_TZ:-${tz}"
 
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up --file "${compose}"
+  [ "${status}" -ne 0 ]
+  assert_match "the resolved default is blamed" \
+    "^error: ${tz} does not exist on this host" "${stderr}"
+  assert_match "it says why compose would refuse" \
+    'the coder service bind-mounts it read-only with create_host_path: false, so docker compose will refuse the create' \
+    "${stderr}"
+  assert_match "refused" 'compose up refused: this host lacks a clock file' "${stderr}"
+  assert_not_match "compose never ran" 'up -d' "$(stub_log docker)"
+  [ "$(stub_log_count docker)" -eq 0 ]
+  assert_file_not_exists "nothing was created at the resolved source" "${tz}"
+}
+
+@test "prod-stack: up proceeds when a clock bind source cannot be resolved at all" {
+  # The unresolvable witness, and the reason the rule above is not "refuse on any
+  # source string". A bare `source: ${STACK_TZ}` carries no default, so neither
+  # compose nor this shell has an answer for it, and the guard answers "not bound"
+  # on purpose: holding the stack down over a value it cannot see would be worse
+  # than letting compose - and the daemon behind it - answer for the spelling the
+  # operator wrote. Both paths stay missing under it.
+  local workspace bound compose clock tz lt log
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/absent-timezone"
+  lt="${clock}/absent-localtime"
+  clock_workspace_interpolated "${workspace}" "${tz}" "${lt}" bare
+  compose="${workspace}/docker-compose.yml"
+  assert_contains_file "the source is the bare interpolation" "${compose}" \
+    "source:[[:space:]]*[^[:space:]]*STACK_TZ[^[:space:]]*$"
+  assert_not_match "carrying no default to resolve" 'STACK_TZ:-' "$(cat "${compose}")"
+
   # Same control as the case above: the literal spelling of those two sources,
-  # which this host cannot satisfy, does refuse.
+  # which this host cannot satisfy, does refuse. Without it, a run that proceeded
+  # here could just mean the check never fired.
   clock_workspace "${workspace}-bound" "${tz}" "${lt}"
   bound="${workspace}-bound/docker-compose.yml"
   log="${STUB_LOG}/docker.log"
@@ -808,18 +916,209 @@ clock_zoneinfo() {
     " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
 }
 
-@test "prod-stack: a refused clock preflight dials neither the vault nor compose" {
-  # The check sits before the vault pull, so the refusing run has to leave
-  # PULL_LOG empty: fetching the managed credentials and then dying on a bind
-  # mount is the run this ordering prevents.
-  local workspace clock tz lt pull_log
+@test "prod-stack: up follows a defaulted clock bind through the environment" {
+  # The other half of resolving `${VAR:-path}` the way compose does: the value wins
+  # over the default, so the path this check reads is the path the run would really
+  # mount. The fixture holds both halves apart - the default inside the braces names
+  # one file, STACK_TZ names another - and the two runs move only the environment.
+  # The first run has the DEFAULT on disk and the env path missing, and still
+  # refuses for the env path; the second has the default missing and the env path
+  # present, and comes up.
+  local workspace compose clock env_tz tz lt log
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  mkdir -p "${clock}"
+  env_tz="${clock}/env-timezone"
+  tz="${clock}/default-timezone"
+  lt="${clock}/absent-localtime"
+  clock_workspace_interpolated "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  printf 'Europe/Berlin\n' >"${tz}"
+  log="${STUB_LOG}/docker.log"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    STACK_TZ="${env_tz}" \
+    HOST_TIMEZONE_FILE="${env_tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up --file "${compose}"
+  [ "${status}" -ne 0 ]
+  assert_match "it checked the path the environment answers" \
+    "^error: ${env_tz} does not exist on this host" "${stderr}"
+  assert_not_match "not the default sitting inside the braces" "^error: ${tz} " "${stderr}"
+  assert_match "refused" 'compose up refused: this host lacks a clock file' "${stderr}"
+  [ "$(stub_log_count docker)" -eq 0 ]
+
+  : >"${log}"
+  printf 'Europe/Berlin\n' >"${env_tz}"
+  rm -f "${tz}"
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    STACK_TZ="${env_tz}" \
+    HOST_TIMEZONE_FILE="${env_tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up --file "${compose}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "nothing is refused once that path exists" \
+    'compose up refused' "${output}${stderr}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+}
+
+@test "prod-stack: up still refuses when the host cannot name a zone to stand in" {
+  # The stand-in is only ever grown from a zone somebody named. This host has no
+  # timezone file, no localtime link, no zoneinfo tree and no TZ in the env file, so
+  # there is nothing honest to write and the bring-up still refuses - with the
+  # remedy, and with nothing created anywhere. An empty stand-in would move the UTC
+  # bug inside the container, which is the one outcome this seam exists to prevent.
+  local workspace clock tz lt fix_line
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/absent-timezone"
+  lt="${clock}/absent-localtime"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up
+  [ "${status}" -ne 0 ]
+  assert_match "the error names the missing source" \
+    "^error: ${tz} does not exist on this host" "${stderr}"
+  assert_match "it says why compose would refuse" \
+    'the coder service bind-mounts it read-only with create_host_path: false, so docker compose will refuse the create' \
+    "${stderr}"
+
+  fix_line="$(grep -F -e "sudo tee ${tz} >/dev/null" <<<"${output}" | head -n1 || true)"
+  assert_eq "the note carries the host command, with the placeholder for a zone nobody named" \
+    "note: Fix on the host: printf '%s\n' Area/City | sudo tee ${tz} >/dev/null" "${fix_line}"
+  assert_match "the closing note retires the dpkg claim and names the stand-in" \
+    'is a Debian convention current releases retire; sudo dpkg-reconfigure tzdata will not bring it back' \
+    "${output}"
+  assert_match "and names the pin that would rescue this run" \
+    'TZ=<zone> in the env file, or a host clock that answers one) and the runner grows the stand-in itself' \
+    "${output}"
+  assert_match "the link note names the command that still writes one" \
+    'sudo timedatectl set-timezone Area/City writes one' "${output}"
+  assert_match "the clock note names the command that repoints it" \
+    'sudo timedatectl set-timezone Area/City repoints' "${output}"
+  assert_not_match "the retired claim is gone" \
+    'dpkg-reconfigure tzdata writes both files' "${output}"
+  assert_not_match "no stand-in note without a zone to name" \
+    'is absent on this host' "${output}"
+  assert_match "refused" 'compose up refused: this host lacks a clock file' "${stderr}"
+
+  assert_not_match "compose never ran" 'up -d' "$(stub_log docker)"
+  [ "$(stub_log_count docker)" -eq 0 ]
+  assert_file_not_exists "nothing was created at the bind source" "${tz}"
+  assert_file_not_exists "and nothing where a stand-in would go" \
+    "${HOST_TIMEZONE_FALLBACK_DIR}/timezone"
+}
+
+@test "prod-stack: a TZ pin in the env file names the zone the stand-in holds" {
+  # The second way a host that answers nothing still comes up: the operator pinned
+  # TZ in the env file, so the stand-in holds that zone - the same string compose is
+  # about to hand the container, which is why the pin is read before the host clock.
+  # This host names no zone of its own: its localtime is a copied blob rather than a
+  # link into a zoneinfo tree, which is the shape host_clock_zone_name refuses to
+  # read a name out of.
+  local workspace compose clock tz lt blob standin
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  mkdir -p "${clock}"
+  tz="${clock}/absent-timezone"
+  lt="${clock}/host-localtime"
+  blob="${clock}/copied-tzif"
+  standin="${HOST_TIMEZONE_FALLBACK_DIR}/timezone"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  : >"${blob}"
+  ln -s "${blob}" "${lt}"
+  printf 'TZ=America/New_York\n' >"${workspace}/.env"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "one note, and it carries the pinned zone" \
+    "reads 'America/New_York' from ${standin}" "${output}"
+  assert_file_exists "the stand-in sits at the path the note names" "${standin}"
+  assert_eq "the stand-in holds the pinned zone" "America/New_York" "$(cat "${standin}")"
+  assert_eq "on one line, and nothing after it" "1" \
+    "$(wc -l <"${standin}" | tr -d '[:space:]')"
+  assert_not_match "nothing is refused" 'compose up refused' "${output}${stderr}"
+  assert_not_match "the preflight blamed no source" '^error: ' "${stderr}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+  assert_file_not_exists "the host path itself was never invented" "${tz}"
+}
+
+@test "prod-stack: up still refuses when the stand-in cannot be grown" {
+  # The same host as the stand-in case - no timezone file, a healthy localtime link
+  # naming Europe/Berlin - with nowhere to write the stand-in: its parent is a file,
+  # so mkdir fails whatever user this runs as. The refusal, the fix line and the
+  # compose silence all have to survive that, because a half-served clock is the bug
+  # this preflight exists to keep off the containers.
+  local workspace clock tz lt block fix_line
   workspace="$(make_scratch)/workspace"
   clock="${BATS_TEST_TMPDIR}/clock"
   tz="${clock}/absent-timezone"
   lt="${clock}/host-localtime"
+  block="${BATS_TEST_TMPDIR}/not-a-dir"
   clock_workspace "${workspace}" "${tz}" "${lt}"
   clock_zoneinfo "${clock}"
   ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  : >"${block}"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    HOST_TIMEZONE_FALLBACK_DIR="${block}/tz-standin" \
+    bash "${STACK}" up
+  [ "${status}" -ne 0 ]
+  assert_match "it says where it could not write" \
+    "^warning: cannot create ${block}/tz-standin to stand in for the missing ${tz}$" \
+    "${output}"
+  assert_match "the error names the missing source" \
+    "^error: ${tz} does not exist on this host" "${stderr}"
+  assert_match "it says why compose would refuse" \
+    'the coder service bind-mounts it read-only with create_host_path: false, so docker compose will refuse the create' \
+    "${stderr}"
+  assert_not_match "the healthy source is not blamed" "^error: ${lt}" "${stderr}"
+
+  fix_line="$(grep -F -e "sudo tee ${tz} >/dev/null" <<<"${output}" | head -n1 || true)"
+  assert_eq "the note carries the host command, naming the zone the host runs in" \
+    "note: Fix on the host: printf '%s\n' Europe/Berlin | sudo tee ${tz} >/dev/null" "${fix_line}"
+  assert_match "and the closing note names the stand-in, not the retired dpkg line" \
+    'sudo dpkg-reconfigure tzdata will not bring it back' "${output}"
+  assert_not_match "the retired claim is gone" \
+    'dpkg-reconfigure tzdata writes both files' "${output}"
+  assert_match "refused" 'compose up refused: this host lacks a clock file' "${stderr}"
+
+  assert_not_match "compose never ran" 'up -d' "$(stub_log docker)"
+  [ "$(stub_log_count docker)" -eq 0 ]
+  assert_file_not_exists "nothing was created at the bind source" "${tz}"
+  assert_file_not_exists "and nothing where the stand-in would go" \
+    "${block}/tz-standin/timezone"
+}
+
+@test "prod-stack: a refused clock preflight dials neither the vault nor compose" {
+  # The check sits before the vault pull, so the refusing run has to leave PULL_LOG
+  # empty: fetching the managed credentials and then dying on a bind mount is the run
+  # this ordering prevents. The host names no zone - no localtime link, no tree, no
+  # pin - because a host that could name one would get a stand-in and come up.
+  local workspace clock tz lt pull_log
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/absent-timezone"
+  lt="${clock}/absent-localtime"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
   pull_log="${BATS_TEST_TMPDIR}/pulls.log"
   : >"${pull_log}"
 
@@ -834,6 +1133,196 @@ clock_zoneinfo() {
   assert_not_match "no vault phase line" 'vault: refreshing' "${output}"
   assert_match "refused" 'compose up refused: this host lacks a clock file' "${stderr}"
   assert_not_match "compose never ran" 'up -d' "$(stub_log docker)"
+}
+
+# --- the reboot promise is said out loud before compose is asked -----------------
+# A box that systemd or apt has already promised to go down takes this bring-up, and
+# any agent session attached to it, down with it, and nothing in a compose file hints
+# at it - which is how this stack's host was last rebooted, by the desktop package
+# updater, unattended and mid-session. `up` says so after the clock preflight and
+# before the vault is dialed, and says nothing at all on a host that promised neither.
+# What is pinned here is that the advice never gates: every case below still hands
+# compose the same `up -d`, and a run that warns gains exactly one warning in the
+# summary. The seams are the two setup() pins; a case that wants a finding plants its
+# fixture at the path the verb will read and hands that path over itself.
+
+# reboot_pending <path> <mode> - the file logind leaves behind for a scheduled
+# shutdown, in the shape it writes it. MODE= is the promise and USEC= the instant;
+# MONOTONIC= and WARN_WALL= sit in the same file and mean nothing to this report.
+reboot_pending() {
+  local path="${1}" mode="${2}"
+  mkdir -p "$(dirname "${path}")"
+  printf 'USEC=1767225600000000\nMONOTONIC=42949672960\nWARN_WALL=1\nMODE=%s\n' \
+    "${mode}" >"${path}"
+}
+
+# apt_reboot_opted_in <dir> - an apt conf dir whose unattended upgrade is allowed to
+# reboot the box when it finishes: the line a desktop updater uncomments, next to a
+# commented neighbour the matcher has to leave alone.
+apt_reboot_opted_in() {
+  local dir="${1}"
+  mkdir -p "${dir}"
+  printf '//Unattended-Upgrade::Automatic-Reboot-Time "02:00";\nUnattended-Upgrade::Automatic-Reboot "true";\n' \
+    >"${dir}/50unattended-upgrades"
+}
+
+# apt_reboot_shipped <dir> - the same conf dir as the Ubuntu default: the Automatic-Reboot
+# line present but commented out with //, which is every line of it a host that has
+# promised nothing carries. A matcher that reads the key without the comment guard sees
+# an opt-in on every box this stack is deployed on.
+apt_reboot_shipped() {
+  local dir="${1}"
+  mkdir -p "${dir}"
+  printf '//Unattended-Upgrade::Automatic-Reboot-Time "02:00";\n//Unattended-Upgrade::Automatic-Reboot "true";\n//Unattended-Upgrade::Automatic-Reboot-WithUsers "true";\n' \
+    >"${dir}/50unattended-upgrades"
+}
+
+@test "prod-stack: up warns about a pending systemd reboot and still brings the stack up" {
+  # 'shutdown -r +30' by anyone on the host parks this file under /run and nothing
+  # else in the verb ever mentions it. The report has to name the mode, the file and
+  # the undo - and still let the bring-up through, because bringing the stack back is
+  # exactly what a host that keeps rebooting needs.
+  local workspace compose clock tz lt scheduled
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  reboot_pending "${scheduled}" reboot
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    HOST_SHUTDOWN_SCHEDULED_FILE="${scheduled}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  assert_match "the warning names the pending reboot and the file" \
+    "^warning: systemd has this box scheduled to reboot .*\\(${scheduled}\\)\$" "${output}"
+  assert_match "the note names the undo" 'sudo shutdown --cancel' "${output}"
+  assert_not_match "nothing is refused" 'compose up refused' "${output}${stderr}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+}
+
+@test "prod-stack: up warns when apt may reboot the box and still brings the stack up" {
+  # The other door, and the one that actually took this host down: an unattended
+  # upgrade with Automatic-Reboot "true" reboots on its own once it finishes. The
+  # warning names the file that opted in, because that file is the fix.
+  local workspace compose clock tz lt apt
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  apt="${BATS_TEST_TMPDIR}/opted-in-apt-conf"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  apt_reboot_opted_in "${apt}"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    HOST_APT_CONF_DIR="${apt}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "the section is printed" '^== Host reboot ==$' "${output}"
+  assert_match "the warning names apt and the file that opted in" \
+    "^warning: apt's unattended upgrade is allowed to reboot this box when it finishes \\(50unattended-upgrades sets Unattended-Upgrade::Automatic-Reboot \"true\"\\)\$" \
+    "${output}"
+  assert_match "the note names the undo" 'sudo shutdown --cancel' "${output}"
+  assert_not_match "no systemd promise was invented" 'systemd has this box' "${output}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+}
+
+@test "prod-stack: up on a host that promised nothing prints no Host reboot section" {
+  # Silence is the contract on the common path, and it is the reason the section can be
+  # read at all when it does appear. The apt dir is not left empty here: a real Ubuntu
+  # host always carries 50unattended-upgrades with Automatic-Reboot commented out with
+  # //, and that host has promised nothing either. The two setup() pins are what make
+  # this a claim about the code rather than about the gate host. The section title is
+  # pinned whole, because an assertion on the bare word 'reboot' would be satisfied by
+  # any unrelated line.
+  local workspace compose clock tz lt
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  apt_reboot_shipped "${HOST_APT_CONF_DIR}"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_not_match "no reboot section at all" '^== Host reboot ==$' "${output}"
+  assert_not_match "not even its bare title" 'Host reboot' "${output}"
+  assert_not_match "no systemd promise" 'systemd has this box scheduled' "${output}"
+  assert_not_match "no apt promise" 'unattended upgrade is allowed to reboot' "${output}"
+  assert_not_match "no undo note" 'sudo shutdown --cancel' "${output}"
+  assert_match "compose up" 'up -d' "$(stub_log docker)"
+  assert_match "compose was handed that very file" \
+    " -p evo-t1-prod -f ${compose} up -d\$" "$(stub_log docker)"
+}
+
+@test "prod-stack: a reboot warning costs one warning in the summary and nothing else" {
+  # The advice is counted, never obeyed: the same bring-up closes 0 ok, 0 warnings,
+  # 0 failed on a host that promised nothing and exactly one warning on one that did,
+  # with compose handed the identical argv either way. Should the report ever start
+  # refusing, the failed count moves and this is the case that says so.
+  local workspace compose clock tz lt scheduled log clean_log
+  workspace="$(make_scratch)/workspace"
+  clock="${BATS_TEST_TMPDIR}/clock"
+  tz="${clock}/host-timezone"
+  lt="${clock}/host-localtime"
+  scheduled="${BATS_TEST_TMPDIR}/run/systemd/shutdown/scheduled"
+  clock_workspace "${workspace}" "${tz}" "${lt}"
+  compose="${workspace}/docker-compose.yml"
+  clock_zoneinfo "${clock}"
+  printf 'Europe/Berlin\n' >"${tz}"
+  ln -s "${clock}/zoneinfo/Europe/Berlin" "${lt}"
+  log="${STUB_LOG}/docker.log"
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "a quiet bring-up still closes clean" \
+    '^summary: 0 ok, 0 warnings, 0 failed$' "${output}"
+  clean_log="$(stub_log docker)"
+
+  reboot_pending "${scheduled}" poweroff
+  : >"${log}"
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" OBSERVABILITY_ENABLED=false \
+    HOST_TIMEZONE_FILE="${tz}" HOST_LOCALTIME_LINK="${lt}" \
+    HOST_ZONEINFO_DIR="${clock}/zoneinfo" \
+    HOST_SHUTDOWN_SCHEDULED_FILE="${scheduled}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "the warned bring-up gains one warning and no failure" \
+    '^summary: 0 ok, 1 warnings, 0 failed$' "${output}"
+  assert_eq "and compose was handed the same argv" "${clean_log}" "$(stub_log docker)"
 }
 
 # --- public_deploy_env: composed public names for a stable deploy -------------
