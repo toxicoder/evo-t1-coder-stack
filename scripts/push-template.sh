@@ -620,6 +620,22 @@ if grep -q '^REPO_URL=' .env 2>/dev/null; then
   fi
 fi
 
+# tz is passed only when .env carries a NON-EMPTY TZ, gated the same way as
+# REPO_URL above: both twins declare the variable with `default = ""`, and an
+# empty value is the meaningful one rather than a missing one -- it tells the
+# provisioner to follow the host, because the coder server mounts the host's
+# /etc/timezone read-only and the provisioner reads that. So a blank line
+# pushes nothing and the template's own default stands; a real IANA zone pins
+# every workspace started from this template to it, which is why a blank
+# TZ= line stays unpassed.
+if grep -q '^TZ=' .env 2>/dev/null; then
+  tz_pin="$(env_get TZ)"
+  if [ -n "${tz_pin}" ]; then
+    vars+=(--var "tz=${tz_pin}")
+    log "tz=${tz_pin} passed from TZ in .env (pins the agent zone for every workspace from this template; an empty TZ follows the host's mounted /etc/timezone instead)"
+  fi
+fi
+
 # infisical_enabled is the vault's switch and it is the deliberate inverse of
 # OBSERVABILITY_ENABLED: off is the shipped state, so an absent, blank or non-truthy
 # INFISICAL_ENABLED must pass no --var at all and let each template's own
@@ -778,7 +794,8 @@ icon_data_url_guard() {
 # Arguments:
 #   $1 - template directory
 # Outputs:
-#   A note for a heredoc description; an error via die when one is too long
+#   A note for a description that cannot be measured (heredoc or interpolation);
+#   an error via die when a measured one is too long
 # Returns:
 #   0 when every measured description fits; does not return when one does not
 preset_desc_guard() {
@@ -791,12 +808,17 @@ preset_desc_guard() {
     [ -f "${awk_prog}" ] ||
       die "${f}: cannot measure anything: ${awk_prog} is missing (SELF_DIR='${SELF_DIR:-}' is this script's own tree, which is where the parser is staged)"
     # awk reports one tab-separated record per preset block: DESC with the quoted
-    # description, or SKIP for a heredoc, which cannot be measured from one line and
-    # is therefore reported unchecked. The length is counted here, in bytes, because
-    # awk's length() counts characters and Coder counts bytes.
+    # description, SKIP for a heredoc, or INTERP for a description Terraform builds
+    # from ${...}. Neither of the last two can be weighed here -- a heredoc is not
+    # one line and an interpolation is not a string yet -- so each is reported
+    # unchecked rather than counted as fitting. The length is counted here, in bytes,
+    # because awk's length() counts characters and Coder counts bytes.
     while IFS=$'\t' read -r kind label name value; do
       case "${kind}" in
         SKIP) log "note: ${f}: preset ${label} writes its description as a heredoc — not length-checked" ;;
+        INTERP)
+          log "note: ${f}: preset ${label} builds its description from an interpolated value (${value}) - Coder measures the string Terraform evaluates, not this source text, so it is not length-checked"
+          ;;
         DESC)
           len="$(printf '%s' "${value}" | wc -c)"
           len="${len//[!0-9]/}"

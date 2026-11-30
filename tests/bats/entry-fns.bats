@@ -401,13 +401,78 @@ run_strict() {
   dir="${BATS_TEST_TMPDIR}/tpl"
   mkdir -p "${dir}"
   long="$(printf 'x%.0s' {1..129})"
-  printf 'resource "coder_workspace_preset" "big" {\n  name = "big"\n  description = "%s"\n}\n' "${long}" >"${dir}/main.tf"
+  # The over-long description sits on the SECOND block on purpose: a brace
+  # counter that never comes back down holds the first block open forever, so it
+  # reports only that one description and this case would pass green while an
+  # over-long preset two blocks down still died at push time.
+  printf 'resource "coder_workspace_preset" "quick" {\n  name = "quick"\n  description = "short"\n}\nresource "coder_workspace_preset" "big" {\n  name = "big"\n  description = "%s"\n}\n' "${long}" >"${dir}/main.tf"
   run preset_desc_guard "${dir}"
   [ "${status}" -eq 1 ]
   assert_match "limit" '128' "${output}"
-  printf 'resource "coder_workspace_preset" "ok" {\n  name = "ok"\n  description = "short"\n}\n' >"${dir}/main.tf"
+  assert_match "names the second preset" 'big' "${output}"
+  printf 'resource "coder_workspace_preset" "quick" {\n  name = "quick"\n  description = "short"\n}\nresource "coder_workspace_preset" "second" {\n  name = "second"\n  description = "also short"\n}\n' >"${dir}/main.tf"
   run preset_desc_guard "${dir}"
   [ "${status}" -eq 0 ]
+}
+
+@test "push-template: preset_desc_guard measures the preset's own description, not a nested one" {
+  load_guard preset_desc_guard
+  dir="${BATS_TEST_TMPDIR}/tpl"
+  mkdir -p "${dir}"
+  long="$(printf 'x%.0s' {1..129})"
+  # A nested block that carries a description of its own used to win the slot, so
+  # the guard measured that short string and passed a preset whose real
+  # description was over the limit. The nested key is text inside the preset, and
+  # the over-long value has to be the one the guard reads.
+  printf 'resource "coder_workspace_preset" "big" {\n  name = "big"\n  parameters = {\n    name = "wrong"\n    description = "tiny"\n  }\n  description = "%s"\n}\n' "${long}" >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 1 ]
+  assert_match "limit" '128' "${output}"
+  assert_match "names the preset" 'big' "${output}"
+  # A nested block closed on its own line is the same case, and the preset's own
+  # short description still has to pass the guard rather than trip it.
+  printf 'resource "coder_workspace_preset" "small" {\n  parameters = { description = "also wrong" }\n  name = "small"\n  description = "short enough"\n}\n' >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "push-template: preset_desc_guard notes an interpolated description instead of passing it" {
+  load_guard preset_desc_guard
+  dir="${BATS_TEST_TMPDIR}/tpl"
+  mkdir -p "${dir}"
+  # Coder caps the string Terraform evaluates, so the source between the quotes is
+  # not a length this guard can trust. Silence here reads as "measured and fits",
+  # which is the bug: the note has to say the description went unchecked.
+  printf 'resource "coder_workspace_preset" "interp" {\n  name = "interp"\n  description = "Choose a preset: ${local.blurb}"\n}\n' >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 0 ]
+  assert_match "the note" 'not length-checked' "${output}"
+  assert_match "names the preset" 'interp' "${output}"
+  [ -n "${output}" ]
+  # And it must not quiet the guard for the rest of the file: an over-long literal
+  # description in a neighbouring block still has to die.
+  long="$(printf 'x%.0s' {1..129})"
+  printf 'resource "coder_workspace_preset" "interp" {\n  name = "interp"\n  description = "Choose a preset: ${local.blurb}"\n}\nresource "coder_workspace_preset" "big" {\n  name = "big"\n  description = "%s"\n}\n' "${long}" >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 1 ]
+  assert_match "limit" '128' "${output}"
+}
+
+@test "push-template: preset_desc_guard still measures a description holding a plain dollar sign" {
+  load_guard preset_desc_guard
+  dir="${BATS_TEST_TMPDIR}/tpl"
+  mkdir -p "${dir}"
+  # A $ that opens no ${...} is just text, so this stays length-checkable: a
+  # dollar sign must not buy a description a free pass out of the guard.
+  pad="$(printf 'x%.0s' {1..125})"
+  printf 'resource "coder_workspace_preset" "price" {\n  name = "price"\n  description = "Pay $ %s now"\n}\n' "${pad}" >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 1 ]
+  assert_match "limit" '128' "${output}"
+  printf 'resource "coder_workspace_preset" "price" {\n  name = "price"\n  description = "Pay $5 now"\n}\n' >"${dir}/main.tf"
+  run preset_desc_guard "${dir}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *'not length-checked'* ]]
 }
 
 @test "push-template: github_auth_provider_id defaults to github and forwards a custom coder.env id" {

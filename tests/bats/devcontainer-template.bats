@@ -196,6 +196,32 @@ setup() {
   [ "${status}" -ne 0 ]
 }
 
+@test "presets: every devcontainer preset description is present and fits 128 bytes" {
+  # The Coder provider refuses a preset description over 128 bytes at push time
+  # (`expected length of description to be in the range (0 - 128)`), so the gate
+  # asserts the bound itself rather than a sentence a reword would have to move.
+  # The value is read the way scripts/lib/preset_desc.awk reads it (strip
+  # `description = "` and the trailing quote, count bytes in the shell); that
+  # parser reports only the first block of a file today, so this scan scopes each
+  # block on its own and covers all three presets.
+  local body bytes seen=0
+  while IFS= read -r body; do
+    seen=$((seen + 1))
+    [ -n "${body}" ]
+    bytes="$(printf '%s' "${body}" | wc -c)"
+    bytes="${bytes//[[:space:]]/}"
+    [ "${bytes}" -le 128 ]
+  done < <(awk '/data "coder_workspace_preset"/ { inb = 1 }
+            inb && /^[ \t]*description[ \t]*=/ {
+              v = $0
+              sub(/^[^=]*=[ \t]*"?/, "", v)
+              sub(/"$/, "", v)
+              print v
+            }
+            /^[ \t]*}[ \t]*$/ { inb = 0 }' "${DC_TF}")
+  assert_eq "${DC_TF} carries a description on each of the three presets" "3" "${seen}"
+}
+
 @test "presets: neither coder.tf twin defaults repo_url to a URL" {
   # With no preset pinning it, the create form's starting value is the coder.tf
   # default, so a URL there re-prepopulates the field without touching a preset.

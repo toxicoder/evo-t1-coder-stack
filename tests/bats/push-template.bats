@@ -724,6 +724,46 @@ logs_absent() {
   grep -Fq -- '--var searxng_url=http://host.docker.internal:8181' "${STUB_LOG}/docker.log"
 }
 
+@test "push-template: TZ=America/New_York passes --var tz=... on both templates" {
+  # The twins resolve the agent zone as coalesce(var.tz, host /etc/timezone, Etc/UTC),
+  # so an operator who pins a zone in .env only gets it once push-template forwards
+  # it. One vars array serves both pushes, so both must carry the pair.
+  root="$(fake_root push-template.sh 'TZ=America/New_York')"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"tz=America/New_York passed from TZ in .env"* ]]
+  grep -Fq -- '--var tz=America/New_York' "${STUB_LOG}/docker.log"
+  [ "$(grep -cF -- '--var tz=America/New_York' "${STUB_LOG}/docker.log")" -eq 2 ]
+}
+
+@test "push-template: a blank or absent TZ passes no tz var at all" {
+  # The template's own `default = ""` is what follows the host, so a blank or
+  # absent TZ must push nothing rather than push an empty pin. An explicit empty
+  # --var would still leave the default standing, but it would also silence the
+  # one line that tells the operator the host path is in effect.
+  local tz_line
+  for tz_line in 'TZ=' 'ABSENT'; do
+    if [ "${tz_line}" = 'ABSENT' ]; then
+      root="$(fake_root push-template.sh)"
+    else
+      root="$(fake_root push-template.sh "${tz_line}")"
+    fi
+    running_stack
+    psql_token_variant
+    versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+    run --separate-stderr bash "${root}/scripts/push-template.sh"
+    [ "${status}" -eq 0 ] || fail "TZ case '${tz_line}': push failed: ${output}"
+    [[ ${output} != *"tz="* ]] || fail "TZ case '${tz_line}': the CLI reported a tz var: ${output}"
+    # A push did happen, so the absence below proves the script passed nothing.
+    grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+    logs_absent '(^|[[:space:]])tz=' "${STUB_LOG}/docker.log" "${STUB_LOG}/coder.log"
+    rm -rf "${BATS_TEST_TMPDIR}/root"
+  done
+}
+
 @test "push-template: GITHUB_MCP=false passes --var github_mcp=false for both templates" {
   # Default-ON polarity, same shape as SEARCH_MCP: the templates declare
   # github_mcp = true, so only an explicit false has to say anything.

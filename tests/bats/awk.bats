@@ -578,6 +578,10 @@ preset_records() {
     case "${kind}" in
       DESC) printf '%s:%s:%s:%s\n' "${kind}" "${label}" "${name}" "${value}" ;;
       SKIP) printf '%s:%s:%s\n' "${kind}" "${label}" "${name}" ;;
+      # A `${...}` description is measured by Coder from the string Terraform
+      # evaluates, so the program reports it rather than the source length it can
+      # see. The source travels in the fourth field for the push-time note.
+      INTERP) printf '%s:%s:%s:%s\n' "${kind}" "${label}" "${name}" "${value}" ;;
       *) fail "unexpected record kind: ${kind}" ;;
     esac
   done < <(awk -f "${AWK_LIB}/preset_desc.awk" "$1")
@@ -613,6 +617,35 @@ preset_records() {
   run preset_records "${dir}/wide.tf"
   [ "${status}" -eq 0 ]
   [ "${output}" = "SKIP:long:wide" ]
+}
+
+@test "preset_desc: an interpolated description comes back INTERP, and a lone dollar still measures" {
+  local dir="${BATS_TEST_TMPDIR}/interp"
+  mkdir -p "${dir}"
+  # The defect this record kind exists for: the guard counted the bytes between the
+  # quotes, so a description assembled from an expression passed a check Coder runs
+  # against the evaluated string. Reporting it as DESC would be a silent pass, and
+  # a template like that plans clean, so nothing else would ever say so.
+  printf '%s\n' \
+    'data "coder_workspace_preset" "dyn" {' \
+    '  name        = "dynamic"' \
+    '  description = "Choose a preset: ${local.blurb}"' \
+    '}' >"${dir}/dyn.tf"
+  # A dollar that is not an interpolation is ordinary text and stays measurable:
+  # refusing it would leave every price-shaped description unchecked for nothing.
+  printf '%s\n' \
+    'data "coder_workspace_preset" "cash" {' \
+    '  name        = "dollar"' \
+    '  description = "Saves $5 a day"' \
+    '}' >"${dir}/cash.tf"
+
+  run preset_records "${dir}/dyn.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = 'INTERP:dyn:dynamic:Choose a preset: ${local.blurb}' ]
+
+  run preset_records "${dir}/cash.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = 'DESC:cash:dollar:Saves $5 a day' ]
 }
 
 @test "preset_desc: a block still open at EOF is flushed there" {
@@ -740,7 +773,7 @@ preset_records() {
   [ "${output}" = "DESC:q:n1:a } brace" ]
 }
 
-@test "preset_desc: two presets in one file report the first, because the brace count never nets down" {
+@test "preset_desc: two presets in one file report both, in the order they appear" {
   local dir="${BATS_TEST_TMPDIR}/two"
   mkdir -p "${dir}"
   printf '%s\n' \
@@ -753,13 +786,122 @@ preset_records() {
     '  description = "db"' \
     '}' >"${dir}/two.tf"
 
-  # braces() counts every { and } it sees, so depth only ever grows: the block
-  # opens at the first header and is flushed at EOF, and the second header is
-  # read as ordinary text inside it. One preset per .tf is therefore load-bearing
-  # for preset_desc_guard, which is how templates/store keeps them.
+  # Each line contributes its opens minus its closes, so the brace that closes
+  # the first block returns the depth to zero and the second header opens a
+  # block of its own: the guard is shown every preset a .tf file holds.
   run preset_records "${dir}/two.tf"
   [ "${status}" -eq 0 ]
-  [ "${output}" = "DESC:two:a:da" ]
+  [ "${output}" = $'DESC:two:a:da\nDESC:one:b:db' ]
+}
+
+@test "preset_desc: a self-closing block before or inside a preset does not hold it open" {
+  local dir="${BATS_TEST_TMPDIR}/selfclose"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'data "coder_provisioner" "me" {}' \
+    'data "coder_workspace_preset" "first" {' \
+    '  name = "a"' \
+    '  labels = {}' \
+    '  description = "da"' \
+    '}' \
+    'data "coder_workspace_preset" "second" {' \
+    '  name = "b"' \
+    '  description = "db"' \
+    '}' >"${dir}/selfclose.tf"
+
+  # The one-line {} block is the shape that made the old counter climb: it added
+  # two to a depth that never came back down, so the close never fired and only
+  # the first preset of a file was ever read. Its opens and closes now net to
+  # nothing, so both blocks report whether that line sits above or inside one.
+  run preset_records "${dir}/selfclose.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:first:a:da\nDESC:second:b:db' ]
+}
+
+@test "preset_desc: the second preset of a file is reported, heredoc form included" {
+  local dir="${BATS_TEST_TMPDIR}/second"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'data "coder_workspace_preset" "first" {' \
+    '  name = "a"' \
+    '  description = "da"' \
+    '}' \
+    'data "coder_workspace_preset" "second" {' \
+    '  name = "b"' \
+    '  description = <<-EOT' \
+    '    a description over two lines' \
+    '  EOT' \
+    '}' >"${dir}/second.tf"
+
+  # The over-long description the guard exists for can sit in any block of the
+  # file, so the record for a block after the first has to reach the guard too:
+  # the heredoc here is reported SKIP, not lost with its own block.
+  run preset_records "${dir}/second.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:first:a:da\nSKIP:second:b' ]
+}
+
+@test "preset_desc: a brace inside the value neither closes the block nor holds it open" {
+  local dir="${BATS_TEST_TMPDIR}/brace-value"
+  mkdir -p "${dir}"
+  # Counting a brace wherever it appears, the opening brace in this prose leaves
+  # the block permanently open, so every preset after it goes unmeasured and the
+  # over-long description the guard exists for slips through in silence.
+  printf '%s\n' \
+    'data "coder_workspace_preset" "opener" {' \
+    '  name        = "a"' \
+    '  description = "a brace { inside the prose"' \
+    '}' \
+    'data "coder_workspace_preset" "next" {' \
+    '  name        = "b"' \
+    '  description = "the one the guard actually needs to measure"' \
+    '}' >"${dir}/open-brace.tf"
+  run preset_records "${dir}/open-brace.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:opener:a:a brace { inside the prose\nDESC:next:b:the one the guard actually needs to measure' ]
+
+  # The mirror case: the closing brace in a nested quoted label ends the block
+  # early, and because the parser reads nothing at depth 0 the preset's own
+  # description, still to come, is never captured at all.
+  printf '%s\n' \
+    'data "coder_workspace_preset" "closer" {' \
+    '  name        = "a"' \
+    '  parameters  = { label = "a } b" }' \
+    '  description = "the description that must still be measured"' \
+    '}' \
+    'data "coder_workspace_preset" "later" {' \
+    '  name        = "b"' \
+    '  description = "short"' \
+    '}' >"${dir}/close-brace.tf"
+  run preset_records "${dir}/close-brace.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:closer:a:the description that must still be measured\nDESC:later:b:short' ]
+}
+
+@test "preset_desc: a nested block's own name and description cannot take the slot" {
+  local dir="${BATS_TEST_TMPDIR}/nested-key"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'data "coder_workspace_preset" "nested" {' \
+    '  parameters = {' \
+    '    name        = "wrong"' \
+    '    description = "tiny"' \
+    '  }' \
+    '  name        = "right"' \
+    '  description = "the description Coder will measure against its limit"' \
+    '}' \
+    'data "coder_workspace_preset" "sameline" {' \
+    '  parameters = { description = "also wrong" }' \
+    '  name        = "second"' \
+    '  description = "measured from the preset block itself"' \
+    '}' >"${dir}/nested-key.tf"
+
+  # The first description line the parser met used to win wherever it sat, so a
+  # nested key handed the guard a short string and the preset's real, possibly
+  # over-long, description went unmeasured. Only the block's own depth counts.
+  run preset_records "${dir}/nested-key.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'DESC:nested:right:the description Coder will measure against its limit\nDESC:sameline:second:measured from the preset block itself' ]
 }
 
 @test "preset_desc: tab-indented and tight assignments both parse" {

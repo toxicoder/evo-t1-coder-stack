@@ -117,6 +117,30 @@ variable "coder_agent_url" {
   default     = "http://host.docker.internal:3002"
 }
 
+# The agent's TZ has to arrive as a variable because HCL cannot read the
+# provisioner's own environment: scripts/push-template.sh forwards TZ from the
+# stack's .env as --var tz= when that key is non-empty, and passes no --var at all
+# when it is empty or absent, so this default stands and the host decides.
+# The validation is the other half of that seam. A mistyped zone passes
+# terraform validate and push-template.sh logs it as passed, and
+# templates/common/tz.sh then refuses it at boot, so every workspace quietly
+# follows the host while this template carries a dead pin. The rule below is the
+# one that probe applies (tz_candidate_ok there), run here instead so a bad pin
+# is the push that fails: the shape always, then the name as a file under
+# /usr/share/zoneinfo, and that file only when the tree is there to check
+# against -- Etc/UTC stands in for the directory, because HCL has no isdir and
+# fileexists() is not one -- so a plan from a tzdata-less box still answers on
+# shape alone. Empty stays legal: it is the value that means follow the host.
+variable "tz" {
+  type        = string
+  description = "Optional IANA zone name pinned for every workspace started from this template, for example America/New_York. Empty follows the host: the coder server mounts the host's /etc/timezone read-only and the provisioner reads it here. scripts/push-template.sh forwards this from TZ in the stack's .env at push time, so changing it means re-pushing the templates."
+  default     = ""
+  validation {
+    condition     = var.tz == "" || (can(regex("^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)+$", var.tz)) && (fileexists("/usr/share/zoneinfo/${var.tz}") || !fileexists("/usr/share/zoneinfo/Etc/UTC")))
+    error_message = "tz must be empty, which follows the host, or an IANA zone name the tzdata tree carries, such as America/New_York: two or more runs of letters, digits, underscore, plus and hyphen joined by slashes, naming a file under /usr/share/zoneinfo. templates/common/tz.sh refuses anything else, so a slash-free name, a POSIX rule string like EST5EDT, or a name no zoneinfo file backs would be a pin no workspace ever applies."
+  }
+}
+
 # Was a bool (`grok_profile_share`) until the private mode needed a third state to
 # mean "no nested mount at all". It stays a plain string with exactly two values
 # because scripts/push-template.sh may forward it with `--var grok_profile_mode`,

@@ -423,18 +423,20 @@ CASE_TAIL
 # pointed at. This section reads docker-compose.yml and the two twins' main.tf as data,
 # because the zone the probe is handed is decided three files away from it: compose
 # publishes TZ on the coder service and mounts the host's own two zone files into that
-# container, and both twins resolve the agent env's TZ from what it can see there. Until
-# now nothing in the gate opened those lines, so a compose edit that quietly
-# reintroduced an empty TZ, or a bind that regrew a missing host file as a directory,
-# stayed green. Both were measured against compose v5.5.1 on docker 29.8.1 before the
-# form below was picked:
+# container, and both twins resolve the agent env's TZ from var.tz - a template variable
+# scripts/push-template.sh forwards from TZ in the stack's .env at push time - plus the
+# mounted file that container reads. Until now nothing in the gate opened those lines,
+# so a compose edit that quietly reintroduced an empty TZ, or a bind that regrew a
+# missing host file as a directory, stayed green. Both were measured against compose
+# v5.5.1 on docker 29.8.1 before the form below was picked:
 #
 #   TZ: ${TZ:-}    -> the container gets TZ present and empty, and Go's initLocal reads
 #                     that as UTC without ever opening /etc/localtime;
-#   TZ: ~          -> the key is dropped when nothing set it, so Go reads the mounted
-#                     /etc/localtime and Terraform's env("TZ") falls through to the
-#                     mounted /etc/timezone -- both answer the host, and a set value
-#                     still answers both;
+#   TZ: ~          -> the key is dropped when nothing set it, so Go opens the mounted
+#                     /etc/localtime instead of reading a present-and-empty TZ as UTC.
+#                     Terraform reads no env value here at all -- it has no env()
+#                     function -- so the agent's TZ comes from var.tz and the mounted
+#                     file, which the case at the foot of this section asserts.
 #   short bind of a source the host lacks -> /etc/timezone arrives as a root-owned
 #                     DIRECTORY, in the container and on the host, and the host copy
 #                     is still there after compose down;
@@ -501,10 +503,13 @@ compose_bind_source() {
 }
 
 @test "compose: the coder service publishes TZ as a null, never as an empty default" {
-  # The one key two readers share, and both read an empty value as a decision rather
-  # than as silence: Go as UTC, and coalesce as a zone name it must not skip. A null is
-  # the only compose form that can answer "the operator set nothing" with "no key at
-  # all", which is the only thing Go reads as "ask /etc/localtime".
+  # Go's initLocal is the only reader of this key. Terraform has no env() function, so
+  # the templates never see the coder container's environment: a workspace resolves its
+  # zone from var.tz, forwarded at push time, and from the mounted /etc/timezone. Go
+  # still reads a present-and-empty TZ as a decision rather than as silence -- UTC,
+  # without opening /etc/localtime -- so a null is the only compose form that can answer
+  # "the operator set nothing" with "no key at all", which is the only thing Go reads as
+  # "ask /etc/localtime".
   local env_block
   env_block="$(compose_sub_block coder environment)"
   [[ -n ${env_block} ]] || fail "docker-compose.yml: the coder service has no environment: block"
@@ -592,20 +597,179 @@ compose_bind_source() {
     fail "docker-compose.yml recommends dpkg-reconfigure tzdata to the operator (${advice}); it rewrites only /etc/localtime, so the missing file has to come from the bring-up's stand-in and the note may only say that"
 }
 
-@test "twins: the agent env resolves TZ from that container's env and mounted files" {
-  # The compose null is only half the seam: both twins have to keep reading that same
-  # env, then the same mounted file, then Etc/UTC. Pin the whole line, in both twins,
-  # because the three sources are an order and a contract, not a call that can drift.
-  local want='TZ = coalesce(env("TZ"), try(trimspace(file("/etc/timezone")), ""), "Etc/UTC")'
-  local twin tf agent
+# agent_tz_stmt <twin> - print the agent env's TZ assignment as one space-folded line.
+# Read out of coder_agent "main" rather than out of the whole file, because a TZ
+# resolved anywhere else in main.tf is a value the agent never inherits, and folded
+# across lines so a twin that wrapped the chain fails nothing for its formatting.
+agent_tz_stmt() {
+  local tf="${REPO_ROOT}/templates/$1/main.tf"
+  [[ -f ${tf} ]] || { printf 'no main.tf for twin %s\n' "$1" >&2; return 1; }
+  awk '
+    /^resource "coder_agent" "main" \{/ { agent = 1; next }
+    agent && /^\}/ { exit }
+    agent && /^[[:space:]]*TZ[[:space:]]*=/ { on = 1 }
+    on {
+      stmt = stmt " " $0
+      probe = stmt
+      opened = gsub(/\(/, "(", probe)
+      closed = gsub(/\)/, ")", probe)
+      if (opened == closed) {
+        gsub(/[[:space:]]+/, " ", stmt)
+        sub(/^ /, "", stmt)
+        print stmt
+        exit
+      }
+    }
+  ' "${tf}"
+}
+
+@test "twins: the agent env resolves TZ through var.tz and never calls env()" {
+  # The compose null is only half the seam: both twins still have to resolve the
+  # pushed pin first, then the same mounted file, then Etc/UTC. What this case pinned
+  # before was the whole line as one literal, and that literal called the function
+  # Terraform does not have, so the suite stayed green for five days while
+  # every coder templates push died in Detecting persistent resources on
+  # 'There is no function named "env"'. A literal can only answer the day it was
+  # written. Pin the shape instead: var.tz first, the mounted file read through
+  # try(trimspace(file(...))) in the middle, Etc/UTC last. The line can be reworded or
+  # reflowed and still answer the two questions that matter - does the zone pinned at
+  # push time win, and does the chain end on a zone at all.
+  local twin tf stmt
   for twin in workspace devcontainer; do
     tf="${REPO_ROOT}/templates/${twin}/main.tf"
-    grep -qF "${want}" "${tf}" ||
-      fail "templates/${twin}/main.tf no longer resolves the agent env TZ through the pinned coalesce chain, which is what keeps it consistent with the compose null"
-    agent="$(sed -n '/^resource "coder_agent" "main" {/,/^}/p' "${tf}")"
-    grep -qF "${want}" <<<"${agent}" ||
-      fail "templates/${twin}/main.tf: the TZ resolution is not inside coder_agent \"main\", so the agent would not inherit it"
+    [[ -f ${tf} ]] || fail "templates/${twin}/main.tf is not in the tree"
+    stmt="$(agent_tz_stmt "${twin}")"
+    [[ -n ${stmt} ]] ||
+      fail "templates/${twin}/main.tf: coder_agent \"main\" declares no TZ in its env, so the agent inherits the image's own clock and the probe answers the baked default"
+    grep -qE 'TZ[[:space:]]*=[[:space:]]*coalesce\([[:space:]]*var\.tz\b' <<<"${stmt}" ||
+      fail "templates/${twin}/main.tf: the agent env TZ does not resolve through var.tz first, so the zone an operator pinned at push time is not the zone the agent gets"
+    grep -qE 'try\([[:space:]]*trimspace\([[:space:]]*file\([[:space:]]*"/etc/timezone"' <<<"${stmt}" ||
+      fail "templates/${twin}/main.tf: the agent env TZ no longer reads the host's mounted /etc/timezone through try(trimspace(file(...))); try() is what keeps an image that ships no such file from failing the plan outright"
+    grep -qE '"Etc/UTC"[[:space:]]*\)[[:space:]]*$' <<<"${stmt}" ||
+      fail "templates/${twin}/main.tf: the agent env TZ does not land on Etc/UTC last, so a host that answers nothing leaves the agent with no zone at all"
+    # The phantom itself. Terraform has no env() function, so a twin that calls one
+    # never plans and never reaches a container to be run in - which is exactly the
+    # template this suite was green over. Read code lines only: the file carries three
+    # env = merge({...}) attributes and a rationale comment is free to name the
+    # function it refuses.
+    ! grep -vE '^[[:space:]]*#' "${tf}" |
+      grep -qE '(^|[^[:alnum:]_.])env[[:space:]]*\(' ||
+      fail "templates/${twin}/main.tf calls env(): Terraform has no env() function, so the template fails terraform plan and every coder templates push. The provisioner's own environment is not readable from HCL - the value has to arrive as a declared template variable, which is how var.tz reaches this line from scripts/push-template.sh"
   done
+}
+
+# agent_tz_expr <twin> - print only the right-hand side of that TZ assignment, the
+# exact bytes to hand terraform console. Stripped here and not at the call so the
+# console always evaluates what the twin ships, never something this file invented.
+agent_tz_expr() {
+  local stmt
+  stmt="$(agent_tz_stmt "$1")" || return 1
+  [[ ${stmt} =~ ^TZ[[:space:]]*=[[:space:]]*(.+)$ ]] || return 1
+  printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+# tf_eval_expr <dir> <expr> [console-args...] - evaluate one HCL expression the way
+# tests/bats/startup-vault-hook.bats renders its hook: terraform console run from a
+# scratch directory, with no init and no provider, so the only things callable are
+# the functions Terraform really has. stderr rides along into the assertion, because
+# an unknown function is exactly the error this case is looking for.
+tf_eval_expr() {
+  local dir="${1}" expr="${2}"
+  shift 2
+  (
+    cd "${dir}" || exit 1
+    printf '%s\n' "${expr}" | terraform console "${@}" 2>&1
+  )
+}
+
+@test "twins: each agent env TZ expression really evaluates in terraform console" {
+  # The grep case above can only ever catch the spelling it was written against, and
+  # the spelling it was written against was the one that could not plan. This case
+  # asks terraform instead: lift the right-hand side out of the twin and evaluate it.
+  # An unknown function is a hard error even with try() sitting mid-chain, because a
+  # call outside try() is resolved before try() is ever asked to catch anything -
+  # which is how coalesce(env("TZ"), ...) died in Detecting persistent resources
+  # while this suite stayed green. A scratch module carrying nothing but the tz
+  # variable is what lets the shipped bytes evaluate with no provider and no init,
+  # the same trick the vault-hook suite uses for its templatefile render.
+  command -v terraform >/dev/null 2>&1 || skip "terraform is not on PATH"
+  local twin dir rhs
+  for twin in workspace devcontainer; do
+    rhs="$(agent_tz_expr "${twin}")" ||
+      fail "templates/${twin}/main.tf: the agent env TZ line is not a plain 'TZ = <expr>' assignment, so nothing here can evaluate it"
+    [[ -n ${rhs} ]] ||
+      fail "templates/${twin}/main.tf: the agent env TZ line carries no right-hand side to evaluate"
+    dir="${BATS_TEST_TMPDIR}/tf-${twin}"
+    mkdir -p "${dir}"
+    # A stub declaration, not the one in coder.tf: this case evaluates the expression,
+    # and the variable's own contract is the seam case below.
+    printf 'variable "tz" {\n  type = string\n}\n' >"${dir}/tz.tf"
+    # The pinned path: a zone handed to the push as --var tz= has to come back out
+    # unchanged, which is what says the chain starts at var.tz and nothing behind it
+    # can shadow the pin.
+    run tf_eval_expr "${dir}" "${rhs}" -var "tz=America/New_York"
+    [ "${status}" -eq 0 ] ||
+      fail "templates/${twin}/main.tf: the agent env TZ expression does not evaluate (exit ${status}): ${output}"
+    [[ ${output} != *"Error"* && ${output} != *"no function named"* ]] ||
+      fail "templates/${twin}/main.tf: the agent env TZ expression errors in terraform console: ${output}"
+    [ "${lines[0]}" = '"America/New_York"' ] ||
+      fail "templates/${twin}/main.tf: TZ = ${rhs} answers a pushed pin with '${lines[0]}' instead of the pin itself"
+    # The follow-the-host path: nothing pinned, so the mounted file and the final
+    # literal carry the answer. Only the absence of an error is asserted here - the
+    # value is the machine's own zone and this suite must not read the host clock.
+    run tf_eval_expr "${dir}" "${rhs}" -var "tz="
+    [ "${status}" -eq 0 ] ||
+      fail "templates/${twin}/main.tf: the agent env TZ expression does not evaluate with no pin (exit ${status}): ${output}"
+    [[ ${output} != *"Error"* && ${output} != *"no function named"* ]] ||
+      fail "templates/${twin}/main.tf: the agent env TZ expression errors in terraform console with no pin: ${output}"
+    [[ ${lines[0]} == '"'*'"' ]] ||
+      fail "templates/${twin}/main.tf: TZ = ${rhs} does not answer the follow-the-host path with a string: '${lines[0]}'"
+  done
+}
+
+@test "seam: both coder.tf twins declare variable tz and the push forwards it from the dotenv" {
+  # The line above reads var.tz, so the whole chain rests on that variable existing in
+  # each twin with a declared type and a default: //:validate's awk gate refuses a
+  # variable that carries no type and refuses a broad one, and a variable with no
+  # default would make every create form demand a zone. The default is "" and that
+  # empty value is the meaningful one - it is what tells the resolver to follow the
+  # host - so scripts/push-template.sh forwards --var tz only when .env carries a
+  # non-empty TZ, and an absent or blank key leaves the template's own default
+  # standing. Pin the seam, not the prose around it.
+  local twin ctf block push guard
+  push="${REPO_ROOT}/scripts/push-template.sh"
+  for twin in workspace devcontainer; do
+    ctf="${REPO_ROOT}/templates/${twin}/coder.tf"
+    [[ -f ${ctf} ]] || fail "templates/${twin}/coder.tf is not in the tree"
+    block="$(awk '/^variable "tz" \{/,/^\}/' "${ctf}")"
+    [[ -n ${block} ]] ||
+      fail "templates/${twin}/coder.tf declares no variable \"tz\", so the agent env line reads a variable that does not exist and that twin cannot plan"
+    grep -qE '^[[:space:]]*type[[:space:]]*=[[:space:]]*string$' <<<"${block}" ||
+      fail "templates/${twin}/coder.tf: variable \"tz\" declares no type = string, and //:validate's awk gate refuses both a typeless variable and a broad one"
+    grep -qE '^[[:space:]]*default[[:space:]]*=[[:space:]]*""$' <<<"${block}" ||
+      fail "templates/${twin}/coder.tf: variable \"tz\" carries no default = \"\", and that empty string is the value that means follow the host; without it every create form demands a zone"
+    grep -qE '^[[:space:]]*description[[:space:]]*=[[:space:]]*"' <<<"${block}" ||
+      fail "templates/${twin}/coder.tf: variable \"tz\" carries no description, so the create form offers a bare zone field with no word on what empty means"
+    # A pin is only a pin if a wrong one fails somewhere. terraform validate calls a
+    # dead zone Success and push-template.sh logs it as passed, so the variable has to
+    # refuse the shape itself, on the same terms tz_candidate_ok applies at boot.
+    grep -qE '^[[:space:]]*validation[[:space:]]*\{[[:space:]]*$' <<<"${block}" ||
+      fail "templates/${twin}/coder.tf: variable \"tz\" carries no validation block, so tz=Not/AZone plans, pushes, logs as passed, and then templates/common/tz.sh refuses it at boot - every workspace follows the host while the template keeps a dead pin"
+    grep -qE 'condition[[:space:]]*=[[:space:]]*var\.tz[[:space:]]*==[[:space:]]*""[[:space:]]*\|\|[[:space:]]*\(?[[:space:]]*can\(regex\(' <<<"${block}" ||
+      fail "templates/${twin}/coder.tf: variable \"tz\" no longer keeps the empty follow-the-host default legal while rejecting everything else by shape with can(regex(...))"
+    grep -qE 'fileexists\("/usr/share/zoneinfo/\$\{var\.tz\}"\)[[:space:]]*\|\|[[:space:]]*!fileexists\("/usr/share/zoneinfo/Etc/UTC"\)' <<<"${block}" ||
+      fail "templates/${twin}/coder.tf: variable \"tz\" no longer backs the shape with the probe's second test, a name the zoneinfo tree actually carries (guarded on Etc/UTC standing in for the tree, so a host with no tzdata still answers on shape), which is what leaves tz=Not/AZone planning, pushing and logging as passed while the boot refuses it"
+    grep -qE '^[[:space:]]*error_message[[:space:]]*=[[:space:]]*"[^"]{20,}' <<<"${block}" ||
+      fail "templates/${twin}/coder.tf: variable \"tz\" validation carries no informative error_message, so a refused pin tells the operator nothing about what a zone looks like"
+  done
+  [[ -f ${push} ]] || fail "scripts/push-template.sh is not in the tree"
+  grep -qE -- '--var "?tz=' "${push}" ||
+    fail "scripts/push-template.sh no longer forwards --var tz=..., so the zone an operator sets in .env never reaches either template and every workspace follows the host whether or not it was pinned"
+  grep -qE 'env_get[[:space:]]+TZ\b' "${push}" ||
+    fail "scripts/push-template.sh does not read the pin with the file's own env_get, so a quoted or spaced .env value reaches terraform unstripped"
+  guard="$(grep -B6 -E -- '--var "?tz=' "${push}" | tail -n 7)"
+  grep -qE '\[ -n ' <<<"${guard}" ||
+    fail "scripts/push-template.sh appends --var tz= unconditionally, so a blank TZ= line in .env pushes an empty pin instead of leaving the template's own default standing"
 }
 
 @test "dotenv: the sample documents TZ and never ships it as an empty value" {
