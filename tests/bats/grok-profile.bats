@@ -508,6 +508,47 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: the workspace twin pins [ui.notifications] and the devcontainer twin carries no such table" {
+  # The two twins diverge here on purpose, so both halves are asserted and neither
+  # reads as drift. A workspace terminal is code-server's xterm.js behind tmux,
+  # which Grok reads as unknown because tmux rewrites TERM_PROGRAM, and an unknown
+  # terminal gets BEL with focus tracking unavailable
+  # (~/.grok/docs/user-guide/05-configuration.md:510-524): "bel" names the protocol
+  # the operator already gets, and with no focus report "always" is the only
+  # condition a notification can fire under. A laptop has no such wall --
+  # //scripts:seed-dev-env renders the devcontainer twin into a native terminal
+  # that answers the protocol query, so pinning "bel" there would take OSC 777
+  # away from a Ghostty. The one-[ui]-table and theme-first rules are pinned by
+  # the two tests above; the counts below re-assert them for the twin this table
+  # was added to, since a duplicated header there is a TOML parse error.
+  local tf notif pm ni
+  tf="$(twin_file workspace grok-config.toml.tftpl)"
+  require_count "one [ui] table in the workspace twin" 1 '^\[ui\][[:space:]]*$' "${tf}" || return 1
+  require_count "one permission_mode line in the workspace twin" 1 \
+    '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" || return 1
+  require_count "one [ui.notifications] table in the workspace twin" 1 \
+    '^\[ui\.notifications\][[:space:]]*$' "${tf}" || return 1
+  notif="$(awk '/^\[ui\.notifications\][[:space:]]*$/{inn=1; next} /^\[/{inn=0} inn' "${tf}")"
+  require_in "method takes bel" \
+    '^[[:space:]]*method[[:space:]]*=[[:space:]]*"bel"[[:space:]]*$' "${notif}" || return 1
+  require_in "condition takes always" \
+    '^[[:space:]]*condition[[:space:]]*=[[:space:]]*"always"[[:space:]]*$' "${notif}" || return 1
+  # The table has to sit below every bare [ui] key: the operator carry-over in
+  # templates/workspace/startup.sh.tftpl folds an operator's own [ui] keys in right
+  # after the [ui] header and stops at the next [, so a sub-table header sitting
+  # above permission_mode would make that merged file invalid TOML.
+  pm="$(grep -nE '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" | cut -d: -f1)"
+  ni="$(grep -nE '^\[ui\.notifications\][[:space:]]*$' "${tf}" | cut -d: -f1)"
+  if [[ -z "${pm}" || -z "${ni}" || "${ni}" -le "${pm}" ]]; then
+    printf 'FAIL: %s: [ui.notifications] opens at line %s, not below the permission_mode line at %s\n' \
+      "${tf}" "${ni}" "${pm}" >&2
+    return 1
+  fi
+  tf="$(twin_file devcontainer grok-config.toml.tftpl)"
+  require_absent "the devcontainer twin pins no notification table" \
+    '^\[ui\.notifications\][[:space:]]*$' "${tf}" || return 1
+}
+
 # require_page <file> - fail naming the payload groups that have to ship an operator
 # page this suite reads. A missing page is a failure, not a skip: a suite that skips
 # reads identical to one that passes.
