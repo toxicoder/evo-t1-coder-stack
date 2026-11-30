@@ -1221,3 +1221,70 @@ permission_section() {
   assert_contains_file "the troubleshooting page names the profile that skips tmux" \
     "${ts}" 'bash.*profile'
 }
+
+@test "notifications: both twins name a duplicate [ui.notifications] table instead of shipping it" {
+  # grok_config_extra is appended verbatim at the foot of the config, so an operator
+  # who used that create-form parameter for notifications now lands a second
+  # [ui.notifications] after the seed's own: invalid TOML the boot used to write
+  # behind a green ok: line. Pin the guard's text, its place immediately above that
+  # ok, its parity between the twins, and its behaviour - one table stays silent,
+  # two warn.
+  local st guard ws_guard dc_guard n_ok n_fi
+  guard='boot_warn "config.toml defines [ui.notifications] twice - invalid TOML; grok_config_extra appends after the seed'
+  for st in "${WS_STARTUP}" "${DC_STARTUP}"; do
+    [[ -f "${st}" ]] || skip "startup template not reachable from ${REPO_ROOT}"
+    grep -qF "${guard}" "${st}" || {
+      echo "${st}: a duplicated [ui.notifications] still ships behind the ok: line" >&2
+      return 1
+    }
+    grep -qF -- "grep -c '^\[ui\.notifications\]'" "${st}" || {
+      echo "${st}: the guard does not count the table headers" >&2
+      return 1
+    }
+    n_ok="$(grep -nF -m1 'boot_ok "config.toml re-materialized with the stack markers"' "${st}" | cut -d: -f1)"
+    n_fi="$(awk -v want="${guard}" 'index($0, want){hit = NR} hit && NR > hit && $0 == "  fi" {print NR; exit}' "${st}")"
+    [[ -n "${n_ok}" && -n "${n_fi}" ]] || {
+      echo "${st}: neither the re-materialize ok line nor a closed guard" >&2
+      return 1
+    }
+    [ "$((n_ok - n_fi))" -eq 1 ] || {
+      echo "${st}: the guard closes $((n_ok - n_fi)) lines above the ok it answers for" >&2
+      return 1
+    }
+  done
+
+  # Independent payload copies, so parity is byte-for-byte on the whole block.
+  ws_guard="$(sed -n "/^  # grok_config_extra appends after/,/^  fi$/p" "${WS_STARTUP}")"
+  dc_guard="$(sed -n "/^  # grok_config_extra appends after/,/^  fi$/p" "${DC_STARTUP}")"
+  [[ -n "${ws_guard}" ]] || { echo "${WS_STARTUP}: no duplicate-table guard to compare" >&2; return 1; }
+  if [ "${ws_guard}" != "${dc_guard}" ]; then
+    printf 'drift: the duplicate [ui.notifications] guard differs between the twins\n%s\n' \
+      "$(diff <(printf '%s\n' "${ws_guard}") <(printf '%s\n' "${dc_guard}"))" >&2
+    return 1
+  fi
+
+  # Drive the guard rather than read it: one header prints nothing, two name the file.
+  local cfg stub body
+  cfg="$(make_scratch)"
+  mkdir -p "${cfg}/.grok"
+  stub='boot_warn() { printf "warning: %s\n" "$*"; }'
+  body="${stub}"$'\n'"${ws_guard}"
+  printf '[ui]\ntheme = "x"\n\n[ui.notifications]\nmethod = "bel"\n' >"${cfg}/.grok/config.toml"
+  run env HOME="${cfg}" bash -c "${body}"
+  [ "${status}" -eq 0 ] || {
+    echo "the guard exited ${status} over a single table: ${output}" >&2
+    return 1
+  }
+  [[ -z "${output}" ]] || {
+    echo "the guard warned over a single [ui.notifications]: ${output}" >&2
+    return 1
+  }
+
+  printf '[ui]\n\n[ui.notifications]\nmethod = "bel"\n\n[ui.notifications]\ncondition = "always"\n' \
+    >"${cfg}/.grok/config.toml"
+  run env HOME="${cfg}" bash -c "${body}"
+  [[ "${output}" == *"defines [ui.notifications] twice"* ]] || {
+    echo "a duplicated [ui.notifications] produced no warning: ${output}" >&2
+    return 1
+  }
+}
