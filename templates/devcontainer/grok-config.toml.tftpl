@@ -47,8 +47,9 @@ disable_web_search = true
 # fixed theme; "auto" follows the terminal's dark/light appearance, and the CLI
 # honours the per-appearance pair only alongside it, so both sides are named
 # here (the pair the CLI itself maps to). With the approval mode and the
-# [ui.notifications] table these are the only [ui] keys the template writes; the
-# rest of [ui] is the operator's, and the startup render carries it over.
+# [ui.notifications] table these are the only [ui] keys and sub-tables the
+# template writes; the rest of [ui] is the operator's, and the startup render
+# carries it over.
 [ui]
 theme = "${grok_theme}"
 %{if grok_theme == "auto"~}

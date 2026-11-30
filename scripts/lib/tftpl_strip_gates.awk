@@ -17,9 +17,11 @@
 # drop_notifications is the contributor seed's flag. Only the literal 1 acts,
 # and then the [ui.notifications] table is skipped whole, along with any
 # [ui.notifications.sub] sub-table under it, up to but not including the next
-# line that starts with [. //scripts:seed-dev-env passes that 1: it renders the
-# workspace twin into a laptop home, where a native terminal answers the
-# protocol query and reports focus, so a pinned method/condition pair there
+# line that opens a table. The header match takes the blanks TOML allows around
+# the brackets and a trailing comment: a spelling the parser still reads as that
+# header has to drop out here too. //scripts:seed-dev-env passes that 1, and it
+# renders the workspace twin into a laptop home, where a native terminal answers
+# the protocol query and reports focus, so a pinned method/condition pair there
 # takes OSC 777 away from a Ghostty and fires the bell at the window being
 # watched. Any other value, and no -v at all, keeps the table, which is what
 # every Coder workspace render gets.
@@ -58,10 +60,14 @@ BEGIN { skip = 0; drop_ns = 0 }
 skip { next }
 # The contributor seed's notification drop, kept below the gate rules so a line
 # a dropped gate already swallowed never reaches it. The header opens the skip
-# and the next line that starts with [ closes it without being eaten, so the
-# table's keys, its comments, and the blank line it leaves go with it.
+# and the next line that opens a table closes it without being eaten, so the
+# table's keys, its comments, and the blank line it leaves go with it. Both
+# patterns read a header the way the parser does: blanks around the brackets and
+# a trailing comment are still that header.
 drop_notifications == "1" &&
-  /^\[ui\.notifications(\.[A-Za-z_]+)*\][[:space:]]*$/ { drop_ns = 1; next }
-drop_ns && /^[[]/ { drop_ns = 0 }
+  /^[[:space:]]*\[[[:space:]]*ui\.notifications(\.[A-Za-z_]+)*[[:space:]]*\][[:space:]]*([#].*)?$/ {
+    drop_ns = 1; next
+  }
+drop_ns && /^[[:space:]]*\[/ { drop_ns = 0 }
 drop_ns { next }
 { print }

@@ -1222,6 +1222,19 @@ permission_section() {
     "${ts}" 'bash.*profile'
 }
 
+# guard_block <startup-template> <warn-text> - the three lines of the
+# duplicate-table guard: the if that counts the headers, the boot_warn it
+# guards, and the closing fi. Located by the warn's own text, so a comment added
+# above the guard moves the block with it instead of off it.
+guard_block() {
+  awk -v want="${2}" '
+    { lines[NR] = $0; if (index($0, want)) hit = NR }
+    END {
+      if (!hit) exit 1
+      for (i = hit - 1; i <= hit + 1; i++) if (lines[i] != "") print lines[i]
+    }' "${1}"
+}
+
 @test "notifications: both twins name a duplicate [ui.notifications] table instead of shipping it" {
   # grok_config_extra is appended verbatim at the foot of the config, so an operator
   # who used that create-form parameter for notifications now lands a second
@@ -1229,16 +1242,20 @@ permission_section() {
   # behind a green ok: line. Pin the guard's text, its place immediately above that
   # ok, its parity between the twins, and its behaviour - one table stays silent,
   # two warn.
-  local st guard ws_guard dc_guard n_ok n_fi
+  local st guard count_re ws_guard dc_guard n_ok n_fi
   guard='boot_warn "config.toml defines [ui.notifications] twice - invalid TOML; grok_config_extra appends after the seed'
+  # The count has to read a header the way the TOML parser does: an appended
+  # table that arrives indented, or with its brackets spaced, is still a second
+  # declaration, and a narrower pattern ships the invalid file behind the ok.
+  count_re='^[[:space:]]*\[[[:space:]]*ui\.notifications[[:space:]]*\]'
   for st in "${WS_STARTUP}" "${DC_STARTUP}"; do
     [[ -f "${st}" ]] || skip "startup template not reachable from ${REPO_ROOT}"
     grep -qF "${guard}" "${st}" || {
       echo "${st}: a duplicated [ui.notifications] still ships behind the ok: line" >&2
       return 1
     }
-    grep -qF -- "grep -c '^\[ui\.notifications\]'" "${st}" || {
-      echo "${st}: the guard does not count the table headers" >&2
+    grep -qF -- "grep -c '${count_re}'" "${st}" || {
+      echo "${st}: the guard counts headers with a pattern narrower than the parser" >&2
       return 1
     }
     n_ok="$(grep -nF -m1 'boot_ok "config.toml re-materialized with the stack markers"' "${st}" | cut -d: -f1)"
@@ -1253,9 +1270,11 @@ permission_section() {
     }
   done
 
-  # Independent payload copies, so parity is byte-for-byte on the whole block.
-  ws_guard="$(sed -n "/^  # grok_config_extra appends after/,/^  fi$/p" "${WS_STARTUP}")"
-  dc_guard="$(sed -n "/^  # grok_config_extra appends after/,/^  fi$/p" "${DC_STARTUP}")"
+  # Independent payload copies, so parity is byte-for-byte on the whole block:
+  # the counting if, the warn it guards, and the fi. Lifted by the warn's own text
+  # rather than by a pattern, so the block stays the block if it gains a comment.
+  ws_guard="$(guard_block "${WS_STARTUP}" "${guard}")"
+  dc_guard="$(guard_block "${DC_STARTUP}" "${guard}")"
   [[ -n "${ws_guard}" ]] || { echo "${WS_STARTUP}: no duplicate-table guard to compare" >&2; return 1; }
   if [ "${ws_guard}" != "${dc_guard}" ]; then
     printf 'drift: the duplicate [ui.notifications] guard differs between the twins\n%s\n' \
@@ -1285,6 +1304,17 @@ permission_section() {
   run env HOME="${cfg}" bash -c "${body}"
   [[ "${output}" == *"defines [ui.notifications] twice"* ]] || {
     echo "a duplicated [ui.notifications] produced no warning: ${output}" >&2
+    return 1
+  }
+
+  # The spelling an operator's appended block really arrives with: indented, with
+  # its brackets spaced. tomllib reads that as a second declaration of the same
+  # table, so silence here is the boot shipping invalid TOML behind the ok:.
+  printf '[ui]\n\n[ui.notifications]\nmethod = "bel"\n\n  [ ui.notifications ]\ncondition = "always"\n' \
+    >"${cfg}/.grok/config.toml"
+  run env HOME="${cfg}" bash -c "${body}"
+  [[ "${output}" == *"defines [ui.notifications] twice"* ]] || {
+    echo "an indented [ui.notifications] duplicate produced no warning: ${output}" >&2
     return 1
   }
 }

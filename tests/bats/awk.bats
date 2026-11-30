@@ -556,6 +556,26 @@ notif_fixture() {
   [ "${output}" = $'a = 1\n[ui.notificationsExtra]\nb = 2' ]
 }
 
+@test "tftpl_strip_gates: a header the parser still reads as that table drops too" {
+  # TOML ignores the blanks around the brackets and reads a trailing # as a
+  # comment, so all four spellings declare the same table. A match narrower than
+  # the parser is how method = "bel" reaches a laptop home carrying `auto`.
+  local src="${BATS_TEST_TMPDIR}/notifspell.tftpl" spelling
+  for spelling in '[ui.notifications] # pinned by the stack' \
+    '  [ui.notifications]' '[ ui.notifications ]' '[ ui.notifications ] # spaced'; do
+    printf '%s\n' '[ui]' 'theme = "grokbuild"' "${spelling}" 'method = "bel"' \
+      '[models]' 'agent = "agent"' >"${src}"
+    run awk -v drop_notifications=1 -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+    [ "${status}" -eq 0 ]
+    if [[ "${output}" == *'ui.notifications'* || "${output}" == *'method = "bel"'* ]]; then
+      printf 'FAIL: the flag kept a table whose header reads %s:\n%s\n' \
+        "${spelling}" "${output}" >&2
+      return 1
+    fi
+    [ "${output}" = $'[ui]\ntheme = "grokbuild"\n[models]\nagent = "agent"' ]
+  done
+}
+
 @test "tftpl_strip_gates: drop_notifications unset or not the literal 1 keeps every byte" {
   local src="${BATS_TEST_TMPDIR}/notifkeep.tftpl" value expected
   notif_fixture "${src}"

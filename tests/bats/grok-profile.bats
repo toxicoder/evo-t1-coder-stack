@@ -515,11 +515,11 @@ dropdown_fields() {
   # (~/.grok/docs/user-guide/05-configuration.md:510-524): "bel" names the protocol
   # the operator already gets, and with no focus report "always" is the only
   # condition a notification can fire under. The contributor home is the one place
-  # the table must not land -- scripts/seed-dev-env.sh:465 renders the workspace twin
-  # into a laptop whose native terminal answers the protocol query and reports focus,
-  # so that render drops the block. The one-[ui]-table and theme-first rules are
-  # pinned by the two tests above; the counts below re-assert them for each twin,
-  # since a duplicated header there is a TOML parse error.
+  # the table must not land -- scripts/seed-dev-env.sh:471 renders the workspace
+  # twin into a laptop whose native terminal answers the protocol query and
+  # reports focus, so that render drops the block. The one-[ui]-table and
+  # theme-first rules are pinned by the two tests above; the counts below
+  # re-assert them for each twin, since a duplicated header is a TOML parse error.
   local twin tf notif keys want pm ni
   want=""
   for twin in workspace devcontainer; do
@@ -555,6 +555,38 @@ dropdown_fields() {
         "${want}" "${twin}" "${keys}" >&2
       return 1
     fi
+  done
+}
+
+@test "grok_profile: each twin renders to a config the CLI's own parser accepts" {
+  # The boot prints its ok: line without ever parsing what it wrote, and the one
+  # render that does parse (tests/bats/seed-dev-env.bats) drops this table first,
+  # so the two keys this seed pins were the two nobody asked a parser about. Run
+  # the gate stripper the contributor seed runs, with its drop flag left off --
+  # that is the render a Coder workspace gets -- resolve the theme gate the way
+  # the caller does, give the two numeric slots a number, and hand the file over.
+  local twin tf out
+  python3 -c 'import tomllib' >/dev/null 2>&1 ||
+    skip "tomllib is not available (needs Python 3.11+)"
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    out="$(make_scratch)/config.toml"
+    if ! awk -f "${REPO_ROOT}/scripts/lib/tftpl_strip_gates.awk" "${tf}" |
+      sed -e '/^%{/d' \
+        -e 's|${grok_subagent_max_concurrent}|5|g' \
+        -e 's|${grok_subagent_max_depth}|2|g' >"${out}"; then
+      printf 'FAIL: %s: the stripper failed on the twin\n' "${tf}" >&2
+      return 1
+    fi
+    # A render that quietly lost the table would parse just as well, so the file
+    # has to still carry it before the parser is allowed to bless it.
+    require_count "one [ui.notifications] table in the ${twin} render" 1 \
+      '^\[ui\.notifications\][[:space:]]*$' "${out}" || return 1
+    python3 -c 'import tomllib,sys; tomllib.load(open(sys.argv[1],"rb"))' "${out}" || {
+      printf 'FAIL: %s: the shipped config is not valid TOML, [ui] reads:\n%s\n' \
+        "${tf}" "$(grep -n -A8 '^\[ui\]' "${out}")" >&2
+      return 1
+    }
   done
 }
 
