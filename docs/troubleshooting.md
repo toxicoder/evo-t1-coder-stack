@@ -2533,9 +2533,10 @@ bazelisk run //scripts:new-workspace -- <git-url>
 Cause: an app inside the pane - vim's `+` register, anything that emits OSC 52 -
 pushes its copy out through the pane, `set-clipboard on` forwards it, and
 code-server's terminal hands the escape to nobody. `allow-passthrough` is no part of
-that route: the seed ships it off and the escape still arrives, measured on the
-shipped tmux 3.4 with a read-only client attached, where OSC 52 reaches that client
-with passthrough off and reaches nowhere with `set-clipboard off`.
+that route, whichever way it is set: the seed ships it on now, and the escape arrived
+in the measurement that predates that decision - on the shipped tmux 3.4 with a
+read-only client attached, OSC 52 reached that client with `allow-passthrough off`
+and reached nowhere with `set-clipboard off`.
 
 There is no setting for it: no OSC 52 key was registered in the 4.145.0 build
 that was inspected, and that reading has not been repeated on the 4.145.2 the
@@ -2550,15 +2551,19 @@ same copy lands, which puts the drop in the browser and not in tmux.
 ```sh
 tmux show-options -g mouse           # off: the client keeps the click, so a drag is yours
 tmux show-options -g set-clipboard   # on: the tmux end of the pane app's OSC 52 route
-tmux show-options -gw allow-passthrough # off: a DCS-wrapped pane sequence stays out
+tmux show-options -gw allow-passthrough # on: what the seed ships, so a wrapped pane sequence leaves the server
+tmux show-options -w  allow-passthrough # this window's own value: Prefix p gives one window off
 ```
 
 The symptom `allow-passthrough` does own is a TUI that starts painting garbage or
 flickering after a while: with it on, a visible pane ships its raw DCS-wrapped
 sequences straight out to the terminal, unrendered and unbudgeted, so whatever the
-pane's program emits lands in the stream every repaint is painted from. Press
-`Prefix p` in the window that runs the app to flip it there alone, and read it back
-with the command above. Neither value changes the symptom this entry answers.
+pane's program emits lands in the stream every repaint is painted from. The seed
+ships it on - that is what carries Grok's own OSC 11 theme query and its OSC 7501
+program-status report out through tmux - so this is the symptom `Prefix p` exists
+for. Press it in the window that runs the app to drop those sequences there alone,
+and read it back with the command above. Neither value changes the symptom this entry
+answers.
 
 When the flicker is not passthrough, read the counter tmux keeps for it. Upstream
 [`tty.c` at 3.4](https://github.com/tmux/tmux/blob/3.4/tty.c#L210-L247) drops the
@@ -2579,7 +2584,8 @@ TUI client measured `written=240312137 discarded=51272122`, which is the flicker
 counted. The thresholds are compile-time macros computed from the client's geometry,
 so no tmux option raises them - the levers are the ones the seed already takes, each
 one a smaller stream per client: `mouse off`, `status-interval 60`, `set-titles off`,
-`allow-passthrough off`, one pane per visible terminal. A client already deep in the
+`allow-passthrough` off in that window (`Prefix p`, since the seed ships it on), one
+pane per visible terminal. A client already deep in the
 cycle does not recover from the inside: close that tab and open another, and the new
 client starts at zero.
 

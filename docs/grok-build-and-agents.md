@@ -281,16 +281,27 @@ plain drag is due the same pass before it is restated as measured under `mouse o
   - Nothing on the tmux side can spoil that clipboard either: tmux has no copy left to
     send, so an accidental selection in the pane cannot overwrite what the client just
     put there.
-- **`allow-passthrough` is off, and `Prefix p` switches it for one window.** What
+- **`allow-passthrough` is on, and `Prefix p` switches it off for one window.** What
   that option governs is the DCS-wrapped kind: a pane app's own sequences in tmux's
-  `ESC Ptmux;` form, which the server copies to every attached client when it is on,
-  the ones that stopped draining included. That is the class that reaches the screen
-  as garbage over a TUI, so the seed ships it off and the clipboard needs none of it.
-  - Press `Prefix p` in the window that genuinely wants to pass a DCS through, and
-    that window alone takes them.
-  - Proof: `tmux show-options -gw allow-passthrough` reads `allow-passthrough off`,
-    and `tests/bats/tmux-fidelity.bats` boots a scratch server on the seed and reads
-    that value and the `Prefix p` binding back.
+  `ESC Ptmux;` form, which the server forwards to the attached client only with this
+  option on - what tmux's own FAQ has required since 3.3 - and copies to every client
+  when it is on, the ones that stopped draining included. That is the class that
+  reaches the screen as garbage over a TUI, so it is the price. What it buys is the
+  two sequences Grok wraps in that form itself: the OSC 11 background query that picks
+  the theme, and the OSC 7501 program-status report, whose tmux-3.3-plus-this-option
+  prerequisite the CLI's own docs name
+  (`~/.grok/docs/user-guide/05-configuration.md:485`, `06-theming.md:100`). The
+  shipped 3.4 defaults the option to off on its own, so it is the unseeded server that
+  loses them, and the seed ships `set -g allow-passthrough on` - the value
+  `grok doctor fix dcs-passthrough` writes
+  (`~/.grok/docs/user-guide/21-terminal-support.md:41`). The clipboard needs none of
+  it: the OSC 52 route above is `set-clipboard`'s alone.
+  - Press `Prefix p` in the window whose app emits raw DCS and that window alone drops
+    them; press it again to hand them back.
+  - Proof: `tmux show-options -gw allow-passthrough` reads `allow-passthrough on`,
+    and in a window `Prefix p` has switched, `tmux show-options -w allow-passthrough`
+    reads `allow-passthrough off`. `tests/bats/tmux-fidelity.bats` boots a scratch
+    server on the seed and reads both values and the `Prefix p` binding back.
 - **Into the pane: `Ctrl+Shift+V` or right-click, on a secure context.** Both
   arrive bracketed (`ESC[200~ ... ESC[201~`) in a bash terminal and in a tmux
   pane alike, and a three-line paste arrives whole without a warning dialog.
@@ -350,12 +361,16 @@ item in the **Findings** list carries its own fix, and `--json` prints the same
 report for a script. What the report should read here:
 
 - **tmux options.** `templates/common/tmux.conf` seeds the four options Doctor's
-  own fixes write, `set -g set-clipboard on`, `set -g allow-passthrough off`,
+  own fixes write, `set -g set-clipboard on`, `set -g allow-passthrough on`,
   `set -g extended-keys on` and the `*:RGB` `terminal-features` entry, plus the
-  `xterm*:extkeys` entry Doctor leaves to the operator.
+  `xterm*:extkeys` entry Doctor leaves to the operator. Seeding them is what makes a
+  fix last: that file is rewritten on every start while it carries the stack marker,
+  so an operator who had run `grok doctor fix dcs-passthrough` by hand lost it at the
+  next boot.
   - Of those four, `set-clipboard` alone carries the OSC 52 copy; `allow-passthrough`
-    ships off and `Prefix p` flips it for one window, because what it governs is the
-    DCS-wrapped kind, not the clipboard (see **`allow-passthrough` is off** above).
+    ships on, at the value its own fix writes, and `Prefix p` drops it again for one
+    window, because what it governs is the DCS-wrapped kind, not the clipboard (see
+    **`allow-passthrough` is on** above).
   - Those last two decide what survives the multiplexer: tmux rewrites 24-bit color down
     to the palette an attached client advertises, which is what makes a theme look
     washed out in the browser, and extkeys is what makes Shift+Enter and Ctrl+. arrive
@@ -383,6 +398,28 @@ report for a script. What the report should read here:
   - To give a workspace dictation instead: run PulseAudio on the workstation with its
     TCP module enabled, export `PULSE_SERVER=tcp=<workstation>:4713` into the workspace,
     and install `pulseaudio-utils` there for `parec`.
+- **The notification protocol finding is answered by the seed.** `/doctor` reports the
+  notification protocol it detected and whether the terminal tracks focus
+  (`~/.grok/docs/user-guide/05-configuration.md:564`). Here the terminal is
+  code-server's xterm.js behind tmux, and tmux rewrites `TERM_PROGRAM`, so Grok reads
+  an unknown terminal - and the support matrix gives an unknown terminal BEL with
+  focus tracking unavailable (`05-configuration.md:510-524`).
+  `templates/workspace/grok-config.toml.tftpl` now writes `[ui.notifications]` at
+  exactly those two values, `method = "bel"` and `condition = "always"`, so the render
+  states what this environment already is instead of leaving it to be inferred, and an
+  explicit `method = "bel"` is read as a choice rather than as a fallback to report.
+  - The devcontainer twin carries no such table on purpose: `//scripts:seed-dev-env`
+    renders that one into a laptop home where a native terminal answers the protocol
+    query, and pinning `bel` there would take OSC 777 away from a Ghostty.
+- **The focus-tracking finding is answered by the same two keys.** The CLI's own
+  `condition = "unfocused"` default needs a focus report to fire on and there is none
+  here, so `unfocused` can never fire and `always` is the only condition under which a
+  notification can arrive at all (`05-configuration.md:456-470`).
+  - What stays the operator's: every other key in that table - `events`,
+    `idle_threshold_secs`, `progress_bar`, `program_status`,
+    `[ui.notifications.title]` - and `method = "none"`, which turns both findings off
+    rather than muting one of them. Over ssh from a native terminal the same render
+    still pins `bel`, which is the one case where `auto` would have picked better.
 - **`terminal.ssh-wrap`** is a recommendation about the computer you type `ssh`
   on, since the wrapper has to sit in front of that client: run
   `grok doctor fix ssh-wrap` there, or `grok wrap ssh <host>` per connection. It
@@ -582,6 +619,11 @@ while the managed block is intact.
   `web_search` tool: no transport this box ships serves that tool type, so the
   self-hosted `searxng` MCP server is the search lane. The search lane section below
   carries the measurement and how to flip the key back.
+- Under `[ui]` the render writes `theme` with its per-appearance pair and
+  `permission_mode` (both covered below), plus a `[ui.notifications]` table that pins
+  `method = "bel"` and `condition = "always"` for the workspace terminal - the
+  decision under **The notification protocol is a stack decision**. The devcontainer
+  twin writes no such table.
 - `[models] default` points at the `grok_default_model` alias - `agent` unless the
   template variable or the create form's **Grok default model** dropdown names
   another. `[models] default_reasoning_effort = "xhigh"`. The Spark lane answers
@@ -777,6 +819,31 @@ while the managed block is intact.
   What relaxes is prompting, not the guardrails: a
   `deny` rule still outranks every other list under always-approve, so the dotenv reads
   and the `rm -rf` deny still refuse.
+
+#### The notification protocol is a stack decision
+
+- `[ui.notifications]` is the workspace twin's answer to what its terminal already is.
+  The render writes `method = "bel"` and `condition = "always"`, and no other key in
+  that table.
+  - `method = "bel"`: the terminal is code-server's xterm.js behind tmux, tmux
+    rewrites `TERM_PROGRAM`, and the support matrix gives an unknown terminal BEL with
+    focus tracking unavailable
+    (`~/.grok/docs/user-guide/05-configuration.md:510-524`). `auto` answers the same
+    thing here, because nothing reaches the outer emulator to be asked.
+  - `condition = "always"`: with no focus report nothing separates unfocused from
+    focused, so the CLI's `unfocused` default can never fire and `always` is the only
+    condition a notification can arrive under
+    (`~/.grok/docs/user-guide/05-configuration.md:456-470`).
+  - Why the stack pins it: `~/.grok/config.toml` is re-rendered on every start, so a
+    value the operator set by hand, and any `grok doctor` fix that wrote one, died at
+    the next boot. The seed is what carries it now.
+  - To override it: edit the seed. `grok_config_extra` appends verbatim at the foot of
+    the rendered file, so a second `[ui.notifications]` there is a TOML parse error.
+    `method = "none"` is the honest off switch - it turns the CLI's notification and
+    focus findings off rather than silencing one of them (`05-configuration.md:564`).
+    The devcontainer twin ships no such table on purpose, because `//scripts:seed-dev-env`
+    renders that one into a laptop home where a native terminal does answer the
+    protocol query.
 
 #### The dotenv deny and the template allow list
 
