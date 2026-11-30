@@ -296,7 +296,7 @@ data "coder_workspace_preset" "devcontainer_default" {
 # own (and for anyone who wants the editor on the plain container regardless).
 data "coder_workspace_preset" "plain_clone" {
   name        = "Plain clone"
-  description = "Open the editor on the repository you name in the plain workspace container; no dev container build. No repository is preselected."
+  description = "Open the editor on the repository you name in the plain container; no dev container build. No repository is preselected."
   default     = false
 
   parameters = {
