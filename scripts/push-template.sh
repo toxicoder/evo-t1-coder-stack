@@ -778,7 +778,8 @@ icon_data_url_guard() {
 # Arguments:
 #   $1 - template directory
 # Outputs:
-#   A note for a heredoc description; an error via die when one is too long
+#   A note for a description that cannot be measured (heredoc or interpolation);
+#   an error via die when a measured one is too long
 # Returns:
 #   0 when every measured description fits; does not return when one does not
 preset_desc_guard() {
@@ -791,12 +792,17 @@ preset_desc_guard() {
     [ -f "${awk_prog}" ] ||
       die "${f}: cannot measure anything: ${awk_prog} is missing (SELF_DIR='${SELF_DIR:-}' is this script's own tree, which is where the parser is staged)"
     # awk reports one tab-separated record per preset block: DESC with the quoted
-    # description, or SKIP for a heredoc, which cannot be measured from one line and
-    # is therefore reported unchecked. The length is counted here, in bytes, because
-    # awk's length() counts characters and Coder counts bytes.
+    # description, SKIP for a heredoc, or INTERP for a description Terraform builds
+    # from ${...}. Neither of the last two can be weighed here -- a heredoc is not
+    # one line and an interpolation is not a string yet -- so each is reported
+    # unchecked rather than counted as fitting. The length is counted here, in bytes,
+    # because awk's length() counts characters and Coder counts bytes.
     while IFS=$'\t' read -r kind label name value; do
       case "${kind}" in
         SKIP) log "note: ${f}: preset ${label} writes its description as a heredoc — not length-checked" ;;
+        INTERP)
+          log "note: ${f}: preset ${label} builds its description from an interpolated value (${value}) - Coder measures the string Terraform evaluates, not this source text, so it is not length-checked"
+          ;;
         DESC)
           len="$(printf '%s' "${value}" | wc -c)"
           len="${len//[!0-9]/}"
