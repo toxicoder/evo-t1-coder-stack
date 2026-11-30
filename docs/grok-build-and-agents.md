@@ -408,17 +408,27 @@ report for a script. What the report should read here:
   exactly those two values, `method = "bel"` and `condition = "always"`, so the render
   states what this environment already is instead of leaving it to be inferred, and an
   explicit `method = "bel"` is read as a choice rather than as a fallback to report.
-  - The devcontainer twin carries no such table on purpose: `//scripts:seed-dev-env`
-    renders that one into a laptop home where a native terminal answers the protocol
-    query, and pinning `bel` there would take OSC 777 away from a Ghostty.
+  - The devcontainer twin ships the identical table, because
+    `templates/devcontainer/main.tf:597` renders it into a Coder workspace of its own
+    whose terminal is the same code-server xterm.js behind tmux. The exemption belongs
+    to the laptop home: `//scripts:seed-dev-env` renders the *workspace* twin there
+    (`scripts/seed-dev-env.sh:471`) and passes `-v drop_notifications=1`
+    (`scripts/seed-dev-env.sh:291`), which drops this table from that render alone
+    (`scripts/lib/tftpl_strip_gates.awk:63-66`), so a native terminal keeps `auto` and a
+    real Ghostty still gets OSC 777.
 - **The focus-tracking finding is answered by the same two keys.** The CLI's own
   `condition = "unfocused"` default needs a focus report to fire on and there is none
   here, so `unfocused` can never fire and `always` is the only condition under which a
   notification can arrive at all (`05-configuration.md:456-470`).
-  - What stays the operator's: every other key in that table - `events`,
+  - The seed pins only those two: every other key in that table - `events`,
     `idle_threshold_secs`, `progress_bar`, `program_status`,
-    `[ui.notifications.title]` - and `method = "none"`, which turns both findings off
-    rather than muting one of them. Over ssh from a native terminal the same render
+    `[ui.notifications.title]` - is free of the stack's choice, but the seed is the only
+    place that can set it. The boot's carry-over collects bare `[ui]` keys and stops at
+    the next line starting with `[` (`templates/workspace/startup.sh.tftpl:236-237`, and
+    its devcontainer twin), so a hand-written `[ui.notifications]` block in
+    `~/.grok/config.toml` is dropped on the next start, silently. `method = "none"`,
+    which turns both findings off rather than muting one of them, is a seed edit as
+    well. Over ssh from a native terminal the same render
     still pins `bel`, which is the one case where `auto` would have picked better.
 - **`terminal.ssh-wrap`** is a recommendation about the computer you type `ssh`
   on, since the wrapper has to sit in front of that client: run
@@ -622,8 +632,10 @@ while the managed block is intact.
 - Under `[ui]` the render writes `theme` with its per-appearance pair and
   `permission_mode` (both covered below), plus a `[ui.notifications]` table that pins
   `method = "bel"` and `condition = "always"` for the workspace terminal - the
-  decision under **The notification protocol is a stack decision**. The devcontainer
-  twin writes no such table.
+  decision under **The notification protocol is a stack decision**. Both Coder twins
+  write it, those three lines byte-identical; the only render that strips it is
+  `//scripts:seed-dev-env`'s contributor render, which drops the table whole
+  (`scripts/seed-dev-env.sh:291`).
 - `[models] default` points at the `grok_default_model` alias - `agent` unless the
   template variable or the create form's **Grok default model** dropdown names
   another. `[models] default_reasoning_effort = "xhigh"`. The Spark lane answers
@@ -837,13 +849,17 @@ while the managed block is intact.
   - Why the stack pins it: `~/.grok/config.toml` is re-rendered on every start, so a
     value the operator set by hand, and any `grok doctor` fix that wrote one, died at
     the next boot. The seed is what carries it now.
-  - To override it: edit the seed. `grok_config_extra` appends verbatim at the foot of
-    the rendered file, so a second `[ui.notifications]` there is a TOML parse error.
+  - To override it: edit the seed and let the boot re-materialize the file - no hand
+    edit survives, and `grok_config_extra` is not an escape hatch here. That key appends
+    verbatim at the foot of the rendered file, so any key of this table set there yields
+    a second `[ui.notifications]` header, which is invalid TOML; the boot catches it and
+    prints `boot_warn "config.toml defines [ui.notifications] twice - invalid TOML; grok_config_extra appends after the seed's table"`
+    (`templates/workspace/startup.sh.tftpl:268-270`, and its devcontainer twin).
     `method = "none"` is the honest off switch - it turns the CLI's notification and
-    focus findings off rather than silencing one of them (`05-configuration.md:564`).
-    The devcontainer twin ships no such table on purpose, because `//scripts:seed-dev-env`
-    renders that one into a laptop home where a native terminal does answer the
-    protocol query.
+    focus findings off rather than silencing one of them (`05-configuration.md:564`) -
+    and it too is set in the seed. Both Coder twins ship the table; the one render that
+    strips it is `//scripts:seed-dev-env`'s contributor render
+    (`scripts/seed-dev-env.sh:291`).
 
 #### The dotenv deny and the template allow list
 
