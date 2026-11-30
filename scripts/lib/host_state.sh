@@ -26,19 +26,24 @@
 #     via a resolved split-DNS binding when resolvectl is present.
 #   - The coder service bind-mounts the host's /etc/timezone and /etc/localtime
 #     read-only, both with `bind: {create_host_path: false}`, so that a host which
-#     ships neither (Fedora, Arch, an alpine base, or a Debian image whose tzdata
-#     postinst never wrote the file) gets a refused create instead of a Docker-made
-#     root-owned directory at those paths. The daemon's line -
+#     ships neither (Fedora, Arch, an alpine base, or Ubuntu 26.04 - whose tzdata
+#     postinst now deletes /etc/timezone as "now unused" and never writes it again)
+#     gets a refused create instead of a Docker-made root-owned directory at those
+#     paths. The daemon's line -
 #     `bind source path does not exist: /etc/timezone` - names no remedy and lands
 #     mid-`up`, where the runner's only advice is the db logs.
-#     `host_clock_files_report` asks that question before compose runs and prints
-#     the host command that grows the file.
+#     `host_timezone_bind_source` fills the one gap nobody can sudo their way out of:
+#     a host that simply has no such file but does know its own zone gets a stack-owned
+#     stand-in, which docker-compose.yml reads through `${STACK_TIMEZONE_SOURCE:-...}`.
+#     `host_clock_files_report` then asks the same question before compose runs and
+#     prints the host command that grows the real file.
 #
 # These helpers diagnose both DNS and the clock binds, repair the runfiles
 # leftover, and (on Linux) install that public-DNS pair. `--check` still writes
 # nothing. Test seams: SETUP_SKIP_DNS=1, SETUP_DNS_DRY_RUN=1, SETUP_DNS_OS,
 # SETUP_DNS_LOOKUP, SETUP_RESOLV_CONF, SETUP_RESOLVED_DROPIN,
-# HOST_TIMEZONE_FILE, HOST_LOCALTIME_LINK, HOST_ZONEINFO_DIR.
+# HOST_TIMEZONE_FILE, HOST_LOCALTIME_LINK, HOST_ZONEINFO_DIR,
+# HOST_TIMEZONE_FALLBACK_DIR (and STACK_TIMEZONE_SOURCE, which the stand-in exports).
 #
 # Usage (from an entry script, after `set -euo pipefail`):
 #   # shellcheck source=lib/host_state.sh disable=SC1091
@@ -640,12 +645,14 @@ report_stale_runfiles() {
 #   Nothing
 # Returns:
 #   0 when a bind source in that file names the path exactly, 1 when none does -
-#   including the unresolvable cases, which answer 1 on purpose: `${VAR:-/etc/timezone}`
-#   cuts to `${VAR` and a bare `${VAR}` stays itself, and a source this shell cannot
-#   resolve is a source it must not refuse a bring-up over. Compose, and the daemon
-#   behind it, stay the authority for a spelling this parser cannot read.
+#   including the unresolvable cases, which answer 1 on purpose: a bare `${VAR}` stays
+#   itself, and a source this shell cannot resolve is a source it must not refuse a
+#   bring-up over. Compose, and the daemon behind it, stay the authority for a spelling
+#   this parser cannot read. A `${VAR:-/path}` default is NOT one of those: compose
+#   resolves it from the environment it was handed and so does this parser, which is
+#   what keeps the shipped `${STACK_TIMEZONE_SOURCE:-/etc/timezone}` bind visible.
 compose_binds_host_path() {
-  local compose_file="${1:-}" want="${2:-}" sources=""
+  local compose_file="${1:-}" want="${2:-}" sources="" raw="" value="" name="" default=""
   if [[ -z ${compose_file} || ! -r ${compose_file} || -z ${want} ]]; then
     return 1
   fi
@@ -661,12 +668,32 @@ compose_binds_host_path() {
   # let grep exit at the first hit, kill the upstream sed with SIGPIPE, and have the
   # runners' `set -o pipefail` report that as "not bound" - the check failing open on
   # exactly the compose file that does bind the path.
-  sources="$(
+  raw="$(
     sed -E -e 's/^[[:space:]]*-+[[:space:]]+//' -e 's/^[[:space:]]*source:[[:space:]]*//' \
       "${compose_file}" |
-      sed -E -e 's/:.*$//' -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]+$//' |
-      sed -nE -e '/^\//p'
-  )" || sources=""
+      sed -E -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]+$//'
+  )" || raw=""
+  while IFS= read -r value; do
+    [[ -n ${value} ]] || continue
+    # A `${NAME:-/path}` source is one compose resolves from the environment it was
+    # handed, and so can this shell: the variable's value when it is set and non-empty,
+    # the default otherwise - compose's own rule, applied here so the two agree. The
+    # shipped docker-compose.yml spells the timezone bind that way, so a parser that
+    # stopped at the first colon would call the one bind this check exists for
+    # "not bound". A bare `${NAME}` has no answer this shell can give and stays
+    # unresolvable on purpose.
+    if [[ ${value} =~ ^\$\{([A-Za-z_][A-Za-z0-9_]*)\:-([^}]*)\}$ ]]; then
+      name="${BASH_REMATCH[1]}"
+      default="${BASH_REMATCH[2]}"
+      value="${!name:-${default}}"
+    fi
+    # The container side of the short form starts at the first colon; what is left has
+    # to be an absolute path, which is what drops a named volume's `coder-home`.
+    value="${value%%:*}"
+    value="${value%"${value##*[![:space:]]}"}"
+    [[ ${value} == /* ]] || continue
+    sources+="${value}"$'\n'
+  done <<<"${raw}"
   grep -Fxq -- "${want}" <<<"${sources}"
 }
 
@@ -723,20 +750,143 @@ host_clock_zone_name() {
   return 1
 }
 
+# @function host_clock_zone_shape_ok
+# Decide whether a string is shaped like an IANA zone name, with no opinion about
+# whether this host can resolve it. host_clock_zone_name applies this same shape to
+# what it READS off the host; this is the check on what the stack is about to WRITE,
+# where the caller holds a name and has no source left to cross-check it against.
+# Globals:
+#   None
+# Arguments:
+#   $1 - candidate zone name
+# Outputs:
+#   Nothing
+# Returns:
+#   0 when it is one or more [A-Za-z0-9_+-] segments separated by single slashes, and
+#   1 for anything else - the empty string, an absolute path, a POSIX rule string
+#   (EST5EDT, UTC+8), or a name carrying a dot component
+host_clock_zone_shape_ok() {
+  local candidate="${1:-}"
+  [[ -n ${candidate} ]] || return 1
+  [[ ${candidate} =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] || return 1
+  return 0
+}
+
+# @function host_timezone_bind_source
+# Give the coder service's /etc/timezone bind a source this host can actually hand
+# over. That file is a Debian convention Ubuntu 26.04 retired: its tzdata postinst
+# deletes it as "now unused" on upgrade and neither the postinst nor tzdata.config nor
+# dpkg-reconfigure writes it again, so a current LTS host can lack the path outright
+# while /etc/localtime stays a healthy link. Refusing the bring-up in that case holds
+# Coder, LiteLLM, Ollama, Kasm, Homepage and Hermes down over a file the distribution
+# no longer ships. When the host has a readable file this changes nothing and leaves
+# STACK_TIMEZONE_SOURCE alone; when the path is simply absent, the zone this host
+# already answers goes into one stack-owned file and the bind reads that instead, at
+# the same container target:
+#   - source: ${STACK_TIMEZONE_SOURCE:-/etc/timezone}
+# Only an absent path is filled. Anything else sitting there - the root-owned DIRECTORY
+# the old KEY:TARGET:ro short form used to create, or a dangling link - is left for
+# host_clock_files_report to name, because that needs a human with sudo to clear and a
+# stand-in would bury the evidence. A host that cannot name a zone at all is left alone
+# for the same reason: an empty stand-in would move the UTC bug inside the container,
+# which is the one thing this seam exists to prevent.
+# Globals:
+#   HOST_TIMEZONE_FILE, HOST_LOCALTIME_LINK, HOST_ZONEINFO_DIR - the same path seams
+#   host_clock_files_report reads
+#   HOST_TIMEZONE_FALLBACK_DIR - where the stand-in lives (default
+#   ${XDG_STATE_HOME:-$HOME/.local/state}/evo-t1-coder-stack)
+#   STACK_TIMEZONE_SOURCE - exported with the stand-in path when one is written, and
+#   read by docker-compose.yml's coder volumes to pick up that path
+# Arguments:
+#   $1 - timezone file path  (default $HOST_TIMEZONE_FILE or /etc/timezone)
+#   $2 - the zone the operator pinned in the env file, taken ahead of the host's own
+#        clock when it is a usable name, so the file agrees with the TZ the container
+#        is being handed
+#   $3 - stand-in directory   (default $HOST_TIMEZONE_FALLBACK_DIR)
+# Outputs:
+#   One note line when a stand-in was written; nothing when the host file serves
+# Returns:
+#   0 when the bind has a source this run can satisfy - the host's own file, or a
+#   stand-in just written; 1 when the path is occupied by something unservable or no
+#   zone could be named at all, which is the case host_clock_files_report then explains
+host_timezone_bind_source() {
+  local tz_file="${1:-${HOST_TIMEZONE_FILE:-/etc/timezone}}"
+  local pinned="${2:-}"
+  local state_dir="${3:-}"
+  local zone="" standin=""
+
+  # Unrolled rather than one nested default: three levels of ${a:-${b:-${c:-x}}}
+  # brace the wrong way in bash and hand back a trailing '}' in the path.
+  if [[ -z ${state_dir} ]]; then
+    state_dir="${HOST_TIMEZONE_FALLBACK_DIR:-}"
+  fi
+  if [[ -z ${state_dir} ]]; then
+    if [[ -n ${XDG_STATE_HOME:-} ]]; then
+      state_dir="${XDG_STATE_HOME%/}/evo-t1-coder-stack"
+    else
+      state_dir="${HOME:-/tmp}/.local/state/evo-t1-coder-stack"
+    fi
+  fi
+
+  # Something already sits at the path. A readable regular file is the source compose
+  # wants, so nothing is overridden and a hand-run `docker compose up` gets the same
+  # answer it always did. A directory or a dangling link is a host defect this function
+  # deliberately does not paper over.
+  if [[ -e ${tz_file} || -L ${tz_file} ]]; then
+    [[ -f ${tz_file} && -r ${tz_file} ]] || return 1
+    return 0
+  fi
+
+  # The operator's pin first: it is an explicit statement of the zone the containers
+  # should run in, and compose hands that same string to the service as TZ, so the file
+  # and the environment agree. Then the host's own clock, read the way the workspace
+  # probe reads it.
+  zone="${pinned}"
+  if ! host_clock_zone_shape_ok "${zone}"; then
+    zone="$(host_clock_zone_name "${tz_file}" "${HOST_LOCALTIME_LINK:-/etc/localtime}" \
+      "${HOST_ZONEINFO_DIR:-/usr/share/zoneinfo}")" || zone=""
+  fi
+  if ! host_clock_zone_shape_ok "${zone}"; then
+    return 1
+  fi
+
+  standin="${state_dir}/timezone"
+  if ! mkdir -p -- "${state_dir}" 2>/dev/null; then
+    warn "cannot create ${state_dir} to stand in for the missing ${tz_file}"
+    return 1
+  fi
+  # Write-then-move: a half-written stand-in would reach the container as a truncated
+  # zone name, and the resolver there reads one line and trusts it. The subshell keeps
+  # bash's own "Permission denied" for a failed redirection off the operator's screen;
+  # the warning below is the line that explains it.
+  if ! (printf '%s\n' "${zone}" >"${standin}.tmp") 2>/dev/null ||
+    ! mv -f -- "${standin}.tmp" "${standin}" 2>/dev/null; then
+    rm -f -- "${standin}.tmp" 2>/dev/null || true
+    warn "cannot write ${standin} to stand in for the missing ${tz_file}"
+    return 1
+  fi
+  export STACK_TIMEZONE_SOURCE="${standin}"
+  note "${tz_file} is absent on this host (Ubuntu 26.04 and Debian trixie retire it), so the coder service reads '${zone}' from ${standin} instead. To retire the stand-in: printf '%s\\n' ${zone} | sudo tee ${tz_file} >/dev/null"
+  return 0
+}
+
 # @function host_clock_files_report
 # Check the host clock files a compose file bind-mounts into the coder service
 # read-only, and print the host command that grows a missing one. Both binds carry
 # `bind: {create_host_path: false}` on purpose (see docker-compose.yml), so the
 # daemon refuses the create rather than inventing a root-owned directory that would
-# outlive `compose down` and mislead the next dpkg-reconfigure tzdata. This asks the
+# outlive `compose down` and sit at a path the clock is read from. This asks the
 # same question before anything is fetched or created, so the operator reads the fix
 # instead of a daemon line that names none.
 # Globals:
 #   HOST_TIMEZONE_FILE, HOST_LOCALTIME_LINK, HOST_ZONEINFO_DIR - path overrides,
 #   mostly so the suites can aim the check at a scratch tree
+#   STACK_TIMEZONE_SOURCE - the stand-in host_timezone_bind_source exported for this
+#   run, which is then the path compose binds and the path worth checking
 # Arguments:
 #   $1 - compose file whose bind sources decide what is checked (empty: check both)
-#   $2 - timezone file path   (default $HOST_TIMEZONE_FILE or /etc/timezone)
+#   $2 - timezone file path   (default $HOST_TIMEZONE_FILE, then $STACK_TIMEZONE_SOURCE,
+#        then /etc/timezone)
 #   $3 - localtime link path  (default $HOST_LOCALTIME_LINK or /etc/localtime)
 #   $4 - zoneinfo tree        (default $HOST_ZONEINFO_DIR or /usr/share/zoneinfo)
 # Outputs:
@@ -749,10 +899,10 @@ host_clock_zone_name() {
 #   is sitting at that path as a directory, or is a link pointing at nothing
 host_clock_files_report() {
   local compose_file="${1:-}"
-  local tz_file="${2:-${HOST_TIMEZONE_FILE:-/etc/timezone}}"
+  local tz_file="${2:-${HOST_TIMEZONE_FILE:-${STACK_TIMEZONE_SOURCE:-/etc/timezone}}}"
   local localtime_link="${3:-${HOST_LOCALTIME_LINK:-/etc/localtime}}"
   local zoneinfo="${4:-${HOST_ZONEINFO_DIR:-/usr/share/zoneinfo}}"
-  local bad=0 role="" src="" reason="" zone="" zone_ok=0
+  local bad=0 bad_tz=0 bad_lt=0 role="" src="" reason="" zone="" zone_ok=0
   zone="$(host_clock_zone_name "${tz_file}" "${localtime_link}" "${zoneinfo}")" || zone=""
   if [[ -n ${zone} && -f ${zoneinfo}/${zone} ]]; then
     zone_ok=1
@@ -784,6 +934,11 @@ host_clock_files_report() {
       continue
     fi
     bad=1
+    if [[ ${role} == "timezone" ]]; then
+      bad_tz=1
+    else
+      bad_lt=1
+    fi
     err "${src} ${reason}, and the coder service bind-mounts it read-only with create_host_path: false, so docker compose will refuse the create"
     if [[ -d ${src} ]]; then
       note "Remove the leftover first: sudo rm -rf ${src}"
@@ -798,12 +953,26 @@ host_clock_files_report() {
       # No copy-paste line on purpose: linking at a zone this host cannot name would
       # leave a dangling /etc/localtime, and glibc answers UTC for that, which is the
       # very clock this seam exists to keep off the containers.
-      note "${src} needs a link at a real file under ${zoneinfo}; sudo dpkg-reconfigure tzdata writes both files."
+      # No paste-able ln at a zone nobody named, and no dpkg-reconfigure either: on
+      # Ubuntu 26.04 that path only rewrites the link and leaves this file unserved.
+      # timedatectl is the line that cannot leave a dangling link behind, because it
+      # refuses a zone it cannot resolve.
+      note "${src} needs a link at a real file under ${zoneinfo}; sudo timedatectl set-timezone Area/City writes one."
     fi
   done
 
   if [[ ${bad} -eq 1 ]]; then
-    note "sudo dpkg-reconfigure tzdata writes both files; setting TZ in the env file pins the zone the containers get but does not rescue a missing bind source."
+    if [[ ${bad_tz} -eq 1 ]]; then
+      # The tee line above is the whole remedy on a host that still ships the file.
+      # Ubuntu 26.04 and Debian trixie retired it - tzdata's postinst deletes it and
+      # dpkg-reconfigure no longer writes it - so naming the zone for the bring-up is
+      # the route that needs no root: host_timezone_bind_source then grows the
+      # stand-in this bind reads.
+      note "${tz_file} is a Debian convention current releases retire; sudo dpkg-reconfigure tzdata will not bring it back. Either tee the line above as root, or name the zone for the bring-up (TZ=<zone> in the env file, or a host clock that answers one) and the runner grows the stand-in itself."
+    fi
+    if [[ ${bad_lt} -eq 1 ]]; then
+      note "The coder service mounts the host's own clock: sudo timedatectl set-timezone Area/City repoints ${localtime_link}, and TZ=<zone> in the env file pins the zone the containers get."
+    fi
     return 1
   fi
   return 0

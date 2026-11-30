@@ -669,6 +669,15 @@ main() {
       # and the db logs this verb dumps on a failed up say nothing about it, so ask
       # the same question here — before the vault is dialed or a container is
       # created — and print the host command that grows the file.
+      # Ubuntu 26.04's tzdata retires /etc/timezone outright: its postinst deletes the
+      # file and dpkg-reconfigure tzdata no longer writes it, so a current LTS host can
+      # lack the path while /etc/localtime stays a healthy link. Fill that one gap with a
+      # stack-owned stand-in first, handing it the operator's TZ pin so the file and the
+      # TZ compose is about to pass the container agree. A path occupied by the old
+      # short-form leftover, and a host that cannot name a zone at all, still refuse in
+      # the check below.
+      host_timezone_bind_source "" \
+        "$(env_get "${ENV_FILE:-$(dirname "${COMPOSE_FILE}")/.env}" TZ)" || true
       host_clock_files_report "${COMPOSE_FILE}" ||
         die "compose up refused: this host lacks a clock file the coder service mounts read-only (the fix is the note above)"
       # Only `up` interpolates: the exports have to be in place before the first
