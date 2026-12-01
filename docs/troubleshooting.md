@@ -1837,7 +1837,7 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
   caller that passes null on purpose.
 
   The ceiling beside it is that same `grok_swarm_width`,
-  on its own line (`templates/workspace/main.tf:558`). Measured:
+  on its own line (`templates/workspace/main.tf:611`). Measured:
   `terraform apply` with the shipped defaults prints `15`, and the same run with
   `-var grok_subagent_max_concurrent=4` prints `4`.
 

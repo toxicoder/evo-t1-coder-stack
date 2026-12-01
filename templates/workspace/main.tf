@@ -946,10 +946,14 @@ resource "coder_script" "stack_repo_skills" {
   })
 }
 
-# The /ez-micro-plan planner seeds in a body of its own for one reason: the four payloads
-# above compose to 127274 bytes with these two in them, past the 122880-byte budget this
-# tree's gate holds every exec'd body to, and a second resource is what buys a second
-# ceiling. Same absent-only contract, same two homes.
+# The /ez-micro-plan planner seeds in a body of its own for one reason: the shared
+# repository-skills body above composes to 78269 bytes now, and the planner's two
+# payloads (ez-micro-plan.SKILL.md and ez-micro-plan.plan_check.py, 50439 bytes between
+# them) would carry it to 128708 -- past the 122880-byte budget this tree's gate holds
+# every exec'd body to, the same budget startup.sh.tftpl is weighed against above. A
+# second resource is what buys a second ceiling, and this body composes to 59219. Same
+# absent-only contract, same two homes. //tests:bats_startup_script_size_test is where
+# those figures are printed, so re-measure rather than re-copy them.
 resource "coder_script" "ez_micro_plan_command" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
