@@ -115,6 +115,34 @@ lane whose children spread over all the Spark boxes instead of queueing behind o
 streams; below three, keep them on `agent` and still launch the wave in one turn. One writer
 per file, every path in exactly one `owns` set.
 
+The lane is a width decision, not a preference: a session-pinned lane queues every child
+behind that one box's `PARALLEL` 5, so its useful width caps near 4 however high
+`max_concurrent` sits. This machine's session store measured 1968 sessions over 39 days
+in which 178 fanned out at all, and only 9 of those rode `agent-swarm` against 64 on
+`agent-xhigh` and 55 on `agent` -- no burst here ever passed 4 of 15 streams (median 1,
+p90 2). A parent that intends to fan out rides the unpinned lane. Whatever the lane, the
+wave is `min(slots, ready tasks)` wide, and a wave narrower than that is a dispatch
+defect unless the checker's own `ready:` / `cost:` figures show the ready set or the
+fleet's stream count bound it -- which never means padding the wave with work nobody
+asked for.
+
+Read the pins before that wave goes out, which is this step's first action and is done
+once per session: `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or
+`bazelisk run //scripts:subagent-check`, whose lanes phase reads the writers' alias in
+`[subagents.models]` and decides whether it is pin-lifted (the fleet's streams are the
+width) or session-pinned, in which case one box's `PARALLEL` is. Record that alias in the
+plan's `## Dispatch` note beside the lane you think you are on, because this workspace's
+render, not `grok_subagents_lane`'s shipped default, is what places your children.
+
+Where the pins name a session-pinned alias, the width that is useful is that box's
+`PARALLEL`, not `max_concurrent`: say so in the run, stop widening past it, and treat
+moving the lane as the fix -- the `grok_subagents_lane` create-form parameter, whose
+default is the unpinned swarm lane -- never shrinking the wave, and never blaming the
+plan's split for a wall the render built. Keep that claim honest about what it is: a
+placement fact about the render, separate from the width rule `plan_check.py --ready`
+enforces and separate from the tree budget, so a wave can satisfy both of those and still
+queue behind one box.
+
 ### The seven parts of a child prompt
 
 Each prompt carries the seven parts and nothing else:

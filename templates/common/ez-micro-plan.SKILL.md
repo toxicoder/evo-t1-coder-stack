@@ -3,9 +3,10 @@ name: ez-micro-plan
 description: "Divide one piece of multi-file work into micro tasks a fleet of subagents can
   each finish on its own, and drive the fan-out from a written plan: a repo-local plan
   document with lanes, dependency-ordered single-deliverable tasks, layered context files,
-  and a dispatcher check that refuses a plan too narrow to fill the session's subagent
-  slots. Use when asked to micro-plan work, plan a fan-out or a swarm run, split work for
-  subagents, or maximize subagent concurrency. Run as /ez-micro-plan [goal-or-task-list]."
+  and a dispatcher check that refuses an under-wide opening wave and warns when a
+  later wave could not have filled the session's subagent slots. Use when asked to
+  micro-plan work, plan a fan-out or a swarm run, split work for subagents, or maximize
+  subagent concurrency. Run as /ez-micro-plan [goal-or-task-list]."
 when-to-use: "Use when the change touches roughly five or more files, spans more than one
   kind of work, or needs two or more dispatch waves - and especially when the session runs
   on the unpinned swarm lane, where idle subagent slots are capacity thrown away. Skip it
@@ -66,6 +67,14 @@ Read your real slot count once, here, and never guess it again:
 `max_concurrent` is the ceiling for one session and `sampling_limit` follows it when
 unset. Put that number in the plan as `slots:`.
 
+Every wave is then `min(slots, ready tasks)` wide. That is an obligation, not a
+preference: `limit_behavior = "queue"` in that same block holds the overflow instead of
+failing it, so an under-wide wave raises nothing and the capacity is simply gone. Only
+two things bound a wave below that width -- the fleet's stream count, or a ready set
+genuinely smaller than `slots` -- and the check in Step 4 prints both. Filling slots
+never justifies inventing work: a narrow wave over a genuinely small ready set is the
+correct wave, and a filler task costs a review as dearly as a task anyone asked for.
+
 ### The lane is a config decision
 
 The writer types ship on the unpinned `agent-swarm` lane by default, so a workspace that
@@ -74,6 +83,15 @@ passed no `--var` already spreads a fan-out over every Spark box.
 If this one instead reports a pinned Spark lane, someone rolled it back with
 `--var grok_subagents_lane=agent`, and the fix is to put that lane back rather than to
 plan a smaller wave. `docs/litellm-routing.md` explains the trade.
+
+This machine's session store shows what that rollback costs a fleet. Over 1968 sessions
+in 39 days, 178 fanned out at all, and of those only 9 rode `agent-swarm` while 64 rode
+`agent-xhigh` and 55 rode `agent` -- the two aliases session-pinned to a single box. No
+dispatch burst recorded here ever passed 4 of 15 streams (median 1, p90 2). A pinned
+lane queues every child behind that one box's `PARALLEL` 5, so the useful width caps
+near 4 however high `max_concurrent` sits: a parent that intends to fan out puts the
+unpinned lane back and keeps the wave wide, and a deep queue on a pinned lane is that
+signal, never a reason to plan a narrower wave.
 
 That knob moves the writer types only: `grok_explore_lane`, `grok_plan_lane` and
 `grok_review_lane` route the mappers, the planner and the skeptics, so a wave of readers
@@ -138,10 +156,12 @@ a build target in from another repository:
 
     ## Dispatch
     - lane: agent-swarm
+    - writers lane: agent-swarm
     - slots: 8
     - cap source: [subagents] max_concurrent
     - fleet: 15
     - review: T09, T10
+    - narrow waves ok:
     - parent keeps: BUILD.bazel, docs/index.ts, package-lock.json
     - between waves: run the lane's own test target; keep the tree buildable
 
@@ -210,6 +230,28 @@ landed.
 The check enforces the same contract on each id once you write the key, and warns about
 the whole key when you leave it out: every reviewer owns nothing and needs every task that
 owns a file.
+
+#### Recording the lane the render gave you
+
+`writers lane:` is a third optional `## Dispatch` key, and it records a fact rather than
+setting one: the alias `[subagents.models]` actually pins the writer roles to. Read it
+once per session with `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or run
+`bazelisk run //scripts:subagent-check` for the verdict, and write down what it says. The
+stack's shipped default is the unpinned `agent-swarm`, but a workspace rendered with the
+rollback pins every writer to the parent's own session lane, and there one box's
+`PARALLEL` is your useful width however high `slots` sits. No plan-time check can see
+that, because it lives in a render and not in the plan: the key is where the run reports
+it, and where a lane you intended stops being the lane you got.
+
+#### Waiving a narrow wave
+
+`narrow waves ok:` is the other optional `## Dispatch` key, and it is a sentence, not a
+switch: `narrow waves ok: the tests lane is one file, so its level is one task deep`. It
+silences the deeper-level width warning for the whole plan, so write the real reason a
+level is thin and leave the key out when you do not have one -- a wave you narrowed to
+avoid splitting a coarse task is the wave the warning is for. The skeleton above ships
+the key with no value, and an empty value waives nothing: the waiver needs its reason.
+The opening wave has no waiver: it stays an error.
 
 Give each one its own attack angle, so the panel covers:
 
@@ -348,16 +390,28 @@ It errors on:
 - a spawner whose children do not fit `fleet`
 - an opening wave that cannot fit the fleet even with every `slots` position filled
 - a reviewer that owns a file or skips a producer
-- a first wave narrower than `slots` (that last one is the point: if wave 1 cannot fill
-  the fleet, the split is too coarse)
+- an opening wave narrower than its ready set, and a warning for the same shape at any
+  deeper level of the `needs:` graph: the width rule binds every wave, and a wave that
+  cannot fill the fleet means the split is too coarse
+
+The warning stays silent where the narrowness is correct rather than sloppy: a level
+holding one or zero dispatchable tasks, a level made only of the `review:` panel, and
+any plan whose `## Dispatch` carries a `narrow waves ok: <why>` line. Nothing here asks
+you to manufacture tasks to look busy.
 
 It prints the ready set on `--ready`, which is the wave to spawn, and what that wave pays,
-on stderr: `cost: <n> streams of <fleet>`.
+on stderr: `cost: <n> streams of <fleet>` beside `ready: <n> | wave: <w> | slots: <s>`.
+Both lines belong in the dispatch note; see Step 5.
 
 ## Step 5 -- dispatch: keep every slot busy
 
 1. Take the ready set from `--ready`, capped at `slots`, and price it in streams before
    you spawn:
+   - Read both stderr lines and quote them into that wave's dispatch note: `ready: <n> |
+     wave: <w> | slots: <s>` and `cost: <n> streams of <fleet>`. They are the only proof
+     the wave was `min(slots, ready tasks)` wide, because `limit_behavior = "queue"`
+     makes an under-wide wave silent; a wave whose note cannot show them is under-wide
+     until the figures prove the ready set or the fleet stream count bound it.
    - Sum the in-flight `1 + spawns` over every task and keep that total at or below the
      fleet's stream count (`fleet:` in the plan, 15 by default) -- separate from `slots`,
      which caps one parent's own children.
