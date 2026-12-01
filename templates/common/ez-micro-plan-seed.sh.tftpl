@@ -2,9 +2,21 @@
 # tftpl: coder_script body; the two /ez-micro-plan payloads are interpolated from the map
 # main.tf passes, each into a quoted here-doc so no shell text inside one is expanded.
 # Why this family rides its own script rather than stack-repo-skills.sh.tftpl: the agent
-# execs every body as one argument, Linux caps one argument at 131072 bytes, and with
-# these two payloads in it that body composes to 127274 bytes against the 122880-byte
-# budget this tree's gate holds every body to;
+# execs every body as one argument, Linux caps one argument at 131072 bytes, and this
+# tree's gate holds every body to 122880 -- BOUND in tests/bats/startup-script-size.bats.
+# The planner's two payloads are heavy enough that folding them back into the shared
+# repository-skills body carries that body past the bound, which is the whole reason for
+# the second resource. No figure is copied here on purpose: two of these files change
+# with any edit to the skill or the checker, so a hand-kept number is stale the moment it
+# is written. The reader that bills each body against the files it inlines is
+# scripts/lib/startup_size.awk, and it reads a twin's own main.tf -- a .tftpl handed to it
+# yields no record at all. It prints no total itself, because its gate,
+# tests/bats/startup-script-size.bats, prints nothing on a green run. One call per figure:
+#   awk -f scripts/lib/startup_size.awk templates/workspace/main.tf |
+#     awk -F'\t' -v b=BODY '$1==b{print $2}' | sort -u |
+#     xargs -I{} sh -c 'cat templates/workspace/{} 2>/dev/null ||
+#       cat templates/common/{}' | wc -c
+# Name the body in b= and the twin you are reading in both templates/ paths; see
 # docs/coder-templates.md#the-one-argument-ceiling.
 set -u
 

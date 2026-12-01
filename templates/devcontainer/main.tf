@@ -989,14 +989,18 @@ resource "coder_script" "stack_repo_skills" {
   })
 }
 
-# The /ez-micro-plan planner seeds in a body of its own for one reason: the shared
-# repository-skills body above composes to 78269 bytes now, and the planner's two
-# payloads (ez-micro-plan.SKILL.md and ez-micro-plan.plan_check.py, 50439 bytes between
-# them) would carry it to 128708 -- past the 122880-byte budget this tree's gate holds
-# every exec'd body to, the same budget startup.sh.tftpl is weighed against above. A
-# second resource is what buys a second ceiling, and this body composes to 59219. Same
-# absent-only contract, same two homes. //tests:bats_startup_script_size_test is where
-# those figures are printed, so re-measure rather than re-copy them.
+# The /ez-micro-plan planner seeds in a body of its own for one reason: the agent execs
+# each body as one argument, Linux caps one argument at 131072 bytes, and this tree's gate
+# holds every exec'd body to 122880 -- the same budget startup.sh.tftpl is weighed against
+# above. The planner's two payloads (ez-micro-plan.SKILL.md and
+# ez-micro-plan.plan_check.py) are heavy enough that folding them into the shared
+# repository-skills body above carries that body past the bound, so a second resource is
+# what buys a second ceiling. No figure is copied here on purpose: those two payloads
+# change with any edit to the skill or the checker, which makes a hand-kept number stale
+# the moment it is written. scripts/lib/startup_size.awk, run against this twin's own
+# main.tf, bills each exec'd body against the files it inlines;
+# //tests:bats_startup_script_size_test holds the bound and prints no figure on a green
+# run, so it is not where a figure comes from. Same absent-only contract, same two homes.
 resource "coder_script" "ez_micro_plan_command" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
