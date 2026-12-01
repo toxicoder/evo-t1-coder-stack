@@ -118,9 +118,10 @@ class Row(NamedTuple):
     # untouched; --json is where failures get concentrated on one tool name or one lane.
     model: str = ""
     toolset: Tuple[str, ...] = ()
-    # How many distinct names in `toolset` denote spawning a subagent, so a reader can tell the
-    # sessions that fanned out from the ones that ran alone. Derived, carried rather than
-    # recomputed, and printed by --json only -- the table's pinned columns are untouched.
+    # How many distinct names in the session's whole tool set denote spawning a subagent, so a
+    # reader can tell the sessions that fanned out from the ones that ran alone. Derived, carried
+    # rather than recomputed, and counted off the uncapped set rather than the printed one. Printed
+    # by --json only -- the table's pinned columns are untouched.
     subagents: int = 0
 
 
@@ -200,13 +201,17 @@ def load_json_object(path: str) -> Optional[Dict[str, JsonValue]]:
         raise ReadError(str(exc))
     handle = None
     try:
-        handle = os.fdopen(fd, "rb")
-        info = os.fstat(handle.fileno())
+        # fstat the descriptor this call opened, before os.fdopen rather than the handle after
+        # it: fdopen raises EISDIR on a directory standing where a session file belongs, and it
+        # raises with exc.filename set to the descriptor number, so the reader would meet the
+        # bare fd where the wording below names the file. The finally still closes fd either way.
+        info = os.fstat(fd)
         # One reached through a symlink included, anything that is not a regular file is refused
         # the way an unreadable file already is: open() on a FIFO or a device node named
         # signals.json blocks forever and takes the whole sweep down with it.
         if not stat.S_ISREG(info.st_mode):
             raise ReadError("%s is not a regular file" % os.path.basename(path))
+        handle = os.fdopen(fd, "rb")
         # st_size names the size in the message; the bounded read is the real bound, so a file
         # lying about its length still costs MAX_SIGNAL_BYTES and nothing more.
         if info.st_size > MAX_SIGNAL_BYTES:
@@ -390,13 +395,13 @@ def as_model(doc: Dict[str, JsonValue], key: str = "primaryModelId") -> str:
     return clean_label(raw, MODEL_MAX) if isinstance(raw, str) else ""
 
 
-def as_toolset(doc: Dict[str, JsonValue], key: str = "toolsUsed") -> Tuple[str, ...]:
-    """The session's tool names, de-duplicated, capped, and sorted for a stable row.
+def tool_names(doc: Dict[str, JsonValue], key: str = "toolsUsed") -> Tuple[str, ...]:
+    """The session's tool names, de-duplicated and sorted for a stable order, uncapped.
 
     A list of identifiers, not message bodies, so surfacing it crosses no transcript boundary;
     it is what makes the checklist's "failures concentrated in one tool name" step answerable from
-    `--json`. A non-list, a non-string element or an empty name is dropped, and the set is bounded
-    so one row stays one line.
+    `--json`. A non-list, a non-string element or an empty name is dropped. This is the whole set,
+    which is what the fan-out count reads; `as_toolset` is the bounded view that gets printed.
     """
     raw = doc.get(key)
     if not isinstance(raw, list):
@@ -408,7 +413,16 @@ def as_toolset(doc: Dict[str, JsonValue], key: str = "toolsUsed") -> Tuple[str, 
         cleaned = clean_label(item, TOOL_MAX)
         if cleaned:
             seen.add(cleaned)
-    return tuple(sorted(seen)[:TOOLSET_MAX])
+    return tuple(sorted(seen))
+
+
+def as_toolset(doc: Dict[str, JsonValue], key: str = "toolsUsed") -> Tuple[str, ...]:
+    """The tool set as one row prints it: `tool_names` cut to TOOLSET_MAX.
+
+    The cut bounds one JSON row against a tool set a broken session could inflate; it is a print
+    bound and nothing more, so a name the cut drops stays counted where counting is the point.
+    """
+    return tool_names(doc, key)[:TOOLSET_MAX]
 
 
 def is_spawn_tool(name: str) -> bool:
@@ -419,8 +433,10 @@ def is_spawn_tool(name: str) -> bool:
 def spawn_count(toolset: Sequence[str]) -> int:
     """How many distinct names in one tool set denote spawning a subagent.
 
-    The set arrives already de-duplicated by `as_toolset`, so one spawn tool repeated across a
-    hundred tool calls is one here, and the bound is TOOLSET_MAX.
+    The set arrives already de-duplicated by `tool_names`, so one spawn tool repeated across a
+    hundred tool calls is one here. It is counted off the uncapped set on purpose: a spawn tool
+    sorting past the printed `TOOLSET_MAX` cut is still a session that fanned out, and reading it
+    back off the printed row would under-count the fan-out this feature exists to measure.
     """
     return sum(1 for name in toolset if is_spawn_tool(name))
 
@@ -526,6 +542,9 @@ def row_for(
     compaction = as_int(signals, "compactionCount")
     last_active = parse_time(as_str(summary, "last_active_at"))
     toolset = as_toolset(signals)
+    # Counted off the uncapped set: as_toolset cuts the printed list at TOOLSET_MAX, and a spawn
+    # tool sorting past that cut is still a session that fanned out.
+    spawns = spawn_count(tool_names(signals))
     return Row(
         sid=short_id(sid),
         title=clean_title(as_str(summary, "generated_title")),
@@ -541,7 +560,7 @@ def row_for(
         last_active=last_active,
         model=as_model(signals),
         toolset=toolset,
-        subagents=spawn_count(toolset),
+        subagents=spawns,
     )
 
 
@@ -574,6 +593,15 @@ def collect(
 ) -> Sweep:
     """Read every session directory under store; count each skip into the report."""
     try:
+        # lstat the store itself before listdir follows it. This directory sits on the per-owner
+        # volume every one of this owner's workspaces mounts, so a sibling can point
+        # sessions/%2F<owner>%2F<repo> at its own tree and hand this run a whole fabricated row to
+        # rank and to count in the fan-out denominator. The session directory below refuses the
+        # same trick one level down; the store must not accept it either.
+        store_entry = os.lstat(store)
+        if stat.S_ISLNK(store_entry.st_mode):
+            report.fail("cannot read %s: the store directory is a symlink" % store)
+            return Sweep([], False)
         names = sorted(os.listdir(store))
     except FileNotFoundError:
         report.note("no sessions for %s" % repo)
@@ -715,8 +743,10 @@ def run(
     if rows and not attributed:
         report.note(
             "no session recorded a lane or a tool set: a copy of this program seeded before"
-            " those fields reads this way, and bazelisk run //scripts:refresh-configs -- --force"
-            " re-materializes it"
+            " those fields reads this way, and bazelisk run //scripts:refresh-configs --"
+            ' --force --home "$HOME" re-materializes it, from a host shell or from inside'
+            " the workspace whose home it names; run there without --home the CLI finds no"
+            " coder-* container, reports 0 ok, and lands nothing"
         )
 
     if as_json:
@@ -736,11 +766,12 @@ def run(
     # How much of this store actually fanned out, which is the fleet-usage question the
     # retrospective asks and the one the counters above cannot answer. It counts every row the
     # window kept rather than the --limit slice the table printed, for the same reason the
-    # stale-payload note reads `rows`: a truncated table is not a truncated store. Gated on rows
-    # so a run that found no store says nothing beyond the note it already prints, and it is one
-    # line whatever the store holds, so it cannot flood the stream.
-    if rows:
-        report.note(fanout_note([row for row in rows if row.subagents], len(rows)))
+    # stale-payload note reads `rows`: a truncated table is not a truncated store. It closes every
+    # run the body promises it on, an empty store, an aged-out --since window and a store of
+    # nothing but refused links included, so a run that named no fan-out never reads the same as a
+    # run that never looked. fanout_note drops the "; lanes:" tail at zero, so the line stays well
+    # formed at nothing, and it is one line whatever the store holds, so it cannot flood.
+    report.note(fanout_note([row for row in rows if row.subagents], len(rows)))
 
     # Flushed first so that in --json mode a reader merging both streams still sees every
     # object before the prose and the summary.
