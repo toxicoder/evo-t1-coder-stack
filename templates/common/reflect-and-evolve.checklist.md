@@ -14,7 +14,31 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
         [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
 
   Defaults: `--home` is `$GROK_HOME` else `~/.grok`, `--repo` the cwd, `--limit` 20, `--since` 90.
-  That path is the canonical source; `coder_script.stack_skills` lays a managed, absent-only copy
+  Exit codes: 0 for a run that read the store or found none, 2 for a usage error, and a refusal is
+  one `error:` line, never a traceback. `--since` accepts 0 through 999999999 days; past that
+  bound (`MAX_SINCE_DAYS`, the `datetime.timedelta` ceiling) it refuses with
+  `error: --since must be 999999999 days or fewer`, and that maximum is legal and still sweeps.
+  An explicitly empty `--home` or `--repo` is refused the same way (`error: --home needs a
+  directory`, `error: --repo needs a path`) so a mistyped shell variable cannot fall back to
+  `$GROK_HOME`/`~/.grok` or the cwd and sweep the wrong store; omit the flag for those defaults.
+  A `--repo` value holding `%` is refused outright (`error: --repo needs a path, not a %-escaped
+  store name`): the store key is that path with every slash spelled `%2F`, so a value already
+  escaped selects a different repository's store and presents its friction as yours, and nothing
+  in the output names the store it read. Pass the working-tree path; the `%2F` form belongs to
+  `ls ~/.grok/sessions/`, never to `--repo`.
+  And a non-regular file where a `signals.json` belongs (a FIFO, a device node) no longer blocks
+  the run: it becomes one `error: <sid8> could not be read:` line, the neighbours still print, and
+  the sweep exits 0.
+  Every run closes with one `note: fan-out: N of M sessions spawned a subagent; lanes: ...` line
+  (at most 5 lanes named, the rest folded) plus a per-row `"subagents"` count in `--json` output.
+  It counts the exact `spawn_subagent` verb, so the tools that merely name a subagent do not
+  inflate it. Read that note before writing any friction row about the fleet, and read the
+  `bazelisk run //scripts:subagent-check` verdict next to it: a swarm lane far below the pinned
+  `agent` lane is a template variable to move, not a behaviour to lecture about.
+  Outside a checkout, run the same program from its managed home,
+  `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`, in both commands below.
+  That path is the canonical source; `coder_script "reflect_and_evolve"`, rendered from
+  `templates/common/reflect-seed.sh.tftpl`, lays a managed, absent-only copy
   at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`. One seeded before a field
   existed keeps the old behaviour: empty `model` and `toolset` on a store that used tools is
   staleness, the program says so (`note: no session recorded a lane or a tool set`), and the
@@ -26,7 +50,7 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
 
 - Notes file and code index for this clone, with `<host>/<owner>/<repo>` substituted by this clone's own:
   `tail -n 60 ~/.grok/notes/<host>/<owner>/<repo>/notes.md`, `head -n 10 ~/.grok/notes/<host>/<owner>/<repo>/code-index.md`
-  No index until you build it: `python3 ~/.agents/skills/ez-code-index/scripts/code_index.py --repo .` writes `code-index.json` and `code-index.md` beside that notes file, and its header carries the `sha` it was built from, to compare with `git rev-parse HEAD`.
+  No index until you build it: `python3 ~/.agents/skills/ez-code-index/scripts/code_index.py --repo .` writes both beside that notes file, and its header carries the `sha` to compare with `git rev-parse HEAD`.
 - Agent config and the guards that wrap every tool call: `head -n 60 ~/.grok/config.toml`,
   `ls ~/.grok/hooks/bin/`, `head -n 40 ~/.grok/hooks/bin/deny-patterns.txt`
 - Operator CLIs and the coverage they already carry, so a check is extended and not invented:
@@ -41,8 +65,7 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
 
 - Hard limits, binding on every read above: derive the `%2F`-escaped session directory with
   `ls ~/.grok/sessions/`, never by retyping it, and cap every read with `head -n`, `--limit`, or a
-  `/tmp` scratch file. "Reads and seeds you may not touch" carries the deny list and the CLIs that
-  print a denied value.
+  `/tmp` scratch file. "Reads and seeds you may not touch" carries the deny list.
 
 ## Signal reading
 
@@ -85,9 +108,7 @@ The top row is a candidate, not a verdict.
 
 ## Change quality bar
 
-A proposal is made only when all five lines exist.
-
-A missing line is a follow-up, not a change.
+A proposal is made only when all five lines exist; a missing line is a follow-up, not a change.
 
 - Evidence: one sentence, the `sid8` rows behind it, and the path of every file read to get it, written to
   `/tmp/reflect-and-evolve/findings.md` before any edit.
@@ -121,7 +142,8 @@ A missing line is a follow-up, not a change.
 - Hand-editing a workspace copy of a seed: anything under `~/.grok/` carrying the `managed-by: evo-t1-coder-stack` marker is
   rewritten on the next boot. Edit the seed and re-materialize it.
 - Reading `.env` or `.env.*`, or listing, reading, or citing `/var/lib/grok-session-archive`: the deny has no exception and the
-  archive is never a source of session state.
+  archive is never a source of session state. Name the CLI that prints a denied value instead
+  (`bazelisk run //scripts:dev-stack -- status`), or read `.env.example` for the key's shape.
 - Dumping session JSON into the transcript: no `cat` of `chat_history.jsonl`, `prompt_history.jsonl`, or `events.jsonl`; select with
   `--limit`, `head -n`, or a `/tmp` scratch file, and remove it when done.
 - A reflection that changes five unrelated small things: one change per branch with its own proof; the other four findings are rows

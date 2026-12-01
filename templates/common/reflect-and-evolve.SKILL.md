@@ -27,11 +27,14 @@ well-justified changes rather than small tweaks.
 
 Two files ride beside this body: the session sweeper and the evidence checklist. Their
 canonical sources are `templates/common/reflect-and-evolve.session_signals.py` and
-`templates/common/reflect-and-evolve.checklist.md`, and `coder_script.stack_skills` lays the
-managed copy of each under `~/.coder/skills/reflect-and-evolve/` (the home the Coder Agents
-chat reads) and copies the twin into `~/.agents/skills/reflect-and-evolve/` (the home the
-Grok Build CLI reads) as `scripts/session_signals.py` and `references/checklist.md`. Use
-whichever home holds them - `ls` both before you run the sweeper.
+`templates/common/reflect-and-evolve.checklist.md`, and `coder_script "reflect_and_evolve"`,
+rendered from `templates/common/reflect-seed.sh.tftpl`, lays the managed copy of each under
+`~/.coder/skills/reflect-and-evolve/` (the home the Coder Agents chat reads) and copies the
+twin into `~/.agents/skills/reflect-and-evolve/` (the home the Grok Build CLI reads) as
+`scripts/session_signals.py` and `references/checklist.md`. Every one of those writes is
+absent-only, so a boot never overwrites a copy you already edited; to pull a stale managed
+copy forward, run `bazelisk run //scripts:refresh-configs -- --force`. Use whichever home
+holds them - `ls` both before you run the sweeper.
 
 ## When to Use
 
@@ -60,7 +63,43 @@ Collect as much real signal as possible before proposing changes:
 
   - the session sweeper
     (`python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --limit 20`) to rank
-    sessions by friction
+    sessions by friction. Its contract, so the run's own output reads right:
+
+    - exit 0 when it read the store or found none, exit 2 on a usage error, and each refusal is
+      one `error:` line, never a traceback
+    - `--since` accepts 0 through 999999999 days; past that bound it refuses with
+      `error: --since must be 999999999 days or fewer` (the `timedelta` ceiling), and the
+      maximum itself is legal and sweeps the whole store
+    - an explicitly empty `--home` or `--repo` is refused - `error: --home needs a directory`,
+      `error: --repo needs a path` - rather than falling back to `$GROK_HOME`/`~/.grok` or the
+      cwd and sweeping the wrong store; omit the flag to get those defaults
+    - a `signals.json` that is not a regular file (a FIFO, a device node) costs one
+      `error: <sid8> could not be read:` line, its neighbours still print, and the run exits 0
+    - a `signals.json` or `summary.json` that is a symlink costs that same one line naming it -
+      `error: <sid8> could not be read: signals.json is a symlink` - and a session directory that
+      is itself a symlink is skipped with one `warning: <sid8> is a symlink, skipped`; the store
+      rides a per-owner volume mounted into every one of this owner's workspaces, so a planted
+      link is refused rather than followed, and either line means the run declined somebody
+      else's file, not that it lost one of yours
+    - an oversized `signals.json` is refused by size before anything is read -
+      `error: <sid8> could not be read: signals.json is N bytes, over the 33554432 byte read cap`
+      (`MAX_SIGNAL_BYTES`, 32 MiB) - so a planted huge file costs the run one failure line and
+      nothing else; treat it as a bad row and keep reading the table
+    - the two line floods fold: at most 20 `warning:` and 20 `error:` lines print
+      (`MAX_PRINTED_LINES`), each kind then closes with one `note: N more warnings folded` or
+      `note: N more errors folded`, and the closing `summary: N ok, W warnings, F failed` still
+      counts every folded line, so read the summary rather than the tail for the totals
+    - one `note: fan-out:` line closes every run, whether or not anything else printed:
+      `note: fan-out: N of M sessions spawned a subagent; lanes: <alias> x<count>, ...`,
+      counted from the exact `spawn_subagent` verb in each row's `toolset` (the sibling
+      tools whose names merely contain "subagent" do not count), with at most 5 lanes named
+      (`MAX_PRINTED_LANES`) and the rest folded into `N more lane folded`. Read it before
+      you write a friction row about the fleet: it is the one number in this output that
+      says whether parents used the fan-out at all and which lane they rode. `agent-swarm`
+      sitting far below `agent` means the writers are queued behind one box's
+      `PARALLEL`, which is a lane placement you fix with `--var grok_subagents_lane`, not a
+      behaviour you fix with prose. A per-row count also rides the JSON as `"subagents"`, so
+      a wide parent and a narrow one stay distinguishable after the fold
   - `~/.grok/memory/<slug>-<hash8>/sessions/*.md` for the session logs written
     by `/ez-learn`
   - `~/.grok/notes/<host>/<owner>/<repo>/notes.md` for stored notes
@@ -72,6 +111,12 @@ Collect as much real signal as possible before proposing changes:
   - Places the agent went down the wrong path
   - Manual steps that were repeated across sessions
   - Missing knowledge that caused delays
+  - Fleet capacity that went unbought: a `note: fan-out:` share low against the sessions
+    that had multi-file work in them, an opening dispatch wave narrower than the session's
+    slots, or writer children dying on a proxy stream error in numbers. Each of those is a
+    lane-placement or plan-width finding with a mechanism behind it
+    (`//scripts:subagent-check`, `/ez-micro-plan`'s `--ready` width rule), so it earns a
+    change to a seed, not a note that the agent should have tried harder
 - Three caps on that sweep:
 
   - never `cat` a `chat_history.jsonl`, `prompt_history.jsonl`, or `events.jsonl` into the
