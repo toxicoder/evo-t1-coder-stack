@@ -881,7 +881,12 @@ it sets `grok_subagent_max_concurrent = null` on purpose.
 On a pinned lane only one box is reachable, so what is usable there is that box's `PARALLEL`
 minus the parent's own stream: past about 4 in flight you deepen
 LiteLLM's queue rather than buying capacity, and an operator who pins every lane narrows
-the number by hand.
+the number by hand. Read those pins before wave 1 rather than trust the shipped default -
+`grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
+//scripts:subagent-check`, whose lanes phase says whether the writers ride a pin-lifted
+alias or a session-pinned one. A workspace whose pins name `agent` is that pinned case
+whatever `grok_subagents_lane` defaults to, and the remedy there is the lane variable, not
+a narrower wave.
 
 ### Overriding the pair
 
@@ -1264,8 +1269,18 @@ python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py \
   .grok/plans/<slug>/plan.md --ready
 ```
 
-That command refuses two live tasks sharing an owned path, a dependency cycle, a missing
-brief, and a first wave too narrow to fill the session's subagent slots.
+That command refuses two live tasks sharing an owned path, a dependency cycle, and a
+missing brief, and it refuses an opening wave too narrow to fill the session's subagent
+slots. The width rule is not wave 1 alone: any later level of the `needs:` graph whose wave
+comes back narrower than both `slots` and the tasks ready at that level warns, because the
+fleet idles there while ready work waits behind one coarse task. A wave that is small
+because few tasks are genuinely ready is the right shape and stays quiet: the check needs two
+candidates to compare, so a level left with one dispatchable task, and one whose forecast wave
+already fills `slots`, are both silent (plan_check.py:511, :520). The `review:`
+panel level is exempt - its task needs everything, so it is narrow by construction - and a
+plan that means to run narrow says so with `narrow waves ok:` in its `## Dispatch` block, which
+takes a reason rather than a switch, so a bare `- narrow waves ok:` with nothing after the
+colon waives nothing (plan_check.py:103, :520).
 
 The payloads are `templates/common/ez-micro-plan.SKILL.md` and
 `templates/common/ez-micro-plan.plan_check.py`, the helper landing under `scripts/` in the

@@ -594,8 +594,10 @@ implements these four by destination directory, and nothing crosses over:
 - **A fourth command rides that same body: `/ez-micro-plan`.** It converts nothing - it is
   the parent's dispatch protocol for a fan-out of subagents: a repo-local plan at
   `.grok/plans/<slug>/plan.md`, the change split into micro tasks, layered context briefs
-  beside it, and a check that refuses a plan too narrow to fill the session's subagent
-  slots.
+  beside it, and a check that refuses an opening wave too narrow to fill the session's
+  subagent slots and warns for a later level of the `needs:` graph that could have
+  filled them. A wave narrow because few tasks are unblocked there is the right shape,
+  so the warning never asks a parent to invent tasks.
   - It shares the body because that body exists to stay under the one-argument ceiling
     ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)), not because the
     four commands do the same job; three of the four carry a python helper next to their
@@ -727,7 +729,11 @@ while the managed block is intact.
   `scripts/spark-configure.sh` - so the width that is useful on one box is about 4: that
   box's `PARALLEL` minus the parent's own stream, which is why an operator who pins
   everything to one box narrows the queue by setting `grok_subagent_max_concurrent`
-  rather than by switching lanes.
+  rather than by switching lanes. Read the pins before concluding a wave was sized wrong -
+  `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
+  //scripts:subagent-check` - and a render that pins the writers to the parent's alias
+  makes that box's `PARALLEL` the useful width whatever `grok_subagent_max_concurrent`
+  renders.
 
 #### What the swarm lane buys
 
@@ -752,7 +758,7 @@ while the managed block is intact.
   it costs the
   fleet is one model stream, so a tree is budgeted by summing the in-flight `1 + spawns`
   over every task and keeping that total at or below the fleet's stream count (`fleet:` in
-  the plan, 15 by default, `templates/common/ez-micro-plan.plan_check.py:42`). That total
+  the plan, 15 by default, `templates/common/ez-micro-plan.plan_check.py:44`). That total
   is a separate number from the session cap above, which counts one parent's own children.
 
   `max_depth = 1` is the rollback to no nesting, and it restores the behaviour the fleet
@@ -1024,7 +1030,7 @@ describes the whole tree.
 **Two numbers, one rule.** The same grep opens its four lines of context with
 `# fleet-width: 15` - the fleet's own ceiling, rendered into the same table from
 `var.grok_swarm_width` (`templates/workspace/grok-config.toml.tftpl:427`, fed at
-`templates/workspace/main.tf:558`) so an explicit width never erases it - while the number
+`templates/workspace/main.tf:611`) so an explicit width never erases it - while the number
 below it is `grok_subagent_max_concurrent`, the variable's own shipped 15. The pair is
 what the width gets read against:
 
@@ -1067,7 +1073,10 @@ That 15 is the fleet's arithmetic rather than taste.
 A parent and every child it spawns carry the same `x-litellm-session-id`, so a pinned lane
 places the whole fan-out on one box and the useful width is that box's `PARALLEL` - 5 by
 default, from `scripts/spark-configure.sh` - minus the parent's own stream; past that, extra
-slots are LiteLLM queue depth.
+slots are LiteLLM queue depth. Which of the two a workspace is actually in is a property of
+its render, so `## Dispatch` records the alias the pins name beside the lane the parent
+assumes, and the fix for a fan-out that cannot fill its slots there is `grok_subagents_lane`
+rather than a smaller wave.
 
 `agent-swarm` is one of four Spark groups with no session pin -
 `agent-explore`, `agent-review` and `agent-swarm-fast` lift it the same way, and
@@ -1107,7 +1116,7 @@ rather than reading their reports. The default panel is three angles:
 
 Each may fan out up to three read-only mappers of its own under the depth above.
 
-`templates/common/ez-micro-plan.plan_check.py:227` accepts a `review:` key
+`templates/common/ez-micro-plan.plan_check.py:244` accepts a `review:` key
 naming the whole panel, comma or space separated, and holds each reviewer to owning nothing
 while needing every task that ships a file.
 
@@ -1147,7 +1156,9 @@ Plan Mode preview, and dies with the session, while this one is repo-local at
 `.grok/plans/<slug>/plan.md` and is what the parent and every child read from.
 
 It carries `## Goal` with numbered acceptance checks, `## Dispatch` (lane, `slots:`, where the slot
-count came from, `parent keeps:` for the hotspots the parent merges itself), `## Lanes`,
+count came from, `parent keeps:` for the hotspots the parent merges itself, and the optional
+`narrow waves ok:` waiver whose value is a reason rather than a switch, so leaving it empty
+waives nothing (`templates/common/ez-micro-plan.plan_check.py:103`, `:520`)), `## Lanes`,
 `## Tasks`, `## Ledger`, and `## Not doing`. Beside it sit the context briefs and the
 child reports:
 
@@ -1199,7 +1210,18 @@ T02
 
 The bare ids after the summary are the wave to spawn - `--ready` prints the tasks whose
 `needs:` are all satisfied, capped at `slots`, and the parent takes that set rather than
-the plan's order and spawns the whole wave in one turn.
+the plan's order and spawns the whole wave in one turn. Beside those ids `--ready` writes
+its wave accounting to stderr, so the stdout list stays bare enough to pipe: the stream
+price `cost: <n> streams of <fleet>`, and beside it the width figures `ready: <n> |
+wave: <w> | slots: <s>`, the line that says how much of the fleet the wave left empty.
+
+Width is what that check exists for, and it is what this machine does not do on its own:
+measured here over 1968 sessions across 39 days, the median dispatch burst was 1, the p90
+was 2, and the widest observed was 4 against a ceiling of 15. Only 178 sessions (9%) fan
+out at all, and of those 9 rode the unpinned `agent-swarm` lane while 64 rode `agent-xhigh`
+and 55 rode `agent` - both of those session-pinned to one box, whose `PARALLEL` 5 caps
+useful width near 4 whatever `max_concurrent` says. These are this machine's numbers, not
+constants.
 
 The refusals are the collisions a fan-out otherwise discovers at wave 3; a plan with two
 ready tasks on the same file and a
@@ -1221,8 +1243,15 @@ It also refuses:
 - a dependency cycle or an unknown dependency id
 - a lane or context file that does not exist on disk
 - a task without a `## Ledger` row
-- a first wave narrower than `slots` (compared against `min(slots, task count)`, so a small
-  plan is not scolded for being small, but a coarse one is)
+- a wave narrower than its level could have filled: `min(slots, task count)` at wave 1, and
+  `min(slots, tasks ready at that level)` at every later level of the `needs:` graph, so a
+  small plan is not scolded for being small, but a coarse one is. The opening wave is an
+  error and a later level a warning, since a later level has no width until the levels above
+  it have run. The `review:` panel level is exempt - its task needs everything, so it is
+  narrow by construction - and `narrow waves ok:` in `## Dispatch` waives the rule for a
+  plan that means to run narrow. The check needs two candidates to compare at all: it stays
+  silent below two dispatchable non-reviewer tasks at a level, and where the forecast wave
+  already fills `slots` (`templates/common/ez-micro-plan.plan_check.py:511`, `:520`).
 
 The flags:
 
