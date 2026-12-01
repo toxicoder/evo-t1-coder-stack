@@ -12,9 +12,13 @@
 # a `needs:` orders them; a cycle and an unknown id, both of which otherwise surface
 # as a wave that is simply empty; a `calls:` budget that warns forever and never
 # blocks; a first wave too narrow to fill the fleet, which is the whole point of the
-# gate; a `review:` skeptic that owns a file or skips a producer, which is the
-# independent review that never happens; and a Ledger that drifted from the task
-# blocks in either direction. Each of those gets an asserting test below, driven
+# gate, and the same arithmetic past level 0: the level whose unblocked tasks cannot
+# fill the slots, the `narrow waves ok:` reason that waives it only when a reason is
+# actually there, and the `ready: n | wave: n | slots: n` mirror `--ready` prints on
+# stderr above the stream price; a `review:` skeptic that owns a file or skips a
+# producer, which is the independent review that never happens; and a Ledger that
+# drifted from the task blocks in either direction. Each of those gets an asserting
+# test below, driven
 # over one nine-task, four-lane fixture that a helper writes into the test's own
 # scratch directory, so the fixture lives in exactly one place and a variant
 # mutates a row rather than repeating the document.
@@ -53,6 +57,16 @@ LEDGER_EXTRA=""
 # empties it, which is the one plan shape that must warn rather than refuse.
 REVIEW=""
 
+# The Dispatch `narrow waves ok:` knob: the reason a parent gives for a level it
+# knows is narrow. Empty means the plan said nothing, which is when the width rule
+# is allowed to warn.
+NARROW_OK=""
+
+# The same key with nothing after the colon, which is what a plan skeleton copied
+# with the key left empty leaves behind. The checker stores an empty reason, so this
+# shape must warn exactly as if the key were absent.
+NARROW_OK_EMPTY=""
+
 setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
   CHECKER="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
@@ -64,6 +78,8 @@ setup() {
   LEDGER_SKIP=""
   LEDGER_EXTRA=""
   REVIEW=""
+  NARROW_OK=""
+  NARROW_OK_EMPTY=""
   mkdir -p "${ROOT}" "${PLAN_DIR}/ctx" "${PLAN_DIR}/results"
   make_context_files
   make_repo_files
@@ -182,6 +198,11 @@ Add the swarm search lane to the search helper, its bats suite, and its doc.
 EOF
     if [[ -n ${REVIEW} ]]; then
       printf -- '- review: %s\n' "${REVIEW}"
+    fi
+    if [[ -n ${NARROW_OK} ]]; then
+      printf -- '- narrow waves ok: %s\n' "${NARROW_OK}"
+    elif [[ -n ${NARROW_OK_EMPTY} ]]; then
+      printf -- '- narrow waves ok:\n'
     fi
     cat <<'EOF'
 - parent keeps: tests/BUILD.bazel, docs/index.ts
@@ -769,4 +790,205 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
     "${lines[0]}"
   assert_match "the wave was priced against the default fleet" 'cost: 6 streams of 15' "${stderr}"
   assert_not_match "no finding was printed" '^error:' "${output}"
+}
+
+@test "a later level too narrow to fill the slots warns and still exits 0" {
+  # The opening wave gets an error because an idling first dispatch is the split's
+  # fault. Past level 0 the `needs:` graph often decides the width, so a narrow level
+  # only warns and the plan stays dispatchable. T10 joins T08 at level 1 behind the
+  # lane-table reader T03, and T11 waits behind T08 at level 2: real work sits past the
+  # thin level, which is what makes its width the graph serialising the fleet away.
+  # Nothing is entered in the Ledger -- the forecast counts pending tasks, so the rule
+  # speaks at the one moment its answer can still change the split.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  write_plan
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the level, its width, the slots, and the idle streams were all named" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots, so 2 streams sit idle there' "${output}"
+  assert_match "the narrow level was a warning, not a refusal" \
+    '0 errors, 1 warnings' "${output}"
+}
+
+@test "a plan that says why in narrow waves ok is never warned about" {
+  # The waiver is the escape hatch for a level the parent already reasoned about: the
+  # two tasks below share one fixture file, so one wave of two is the intended shape
+  # and the plan says so. Without the key the same plan warns (the test above), so the
+  # silence here is the waiver and not the level rule failing to run: T11 keeps real
+  # work waiting at level 2, and the Ledger is empty.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  NARROW_OK="T08 and T10 share the lane fixture, so two tasks deep is the plan"
+  write_plan
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the waiver silenced the level warning" 'streams sit idle' "${output}"
+  assert_match "the plan still reported clean" '0 errors, 0 warnings' "${output}"
+}
+
+@test "a narrow waves ok key left empty waives nothing" {
+  # The waiver is a reason, not a checkbox: the checker keeps whatever follows the
+  # colon, so an empty value is no reason and the level is still blamed. This is the
+  # shape a parent lands on by copying a plan skeleton that carries the key with
+  # nothing after it, and it must not read as a silent pass. Fresh Ledger, T11 holding
+  # level 2, so the warning is live without the key.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  NARROW_OK_EMPTY=1
+  write_plan
+  assert_match "the plan carried the key with nothing after the colon" \
+    '^- narrow waves ok:$' "$(cat "${PLAN}")"
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the empty waiver did not silence the level" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots, so 2 streams sit idle there' "${output}"
+  assert_match "the reason was what the report asked for" \
+    'or say why in `narrow waves ok:`' "${output}"
+}
+
+@test "a pure dependency chain is never warned about, however deep it runs" {
+  # One task deep is not an idling fleet when every task needs the one before it: the
+  # wider wave does not exist yet, and a hard rule here would push a parent to invent
+  # tasks to look busy. The two-task floor is what keeps this quiet, not the slot
+  # count -- the run sits at 4 slots while every level holds a single task. T01 is
+  # already dispatched so the opening-wave rule stands down: a chain one task wide at
+  # the front is that rule's error to name, and this test is about the levels behind it.
+  task_set T02 7 T01
+  task_set T03 7 T02
+  task_set T04 7 T03
+  task_set T05 7 T04
+  task_set T06 7 T05
+  task_set T07 7 T06
+  task_set T08 7 T07
+  LEDGER_DONE="T01"
+  write_plan
+  check --slots 4 --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the next link alone is the wave" "T02" "$(ready_csv)"
+  assert_not_match "no link of the chain was blamed for its width" 'streams sit idle' "${output}"
+  assert_match "the chain reported clean" '0 errors, 0 warnings' "${output}"
+}
+
+@test "a level holding only the review panel is not warned about" {
+  # The panel is narrow by construction: every skeptic waits on every producer, so no
+  # number of skeptics fills a fleet. T10 joins T09 at that level to make it two tasks
+  # wide, which is the shape the rule has to skip because both are reviewers and for
+  # no other reason. T11 is a fix-up task that waits on both skeptics, so the panel
+  # level is no longer the deepest real work and the `review:` exclusion, not the
+  # nothing-behind-it rule, is the only thing left to keep it quiet.
+  add_task "T10|break the change from the adversary angle|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T10.md quotes each producer's own done command and its result|results/T10.md"
+  add_task "T11|fix up what the panel found in tests/bats/search-review.bats|tests|general-purpose|tests/bats/search-review.bats|L0, L1-tests|T09, T10|9|\`bazelisk test //tests:bats_search_review_test\`|results/T11.md"
+  REVIEW="T09, T10"
+  LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07 T08"
+  write_plan
+  check --ready --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "both skeptics stood unblocked at the same level" "T09,T10" "$(ready_csv)"
+  assert_not_match "the panel level was not blamed for its width" 'streams sit idle' "${output}"
+}
+
+@test "the level rule scales with --slots: idle at 8, exactly full at 2" {
+  # Whether the same level is a defect depends on how many children this session can
+  # hold, so the figures have to move with the flag and not with the plan. T10 joins
+  # T08 at level 1 and T11 waits behind T08 at level 2; T12 sits at level 0 to bring
+  # the opening wave to eight, so the 8-slot run owes no wave-1 error of its own.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  add_task "T12|document the cache in docs/search-lane-cache.md|src|general-purpose|docs/search-lane-cache.md|L0, L1-src|none|6|\`grep -q cache docs/search-lane-cache.md\`|results/T12.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
+  write_plan
+  check --slots 8
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "eight slots left six of them idle at level 1" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 8 slots, so 6 streams sit idle there' "${output}"
+
+  check --slots 2
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "two slots were filled exactly, so nothing idled" 'streams sit idle' "${output}"
+}
+
+@test "--ready prints the width mirror on stderr and keeps stdout a bare id list" {
+  # The two numbers that say how much of the fleet a wave left empty are printed for
+  # the parent to quote into the wave's dispatch note, because nothing in the plan can
+  # observe what the parent actually spawned. They ride stderr so the ids on stdout
+  # stay a list the dispatcher can pipe.
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the wave parses out of stdout alone" "T01,T02,T03,T04" "$(ready_csv)"
+  assert_match "the mirror named ready, wave, and slots" \
+    'ready: 7 | wave: 4 | slots: 4' "${stderr}"
+  assert_match "the stream price stayed beside it" 'cost: 4 streams of 15' "${stderr}"
+  assert_not_match "neither mirror line leaked into the piped list" \
+    'ready: [0-9]+ \| wave:|cost: [0-9]+ streams' "${output}"
+  assert_eq "stdout carried only ids and the report" "" \
+    "$(printf '%s\n' "${output}" | grep -vE '^T[0-9]+$' | grep -vE '^(summary|warning|error): ')"
+
+  LEDGER_DONE="T01 T02"
+  write_plan
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the ready count followed the Ledger" \
+    'ready: 5 | wave: 4 | slots: 4' "${stderr}"
+}
+
+@test "the level warning never reads like the opening-wave error" {
+  # A parent greps the report for `wave 1 is` to decide whether a mid-run plan owes a
+  # re-split of its first wave, and the suite pins that absence for a plan past wave 1
+  # (:449). A later-level warning that reused the wording would answer the question
+  # wrongly and send the parent back to a wave that already ran. T11 keeps real work at
+  # level 2, so the warning is live in both the unstarted and the mid-run reading.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  write_plan
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the unstarted plan blamed the later level by name" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots' "${output}"
+  assert_not_match "the wording stayed clear of the wave 1 error" 'wave 1 is' "${output}"
+
+  LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07"
+  write_plan
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the mid-run plan still blamed it" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots' "${output}"
+  assert_not_match "and still never borrowed the opening wave's wording" 'wave 1 is' "${output}"
+}
+
+@test "a thin level followed only by the review panel stays silent" {
+  # The panel sits one level past every producer, so counting skeptics as work waiting
+  # behind a thin level would warn on every plan whose producer graph is two levels
+  # deep. T10 makes level 1 two tasks wide against four slots and nothing but T09 waits
+  # past it: the plan is small, which is the wave-1 rule's business, not this one's.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10"
+  write_plan
+  check --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "skeptics were not counted as work waiting behind level 1" \
+    'streams sit idle' "${output}"
+  assert_match "and the plan reported clean" '0 errors, 0 warnings' "${output}"
+}
+
+@test "one producer waiting behind a thin level is enough to warn, at an empty Ledger" {
+  # The matched pair to the test above, differing by exactly one task: T11 needs T08, so
+  # real work sits at level 2 and the thin level 1 is the graph serialising the fleet
+  # away rather than the plan simply being small. The Ledger carries no row but `ready`,
+  # which is the whole point of the forecast reading pending tasks: this is the moment
+  # a parent can still re-split.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  write_plan
+  assert_eq "every ledger row still reads ready" "11" "$(grep -c '| ready |' "${PLAN}")"
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the level warned before wave 1 was dispatched" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots, so 2 streams sit idle there' "${output}"
+  assert_match "the tally kept it a warning" '0 errors, 1 warnings' "${output}"
 }

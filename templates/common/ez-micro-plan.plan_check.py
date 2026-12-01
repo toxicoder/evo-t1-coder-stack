@@ -5,13 +5,15 @@
 """Check a micro-plan before a fleet is dispatched, and print the ready wave.
 
 The gate for a fan-out that is meant to fill every subagent slot. A plan whose
-first wave is narrower than the fleet leaves slots idle for the whole run, and
-two ready tasks that share a file collide the moment both are spawned, so both
-are refused here rather than discovered at wave 3.
+opening wave is narrower than the fleet leaves slots idle for the whole run and is
+refused outright; a later level of the `needs:` graph that could not have filled the
+slots warns instead, because there the graph often rightly runs one task deep. Two
+ready tasks that share a file collide the moment both are spawned, so both are
+refused here rather than discovered at wave 3.
 
 Parsed shape (see the skill body for the format): a `## Dispatch` block with
-`slots:`, the optional `fleet:` stream ceiling, `lane:` and the optional `review:`
-skeptic panel, a `## Lanes` table,
+`slots:`, the optional `fleet:` stream ceiling, `lane:`, the optional `review:`
+skeptic panel and the optional `narrow waves ok:` waiver, a `## Lanes` table,
 `### T<nn> -- <summary>` task blocks each carrying
 lane/role/owns/reads/needs/calls/done/report and the optional `spawns:`, and a
 `## Ledger` table with one row per task.
@@ -389,6 +391,55 @@ def check_ledger(tasks, rows, report, section_present):
     return states
 
 
+def dispatchable(task, states):
+    """True when the Ledger has not placed this task and every need it has is paid for.
+
+    One predicate for two questions: which tasks `ready_wave` can put on the fleet,
+    and how many the graph actually unblocks at a level. The two must agree or the
+    width rule warns about a wave the dispatcher would never have built.
+    """
+    if states.get(task["id"], "ready") in ("running", "done", "failed", "skipped", "blocked"):
+        return False
+    return all(states.get(need, "ready") in ("done", "skipped") for need in task["_needs"])
+
+
+def pending_task(task, states):
+    """True while the Ledger has not placed this task at all.
+
+    The level forecast asks a different question from `dispatchable`: not what may go
+    on the fleet right now, but what will be able to once every earlier level has
+    landed. Read together with `topo_levels` that is what lets the width rule speak
+    before wave 1, which is the only moment its answer can still change the split --
+    a rule that waits for the Ledger to advance only reports a shape nobody can act on.
+    """
+    return states.get(task["id"], "ready") not in (
+        "running", "done", "failed", "skipped", "blocked")
+
+
+def topo_levels(tasks):
+    """Map each task id to its depth in the `needs:` graph; 0 waits on nothing.
+
+    A level is what becomes dispatchable once every earlier level has landed, so it
+    is the second place a parent can leave fleet streams empty -- and the first place
+    a plan can be too serial to fill them. Tasks inside a `needs:` cycle never settle
+    and are left out; `check_acyclic` already refuses that plan, so this stays quiet
+    rather than stacking a second error on one the operator is already reading.
+    """
+    by_id = {task["id"]: task for task in tasks}
+    pending = {task["id"]: [need for need in task["_needs"] if need in by_id]
+               for task in tasks}
+    levels = {}
+    depth = 0
+    frontier = [tid for tid, needs in pending.items() if not needs]
+    while frontier:
+        for tid in frontier:
+            levels[tid] = depth
+        depth += 1
+        frontier = [tid for tid, needs in pending.items()
+                    if tid not in levels and all(n in levels for n in needs)]
+    return levels
+
+
 def ready_wave(tasks, states, slots, fleet):
     """Tasks whose needs are all done and which are not already running.
 
@@ -396,13 +447,10 @@ def ready_wave(tasks, states, slots, fleet):
     one parent holds in flight, and the wave also stops once the tree would hold
     more than `fleet` model streams, a spawner paying for each child it fans out.
     """
-    done_states = ("done", "skipped")
     wave = []
     streams = 0
     for task in tasks:
-        if states.get(task["id"], "ready") in ("running", "done", "failed", "skipped", "blocked"):
-            continue
-        if all(states.get(need, "ready") in done_states for need in task["_needs"]):
+        if dispatchable(task, states):
             if len(wave) >= slots:
                 break
             if streams + task_streams(task) > fleet:
@@ -413,6 +461,68 @@ def ready_wave(tasks, states, slots, fleet):
             wave.append(task["id"])
             streams += task_streams(task)
     return wave, streams
+
+
+def check_level_width(tasks, states, dispatch, slots, fleet, report):
+    """Warn about a later level whose wave cannot fill the session's slots.
+
+    The opening wave gets an error: a fleet that idles on the first dispatch is the
+    split's fault and nothing else's. Past level 0 the graph often decides the width,
+    and a chain of dependencies runs one task deep for a reason, so a hard rule there
+    would push a parent to invent tasks to look busy -- the opposite of what the fleet
+    is for. Hence: warn, never fail. Four silences keep it honest. A level below two
+    pending tasks is a chain, not a mistake. A level at or past the deepest one that
+    holds real work is only followed by skeptics, so its width is the plan's size and
+    the wave-1 rule is the one that speaks to a small plan. A level made only of the
+    `review:` panel is narrow by construction, since its task needs every producer. And
+    a plan that already said why carries `narrow waves ok:` in `## Dispatch`.
+
+    The forecast reads `pending_task`, not `dispatchable`: consulted before wave 1, when
+    the Ledger is empty, a level's tasks are all still pending and none of them is yet
+    unblocked, so a rule that asked for finished needs would answer nothing at the one
+    moment its answer can still change the split. What no plan-time arithmetic can see
+    is what the parent actually spawned, so `--ready` prints the figures to quote.
+    """
+    if not tasks:
+        return
+    reviewers = set(split_list(dispatch.get("review")))
+    waiver = dispatch.get("narrow waves ok")
+    by_id = {task["id"]: task for task in tasks}
+    grouped = {}
+    for task_id, depth in topo_levels(tasks).items():
+        grouped.setdefault(depth, []).append(by_id[task_id])
+    # How deep real work goes. A `review:` panel sits one level past every producer, so
+    # the deepest raw level is usually just the skeptics: counting them as work waiting
+    # behind a level would warn on every plan whose producer graph is two levels deep.
+    productive = [depth for depth in grouped
+                  if any(task["id"] not in reviewers for task in grouped[depth])]
+    deepest = max(productive) if productive else 0
+    for depth in sorted(grouped):
+        if depth == 0:
+            continue  # the opening wave belongs to the error rule above
+        if depth >= deepest:
+            # Nothing but skeptics waits behind this level, so its width is the plan's
+            # size rather than the graph serialising work away from the fleet. A plan
+            # too small to fill the fleet is the wave-1 rule's business; warning here
+            # would fire on every short plan and teach a parent to ignore the rule.
+            continue
+        narrowable = [task for task in grouped[depth]
+                      if pending_task(task, states) and task["id"] not in reviewers]
+        if len(narrowable) < 2:
+            continue
+        forecast = 0
+        streams = 0
+        for task in narrowable:
+            if forecast >= slots or streams + task_streams(task) > fleet:
+                break
+            forecast += 1
+            streams += task_streams(task)
+        if forecast >= slots or waiver:
+            continue
+        report.warn("level %d dispatches %d of %d unblocked tasks against %d slots, so %d "
+                    "streams sit idle there; split a coarse task, lean on a depth-2 mapper, "
+                    "or say why in `narrow waves ok:`"
+                    % (depth, forecast, len(narrowable), slots, slots - forecast))
 
 
 def main():
@@ -515,6 +625,7 @@ def main():
         report.error("wave 1 costs %d streams against a fleet of %d; a spawner pays "
                      "for its children, so narrow the fan-out"
                      % (wave1_streams, fleet))
+    check_level_width(tasks, states, dispatch, slots, fleet, report)
     used_lanes = {task.get("lane") for task in tasks}
     for lane in sorted(lanes):
         if lane not in used_lanes:
@@ -536,6 +647,14 @@ def main():
         if args.ready:
             for task_id in wave:
                 print(task_id)
+            # The width mirror. Nothing here can observe what the parent spawns, so
+            # the two numbers that say how much of the fleet a wave left empty are
+            # printed for the parent to quote into the wave's dispatch note: an
+            # under-wide wave used to be invisible, which is how a 4-of-15 fleet read
+            # as a healthy run. stdout stays a bare id list, so it still pipes.
+            ready_count = sum(1 for task in tasks if dispatchable(task, states))
+            sys.stderr.write("ready: %d | wave: %d | slots: %d\n"
+                             % (ready_count, len(wave), slots))
             sys.stderr.write("cost: %d streams of %d\n" % (wave_streams, fleet))
     return 1 if failed else 0
 
