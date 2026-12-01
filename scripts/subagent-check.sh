@@ -169,6 +169,22 @@ DEFAULT_PARALLEL=5
 # the whole width. Names from litellm/config.yaml; docs/litellm-routing.md has
 # the routing arithmetic.
 UNPINNED_LANES="agent-swarm agent-explore agent-review agent-swarm-fast"
+# The writer roles: every key var.grok_subagents_lane drives inside
+# [subagents.models]. Read off the two twins it renders into
+# (templates/workspace/grok-config.toml.tftpl and its devcontainer twin) and the
+# seed that substitutes it (scripts/seed-dev-env.sh), which pin exactly these four.
+# The rest of the block belongs to other variables and rides its own lane:
+# explore/explorer on grok_explore_lane, plan/architect on grok_plan_lane, and
+# reviewer/security-auditor on grok_review_lane. Reading only general-purpose is
+# the blind spot this list closes: a render that leaves general-purpose on the
+# swarm lane while pinning implementer, tester, or documenter to a session-pinned
+# alias queues those writers behind one box's streams and still reads as healthy.
+WRITER_ROLES="general-purpose implementer documenter tester"
+# The group label for a writer role the profile never pins - no key in
+# [subagents.models] - which places it on the parent's own session-pinned model,
+# the same placement as a pinned alias. It is also what the writers_roles JSON
+# value carries for such a role.
+UNKEYED_LABEL="none"
 # The two spellings of stack ownership, kept in step with STACK_MARKER_TEXT and
 # STACK_MARKER_TOML in scripts/lib/config_seed.sh. The comment form is what the
 # render writes; the plain key is what survives the CLI rewriting this file.
@@ -186,6 +202,11 @@ PINNED_JSON=""
 MAX_CONCURRENT=""
 FLEET_WIDTH=""
 WRITERS_LANE=""
+# WRITERS_ROLES_JSON carries every writer role with the alias it rides, as
+# "role=alias" pairs comma-joined ("general-purpose=agent-swarm,implementer=agent").
+# A role no key pins carries UNKEYED_LABEL. It is the per-role detail behind the
+# single writers_lane value, which stays general-purpose's own lane.
+WRITERS_ROLES_JSON=""
 MAX_DEPTH=""
 # SWEEP_* hold the workspace the current sweep row is about. They are globals
 # rather than arguments because every profile reader the sweep reuses is
@@ -209,7 +230,7 @@ SWEEP_JSON=""
 # Globals:
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
 #   MARKER_JSON, PINNED_JSON, MAX_CONCURRENT, FLEET_WIDTH, WRITERS_LANE,
-#   MAX_DEPTH
+#   WRITERS_ROLES_JSON, MAX_DEPTH
 # Arguments:
 #   None
 # Outputs:
@@ -222,10 +243,10 @@ finish() {
     local verdict="ok"
     [ "${SUMMARY_WARN:-0}" -gt 0 ] && verdict="warning"
     [ "${SUMMARY_FAIL:-0}" -gt 0 ] && verdict="error"
-    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"fleet_width":%s,"writers_lane":%s,"pinned":%s,"max_depth":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
+    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"max_depth":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
       "$(json_escape "${CONFIG}")" "${MARKER_JSON:-null}" \
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${FLEET_WIDTH}")" \
-      "$(json_value "${WRITERS_LANE}")" "${PINNED_JSON:-null}" \
+      "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
       "$(json_value "${MAX_DEPTH}")" "${verdict}" \
       "${SUMMARY_OK:-0}" "${SUMMARY_WARN:-0}" "${SUMMARY_FAIL:-0}"
   fi
@@ -451,10 +472,34 @@ profile_fleet_width() {
   printf '%s' "${value}"
 }
 
+# @function profile_role_lane
+# Print the value of one key inside [subagents.models], or nothing when the block,
+# the key, or the file is absent. The key comes from this script's own constants
+# (WRITER_ROLES), never from argv, so it needs no escaping beyond the quotes a
+# hand-edited profile may or may not carry around it.
+# Globals:
+#   CONFIG
+# Arguments:
+#   $1 - the key to read
+# Outputs:
+#   The alias on stdout, nothing when nothing pins that key
+# Returns:
+#   0, always (see profile_int for why a reader here never fails)
+profile_role_lane() {
+  local key="${1:-}" value=""
+  [ -n "${key}" ] || return 0
+  value="$(profile_table subagents.models |
+    sed -nE "s/^[[:space:]]*\"?${key}\"?[[:space:]]*=[[:space:]]*\"([^\"]*)\".*/\1/p" |
+    head -n 1)" || value=""
+  printf '%s' "${value}"
+}
+
 # @function profile_writers_lane
-# Print the value of general-purpose inside [subagents.models] - the lane a
-# writer in a fan-out rides - or nothing when the block or the key is absent,
-# which is the state where the writers inherit the parent's own pinned model.
+# Print the value of general-purpose inside [subagents.models] - the lane the
+# writer a fan-out spawns without naming a type rides - or nothing when the block
+# or the key is absent, which is the state where the writers inherit the parent's
+# own pinned model. The whole writer set is WRITER_ROLES; this one key is what the
+# writers_lane JSON field reports, because it is the type a spawn gets by default.
 # Globals:
 #   CONFIG
 # Arguments:
@@ -464,11 +509,51 @@ profile_fleet_width() {
 # Returns:
 #   0, always (see profile_int for why a reader here never fails)
 profile_writers_lane() {
-  local value=""
-  value="$(profile_table subagents.models |
-    sed -nE 's/^[[:space:]]*"?general-purpose"?[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' |
-    head -n 1)" || value=""
-  printf '%s' "${value}"
+  profile_role_lane general-purpose
+}
+
+# @function writers_lane_groups
+# Pair every writer role with the alias it rides, so the lanes phase can tell one
+# alias shared by the whole writer set - the state the render writes - from a
+# render that split them, which is what quietly caps a fan-out at one box. A role
+# with no key in [subagents.models] groups under UNKEYED_LABEL, because it rides
+# the parent's own session-pinned model.
+# Globals:
+#   CONFIG, WRITER_ROLES, UNKEYED_LABEL
+# Arguments:
+#   None
+# Outputs:
+#   One "<alias><TAB>role,role" line per distinct alias, in the order WRITER_ROLES
+#   first names each alias, on stdout
+# Returns:
+#   0, always
+writers_lane_groups() {
+  local role lane i found
+  local -a aliases=() roles=()
+  for role in ${WRITER_ROLES}; do
+    lane="$(profile_role_lane "${role}")"
+    [ -n "${lane}" ] || lane="${UNKEYED_LABEL}"
+    found=""
+    i=0
+    while [ "${i}" -lt "${#aliases[@]}" ]; do
+      if [ "${aliases[i]}" = "${lane}" ]; then
+        roles[i]="${roles[i]},${role}"
+        found=1
+        break
+      fi
+      i=$((i + 1))
+    done
+    if [ -z "${found}" ]; then
+      aliases+=("${lane}")
+      roles+=("${role}")
+    fi
+  done
+  i=0
+  while [ "${i}" -lt "${#aliases[@]}" ]; do
+    printf '%s\t%s\n' "${aliases[i]}" "${roles[i]}"
+    i=$((i + 1))
+  done
+  return 0
 }
 
 # @function is_unpinned_lane
@@ -591,35 +676,83 @@ check_width() {
 }
 
 # @function check_lanes
-# The lanes phase: what the writers of a fan-out ride. The pin-lifted aliases are
-# placed over the least-busy box, so the fleet's streams are the width; any other
-# alias, and the missing key that leaves the writers on the parent's model, puts
-# every writer on one box's PARALLEL.
+# The lanes phase: what every writer role of a fan-out rides. The pin-lifted
+# aliases are placed over the least-busy box, so the fleet's streams are the
+# width; any other alias, and the missing key that leaves a writer on the parent's
+# model, puts that writer on one box's PARALLEL. One alias shared by the whole
+# writer set gets the short verdict; a split names which roles sit on which alias,
+# because the half-spread render is the state that reads as healthy while it
+# queues three of its four writers behind one box's streams.
 # Globals:
-#   CONFIG, PARALLEL, WRITERS_LANE, PINNED_JSON
+#   CONFIG, PARALLEL, PINNED_JSON, WRITERS_LANE, WRITERS_ROLES_JSON,
+#   WRITER_ROLES, UNKEYED_LABEL
 # Arguments:
 #   None
 # Outputs:
-#   The phase line, the lane verdict, and the remedy note on the pinned path
+#   The phase line, the lane verdict, and the remedy note on any pinned path
 # Returns:
 #   0, always (the counters decide the exit code)
 check_lanes() {
   phase "the lanes"
+  local groups="" alias="" group_roles="" role="" line_count=0
+  local pinned_count=0 first_alias="" first_roles="" listing="" mapping=""
+  local pinned_roles="" pair="" ordered=""
   WRITERS_LANE="$(profile_writers_lane)"
-  if [ -z "${WRITERS_LANE}" ]; then
+  WRITERS_ROLES_JSON=""
+  groups="$(writers_lane_groups)"
+  while IFS=$'\t' read -r alias group_roles; do
+    [ -n "${alias}" ] || continue
+    line_count=$((line_count + 1))
+    if [ "${line_count}" -eq 1 ]; then
+      first_alias="${alias}"
+      first_roles="${group_roles}"
+    fi
+    for role in ${group_roles//,/ }; do
+      mapping="${mapping}${mapping:+,}${role}=${alias}"
+    done
+    listing="${listing}${listing:+, }${alias} (${group_roles//,/ })"
+    if [ "${alias}" != "${UNKEYED_LABEL}" ] && is_unpinned_lane "${alias}"; then
+      continue
+    fi
+    pinned_count=$((pinned_count + 1))
+    pinned_roles="${pinned_roles}${pinned_roles:+, }${group_roles//,/ }"
+  done <<< "${groups}"
+  # The groups come out in first-seen alias order; a machine reading the mapping
+  # wants the roles in the order WRITER_ROLES names them, so re-order it here.
+  for role in ${WRITER_ROLES}; do
+    for pair in ${mapping//,/ }; do
+      if [ "${pair%%=*}" = "${role}" ]; then
+        ordered="${ordered}${ordered:+,}${pair}"
+      fi
+    done
+  done
+  WRITERS_ROLES_JSON="${ordered}"
+  if [ "${line_count}" -eq 1 ] && [ "${first_alias}" = "${UNKEYED_LABEL}" ]; then
     PINNED_JSON=true
     warn "writers ride the parent's model (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)"
     note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
     return 0
   fi
-  if is_unpinned_lane "${WRITERS_LANE}"; then
+  if [ "${line_count}" -eq 1 ] && [ "${pinned_count}" -eq 0 ]; then
     PINNED_JSON=false
-    ok "writers ride ${WRITERS_LANE} (unpinned: least-busy spreads over every box)"
-  else
-    PINNED_JSON=true
-    warn "writers ride ${WRITERS_LANE} (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)"
-    note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
+    ok "writers ride ${first_alias} (unpinned: least-busy spreads over every box)"
+    return 0
   fi
+  if [ "${line_count}" -eq 1 ]; then
+    PINNED_JSON=true
+    warn "writers ride ${first_alias} (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)"
+    note "every writer role rides it: ${first_roles//,/ }"
+    note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
+    return 0
+  fi
+  if [ "${pinned_count}" -eq 0 ]; then
+    PINNED_JSON=false
+    ok "writers split across ${line_count} pin-lifted aliases: ${listing} (least-busy still places every writer on a box)"
+    return 0
+  fi
+  PINNED_JSON=true
+  warn "writers split across lanes: ${listing} - ${pinned_roles} ride a pinned alias or no key at all, so one box's PARALLEL ${PARALLEL} is their width"
+  note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
   return 0
 }
 

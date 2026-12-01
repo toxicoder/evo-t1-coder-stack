@@ -4,10 +4,12 @@
 #
 # The contract pinned here: the two numbers the render writes next to each other
 # decide the verdict (equal is the shipped state, below is the persisted --var
-# this CLI exists to catch, above is commentary that costs nothing), the writers'
-# lane comes only from general-purpose inside [subagents.models], the exit code
+# this CLI exists to catch, above is commentary that costs nothing), every writer
+# role's lane comes from its own key inside [subagents.models] (general-purpose,
+# implementer, documenter, tester - the keys var.grok_subagents_lane drives, with
+# general-purpose alone behind the writers_lane field), the exit code
 # answers the same question the printout does (a failure is 1, a warning is 1 only
-# under --strict, a usage error is its own code), and --json reports the eleven
+# under --strict, a usage error is its own code), and --json reports the twelve
 # keys the prose just answered with. Nothing here reads anyone's real profile:
 # every run gets a fixture under BATS_TEST_TMPDIR and an explicit --config, and
 # HOME is pinned to the same scratch so the default path resolves to nothing.
@@ -62,10 +64,27 @@ write_profile() {
     if [ "${lane}" != "-" ]; then
       printf '\n[subagents.models]\n'
       printf 'general-purpose = "%s"\n' "${lane}"
+      printf 'implementer = "%s"\n' "${lane}"
+      printf 'documenter = "%s"\n' "${lane}"
+      printf 'tester = "%s"\n' "${lane}"
       printf 'explore = "agent-explore"\n'
       printf 'reviewer = "agent-review"\n'
     fi
   } >"${path}"
+}
+
+# pin_role <path> <role> <lane> - move one writer role off the lane write_profile
+# gave the whole writer set. That split is the render this CLI has to see: the
+# writers do not all follow general-purpose, so moving one of them is the
+# half-spread state a real workspace ships. `-` drops the key whole, which is the
+# state where that role inherits the parent's own session-pinned model.
+pin_role() {
+  local path="$1" role="$2" lane="$3"
+  if [ "${lane}" = "-" ]; then
+    sed -i -E "/^[[:space:]]*\"?${role}\"?[[:space:]]*=/d" "${path}"
+  else
+    sed -i -E "s|^[[:space:]]*\"?${role}\"?[[:space:]]*=.*|${role} = \"${lane}\"|" "${path}"
+  fi
 }
 
 # run_check <config> [args...] - run the CLI the way an operator does, with HOME
@@ -113,7 +132,7 @@ load_cli_functions() {
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
   JSON_MODE="" STRICT=0 PARALLEL=5
   MARKER_JSON="" PINNED_JSON="" MAX_CONCURRENT="" FLEET_WIDTH=""
-  WRITERS_LANE="" MAX_DEPTH=""
+  WRITERS_LANE="" WRITERS_ROLES_JSON="" MAX_DEPTH=""
 }
 
 # -- the report an operator reads, end to end ------------------------------------
@@ -314,6 +333,108 @@ load_cli_functions() {
   assert_not_match "no unpinned ok from another table" 'writers ride agent-swarm \(unpinned' "${output}"
 }
 
+# -- the writer roles, each on its own lane ---------------------------------------
+
+@test "subagent-check: general-purpose on the swarm lane does not excuse a writer role on a pinned alias" {
+  # The state the one-key read missed: the default type spreads while the named
+  # writer types queue behind one box, and the report called it healthy.
+  local cfg="${BATS_TEST_TMPDIR}/half-spread.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" implementer agent
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the split names both aliases and the roles on each" \
+    'warning: writers split across lanes: agent-swarm \(general-purpose documenter tester\), agent \(implementer\)' \
+    "${output}"
+  assert_match "and says whose width one box caps" \
+    'implementer ride a pinned alias or no key at all, so one box.s PARALLEL 5 is their width' \
+    "${output}"
+  assert_not_match "a half-spread render is never an ok" 'ok: writers ride agent-swarm' "${output}"
+  assert_match "one warning, the other two phases still judged" '2 ok, 1 warnings, 0 failed' "${output}"
+  assert_match "with the same remedy" 'grok_subagents_lane=agent-swarm' "${output}"
+}
+
+@test "subagent-check: a writer role with no key rides the parent's model, beside roles that spread" {
+  local cfg="${BATS_TEST_TMPDIR}/one-unkeyed.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" documenter -
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the role with no key is grouped as none" \
+    'warning: writers split across lanes: agent-swarm \(general-purpose implementer tester\), none \(documenter\)' \
+    "${output}"
+  assert_match "and counted among the pinned, which is where an unkeyed writer sits" \
+    'documenter ride a pinned alias or no key at all' "${output}"
+  assert_not_match "no ok for a writer set that is not fully spread" 'ok: writers ride agent-swarm' "${output}"
+}
+
+@test "subagent-check: every writer role on one pinned alias names the roles and the alias" {
+  local cfg="${BATS_TEST_TMPDIR}/all-pinned.toml"
+  write_profile "${cfg}" 15 15 agent 1 2
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the pinned verdict keeps its substance" \
+    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\)' \
+    "${output}"
+  assert_match "and names every writer role sitting on it" \
+    'note: every writer role rides it: general-purpose implementer documenter tester' \
+    "${output}"
+  assert_match "one warning" '1 warnings' "${output}"
+}
+
+@test "subagent-check: writer roles spread over two pin-lifted aliases still spread" {
+  local cfg="${BATS_TEST_TMPDIR}/two-unpinned.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" tester agent-explore
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "both aliases and their roles are named, and nothing queues" \
+    'ok: writers split across 2 pin-lifted aliases: agent-swarm \(general-purpose implementer documenter\), agent-explore \(tester\)' \
+    "${output}"
+  assert_match "no warning for a fan-out every writer rides unpinned" '3 ok, 0 warnings, 0 failed' "${output}"
+  assert_not_match "no remedy for a spread fan-out" 'grok_subagents_lane=' "${output}"
+  assert_not_match "a spread verdict is not measured against one box" 'PARALLEL' "${output}"
+}
+
+@test "subagent-check: --json carries every writer role's alias beside the default lane" {
+  local cfg="${BATS_TEST_TMPDIR}/half-spread.toml" json roles lane_pinned
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" implementer agent
+  pin_role "${cfg}" tester -
+
+  json="$(check_stdout_only "${cfg}" --json)"
+  printf '%s\n' "${json}" | python3 -m json.tool >/dev/null
+  roles="$(printf '%s\n' "${json}" | python3 -c '
+import json, sys
+print(json.load(sys.stdin)["writers_roles"])')"
+  assert_eq "one role=alias per writer role, in the order the CLI names them" \
+    "general-purpose=agent-swarm,implementer=agent,documenter=agent-swarm,tester=none" \
+    "${roles}"
+  lane_pinned="$(printf '%s\n' "${json}" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
+  assert_eq "writers_lane stays general-purpose's own alias, and a pinned role pins the verdict" \
+    "agent-swarm|True" "${lane_pinned}"
+}
+
+@test "subagent-check: writers_lane stays general-purpose even when the other roles move" {
+  local cfg="${BATS_TEST_TMPDIR}/default-moves.toml" json
+  write_profile "${cfg}" 15 15 agent 1 2
+  pin_role "${cfg}" general-purpose agent-swarm
+
+  json="$(check_stdout_only "${cfg}" --json)"
+  assert_match "the default type alone answers writers_lane" '"writers_lane":"agent-swarm"' "${json}"
+  assert_match "and the split it leaves behind is still the mapping" \
+    '"writers_roles":"general-purpose=agent-swarm,implementer=agent,documenter=agent,tester=agent"' \
+    "${json}"
+}
+
+
 @test "subagent-check: a profile with neither stack marker is a failure that keeps talking" {
   local cfg="${BATS_TEST_TMPDIR}/foreign.toml"
   write_profile "${cfg}" 15 15 agent-swarm 0 2
@@ -377,7 +498,7 @@ load_cli_functions() {
 
 # -- the machine-readable channel --------------------------------------------------
 
-@test "subagent-check: --json is exactly one object carrying the eleven pinned keys" {
+@test "subagent-check: --json is exactly one object carrying the twelve pinned keys" {
   local cfg="${BATS_TEST_TMPDIR}/narrow.toml" stdout lines keys verdict
 
   write_profile "${cfg}" 4 15 agent-swarm 1 2
@@ -391,7 +512,7 @@ import json, sys
 d = json.load(sys.stdin)
 print(",".join(sorted(d)))')"
   assert_eq "the key set is exactly the contract's, with nothing beside it" \
-    "config,failed,fleet_width,marker,max_concurrent,max_depth,ok,pinned,verdict,warnings,writers_lane" \
+    "config,failed,fleet_width,marker,max_concurrent,max_depth,ok,pinned,verdict,warnings,writers_lane,writers_roles" \
     "${keys}"
 
   verdict="$(printf '%s\n' "${stdout}" | python3 -c '
@@ -637,7 +758,8 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 @test "subagent-check: profile_writers_lane is scoped to [subagents.models]" {
   local cfg="${BATS_TEST_TMPDIR}/lane.toml" other="${BATS_TEST_TMPDIR}/other.toml"
   write_profile "${cfg}" 15 15 agent-swarm 1 2
-  load_cli_functions profile_table profile_has_table profile_writers_lane
+  load_cli_functions profile_table profile_has_table profile_role_lane \
+    profile_writers_lane
   CONFIG="${cfg}"
 
   assert_eq "general-purpose in the models table is the writers' lane" \
@@ -661,6 +783,38 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 
   CONFIG="${cfg}/absent"
   assert_eq "an absent profile pins nothing" "" "$(profile_writers_lane)"
+}
+
+@test "subagent-check: profile_role_lane reads one key of [subagents.models]" {
+  local cfg="${BATS_TEST_TMPDIR}/roles.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" tester agent
+  pin_role "${cfg}" documenter -
+  load_cli_functions profile_table profile_has_table profile_role_lane
+  CONFIG="${cfg}"
+
+  assert_eq "a named writer role reads its own alias" "agent" "$(profile_role_lane tester)"
+  assert_eq "and a role the table never pins reads nothing" "" "$(profile_role_lane documenter)"
+  assert_eq "a key the block does not carry reads nothing too" "" "$(profile_role_lane no-such-role)"
+}
+
+@test "subagent-check: writers_lane_groups pairs each writer role with its alias" {
+  local cfg="${BATS_TEST_TMPDIR}/groups.toml" out
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" implementer agent
+  pin_role "${cfg}" tester -
+  load_cli_functions profile_table profile_has_table profile_role_lane writers_lane_groups
+  CONFIG="${cfg}"
+
+  out="$(writers_lane_groups)"
+  assert_eq "one line per distinct alias, roles comma-joined, first-seen order" \
+    "$(printf 'agent-swarm\tgeneral-purpose,documenter\nagent\timplementer\nnone\ttester')" \
+    "${out}"
+
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  out="$(writers_lane_groups)"
+  assert_eq "one shared alias collapses to one line" \
+    "$(printf 'agent-swarm\tgeneral-purpose,implementer,documenter,tester')" "${out}"
 }
 
 @test "subagent-check: is_unpinned_lane accepts exactly the four aliases the proxy lifts" {
@@ -731,7 +885,8 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 
 @test "subagent-check: check_lanes sets the pinned flag the object answers with" {
   local out="${BATS_TEST_TMPDIR}/lanes.out"
-  load_cli_functions profile_table profile_has_table phase ok warn note profile_writers_lane is_unpinned_lane check_lanes
+  load_cli_functions profile_table profile_has_table phase ok warn note profile_role_lane \
+    profile_writers_lane writers_lane_groups is_unpinned_lane check_lanes
 
   CONFIG="${BATS_TEST_TMPDIR}/pinned.toml"
   write_profile "${CONFIG}" 15 15 agent 1 2
@@ -1200,7 +1355,8 @@ max_concurrent = 4
 
 @test "subagent-check: a lane key in a nested table is not the writers lane" {
   local cfg="${BATS_TEST_TMPDIR}/laneleak.toml"
-  load_cli_functions profile_table profile_has_table profile_writers_lane
+  load_cli_functions profile_table profile_has_table profile_role_lane \
+    profile_writers_lane
 
   write_raw_profile "${cfg}" '[subagents.models]
 explore = "agent-explore"
