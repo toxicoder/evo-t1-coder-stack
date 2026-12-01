@@ -13,38 +13,47 @@
 # Each seeds its SKILL.md into
 # ~/.coder/skills/<name>/, the only path the
 # Coder Agents chat agent reads, and into its ~/.agents/skills/<name>/ twin, which
-# is what the Grok Build CLI reads - absent-only, from ONE
+# is what the Grok Build CLI reads - absent-only. Three of the five commands ride the
 # templates/common/stack-repo-skills.sh.tftpl body rendered by the
-# coder_script "stack_repo_skills" block in both main.tf twins. The fifth command of
-# the family, /trunk-refactor, rides a body of its own for the ceiling reason that
-# body's header gives, and tests/bats/trunk-refactor-skill.bats polices that body; the
+# coder_script "stack_repo_skills" block in both main.tf twins, which carries SEVEN
+# payload files: ez-bazel-first.SKILL.md with its two helpers, ez-strong-types.SKILL.md
+# with its one, ez-trunk-based-repo.SKILL.md with none, and the
+# stack-repo-commands.SKILL.md runbook the family seeds per clone. The planner and its
+# one helper ride a body of their own,
+# templates/common/ez-micro-plan-seed.sh.tftpl, for the ceiling reason that body's
+# header gives, and the fifth command of the family, /trunk-refactor, rides a third for
+# the same reason; tests/bats/trunk-refactor-skill.bats polices that last body and the
 # gates here name it only where one spans the family. Unlike the trio,
 # three of these four carry python helpers beside the SKILL.md, under scripts/ in
 # BOTH homes, because a skill body names the ~/.agents path while the chat agent
 # reads the same text out of ~/.coder; the fourth ships a SKILL.md alone, so the
 # gates below are driven by the payload lists rather than by a fixed shape.
 #
-# Why a second body at all: main.tf inlines every payload into
+# Why a body of its own at all: main.tf inlines every payload into
 # coder_agent.startup_script and the agent execs that body as one execve argument
-# gated at MAX_ARG_STRLEN; each coder_script.script gets its own ceiling, which is
-# the headroom eight more payloads need (docs/coder-templates.md#the-one-argument-
-# ceiling). So the gates here are the ones that keep that escape hatch honest: the
-# body is MEASURED (scripts/lib/startup_size.awk must emit a record for it and for
-# every payload it inlines), each feed is chomped and sits INSIDE the block (both
-# byte readers credit a body only by the path.module names within it), the
-# ~/.agents side is a cp of the managed ~/.coder copy rather than a second here-doc
-# body, none of the family leaks back into startup.sh.tftpl, the repository-tier
-# copy of ez-bazel-first is guarded per repository and behind a link test, and the
-# reseed list names both homes of every family target, the trunk-refactor pair from
-# that other body included, and the push guard names all nine payload files of this
-# body beside the body itself.
+# gated at MAX_ARG_STRLEN; each coder_script.script gets its own ceiling, so a family
+# that outgrows one body buys a second rather than a shorter argument list -- which is
+# how the seven payloads here sit under theirs while the planner's two moved out to
+# ez-micro-plan-seed.sh.tftpl
+# (docs/coder-templates.md#the-one-argument-ceiling). So the gates here are the ones
+# that keep that escape hatch honest: the body is MEASURED
+# (scripts/lib/startup_size.awk must emit a record for it and for every payload it
+# inlines), each feed is chomped and sits INSIDE the block (both byte readers credit
+# a body only by the path.module names within it), the ~/.agents side is a cp of the
+# managed ~/.coder copy rather than a second here-doc body, none of the family leaks
+# back into startup.sh.tftpl, the repository-tier copy of ez-bazel-first is guarded per
+# repository and behind a link test, the shared body names the planner's two payloads
+# nowhere now that they have a body of their own, the reseed list names both homes of
+# every family target with the pairs those other two bodies seed included, and the push
+# guard names all seven payload files of the family beside both of these bodies.
 #
 # The authoring trio's own seam is tests/bats/ez-skill-authoring.bats; this suite
 # covers the other family and shares no assertion with it.
 #
 # Usage: bazelisk test //tests:bats_ez_repo_skill_authoring_test   (from any cwd)
-# Safety: reads templates/common/stack-repo-skills.sh.tftpl, the eight payloads it
-# inlines, both main.tf twins, both startup.sh.tftpl twins, and
+# Safety: reads templates/common/stack-repo-skills.sh.tftpl and the seven payloads it
+# inlines, templates/common/ez-micro-plan-seed.sh.tftpl and the two it inlines, the
+# trunk-refactor payload, both main.tf twins, both startup.sh.tftpl twins, and
 # scripts/lib/{config_seed.sh,template-push.sh,startup_size.awk}. Writes nothing.
 
 bats_require_minimum_version 1.5.0
@@ -56,25 +65,21 @@ REPO_ROOT=""
 SEED=""
 
 # Index-aligned across the two arrays below: the home-relative target (below
-# <home>/) and the payload file it comes from. These are the five that keep the
+# <home>/) and the payload file it comes from. These are the three that keep the
 # global two-home pair: the target, its mkdir, its cat on the ~/.coder side and the
 # cp that twins it into ~/.agents.
 GLOBAL_TARGETS=(
   "ez-strong-types/SKILL.md"
   "ez-strong-types/scripts/type_baseline.py"
   "ez-trunk-based-repo/SKILL.md"
-  "ez-micro-plan/SKILL.md"
-  "ez-micro-plan/scripts/plan_check.py"
 )
 GLOBAL_PAYLOADS=(
   "ez-strong-types.SKILL.md"
   "ez-strong-types.type_baseline.py"
   "ez-trunk-based-repo.SKILL.md"
-  "ez-micro-plan.SKILL.md"
-  "ez-micro-plan.plan_check.py"
 )
 
-# All eight payloads the body carries, index-aligned with the here-doc tag (TAGS)
+# All seven payloads the body carries, index-aligned with the here-doc tag (TAGS)
 # and the main.tf map key (KEYS) that feeds it. ez-bazel-first is absent from
 # GLOBAL_TARGETS on purpose: it converts a repository, so the body stages its three
 # payloads once and copies them into the repo tier at
@@ -91,8 +96,6 @@ PAYLOADS=(
   "ez-strong-types.SKILL.md"
   "ez-strong-types.type_baseline.py"
   "ez-trunk-based-repo.SKILL.md"
-  "ez-micro-plan.SKILL.md"
-  "ez-micro-plan.plan_check.py"
   "stack-repo-commands.SKILL.md"
 )
 TAGS=(
@@ -102,8 +105,6 @@ TAGS=(
   EZ_STRONG_TYPES_SKILL_MD_EOF
   EZ_STRONG_TYPES_TYPE_BASELINE_PY_EOF
   EZ_TRUNK_BASED_REPO_SKILL_MD_EOF
-  EZ_MICRO_PLAN_SKILL_MD_EOF
-  EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
   STACK_REPO_COMMANDS_SKILL_MD_EOF
 )
 KEYS=(
@@ -113,18 +114,40 @@ KEYS=(
   ez_strong_types_skill
   ez_strong_types_type_baseline
   ez_trunk_based_repo_skill
-  ez_micro_plan_skill
-  ez_micro_plan_plan_check
   stack_repo_commands_skill
 )
 
-# The whole family, both bodies: trunk-refactor is absent from the five arrays above
-# because templates/common/trunk-refactor-seed.sh.tftpl seeds it out of its own
+# The planner's two payloads, index-aligned the same way, are NOT in the three arrays
+# above: they moved out to templates/common/ez-micro-plan-seed.sh.tftpl, rendered by
+# coder_script "ez_micro_plan_command". They live here because two gates still span the
+# family rather than one body -- the reseed list and the push guard, which do not care
+# which body wrote the file -- and because the split test below needs their file names,
+# here-doc tags and map keys as the needles the shared body must not contain.
+PLANNER_TARGETS=(
+  "ez-micro-plan/SKILL.md"
+  "ez-micro-plan/scripts/plan_check.py"
+)
+PLANNER_PAYLOADS=(
+  "ez-micro-plan.SKILL.md"
+  "ez-micro-plan.plan_check.py"
+)
+PLANNER_TAGS=(
+  EZ_MICRO_PLAN_SKILL_MD_EOF
+  EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
+)
+PLANNER_KEYS=(
+  ez_micro_plan_skill
+  ez_micro_plan_plan_check
+)
+
+# The whole family, all three bodies: trunk-refactor is absent from the body's arrays
+# above because templates/common/trunk-refactor-seed.sh.tftpl seeds it out of its own
 # body, one coder_script of its own for the reason that body's header gives. It joins
 # the arrays below only where a gate spans the family rather than one body -- the
-# reseed list and the push guard, which do not care which body wrote the file.
-FAMILY_TARGETS=( "${GLOBAL_TARGETS[@]}" "trunk-refactor/SKILL.md" )
-FAMILY_PAYLOADS=( "${GLOBAL_PAYLOADS[@]}" "trunk-refactor.SKILL.md" )
+# reseed list and the push guard, which do not care which body wrote the file -- and
+# the planner's pair joins them for the same reason now that it has its own body too.
+FAMILY_TARGETS=( "${GLOBAL_TARGETS[@]}" "${PLANNER_TARGETS[@]}" "trunk-refactor/SKILL.md" )
+FAMILY_PAYLOADS=( "${GLOBAL_PAYLOADS[@]}" "${PLANNER_PAYLOADS[@]}" "trunk-refactor.SKILL.md" )
 
 # The frontmatter keys Grok Build documents: the whole set a payload may carry.
 DOC_KEYS=(name description when-to-use allowed-tools argument-hint user-invocable
@@ -174,7 +197,7 @@ setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
   SEED="${REPO_ROOT}/templates/common/stack-repo-skills.sh.tftpl"
   # Only the subject of the suite may skip it: with no seed body or no twin there is
-  # nothing left to claim. The nine payloads deliberately are NOT gated here - a
+  # nothing left to claim. The payloads deliberately are NOT gated here - a
   # payload renamed away must fail the tests that police it, not skip them quietly.
   [[ -f "${SEED}" ]] || skip "the repository-command seed body is not reachable from ${REPO_ROOT}"
   [[ -f "${REPO_ROOT}/templates/workspace/main.tf" &&
@@ -222,10 +245,10 @@ ascii_gate() {
 }
 
 # ---------------------------------------------------------------------------
-# The delivery seam: one body, nine payloads, two homes.
+# The delivery seam: one body, seven payloads, two homes.
 # ---------------------------------------------------------------------------
 
-@test "stack-repo-skills seed: the body seeds all five global-home targets into the coder home only while absent" {
+@test "stack-repo-skills seed: the body seeds all three global-home targets into the coder home only while absent" {
   # Absent-only is the takeover contract: a file that exists belongs to the user,
   # so a boot must never write over one. Lose a guard and the next boot silently
   # rewrites whatever the operator wrote into ~/.coder/skills. Each target needs
@@ -276,7 +299,7 @@ ascii_gate() {
   done
 }
 
-@test "stack-repo-skills seed: each here-doc body is its own rendered interpolation, and the body consumes exactly the nine payload keys and the boot logger" {
+@test "stack-repo-skills seed: each here-doc body is its own rendered interpolation, and the body consumes exactly the seven payload keys and the boot logger" {
   # A here-doc that quietly stopped receiving its payload still has a legal opener
   # and closer, so the tag checks above pass vacuously: the file that lands on disk
   # would be empty and the command simply missing. Pin the line right after each
@@ -295,10 +318,10 @@ ascii_gate() {
     printf 'FAIL: %s interpolates no map key at all\n' "${SEED}" >&2
     return 1; }
   want="$(printf '%s\n' "${KEYS[@]}" boot_log_lib | sed 's/^/${/; s/$/}/' | sort -u)"
-  assert_eq "the body reads the nine payload keys plus the boot logger" "${want}" "${got}"
-  assert_eq "and each key is interpolated exactly once" "10" \
+  assert_eq "the body reads the seven payload keys plus the boot logger" "${want}" "${got}"
+  assert_eq "and each key is interpolated exactly once" "8" \
     "$(grep -cE '^\$\{[a-z_]+\}$' "${SEED}" || true)"
-  # The ninth key carries no payload: main.tf passes the TEXT of
+  # The eighth key carries no payload: main.tf passes the TEXT of
   # templates/common/boot-log.lib.sh for it, and the body drops that text in as one
   # bare line. It has to be the first thing the shell reads - a logger defined below
   # the first command narrates nothing about the part of the boot an operator asks
@@ -320,11 +343,11 @@ ascii_gate() {
   # The two homes are two consumers of ONE file. If the ~/.agents side grew its own
   # here-doc body the two drift the moment one is edited, and first-match-wins
   # dedupe decides which of the two the CLI actually runs. So the twin must be a cp
-  # of the managed ~/.coder file, and the file must carry exactly eight here-docs in
+  # of the managed ~/.coder file, and the file must carry exactly seven here-docs in
   # total - one per payload, all on the coder side.
   local i tgt n
   n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_EOF'" "${SEED}" || true)"
-  assert_eq "the body holds exactly nine quoted here-docs" "9" "${n}"
+  assert_eq "the body holds exactly seven quoted here-docs" "7" "${n}"
   for i in "${!GLOBAL_TARGETS[@]}"; do
     tgt="${GLOBAL_TARGETS[i]}"
     assert_contains_file "${tgt} agents guard" "${SEED}" \
@@ -463,7 +486,7 @@ ascii_gate() {
   done
 }
 
-@test "stack-repo-skills feed: the nine payloads are chomped and live inside that block alone" {
+@test "stack-repo-skills feed: the seven payloads are chomped and live inside that block alone" {
   # Two load-bearing details. chomp: the here-doc closes on its own line, so a
   # trailing newline in the payload adds a blank line to every seeded file and
   # drifts the marker comment off the shape the parser and these tests expect.
@@ -520,13 +543,13 @@ ascii_gate() {
   done
 }
 
-@test "stack-repo-skills size: the body, its boot logger and all nine payloads are measured in both twins" {
+@test "stack-repo-skills size: the body, its boot logger and all seven payloads are measured in both twins" {
   # This is the guard that keeps the escape hatch honest. startup_size.awk is what
   # the push reads to refuse an argument past MAX_ARG_STRLEN before the workspace
   # ever boots; a body it does not emit a record for is a body nobody measures, and
   # it shows up as a workspace that fails to boot with "A startup script has failed"
   # instead of as a failed push. Eleven records per twin: the body itself, the boot
-  # logger main.tf hands it, and the nine payloads it inlines, and none of them may
+  # logger main.tf hands it, and the seven payloads it inlines, and none of them may
   # fall through to a catch-all.
   local twin out want tab records
   tab="$(printf '\t')"
@@ -540,7 +563,7 @@ ascii_gate() {
         "^stack-repo-skills\.sh\.tftpl${tab}${want//./\\.}\$" "${out}"
     done
     records="$(printf '%s\n' "${out}" | grep -c "^stack-repo-skills\.sh\.tftpl${tab}" || true)"
-    assert_eq "${twin} emits exactly eleven records for the body" "11" "${records}"
+    assert_eq "${twin} emits exactly nine records for the body" "9" "${records}"
     # A body this reader cannot name is one it cannot size.
     assert_not_match "${twin} never reports the new body as unmeasurable" \
       "^stack-repo-skills\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
@@ -551,7 +574,7 @@ ascii_gate() {
 # Invariants every payload of the family shares.
 # ---------------------------------------------------------------------------
 
-@test "payload: each of the nine exists, is non-empty, plain ASCII, CR-free and marker-carrying" {
+@test "payload: each of the seven exists, is non-empty, plain ASCII, CR-free and marker-carrying" {
   # The marker is what makes a seeded file reclaimable and what the boot's ownership
   # probe reads; a payload that lost it is a file the seeder may treat as the user's,
   # and a non-ASCII byte or a CR reaches every workspace of both templates as text a
@@ -683,7 +706,7 @@ ascii_gate() {
   assert_eq "the retire list names all six retired global paths" "6" "${n}"
 }
 
-@test "stack-repo-skills seams: the push guard refuses without all nine payloads and the body" {
+@test "stack-repo-skills seams: the push guard refuses without all seven payloads and the body" {
   # main.tf reads each of these out of the pushed copy, so a push that shipped
   # without one produces a template that renders garbage or fails to plan on every
   # workspace made from it afterwards. The guard has to live in template_push_one -
