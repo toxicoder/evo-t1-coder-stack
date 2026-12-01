@@ -383,8 +383,13 @@ Run the check before you dispatch, and fix what it names:
 It errors on:
 
 - a task missing a key
+- two task blocks that share an id, which would make the Ledger row ambiguous and let one
+  task's `done` answer for its twin
 - two ready tasks sharing a path
 - a dependency cycle or unknown id
+- a Ledger row whose state the checker does not know -- the six it accepts are `ready`,
+  `running`, `done`, `failed`, `blocked`, `skipped`, and a row that says otherwise is
+  treated as unstarted while the run reads as healthy
 - a lane or context file that does not exist
 - a task with no `done` check
 - a `calls` budget over 25
@@ -395,30 +400,51 @@ It errors on:
 - an opening wave narrower than its ready set, and a warning for the same shape at any
   deeper level of the `needs:` graph: the width rule binds every wave, and a wave that
   cannot fill the fleet means the split is too coarse
+- a plan that still holds open work with nothing ready and nothing running, warned rather
+  than refused because a `failed` producer is a legitimate Ledger row -- but a stranded
+  tail means the review panel never goes out, and it reads as `0 errors, 0 warnings`
+  unless the checker says so
 
-The warning stays silent where the narrowness is correct rather than sloppy, and there are
-five such places: a level holding one or zero dispatchable producers, which is a chain
-rather than a split; a level at or past the deepest one that holds real work, since only
-skeptics wait behind it and its width is the plan's size; a level made only of the
-`review:` panel, which is narrow by construction because its task needs every producer; a
-wave that took the fleet down to its last stream with slots still free where every child in
-it already costs a single stream, which is the fleet being used and not a split left coarse
--- note the condition: a wave that holds a spawner is still the plan's to fix, because
+The warning stays silent where the narrowness is correct rather than sloppy, and the
+checker keeps six such exits: a level at or past the deepest one that holds real work,
+since only skeptics wait behind it and its width is the plan's size; a level holding fewer
+than two dispatchable producers, which is a chain rather than a split, and the `review:`
+panel alone, which is narrow by construction because its task needs every producer; a
+level where every task is already thin -- one file, a micro call budget, no children of its
+own -- so no split is left that could put another child on the fleet; a level whose wave
+fills every seat nobody is already holding, where only the free slots count, since blaming a
+level for the seats its own earlier dispatch is standing on is not the split's fault; a wave
+that took the fleet down to its last stream with slots still free where every child in it
+already costs a single stream, which is the fleet being used and not a split left coarse --
+note the condition: a wave that holds a spawner is still the plan's to fix, because
 splitting that spawner into two thinner tasks puts more children on the same streams; and
-any plan whose `## Dispatch` carries a `narrow waves ok: <why>` line, where `<why>` has to
-be a reason, since `none`, `n/a` or an empty value waives nothing. Nothing here asks you to
-manufacture tasks to look busy.
+any plan whose `## Dispatch` carries a `narrow waves ok: <why>` line. `<why>` has to be a
+reason: the checker folds `none`, `n/a`, `na`, `tbd`, `todo`, `-`, `--`, `0`, `false`, `no`,
+`nil`, `null`, `x` and an empty value, in any case, down to no waiver at all, because `0`,
+`false` and `no` are what an author types to mean the opposite of waived, and a rule that
+read them as a reason would waive the plan for exactly that author. Nothing here asks you
+to manufacture tasks to look busy.
 
 It prints the ready set on `--ready`, which is the wave to spawn, and what that wave pays,
-on stderr: `cost: <n> streams of <fleet>` beside `ready: <n> | wave: <w> | slots: <s>`.
-Both lines belong in the dispatch note; see Step 5.
+on stderr: `ready: <n> | wave: <w> | slots: <s>` and `cost: <n> streams of <fleet>`. The
+cost prices the whole tree -- the wave plus everything a `running` Ledger row still holds in
+flight -- so a wave dispatched beside a live depth-2 spawner is measured at the load it
+really puts on the boxes, and once anything is running the line carries its split too:
+`cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`. Both lines
+belong in the dispatch note; see Step 5.
+
+Under `--json` the same figures ride in the object as `ready_count`, `wave`, `cost`,
+`wave_streams`, `in_flight` and `fleet`, and `--ready --json` prints the object first with
+the bare ids after it, so a caller that wants only one of the two asks for one flag.
 
 ## Step 5 -- dispatch: keep every slot busy
 
 1. Take the ready set from `--ready`, capped at `slots`, and price it in streams before
    you spawn:
    - Read both stderr lines and quote them into that wave's dispatch note: `ready: <n> |
-     wave: <w> | slots: <s>` and `cost: <n> streams of <fleet>`. They are the only proof
+     wave: <w> | slots: <s>` and `cost: <n> streams of <fleet>`, with its
+     `(<w> in the wave + <i> already running)` split whenever a Ledger row still holds
+     streams. They are the only proof
      the wave was `min(slots, ready tasks)` wide, because `limit_behavior = "queue"`
      makes an under-wide wave silent; a wave whose note cannot show them is under-wide
      until the figures prove the ready set or the fleet stream count bound it.

@@ -23,6 +23,12 @@ Usage:
                                       [--no-files] [--strict]
 
 Exit codes: 0 clean, 1 violations found, 2 usage/environment error.
+
+With --json the figures the stderr mirror prints ride in the object as
+`ready_count`, `wave`, `cost`, `wave_streams`, `in_flight` and `fleet`, where
+`cost` is the streams the tree holds: the wave plus everything a `running` Ledger
+row still has in flight. `--ready --json` prints the object first and the bare ids
+after it, so a caller that wants only one of the two asks for one flag.
 """
 
 import argparse
@@ -40,6 +46,9 @@ LEDGER_STATES = ("ready", "running", "done", "failed", "blocked", "skipped")
 CALLS_HARD_MAX = 25
 CALLS_SOFT_MAX = 15
 OWNS_SOFT_MAX = 3
+# A task at or under this budget with one file and no children has nothing left that
+# splitting could produce; see thin_task.
+THIN_CALLS_MAX = 5
 # The tree-wide stream ceiling: 3 Spark boxes x PARALLEL 5, scripts/spark-configure.sh.
 FLEET_DEFAULT = 15
 
@@ -165,6 +174,28 @@ def strip_line_range(path):
         if head and re.match(r"^\d+(-\d+)?$", tail):
             return head
     return path
+
+
+def check_duplicate_ids(tasks, report):
+    """One block per id: a repeated id is dispatched twice under one Ledger row.
+
+    Every later check keys by id, so a twin block is invisible to the Ledger and the
+    collision rule while `fill_wave` walks the list and hands the id out twice -- two
+    children, one `results/T<nn>.md`, one owned file set nobody reviewed. The first
+    block wins and the later one is dropped here, so the ready list names the task
+    once and the collision rule cannot answer a duplicate with "no dependency orders
+    them", which a task can never satisfy about itself.
+    """
+    seen = set()
+    kept = []
+    for task in tasks:
+        if task["id"] in seen:
+            report.error("%s is defined twice in ## Tasks; the later block is ignored"
+                         % task["id"])
+            continue
+        seen.add(task["id"])
+        kept.append(task)
+    tasks[:] = kept
 
 
 def parse_needs(tasks, report):
@@ -384,7 +415,13 @@ def check_ledger(tasks, rows, report, section_present):
         seen.append(task_id)
         state = row[1].strip().lower() if len(row) > 1 else ""
         if state and state not in LEDGER_STATES:
-            report.warn("ledger row %s has state %r" % (task_id, state))
+            # A state the checker cannot read is not "not placed": dispatchable would
+            # hand a dispatched or finished task back to the parent to spawn again,
+            # with its streams counted, and its dependents would never unblock. A
+            # refusal is the only honest answer, so the row names the spelling it got
+            # and the ones that mean something here.
+            report.error("ledger row %s has state %r; it accepts %s"
+                         % (task_id, state, ", ".join(LEDGER_STATES)))
         states[task_id] = state
     known = {task["id"] for task in tasks}
     for task in tasks:
@@ -419,6 +456,22 @@ def pending_task(task, states):
     """
     return states.get(task["id"], "ready") not in (
         "running", "done", "failed", "skipped", "blocked")
+
+
+def thin_task(task):
+    """True when splitting this task could not produce another child.
+
+    One owned file at most, a call budget the rulebook already calls micro, and no
+    children of its own: the width rule's advice has nothing left to act on, which is
+    the same reasoning that keeps `fill_wave` silent when the fleet, not the split, is
+    what is full.
+    """
+    if spawn_count(task):
+        return False
+    if len(split_list(task.get("owns"))) > 1:
+        return False
+    calls = task.get("calls", "")
+    return bool(re.match(r"^\d+$", calls)) and int(calls) <= THIN_CALLS_MAX
 
 
 def topo_levels(tasks):
@@ -465,7 +518,7 @@ def fill_wave(candidates, slots, fleet):
     warning stands; a plan that filled 15 of 15 has nothing left to split into a
     stream the fleet still owns, and the cheapest child it could name costs one.
 
-    One function holds the policy for both callers on purpose. The pre-dispatch forecast
+    One function holds the policy for every caller on purpose. The pre-dispatch forecast
     used to stop at the first candidate too heavy for the streams left, while this
     dispatcher skips such a candidate and lets a cheaper ready task behind it join, so
     the forecast could report a wave narrower than the one about to go out and warn about
@@ -514,16 +567,17 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
     split's fault and nothing else's. Past level 0 the graph often decides the width,
     and a chain of dependencies runs one task deep for a reason, so a hard rule there
     would push a parent to invent tasks to look busy -- the opposite of what the fleet
-    is for. Hence: warn, never fail. Five silences keep it honest. A level below two
+    is for. Hence: warn, never fail. Six silences keep it honest. A level below two
     pending tasks is a chain, not a mistake. A level at or past the deepest one that
     holds real work is only followed by skeptics, so its width is the plan's size and
     the wave-1 rule is the one that speaks to a small plan. A level made only of the
     `review:` panel is narrow by construction, since its task needs every producer. A
     wave that took the fleet down to its last stream with slots still free, with every
     child in it already costing one stream, is the fleet being filled and the parent
-    cannot buy streams the boxes do not have. And a plan that already said why carries
-    `narrow waves ok:` in `## Dispatch` -- with a real reason after the colon, since a
-    placeholder is the empty value wearing a word.
+    cannot buy streams the boxes do not have. A level whose every task is already thin
+    (`thin_task`) has nothing left to split, so blaming it is noise. And a plan that
+    already said why carries `narrow waves ok:` in `## Dispatch` -- with a real reason
+    after the colon, since a placeholder is the empty value wearing a word.
 
     The forecast reads `pending_task`, not `dispatchable`: consulted before wave 1, when
     the Ledger is empty, a level's tasks are all still pending and none of them is yet
@@ -537,11 +591,14 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
         return
     reviewers = set(split_list(dispatch.get("review")))
     waiver = dispatch.get("narrow waves ok")
-    if isinstance(waiver, str) and waiver.strip().lower() in ("", "-", "none", "n/a", "na",
-                                                              "tbd", "todo"):
+    if isinstance(waiver, str) and waiver.strip().lower() in (
+            "", "-", "--", "none", "n/a", "na", "tbd", "todo",
+            "0", "false", "no", "nil", "null", "x"):
         # The waiver is a reason, not a checkbox. A parent that writes the key and fills it
         # with a placeholder has said nothing, and a plan that silences the rule with "none"
-        # is the empty value wearing a word.
+        # is the empty value wearing a word. The falsy spellings belong here too: `0`,
+        # `false` and `no` are what an author types to say "not waived", and a rule that
+        # reads them as a reason waives the plan for the one person who meant the opposite.
         waiver = None
     by_id = {task["id"]: task for task in tasks}
     grouped = {}
@@ -566,6 +623,13 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
         producers = [task for task in at_level if task["id"] not in reviewers]
         if len(producers) < 2:
             continue
+        if all(thin_task(task) for task in at_level):
+            # Every task here is one file, a micro call budget, and no children of its
+            # own, so there is no split left that could put another child on the fleet.
+            # Blaming it would tell the parent to invent tasks to look busy, which is the
+            # failure the rule exists to avoid; this is the fleet-fill silence seen from
+            # the plan's side instead of the boxes'.
+            continue
         # Fill the wave from everything the level would put on the fleet, skeptics
         # included. A `review:` task owns no file but it still holds a slot and a stream
         # the moment it goes out, so a forecast that counted only the producers reported
@@ -586,12 +650,50 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
             # this is the fleet being filled rather than a split left coarse, and
             # GROK_BUILD_AGENTS.md names the stream count as a bound in its own right.
             continue
+        # The fleet is not a per-level budget: one level cannot be blamed for every
+        # stream the boxes still own, only for the ones its own unfilled seats could
+        # have carried, and a seat costs at least one stream. Reporting the whole
+        # remainder made a level that spent 2 of 15 read as if it owed 13.
+        idle_streams = min(fleet - streams, free - forecast)
         report.warn("level %d dispatches %d of %d unblocked tasks against %d free slots, "
                     "so %s and %s sit idle there; split a coarse task, lean on a "
                     "depth-2 mapper, or say why in `narrow waves ok:`"
                     % (depth, forecast, len(at_level), free,
                        counted(free - forecast, "slot"),
-                       counted(fleet - streams, "stream")))
+                       counted(idle_streams, "stream")))
+
+
+def check_stalled_wave(tasks, states, report):
+    """Warn when the plan still holds work and the fleet has nothing it can send.
+
+    A `failed` producer is a legitimate Ledger row and a stranded tail is the graph's
+    answer, not the checker's to refuse, so this stays a warning and exit 0. But a run
+    with nothing ready, nothing running, and tasks still open is over: the review panel
+    will never go out. Printed as `0 errors, 0 warnings` it read as a healthy plan on an
+    idle fleet, which is the same silence the `ready: | wave: | slots:` mirror exists to
+    break -- the emptiest wave of all was still invisible.
+    """
+    left = [task for task in tasks
+            if states.get(task["id"], "ready") not in ("done", "skipped")]
+    if not left:
+        return  # the plan finished; an empty wave is the correct answer
+    if any(states.get(task["id"], "ready") == "running" for task in tasks):
+        return  # work is in flight, so the gap is a landing away from closing
+    if any(dispatchable(task, states) for task in tasks):
+        return  # the wave itself is the thing that came up short, and says so
+    held_by = {}
+    for task in left:
+        for need in task["_needs"]:
+            if states.get(need, "ready") in ("failed", "blocked"):
+                held_by.setdefault(need, []).append(task["id"])
+    if held_by:
+        why = "; " + "; ".join(
+            "%s is %s and holds %s" % (need, states[need], ", ".join(ids))
+            for need, ids in sorted(held_by.items()))
+    else:
+        why = "; every task left waits on a need that can no longer be done"
+    report.warn("%s left and nothing can be dispatched, ready or running%s"
+                % (counted(len(left), "task"), why))
 
 
 def main():
@@ -617,6 +719,13 @@ def main():
     except OSError as exc:
         sys.stderr.write("error: cannot read %s: %s\n" % (args.plan, exc))
         return 2
+    except UnicodeDecodeError as exc:
+        # A plan that is not text -- a bad merge, a UTF-16 redirect -- is a violation of
+        # what a plan is, not a missing file: one clean line the parent can show an
+        # operator, and the exit code stays the checker's own decision rather than
+        # Python's default for an uncaught traceback.
+        sys.stderr.write("error: %s is not valid UTF-8 text: %s\n" % (args.plan, exc))
+        return 1
 
     report = Report()
     lines = text.splitlines()
@@ -661,6 +770,7 @@ def main():
                              "brief": strip_line_range(row[3]) if len(row) > 3 else ""}
 
     tasks = parse_tasks(sections.get("Tasks", []))
+    check_duplicate_ids(tasks, report)
     parse_needs(tasks, report)
     check_acyclic(tasks, report)
     check_tasks(tasks, lanes, report)
@@ -685,26 +795,54 @@ def main():
         if len(initial_ready) < min(slots, len(tasks)):
             report.error("wave 1 is %d tasks wide against %d slots; the fleet idles, so "
                          "split the coarse tasks further" % (len(initial_ready), slots))
-    # The stream price of the opening wave is arithmetic over what the plan declares,
-    # so it stays true as the Ledger advances and is checked whatever the state. One
-    # parent holds at most `slots` children in flight, so the tasks past that never
-    # share the fleet with the wave and are not charged to it.
-    wave1_streams = sum(task_streams(task) for task in initial_tasks[:slots])
-    if tasks and wave1_streams > fleet:
-        report.error("wave 1 costs %d streams against a fleet of %d; a spawner pays "
-                     "for its children, so narrow the fan-out"
-                     % (wave1_streams, fleet))
+    # The stream price of the opening wave is the wave the dispatcher builds, not the
+    # sum of the task blocks: one fill_wave over the same level-0 candidates, so the
+    # bill is the `cost:` figure this very run prints and it does not move when the
+    # `### T<nn>` blocks are reordered. It speaks before wave 1 only, for the same
+    # reason the width rule does -- once the Ledger has moved, the wave that paid those
+    # streams has already gone out, and re-billing it refuses a plan for a cost it no
+    # longer pays and leaves `--ready` unusable mid-run. What stays worth refusing is a
+    # wave that left seats empty with candidates still to send and is not the fleet
+    # being full: `fill_wave` only skips a candidate that cannot fit the streams left,
+    # so the seats the plan's own fan-out bought are what idled them, and narrowing it
+    # is the fix. A wave `fill_wave` bounded at "fleet" is the boxes being used up and
+    # stays silent, exactly as the level rule reads the same shape.
+    if tasks and not started:
+        opening, wave1_streams, wave1_bounded = fill_wave(initial_tasks, slots, fleet)
+        if (wave1_bounded != "fleet" and len(opening) < slots
+                and len(opening) < len(initial_tasks)):
+            report.error("wave 1 costs %d streams against a fleet of %d; a spawner pays "
+                         "for its children, so narrow the fan-out"
+                         % (wave1_streams, fleet))
     check_level_width(tasks, states, dispatch, slots, fleet, report)
+    check_stalled_wave(tasks, states, report)
     used_lanes = {task.get("lane") for task in tasks}
     for lane in sorted(lanes):
         if lane not in used_lanes:
             report.warn("lane %s has no task" % lane)
 
     failed = bool(report.errors) or (args.strict and bool(report.warnings))
+    # The tree, not the wave, is what has to fit the fleet. A task the Ledger says
+    # `running` still holds its own stream plus one per child it spawned, and an
+    # over-admitted stream is refused rather than queued, so the figure a parent quotes
+    # into the wave's dispatch note has to carry the work already in flight beside the
+    # wave this call would send.
+    in_flight = sum(task_streams(task) for task in tasks
+                    if states.get(task["id"], "ready") == "running")
+    tree_streams = wave_streams + in_flight
+    ready_count = sum(1 for task in tasks if dispatchable(task, states))
     if args.json:
         print(json.dumps({"plan": args.plan, "slots": slots, "tasks": len(tasks),
                           "lanes": len(lanes), "ready": wave,
+                          "ready_count": ready_count, "wave": len(wave),
+                          "cost": tree_streams, "wave_streams": wave_streams,
+                          "in_flight": in_flight, "fleet": fleet,
                           "errors": report.errors, "warnings": report.warnings}, indent=2))
+        if args.ready:
+            # The id list a dispatcher pipes stays available under --json; the object
+            # prints first, so a caller that wants only one of the two asks for one flag.
+            for task_id in wave:
+                print(task_id)
     else:
         for finding in report.errors:
             print("error: %s" % finding)
@@ -721,10 +859,13 @@ def main():
             # printed for the parent to quote into the wave's dispatch note: an
             # under-wide wave used to be invisible, which is how a 4-of-15 fleet read
             # as a healthy run. stdout stays a bare id list, so it still pipes.
-            ready_count = sum(1 for task in tasks if dispatchable(task, states))
             sys.stderr.write("ready: %d | wave: %d | slots: %d\n"
                              % (ready_count, len(wave), slots))
-            sys.stderr.write("cost: %d streams of %d\n" % (wave_streams, fleet))
+            cost = "cost: %s of %d" % (counted(tree_streams, "stream"), fleet)
+            if in_flight:
+                cost += " (%s in the wave + %s already running)" % (
+                    counted(wave_streams, "stream"), counted(in_flight, "stream"))
+            sys.stderr.write(cost + "\n")
     return 1 if failed else 0
 
 

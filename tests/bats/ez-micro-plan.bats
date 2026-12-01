@@ -4,8 +4,8 @@
 # ## ez-micro-plan.bats - hermetic coverage for the micro-plan dispatcher check
 #
 # templates/common/ez-micro-plan.plan_check.py decides, before a fleet is spawned,
-# whether a micro-plan can actually dispatch. What is worth pinning is the nine
-# ways that decision has most often lied: a document that never carries the
+# whether a micro-plan can actually dispatch. What is worth pinning is the ways that
+# decision has most often lied: a document that never carries the
 # `ez-micro-plan v1` marker read as a plan at all; a section that went missing
 # silently instead of naming itself; a task block that dropped a key still counted
 # as a task; two ready tasks sharing a file, which only stops being a collision once
@@ -17,7 +17,13 @@
 # actually there, and the `ready: n | wave: n | slots: n` mirror `--ready` prints on
 # stderr above the stream price; a `review:` skeptic that owns a file or skips a
 # producer, which is the independent review that never happens; and a Ledger that
-# drifted from the task blocks in either direction. Each of those gets an asserting
+# drifted from the task blocks in either direction. Past those sit the shapes a run
+# only shows up in once it is under way: two task blocks sharing an id, which the ready
+# list hands out twice under one Ledger row; a Ledger state the checker cannot read,
+# which it now refuses instead of reading as "not placed"; a plan whose open work
+# nothing can dispatch any more, which is a run that ended with its review panel still
+# at home; and the `cost:` figures the skill body quotes, which a person keeps by hand
+# and are therefore the first thing in the file to go stale. Each of those gets an asserting
 # test below, driven
 # over one nine-task, four-lane fixture that a helper writes into the test's own
 # scratch directory, so the fixture lives in exactly one place and a variant
@@ -51,10 +57,13 @@ TASK_ROWS=()
 LANE_ROWS=()
 
 # Ledger knobs for the drift tests: ids whose row reads `done`, ids whose row is
-# withheld, and one extra row with no task block behind it.
+# withheld, one extra row with no task block behind it, and `id=state` pairs for the
+# states the knobs above do not cover (`running`, `failed`, and the states a person
+# invents, which the checker has to refuse rather than read as "not placed").
 LEDGER_DONE=""
 LEDGER_SKIP=""
 LEDGER_EXTRA=""
+LEDGER_STATE=""
 
 # The Dispatch `review:` knob. reset_fixture names the skeptic; the absence test
 # empties it, which is the one plan shape that must warn rather than refuse.
@@ -83,8 +92,18 @@ EZMP_TARGETS=(ez-micro-plan/SKILL.md ez-micro-plan/scripts/plan_check.py)
 EZMP_TAGS=(EZ_MICRO_PLAN_SKILL_MD_EOF EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF)
 EZMP_KEYS=(ez_micro_plan_skill ez_micro_plan_plan_check)
 
+# suite_repo_root - the checkout whose bytes this suite drives. Anchored on
+# test_helper.bash's own path rather than on the cwd, because the run's cwd is whoever
+# invoked bats: driven from a second linked worktree, the cwd walk-up handed THIS suite
+# that worktree's files, and the failures it printed were that checkout's, not the
+# checker under test's. test_helper.bash's own header says no helper reads the cwd; this
+# is the suite that was reading it.
+suite_repo_root() {
+  bats_repo_root
+}
+
 setup() {
-  REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
+  REPO_ROOT="$(suite_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
   CHECKER="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
   [[ -f ${CHECKER} ]] || skip "templates/common/ez-micro-plan.plan_check.py is not in the tree"
   EZMP_SEED="${REPO_ROOT}/templates/common/${EZMP_BODY}"
@@ -94,6 +113,7 @@ setup() {
   LEDGER_DONE=""
   LEDGER_SKIP=""
   LEDGER_EXTRA=""
+  LEDGER_STATE=""
   REVIEW=""
   NARROW_OK=""
   NARROW_OK_EMPTY=""
@@ -178,6 +198,20 @@ task_set() {
   return 1
 }
 
+# move_task_first <id> - put one task block at the head of ## Tasks. The dispatcher
+# fills a wave in block order, so this is how a test asks whether a finding is a
+# property of the plan or of the order its blocks were typed in.
+move_task_first() {
+  local i row
+  for i in "${!TASK_ROWS[@]}"; do
+    [[ ${TASK_ROWS[$i]%%|*} == "$1" ]] || continue
+    row="${TASK_ROWS[$i]}"
+    TASK_ROWS=("$row" "${TASK_ROWS[@]:0:i}" "${TASK_ROWS[@]:i+1}")
+    return 0
+  done
+  return 1
+}
+
 # list_has <space-list> <item> - is <item> one of the words in <item list>.
 list_has() {
   local -a items=()
@@ -255,6 +289,10 @@ EOF
       list_has "${LEDGER_SKIP}" "${id}" && continue
       state="ready"
       list_has "${LEDGER_DONE}" "${id}" && state="done"
+      [[ ${LEDGER_STATE} == *"${id}="* ]] && {
+        state="${LEDGER_STATE#*"${id}="}"
+        state="${state%% *}"
+      }
       printf '| %s | %s | - | - | - | no |\n' "${id}" "${state}"
     done
     if [[ -n ${LEDGER_EXTRA} ]]; then
@@ -392,6 +430,38 @@ print(all(k in d for k in ("ready", "errors", "warnings")))' <<<"${output}")"
 import json, sys
 d = json.loads(sys.stdin.read())
 print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
+}
+
+@test "--ready --json keeps the id list and carries the mirror's numbers in the object" {
+  # --ready is the dispatcher's call and --json is the dispatcher's input, so the two
+  # flags together have to answer all three questions a wave is built from: which ids
+  # go out, how many were ready, and what the wave costs the fleet. Under --json both
+  # the id list and the `ready: | wave: | slots:` and `cost:` lines used to vanish, so
+  # the parent driving a run off JSON had no number left to quote into its dispatch
+  # note. The same figures now ride in the object and the ids follow it on stdout -
+  # nothing human, because stdout is what gets piped.
+  LEDGER_STATE="T06=running"
+  write_plan
+  set_spawns T06 7
+  check --ready --json --slots 8
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the object carried ready_count, wave, and cost beside the wave" \
+    "6|6|14|6|8|15" \
+    "$(python3 -c '
+import json, sys
+d, _ = json.JSONDecoder().raw_decode(sys.stdin.read())
+print("|".join(str(d[k]) for k in
+      ("ready_count", "wave", "cost", "wave_streams", "in_flight", "fleet")))' <<<"${output}")"
+  assert_eq "the id list survived on stdout beside the object" \
+    "T01,T02,T03,T04,T05,T07" \
+    "$(printf '%s\n' "${output}" | grep -E '^T[0-9]+$' | paste -sd, -)"
+  assert_not_match "and no human line leaked into the piped stdout" \
+    'ready: [0-9]+ \| wave:|cost: [0-9]+ streams' "${output}"
+
+  check --json --slots 8
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "without --ready stdout stayed the object alone" "" \
+    "$(printf '%s\n' "${output}" | grep -E '^T[0-9]+$' | paste -sd, -)"
 }
 
 @test "a plan without the ez-micro-plan v1 marker is refused" {
@@ -544,6 +614,32 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   [[ ${status} -eq 1 ]] || report_status
   assert_match "the orphan row was named" 'ledger row T99 has no task block' "${output}"
   assert_match "the unrowed task was named" 'T05 has no ledger row' "${output}"
+}
+
+@test "a ledger state the checker does not know is refused, not read as not placed" {
+  # `spawned` and `complete` are what a parent types when it is thinking out loud about
+  # a wave it just sent. Neither is in the checker's vocabulary, and both used to read
+  # as an unplaced row: the dispatched child went back into the wave with its streams
+  # counted a second time, the finished producer was handed back to be spawned again,
+  # its dependents stayed blocked forever, and the whole run still reported `0 errors,
+  # 0 warnings`. A state nobody can look up has no defined meaning, so the row is a
+  # refusal that names the task, the spelling it got, and the states that mean something.
+  LEDGER_STATE="T01=spawned"
+  write_plan
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the row, its state, and the states it accepts were all named" \
+    "ledger row T01 has state 'spawned'; it accepts ready, running, done, failed, blocked, skipped" \
+    "${output}"
+  assert_match "the tally made it a refusal, not a note" '1 errors, 0 warnings' "${output}"
+
+  LEDGER_STATE="T03=complete"
+  write_plan
+  check --ready
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "a finished-looking state is refused rather than dispatched again" \
+    "ledger row T03 has state 'complete'; it accepts ready, running, done" "${output}"
+  assert_match "the tally counted it as the error it is" '1 errors, 0 warnings' "${output}"
 }
 
 @test "a missing plan path is a usage error on stderr" {
@@ -734,26 +830,84 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
     'T06 and its 6 children need 7 streams; the fleet holds 6' "${output}"
 }
 
-@test "an advanced Ledger does not disarm the wave-1 stream budget" {
-  # The opening wave's stream price is arithmetic over what the plan DECLARES, so it
-  # stays true as the run advances. A gate that goes quiet once one row lands lets a
-  # spawner-heavy plan reach the fleet and take a NoRoom answer mid-run, which is the
-  # failure the budget exists to turn into a refusal before wave 1.
-  set_fleet 3
-  check --slots 6
+@test "the opening wave is billed at the wave the dispatcher builds" {
+  # The price in the refusal has to be the price on the cost line, because the parent
+  # quotes both. Summing the declared task blocks charged this plan 11 streams while
+  # the very same run dispatched two children for 6 and printed `cost: 6 streams of 6`
+  # -- and the five writers the wave never reached, its streams already spent, were
+  # charged to it as well. One fill_wave over the same candidates answers both
+  # questions from the same arithmetic the dispatcher and the forecast use.
+  move_task_first T06
+  write_plan
+  set_fleet 6
+  set_spawns T06 4
+  check --ready --slots 7
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the opening wave was priced at what the dispatcher would send" \
+    'wave 1 costs 6 streams against a fleet of 6; a spawner pays for its children' "${output}"
+  assert_match "and the same run priced the dispatched wave at the same number" \
+    'cost: 6 streams of 6' "${stderr}"
+  assert_eq "the wave is the mapper and the one writer that fit beside it" \
+    "T06,T01" "$(ready_csv)"
+}
+
+@test "the opening-wave stream bill does not move with the order of the task blocks" {
+  # Whether the fleet can pay for the first wave is a property of the plan, not of the
+  # order its `### T<nn>` blocks were typed. Billing the first `--slots` *blocks* made
+  # the identical wave -- four one-stream writers at 4 of 5 -- owe 8 streams in one
+  # order and nothing in the other, because the heavy mapper the dispatcher skipped
+  # still sat inside the first four blocks. The two runs below differ by one row moved,
+  # so anything but an order-independent verdict shows up as a mismatch here.
+  set_fleet 5
+  set_spawns T06 4
+  check --ready --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the heavy mapper sat past the four blocks the old bill summed" \
+    "T01,T02,T03,T04" "$(ready_csv)"
+  assert_match "and the wave cost four of the five streams it has" \
+    'cost: 4 streams of 5' "${stderr}"
+
+  move_task_first T06
+  move_task_first T01
+  write_plan
+  set_fleet 5
+  set_spawns T06 4
+  check --ready --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the same wave, with the mapper typed second instead of sixth" \
+    "T01,T02,T03,T04" "$(ready_csv)"
+  assert_match "priced exactly as it was before the reorder" \
+    'cost: 4 streams of 5' "${stderr}"
+  assert_not_match "and charging the wave it skipped is not a finding any more" \
+    'wave 1 costs' "${output}"
+}
+
+@test "the wave-1 stream budget speaks before wave 1 and goes quiet once that wave ran" {
+  # The budget is a pre-dispatch question: it refuses the split while the split can
+  # still be re-cut. Once the Ledger has moved, the wave that paid those streams has
+  # already gone out, and re-billing it refused a mid-run plan for a cost it no longer
+  # pays -- which is worse than noise, because the parent drives the run with `--ready`
+  # and every call after wave 1 came back an error. It speaks on the same `started`
+  # flag the width rule already uses, so both pre-dispatch rules go quiet together.
+  move_task_first T06
+  write_plan
+  set_fleet 5
+  set_spawns T06 3
+  check --slots 3
   [[ ${status} -eq 1 ]] || report_status
   assert_match "the over-cost opening wave was refused before any dispatch" \
-    'wave 1 costs 6 streams against a fleet of 3' "${output}"
+    'wave 1 costs 5 streams against a fleet of 5; a spawner pays for its children' "${output}"
 
-  LEDGER_DONE="T01"
+  LEDGER_DONE="T06 T01"
   write_plan
-  # write_plan rebuilds the document from the task table, so the Dispatch `fleet:`
-  # it carries has to be re-put, the same way the first check put it.
-  set_fleet 3
-  check --slots 6
-  [[ ${status} -eq 1 ]] || report_status
-  assert_match "one landed row did not lift the budget" \
-    'wave 1 costs 6 streams against a fleet of 3' "${output}"
+  set_fleet 5
+  set_spawns T06 3
+  check --ready --slots 3
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the wave the parent can still send came out usable" \
+    "T02,T03,T04" "$(ready_csv)"
+  assert_not_match "one landed pair did not keep the bill open" \
+    'wave 1 costs' "${output}"
 }
 
 @test "a plan that fills every slot with one-stream tasks stays dispatchable" {
@@ -797,12 +951,13 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   set_fleet 6
   set_spawns T06 4
   check --ready --slots 7
-  [[ ${status} -eq 1 ]] || report_status
-  assert_match "the declared opening wave was still priced over the fleet" \
-    'wave 1 costs 11 streams against a fleet of 6' "${output}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the wave that went out spent the fleet to its last stream" \
+    'cost: 6 streams of 6' "${stderr}"
+  assert_not_match "and a wave the fleet fills is not billed for the mapper it skipped" \
+    'wave 1 costs' "${output}"
   assert_eq "the heavy mapper did not withhold the doc task behind it" \
     "T01,T02,T03,T04,T05,T07" "$(ready_csv)"
-  assert_match "the admitted wave filled the fleet" 'cost: 6 streams of 6' "${stderr}"
 }
 
 @test "--ready holds a spawning wave back at the fleet total and prices it on stderr" {
@@ -814,7 +969,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --ready --slots 6
   [[ ${status} -eq 1 ]] || report_status
   assert_match "the wave-1 cost against the fleet was reported" \
-    'wave 1 costs 8 streams against a fleet of 5; a spawner pays for its children' "${output}"
+    'wave 1 costs 5 streams against a fleet of 5; a spawner pays for its children' "${output}"
   assert_eq "the cost cap cut the wave below the six slots" "T01,T02,T03" "$(ready_csv)"
   assert_match "the wave price went to stderr" 'cost: 5 streams of 5' "${stderr}"
   assert_not_match "stdout stayed the bare id list" 'cost: [0-9]+ streams' "${output}"
@@ -850,7 +1005,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the level, its width, the slots, and the idle streams were all named" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
   assert_match "the narrow level was a warning, not a refusal" \
     '0 errors, 1 warnings' "${output}"
 }
@@ -888,7 +1043,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the empty waiver did not silence the level" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
   assert_match "the reason was what the report asked for" \
     'or say why in `narrow waves ok:`' "${output}"
 }
@@ -947,11 +1102,67 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_match "eight slots left six of them idle at level 1" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 8 free slots, so 6 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 8 free slots, so 6 slots and 6 streams sit idle there' "${output}"
 
   check --slots 2
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "two slots were filled exactly, so nothing idled" 'streams sit idle' "${output}"
+}
+
+@test "the cost line prices the whole tree, so a running spawner keeps its streams" {
+  # `cost:` is the figure a parent quotes into the wave's dispatch note before it spawns,
+  # and the fleet refuses an over-admitted stream rather than queueing it. A task the
+  # Ledger says `running` still holds its own session plus one per child it spawned, so
+  # the wave is not the whole bill: this plan put eight streams behind a mapper that had
+  # already gone out and still printed the same `cost: 6 streams of 15` it prints once
+  # that mapper lands, which is how a tree holding 14 of 15 was quoted as holding 6.
+  LEDGER_STATE="T06=running"
+  write_plan
+  set_spawns T06 7
+  check --ready --slots 8
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the wave was priced beside what is already in flight" \
+    'cost: 14 streams of 15' "${stderr}"
+  assert_match "and the two figures a parent has to reconcile were broken out" \
+    '6 streams in the wave . 8 streams already running' "${stderr}"
+
+  LEDGER_STATE=""
+  LEDGER_DONE="T06"
+  write_plan
+  set_spawns T06 7
+  check --ready --slots 8
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "a landed task holds no stream, so the price fell back to the wave" \
+    'cost: 6 streams of 15' "${stderr}"
+}
+
+@test "a fleet with work left and nothing it can send says so instead of reading clean" {
+  # A `failed` producer is a legitimate Ledger row and a stranded tail is the graph's
+  # answer, not the checker's to refuse, so this stays a warning at exit 0. What must
+  # not happen is the silence: with the lane-table reader failed, T08 and the review
+  # panel behind it can never go out, nothing is running, and the run still reported
+  # `0 errors, 0 warnings` above `ready: 0 | wave: 0 | slots: 4`. The emptiest wave of
+  # all was the one the width mirror exists to make visible and did not.
+  LEDGER_DONE="T01 T02 T04 T05 T06 T07"
+  LEDGER_STATE="T03=failed"
+  write_plan
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the stranded count and the row that strands it were both named" \
+    '3 tasks left and nothing can be dispatched, ready or running' "${output}"
+  assert_match "and the warning said which need can no longer be paid" \
+    'T03 is failed and holds T08, T09' "${output}"
+  assert_match "the mirror still showed the fleet standing idle" \
+    'ready: 0 | wave: 0 | slots: 4' "${stderr}"
+  assert_match "the tally kept it a warning, not a refusal" '0 errors, 1 warnings' "${output}"
+
+  # The same shape on a producer the parent parked instead of losing.
+  LEDGER_STATE="T03=blocked"
+  write_plan
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "a parked producer holds its dependents by the same name" \
+    'T03 is blocked and holds T08, T09' "${output}"
 }
 
 @test "--ready prints the width mirror on stderr and keeps stdout a bare id list" {
@@ -1032,8 +1243,193 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the level warned before wave 1 was dispatched" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
   assert_match "the tally kept it a warning" '0 errors, 1 warnings' "${output}"
+}
+
+@test "a level whose every task is already thin is not blamed for its width" {
+  # The width rule's advice is "split a coarse task". A level made only of one-file,
+  # micro-budget, childless tasks has nothing left to split, so blaming it tells the
+  # parent to invent tasks to look busy -- the failure the rule exists to avoid, seen
+  # from the plan's side instead of the boxes'. The level is genuinely consulted here:
+  # T12 keeps real work at level 2, so only the level having no split left in it can
+  # hold the rule quiet.
+  task_set T08 8 3
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|3|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T03|3|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  add_task "T12|cover the lane reader in tests/bats/search-lane-reader.bats|tests|general-purpose|tests/bats/search-lane-reader.bats|L0, L1-tests|T08|3|\`bazelisk test //tests:bats_search_lane_reader_test\`|results/T12.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
+  write_plan
+  check --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "no split was left to ask for at level 1" 'streams sit idle' "${output}"
+  assert_match "and the plan reported clean" '0 errors, 0 warnings' "${output}"
+
+  # Matched pair, differing by one `calls:`: lift one task of the level out of micro and
+  # the level is coarse again, so the silence above is the thin rule and not a width
+  # rule that stopped running.
+  task_set T10 8 12
+  write_plan
+  check --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "one coarse task put the level back on the hook" \
+    'level 1 dispatches 3 of 3 unblocked tasks against 4 free slots' "${output}"
+}
+
+@test "the idle figure a level owes is the seats it left empty, not the whole fleet" {
+  # The fleet is not a per-level budget. A level that put two one-stream children on a
+  # fleet of fifteen was told it left `2 slots and 13 streams` idle: that reads as a
+  # debt of thirteen, over streams the level was never allowed to spend, because an
+  # empty seat costs at least one stream and the level left two of them. The figure also
+  # has to speak the report's own grammar, so one empty seat reads `1 stream`.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  write_plan
+  check --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "two empty seats priced the level at two streams, not thirteen" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' \
+    "${output}"
+
+  check --slots 3
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "one empty seat read as one stream" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 3 free slots, so 1 slot and 1 stream sit idle there' \
+    "${output}"
+}
+
+@test "a narrow waves ok waiver only waives when it states a reason" {
+  # `0`, `false`, `no` are what an author types to say "not waived", and `nil`, `null`,
+  # `x`, `--`, `-` are the same checkbox spelled differently. A rule that reads them as
+  # a reason waives the plan for the one person who meant the opposite. One waiver line
+  # still speaks for the plan, so a real reason keeps its silence, case and padding
+  # aside -- which is the same value the placeholder is compared against.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  local value
+  for value in 0 false no nil null x -- - " No " "  FALSE  "; do
+    NARROW_OK="${value}"
+    write_plan
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_match "the waiver '${value}' is a placeholder, not a reason" \
+      'streams sit idle' "${output}"
+  done
+
+  NARROW_OK="T08 and T10 share the lane fixture, so two tasks deep is the plan"
+  write_plan
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "a real reason still waives the level, so the loop is not a mute rule" \
+    'streams sit idle' "${output}"
+}
+
+@test "a plan that is not valid UTF-8 is one clean error, not a traceback" {
+  # A plan can arrive as a UTF-16 redirect or through a merge that left stray bytes
+  # behind. The read caught OSError only, so the decode escaped as a Python traceback
+  # with no `error:` line to read: the checker's contract is one line per finding and an
+  # exit code the parent branches on, and a traceback is neither.
+  printf '\xff\xfe\xfb' >>"${PLAN}"
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the file and what is wrong with it were named on stderr" \
+    '^error: .*plan[.]md is not valid UTF-8 text' "${stderr}"
+  assert_not_match "no traceback escaped" 'Traceback' "${stderr}"
+  assert_eq "stdout stayed empty" "" "${output}"
+}
+
+@test "a task id defined twice is named, and dispatched once" {
+  # Two `### T01` blocks are two children under one Ledger row. Every later check keys by
+  # id, so the twin is invisible to the Ledger and to the collision rule while the wave
+  # walk hands the id out twice: two children, one `results/T01.md`, one owned file set
+  # nobody reviewed. stdout listed T01 twice and the run still reported clean. T10 brings
+  # the opening wave to eight so the slot cap, not a width finding, is what truncates it.
+  add_task "T01|restate the resolver in docs/search-resolver.md|src|general-purpose|docs/search-resolver.md|L0, L1-src|none|5|\`grep -q resolver docs/search-resolver.md\`|results/T01.md"
+  add_task "T10|map the resolver surface into ctx/L1-map.md|map|explore|-|L0, L1-map|none|5|ctx/L1-map.md names the resolver|results/T10.md"
+  write_plan
+  check --ready --slots 8
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the duplicated id was named and the later block said to be ignored" \
+    'T01 is defined twice in ## Tasks; the later block is ignored' "${output}"
+  assert_eq "the id was handed out once, and the block that lost does not ride along" \
+    "T01,T02,T03,T04,T05,T06,T07,T10" "$(ready_csv)"
+}
+
+@test "the checker under test is anchored to this checkout, not to the cwd it was called from" {
+  # The suite is run as `bats tests/bats/ez-micro-plan.bats` from wherever the caller
+  # stands, and it used to resolve the checker through a walk-up from that cwd. Run from
+  # a second linked worktree of this repo, the walk-up stopped at the neighbour's
+  # docker-compose.yml and drove the neighbour's plan_check.py against these assertions -
+  # four phantom failures that read as a flaky gate. The decoy below is a real repo root
+  # holding a checker that could not pass a single one of these tests, so a red here
+  # means the suite is again testing whoever called it.
+  local foreign bats_bin
+  foreign="$(make_scratch)/foreign"
+  mkdir -p "${foreign}/templates/common"
+  printf 'version: "3"\n' >"${foreign}/docker-compose.yml"
+  printf '#!/usr/bin/env python3\nraise SystemExit("DECOY CHECKER FROM THE OTHER WORKTREE")\n' >"${foreign}/templates/common/ez-micro-plan.plan_check.py"
+  bats_bin="$(command -v bats || true)"
+  [[ -x ${bats_bin} ]] || bats_bin="${BATS_ROOT:-}/bin/bats"
+  [[ -x ${bats_bin} ]] || skip "no bats binary reachable to drive the nested run"
+
+  local walked
+  walked="$(cd "${foreign}" && bats_canonical_repo_root)"
+  assert_eq "the decoy really is a root a cwd walk-up would stop at" \
+    "${foreign}" "${walked}"
+
+  run --separate-stderr bash -c 'cd "$1" && "$2" --filter "a well-formed plan passes" "$3"' \
+    _ "${foreign}" "${bats_bin}" "${BATS_TEST_FILENAME}"
+  assert_match "and driving these tests from there still runs this checkout's checker" \
+    '^ok 1 a well-formed plan passes' "${output}"
+  assert_not_match "the neighbouring checkout's checker was never reached" \
+    'DECOY CHECKER' "${stderr}"
+}
+
+@test "every cost: figure the skill body quotes is one the checker can print" {
+  # The skill body tells a parent to quote the two stderr lines into the wave's dispatch
+  # note, so it shows what they look like. Every number in such an example is hand-kept,
+  # which is the class of defect this repo already got caught by in docs/coder-templates.md:
+  # the code moved, the quoted figure stayed, and the doc became a lie a reader trusts. The
+  # split form is the newest of them, so a quote that drifted from `counted()`'s own shape,
+  # or whose parts no longer add up to the tree total, is caught here rather than on a
+  # dispatch note.
+  local body="${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
+  [[ -f ${body} ]] || fail "the skill body beside the checker is missing"
+
+  local -a quotes=()
+  mapfile -t quotes < <(grep -oE '`cost: [^`]*`' "${body}" | sed -E 's/^`//; s/`$//')
+
+  local quote total fleet wave running examples=0
+  for quote in "${quotes[@]}"; do
+    [[ ${quote} == *'<'* ]] && continue  # a shape written with placeholders, not a figure
+    examples=$((examples + 1))
+    if [[ ${quote} =~ ^cost:\ ([0-9]+)\ streams?\ of\ ([0-9]+)$ ]]; then
+      total="${BASH_REMATCH[1]}"
+      fleet="${BASH_REMATCH[2]}"
+      [[ ${total} -le ${fleet} ]] \
+        || fail "the quoted '${quote}' prices the tree above the fleet it names"
+      continue
+    fi
+    if [[ ${quote} =~ ^cost:\ ([0-9]+)\ streams?\ of\ ([0-9]+)\ \(([0-9]+)\ streams?\ in\ the\ wave\ \+\ ([0-9]+)\ streams?\ already\ running\)$ ]]; then
+      total="${BASH_REMATCH[1]}"
+      fleet="${BASH_REMATCH[2]}"
+      wave="${BASH_REMATCH[3]}"
+      running="${BASH_REMATCH[4]}"
+      [[ $((wave + running)) -eq ${total} ]] \
+        || fail "the quoted '${quote}' does not add up: ${wave} in the wave plus ${running}
+already running is not the ${total} the line says the tree holds"
+      [[ ${total} -le ${fleet} ]] \
+        || fail "the quoted '${quote}' prices the tree above the fleet it names"
+      continue
+    fi
+    fail "the body quotes '${quote}', which is no shape plan_check.py prints (it writes
+\`cost: <n> streams of <fleet>\`, with \` (<n> streams in the wave + <n> streams already
+running)\` appended once a running Ledger row holds streams)"
+  done
+  [[ ${examples} -ge 1 ]] || fail "the body shows cost: only as a placeholder, so the
+concrete figure a parent is told to copy into its dispatch note is pinned by nothing"
 }
 
 # ---------------------------------------------------------------------------
@@ -1289,7 +1685,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --ready --slots 4
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the warning is still alive when the slots really bind" \
-    'level 1 dispatches 3 of 4 unblocked tasks against 4 free slots, so 1 slot and 5 streams sit idle there' "${output}"
+    'level 1 dispatches 3 of 4 unblocked tasks against 4 free slots, so 1 slot and 1 stream sit idle there' "${output}"
 }
 
 @test "a skeptic standing at a producer level fills a slot like any other child" {
@@ -1330,5 +1726,5 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "a placeholder waiver did not silence the level" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
 }
