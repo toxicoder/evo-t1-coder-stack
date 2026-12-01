@@ -206,10 +206,15 @@ and on `devcontainer` also `dind-bootstrap.sh.tftpl`) rendered with `templatefil
 `gh-token-refresh.sh.tftpl`, `stack-skills.sh.tftpl` (the body that seeds the
 `ez-learn` / `ez-skillify` / `ez-create-skill` trio) and `stack-repo-skills.sh.tftpl` (the
 body that seeds the four-command repository family `ez-bazel-first` / `ez-strong-types` /
-`ez-trunk-based-repo` / `ez-micro-plan`, each python helper into a `scripts/` subdir
-beside its `SKILL.md`)
-are the three that live in
-`templates/common/` instead, so both twins share one copy of them.
+`ez-trunk-based-repo` / `stack-repo-commands`, each python helper into a `scripts/` subdir
+beside its `SKILL.md`; the `/ez-micro-plan` planner split out of it into its own
+`ez-micro-plan-seed.sh.tftpl` body, under `coder_script "ez_micro_plan_command"`, for the
+single-argument ceiling)
+are three of the bodies that live in
+`templates/common/` instead, so both twins share one copy of them. That directory holds
+every body a family shares between the twins, so a new seed family lands there rather than
+being written twice; the per-twin `code-server.sh.tftpl` and `dind-bootstrap.sh.tftpl`
+stay beside their own `main.tf`.
 
 ### The push and the SVG
 

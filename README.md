@@ -1257,10 +1257,15 @@ Their payloads are `templates/common/ez-bazel-first.SKILL.md`,
 `templates/common/ez-trunk-based-repo.SKILL.md`, plus three `*.py` helpers that ride
 alongside, seeded into both skill homes by `coder_script "stack_repo_skills"`.
 
-A fourth command rides that same body and converts nothing: `/ez-micro-plan` cuts one
+A fourth command belongs to that family and converts nothing: `/ez-micro-plan` cuts one
 multi-file change into micro tasks (one deliverable, three files or fewer, a 15-call
 budget, an `owns` set) for a fleet of subagents, in a repo-local plan at
-`.grok/plans/<slug>/plan.md` with layered `ctx/` briefs beside it.
+`.grok/plans/<slug>/plan.md` with layered `ctx/` briefs beside it. It no longer rides the
+body above: its two payloads carried that body past the single-argument ceiling the agent
+execs every `coder_script.script` under
+([docs/coder-templates.md](docs/coder-templates.md#the-one-argument-ceiling)), so it seeds
+from `templates/common/ez-micro-plan-seed.sh.tftpl` under its own
+`coder_script "ez_micro_plan_command"`.
 
 Its dispatch gate prints the wave to spawn:
 

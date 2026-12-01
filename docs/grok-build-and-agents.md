@@ -545,12 +545,15 @@ report for a script. What the report should read here:
   why they carry no path and no gate command that exists in only one repository - each one
   discovers the target repo's own gate and quotes what it found.
 
-  They are seeded the same way, by
-  `coder_script.stack_repo_skills`, from `templates/common/ez-bazel-first.SKILL.md`,
-  `ez-strong-types.SKILL.md`, `ez-trunk-based-repo.SKILL.md` and
-  `templates/common/trunk-refactor.SKILL.md`, plus the three python
-  helpers they shell out to. Same absent-only contract, same marker-based takeover rule,
-  same `[skills] disabled` escape hatch.
+  They are seeded the same way, and by two bodies: the first three from
+  `coder_script.stack_repo_skills`, off `templates/common/ez-bazel-first.SKILL.md`,
+  `ez-strong-types.SKILL.md` and `ez-trunk-based-repo.SKILL.md`, plus the three python
+  helpers two of them shell out to, and `/trunk-refactor` from its own
+  `coder_script.trunk_refactor_command`, off `templates/common/trunk-refactor.SKILL.md`.
+  Each body buys its own ceiling for the reason
+  [coder-templates.md](coder-templates.md#the-one-argument-ceiling) gives. Same
+  absent-only contract, same marker-based takeover rule, same `[skills] disabled` escape
+  hatch.
 
 #### The four seed tiers
 
@@ -560,7 +563,7 @@ implements these four by destination directory, and nothing crosses over:
 | Tier | Destination | Written by |
 | ---- | ----------- | ---------- |
 | A - global rulebook, roles, hooks | `~/.grok/AGENTS.md`, `~/.grok/agents/`, `~/.grok/personas/`, `~/.grok/hooks/` | `agents-seed.sh.tftpl`, `stack-fleet.sh.tftpl`, `stack-advisors.sh.tftpl`, `stack-hooks.sh.tftpl` |
-| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
+| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `ez-micro-plan-seed.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
 | C - per clone | `<clone>/.grok/skills/<x>/SKILL.md` for a folder under `/home/coder/workspace/`, absent-only and link-guarded | `stack-repo-skills.sh.tftpl`, which gates each member of the tier on its own predicate |
 | D - per owner | `~/.grok/notes`, `~/.grok/memory`, `~/.grok/sessions`, on the per-owner volumes | the volumes themselves, not a boot body |
 
@@ -591,17 +594,26 @@ implements these four by destination directory, and nothing crosses over:
 
 ### The dispatch plan command
 
-- **A fourth command rides that same body: `/ez-micro-plan`.** It converts nothing - it is
-  the parent's dispatch protocol for a fan-out of subagents: a repo-local plan at
+- **`/ez-micro-plan` seeds from a body of its own,**
+  `coder_script "ez_micro_plan_command"`. It converts nothing - it is the parent's
+  dispatch protocol for a fan-out of subagents: a repo-local plan at
   `.grok/plans/<slug>/plan.md`, the change split into micro tasks, layered context briefs
   beside it, and a check that refuses an opening wave too narrow to fill the session's
   subagent slots and warns for a later level of the `needs:` graph that could have
   filled them. A wave narrow because few tasks are unblocked there is the right shape,
   so the warning never asks a parent to invent tasks.
-  - It shares the body because that body exists to stay under the one-argument ceiling
-    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)), not because the
-    four commands do the same job; three of the four carry a python helper next to their
-    `SKILL.md` and `ez-trunk-based-repo` carries none.
+  - It split out of `coder_script.stack_repo_skills` for the ceiling, not the job: the
+    agent execs each `coder_script.script` as one argument under a single-argument bound
+    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)), and these two
+    payloads carried that shared body past the budget the gate weighs it against
+    (`//tests:bats_startup_script_size_test`), so a second resource is what buys a second
+    ceiling. The four that stayed are `ez-bazel-first` and `ez-strong-types`, which carry
+    python helpers beside their `SKILL.md`, and `ez-trunk-based-repo` and
+    `stack-repo-commands`, which carry none.
+  - Its own body is `templates/common/ez-micro-plan-seed.sh.tftpl`, composed by the map at
+    `templates/workspace/main.tf:966` and its twin at
+    `templates/devcontainer/main.tf:1009`, which passes three `chomp(file())` entries -
+    the skill, the helper, and `boot_log_lib` - into two here-docs.
   - Its payloads are `templates/common/ez-micro-plan.SKILL.md` and
     `templates/common/ez-micro-plan.plan_check.py`, seeded into `~/.coder/skills/` and
     its `~/.agents` twin on the same absent-only contract, the helper under `scripts/`
@@ -2468,15 +2480,24 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
   ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). Each `.agents`
   copy is a `cp` of the managed `.coder` copy, never a second inline body, so the pair
   cannot drift.
-- 15-26 are the five commands of that second family - the four repository conversions
-  plus the `/ez-micro-plan` dispatcher - and are written by
+- 15-20 are the two commands of that second family this list carries and are written by
   `coder_script.stack_repo_skills`, a second body with its own ceiling, for the same
-  reason and because this family also ships the python helpers 17-18 and 23-24
-  that two of its five commands invoke by `~/.agents` path. Same absent-only contract and
+  reason and because this family also ships python helpers beside its `SKILL.md` files -
+  17-18 here, and two more that travel with `/ez-bazel-first` - which its commands invoke
+  by `~/.agents` path. Same absent-only contract and
   the same `cp` twin rule; the helper directories are made by the body, so a workspace that
-  already has the `SKILL.md` but lost a helper still gets the helper back. The sixth
-  command of that body, `/ez-bazel-first`, is absent from this list on purpose: it is
-  seeded into each Bazel repository's own checkout rather than into the two skill homes.
+  already has the `SKILL.md` but lost a helper still gets the helper back. That body seeds
+  four commands from eight `chomp(file())` entries in each twin - one `SKILL.md` per
+  command, the three python helpers, and `boot_log_lib` - written from seven here-docs, and
+  the other two are absent from this list on purpose: `/ez-bazel-first` is seeded into each
+  Bazel repository's own checkout rather than into the two skill homes, and
+  `/stack-repo-commands` into a clone that tracks the stack's own sentinel.
+- 21-24 are the `/ez-micro-plan` dispatcher, written by
+  `coder_script.ez_micro_plan_command` from `templates/common/ez-micro-plan-seed.sh.tftpl`,
+  a body of its own with a ceiling of its own: those two payloads carried the body above
+  past the budget that ceiling is enforced at.
+- 25-26 are `/trunk-refactor`, written by `coder_script.trunk_refactor_command`, the first
+  command of that family to buy a body of its own.
 
 #### The memory and skill trio
 
@@ -2606,10 +2627,12 @@ works in a Compose, K3s, Ansible or Terraform repository too. The canonical body
 symlink at `.grok/skills/trunk-refactor/SKILL.md`, which is what makes it a slash command
 there, and its prose twin is `docs/workflows/trunk-feature-flags-refactor.md`.
 
-The fifth payload `coder_script.stack_repo_skills` seeds is not a converter.
-`/ez-micro-plan` is the parent's protocol for splitting one change across a fleet of
-subagents and proving the split dispatches; how its slots, lane and check fit together is
-[The fan-out seam](#the-fan-out-seam).
+`/ez-micro-plan` converts nothing, and it no longer rides
+`coder_script.stack_repo_skills`. It seeds from
+`templates/common/ez-micro-plan-seed.sh.tftpl` under
+`coder_script.ez_micro_plan_command`, and is the parent's protocol for splitting one change
+across a fleet of subagents and proving the split dispatches; how its slots, lane and check
+fit together is [The fan-out seam](#the-fan-out-seam).
 
 ### The reflection runbooks
 
