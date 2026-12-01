@@ -2771,11 +2771,12 @@ RFE_FLOOD
 @test "reflect_and_evolve_skill: subagents counts the spawn tool and the note ranks the lanes" {
   local tree scratch rc last prev
   # How much of the fleet a repository's sessions actually used is the question a reflection run
-  # arrives with, and the counters alone cannot answer it. Measured over this box's own store, 178
-  # sessions carry `spawn_subagent` while 488 carry some tool name holding the word "subagent"
-  # (get_command_or_subagent_output, kill_command_or_subagent, send_subagent_message,
-  # wait_commands_or_subagents), none of which spawns anything, so a match on the word would
-  # overstate the fan-out by 310 sessions. The row counts the spawn tool and the run closes with
+  # arrives with, and the counters alone cannot answer it. The word "subagent" is not the test:
+  # get_command_or_subagent_output, kill_command_or_subagent and send_subagent_message all hold
+  # it and none of them spawns anything, so a match on the word would count a session that only
+  # polled a child as a fan-out. No store count belongs in this comment - the denominator is
+  # however many sessions are readable when you ask, and it moved three times while this branch
+  # was open. The row counts the spawn tool and the run closes with
   # the fan-out and the lane mix among the rows that spawned.
   tree="${BATS_TEST_TMPDIR}/fanout"
   scratch="$(make_scratch)"

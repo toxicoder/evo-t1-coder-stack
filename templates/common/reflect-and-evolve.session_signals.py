@@ -66,14 +66,15 @@ MAX_PRINTED_LINES = 20
 # finding, and a store spanning every lane ever configured must not put its whole roster on the
 # stream -- the same folding discipline as the cap above, applied to one line's worth of items.
 MAX_PRINTED_LANES = 5
-# The one tool name that means a session fanned out at all. Decided on evidence, not on a guess
-# at a naming convention: measured over this machine's own session store (1999 readable
-# signals.json), 178 sessions carry `spawn_subagent` while 488 carry some tool name holding the
-# word "subagent" -- get_command_or_subagent_output 458, kill_command_or_subagent 104,
-# send_subagent_message 17, wait_commands_or_subagents 1 -- and none of those four spawn
-# anything, so matching the word alone would overstate the fan-out by 310 sessions. The spawn
-# verb itself is the test, matched as a substring so a namespaced or prefixed variant of the same
-# tool still counts; no other name is admitted without measurement behind it.
+# The one tool name that means a session fanned out at all. Decided on the tool roster, not on
+# a guess at a naming convention: other shipped tool names hold the word "subagent" --
+# get_command_or_subagent_output, kill_command_or_subagent and send_subagent_message are the
+# ones this store shows -- and none of them spawns anything, so matching the word alone would
+# count a session that merely polled a child as a fan-out. The spawn verb itself is the
+# test, matched as a substring so a namespaced or prefixed variant of the same tool still
+# counts; no other name is admitted without the roster behind it. No session count belongs in
+# this comment: the store grows under any number copied out of it, and the `note: fan-out:`
+# line is the record of what the store said when you asked.
 SPAWN_TOOL = "spawn_subagent"
 
 # One width per column, so the numbers line up under the header tokens
