@@ -620,3 +620,170 @@ subagents_block() {
     }
   done
 }
+
+# The four hand-maintained copies of the fleet's width: FLEET_DEFAULT in the plan
+# checker, grok_swarm_width's default in each coder.tf twin, and the seed's
+# GROK_SWARM_WIDTH fallback. Nothing reads one from another, so a checker that still
+# waves a 15-wide plan through while the template renders 4 is invisible from inside
+# a workspace -- the operator just gets a fleet that queues. The product is never
+# repeated here: the fleet's width is derived the way //scripts:subagent-check
+# derives it, from the boxes the agent-swarm alias spreads over and the PARALLEL
+# each box serves, so a fifth literal 15 in this file is itself a finding rather
+# than the thing the assertions lean on.
+
+# fleet_source_ready <file> - a payload missing from the runfiles is a failure here,
+# not a skip: the agreement below reads the same when nothing was ever read.
+fleet_source_ready() {
+  [ -f "${1}" ] || {
+    echo "${1} is not in the runfiles: add its filegroup to this suite's _SUITE_PAYLOAD entry" >&2
+    return 1
+  }
+}
+
+# fleet_stream_count <litellm-config> <subagent-check> - print the fleet's own width:
+# the deployments the agent-swarm alias places a fan-out over, times the PARALLEL one
+# box serves. Non-zero when either factor is missing, so a comparison that multiplied
+# by nothing cannot report agreement.
+fleet_stream_count() {
+  local boxes parallel
+  boxes="$(grep -c '^[[:space:]]*id: agent-swarm-spark-' "${1}" || true)"
+  parallel="$(sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${2}")"
+  [[ "${boxes}" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "${parallel}" =~ ^[1-9][0-9]*$ ]] || return 1
+  printf '%s' "$((boxes * parallel))"
+}
+
+# checker_fleet_default <file> - the ceiling the dispatch check bills a wave against.
+checker_fleet_default() {
+  sed -n 's/^FLEET_DEFAULT[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p' "${1}"
+}
+
+# tf_swarm_width_default <file> - the default inside the grok_swarm_width variable
+# block. Read inside the block for the same reason the width test above is: the
+# grok_subagent_max_concurrent block below carries an identical default line, and a
+# file-wide grep cannot tell the two apart.
+tf_swarm_width_default() {
+  awk '/^variable "grok_swarm_width" \{/,/^\}/' "${1}" \
+    | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p'
+}
+
+# seed_fleet_default <file> - the seed's own fallback for the `# fleet-width:` echo.
+seed_fleet_default() {
+  sed -n 's/^[[:space:]]*fleet_width="\${GROK_SWARM_WIDTH:-\([1-9][0-9]*\)}"$/\1/p' "${1}"
+}
+
+# require_fleet_width <what> <file> <value> <derived> - one copy against the fleet's
+# own arithmetic. A copy that parsed to nothing fails rather than agreeing: the whole
+# value of this gate is that a grep which matched nothing never reads as a match.
+require_fleet_width() {
+  local what="${1}" file="${2}" value="${3}" derived="${4}"
+  [[ "${value}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "${file}: no ${what} line to read" >&2
+    return 1
+  }
+  [[ "${value}" == "${derived}" ]] || {
+    echo "${file}: ${what} is ${value}, not the fleet's ${derived} streams" >&2
+    return 1
+  }
+}
+
+@test "fleet width: the checker's ceiling is both twins' swarm width and the fleet's own arithmetic" {
+  # Three copies, one number: the checker approves waves, the template renders the
+  # cap, and the operator only sees the queue. Each is compared against the derived
+  # product rather than a literal, so the three agree with each other by passing
+  # through the same arithmetic //scripts:subagent-check already does.
+  local checker litellm subagent_check file derived
+  checker="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
+  litellm="${REPO_ROOT}/litellm/config.yaml"
+  subagent_check="${REPO_ROOT}/scripts/subagent-check.sh"
+  fleet_source_ready "${checker}" || return 1
+  fleet_source_ready "${litellm}" || return 1
+  fleet_source_ready "${subagent_check}" || return 1
+  derived="$(fleet_stream_count "${litellm}" "${subagent_check}")" || {
+    echo "cannot derive the fleet width from ${litellm} and ${subagent_check}" >&2
+    return 1
+  }
+  require_fleet_width 'FLEET_DEFAULT' "${checker}" \
+    "$(checker_fleet_default "${checker}")" "${derived}" || return 1
+  for file in "${CODER_TWINS[@]}"; do
+    require_fleet_width "grok_swarm_width default" "${file}" \
+      "$(tf_swarm_width_default "${file}")" "${derived}" || return 1
+  done
+}
+
+@test "fleet width: the contributor seed's fleet default is that same ceiling" {
+  # The seed renders the same config a coder.tf render does, so its fallback is a
+  # fifth place the ceiling can quietly move: a contributor home whose echo says 15
+  # while the template moved on diagnoses nothing.
+  local seed litellm subagent_check derived
+  seed="${REPO_ROOT}/scripts/seed-dev-env.sh"
+  litellm="${REPO_ROOT}/litellm/config.yaml"
+  subagent_check="${REPO_ROOT}/scripts/subagent-check.sh"
+  fleet_source_ready "${seed}" || return 1
+  fleet_source_ready "${litellm}" || return 1
+  fleet_source_ready "${subagent_check}" || return 1
+  derived="$(fleet_stream_count "${litellm}" "${subagent_check}")" || {
+    echo "cannot derive the fleet width from ${litellm} and ${subagent_check}" >&2
+    return 1
+  }
+  require_fleet_width 'GROK_SWARM_WIDTH fallback' "${seed}" \
+    "$(seed_fleet_default "${seed}")" "${derived}" || return 1
+}
+
+@test "fleet width: a perturbed copy turns the agreement red" {
+  # The two tests above pass as happily on a grep that matched nothing as on a real
+  # agreement, so the gate shows its teeth here on scratch copies of the very same
+  # sources, through the very same readers. Each copy has to read green before it is
+  # moved, or the red would only prove the fixture was broken; and each moved value
+  # is derived plus one, so no fourth copy of the number is written down to break.
+  local scratch checker tf seed litellm subagent_check derived off
+  scratch="$(make_scratch)"
+  checker="${scratch}/plan_check.py"
+  tf="${scratch}/coder.tf"
+  seed="${scratch}/seed-dev-env.sh"
+  litellm="${REPO_ROOT}/litellm/config.yaml"
+  subagent_check="${REPO_ROOT}/scripts/subagent-check.sh"
+  fleet_source_ready "${litellm}" || return 1
+  fleet_source_ready "${subagent_check}" || return 1
+  cp "${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py" "${checker}" || return 1
+  cp "${CODER_TWINS[0]}" "${tf}" || return 1
+  cp "${REPO_ROOT}/scripts/seed-dev-env.sh" "${seed}" || return 1
+  derived="$(fleet_stream_count "${litellm}" "${subagent_check}")" || {
+    echo "cannot derive the fleet width from ${litellm} and ${subagent_check}" >&2
+    return 1
+  }
+  off=$((derived + 1))
+
+  require_fleet_width 'FLEET_DEFAULT' "${checker}" \
+    "$(checker_fleet_default "${checker}")" "${derived}" || return 1
+  require_fleet_width "grok_swarm_width default" "${tf}" \
+    "$(tf_swarm_width_default "${tf}")" "${derived}" || return 1
+  require_fleet_width 'GROK_SWARM_WIDTH fallback' "${seed}" \
+    "$(seed_fleet_default "${seed}")" "${derived}" || return 1
+
+  sed -i 's/^FLEET_DEFAULT[[:space:]]*=[[:space:]]*[1-9][0-9]*$/FLEET_DEFAULT = '"${off}"'/' "${checker}"
+  if require_fleet_width 'FLEET_DEFAULT' "${checker}" \
+    "$(checker_fleet_default "${checker}")" "${derived}"; then
+    echo "moving FLEET_DEFAULT to ${off} still read as agreement" >&2
+    return 1
+  fi
+
+  # Perturbed inside its own block: an editor that reaches the other variable's
+  # identical default line has to leave this reader alone, or the reader is not
+  # reading the fleet's number at all.
+  # Brackets around the braces: GNU sed reads \{ and \} as interval delimiters and
+  # refuses the address, exactly as the tftpl helper in test_helper.bash documents.
+  sed -i '/^variable "grok_swarm_width" [{]/,/^[}]/ s/^\([[:space:]]*default[[:space:]]*=\)[[:space:]]*[1-9][0-9]*$/\1     '"${off}"'/' "${tf}"
+  if require_fleet_width "grok_swarm_width default" "${tf}" \
+    "$(tf_swarm_width_default "${tf}")" "${derived}"; then
+    echo "moving the swarm width default to ${off} still read as agreement" >&2
+    return 1
+  fi
+
+  sed -i 's/GROK_SWARM_WIDTH:-[1-9][0-9]*/GROK_SWARM_WIDTH:-'"${off}"'/' "${seed}"
+  if require_fleet_width 'GROK_SWARM_WIDTH fallback' "${seed}" \
+    "$(seed_fleet_default "${seed}")" "${derived}"; then
+    echo "moving the seed's fleet fallback to ${off} still read as agreement" >&2
+    return 1
+  fi
+}
