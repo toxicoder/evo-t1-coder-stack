@@ -55,8 +55,10 @@ plan that needs 60 calls of authoring was the wrong plan.
 ## Step 0 -- is this worth a plan (2 calls)
 
 Write the plan when the change touches about five or more files, spans more than one kind
-of work (source plus tests plus docs, say), or needs two or more waves. Below that, do
-the work yourself or spawn one child: authoring this plan costs more than it saves.
+of work (source plus tests plus docs, say), or needs two or more waves. Below that, skip the
+plan document, not the fleet: still cut one file per child and send the wave in one turn, up to
+the 15 slots you read, because authoring a plan costs more than it saves while a child does not.
+A three-file change is three children, not one parent working at width 1.
 
 ### The real slot count
 
@@ -395,14 +397,17 @@ It errors on:
   cannot fill the fleet means the split is too coarse
 
 The warning stays silent where the narrowness is correct rather than sloppy, and there are
-five such places: a level holding one or zero dispatchable tasks, which is a chain rather
-than a split; a level at or past the deepest one that holds real work, since only skeptics
-wait behind it and its width is the plan's size; a level made only of the `review:` panel,
-which is narrow by construction because its task needs every producer; a wave that took the
-fleet down to its last stream with slots still free, which is the fleet being used and not a
-split left coarse, and no advice to split further can buy a stream the boxes do not own; and
-any plan whose `## Dispatch` carries a `narrow waves ok: <why>` line. Nothing here asks
-you to manufacture tasks to look busy.
+five such places: a level holding one or zero dispatchable producers, which is a chain
+rather than a split; a level at or past the deepest one that holds real work, since only
+skeptics wait behind it and its width is the plan's size; a level made only of the
+`review:` panel, which is narrow by construction because its task needs every producer; a
+wave that took the fleet down to its last stream with slots still free where every child in
+it already costs a single stream, which is the fleet being used and not a split left coarse
+-- note the condition: a wave that holds a spawner is still the plan's to fix, because
+splitting that spawner into two thinner tasks puts more children on the same streams; and
+any plan whose `## Dispatch` carries a `narrow waves ok: <why>` line, where `<why>` has to
+be a reason, since `none`, `n/a` or an empty value waives nothing. Nothing here asks you to
+manufacture tasks to look busy.
 
 It prints the ready set on `--ready`, which is the wave to spawn, and what that wave pays,
 on stderr: `cost: <n> streams of <fleet>` beside `ready: <n> | wave: <w> | slots: <s>`.

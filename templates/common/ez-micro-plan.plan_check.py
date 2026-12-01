@@ -483,9 +483,14 @@ def fill_wave(candidates, slots, fleet):
             continue
         wave.append(task)
         streams += task_streams(task)
-    if len(wave) < slots and streams >= fleet:
-        # The slots stayed free and the last stream went with them, so no further
-        # candidate could have gone at any price.
+    if len(wave) < slots and streams >= fleet and all(
+            task_streams(task) == 1 for task in wave):
+        # The slots stayed free, the last stream went with them, and every child in the
+        # wave already costs exactly one stream, so no split can buy another seat: the
+        # fleet, not the plan, is what is full. A wave that holds a spawner is different
+        # -- its own fan-out is the thing eating the streams, and splitting it into two
+        # thinner tasks puts more children on the same budget, which is exactly what the
+        # width rule exists to say.
         return wave, streams, "fleet"
     return wave, streams, "done"
 
@@ -514,9 +519,11 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
     holds real work is only followed by skeptics, so its width is the plan's size and
     the wave-1 rule is the one that speaks to a small plan. A level made only of the
     `review:` panel is narrow by construction, since its task needs every producer. A
-    wave that took the fleet down to its last stream with slots still free is the
-    fleet being filled, and the parent cannot buy streams the boxes do not have. And a
-    plan that already said why carries `narrow waves ok:` in `## Dispatch`.
+    wave that took the fleet down to its last stream with slots still free, with every
+    child in it already costing one stream, is the fleet being filled and the parent
+    cannot buy streams the boxes do not have. And a plan that already said why carries
+    `narrow waves ok:` in `## Dispatch` -- with a real reason after the colon, since a
+    placeholder is the empty value wearing a word.
 
     The forecast reads `pending_task`, not `dispatchable`: consulted before wave 1, when
     the Ledger is empty, a level's tasks are all still pending and none of them is yet
@@ -530,6 +537,12 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
         return
     reviewers = set(split_list(dispatch.get("review")))
     waiver = dispatch.get("narrow waves ok")
+    if isinstance(waiver, str) and waiver.strip().lower() in ("", "-", "none", "n/a", "na",
+                                                              "tbd", "todo"):
+        # The waiver is a reason, not a checkbox. A parent that writes the key and fills it
+        # with a placeholder has said nothing, and a plan that silences the rule with "none"
+        # is the empty value wearing a word.
+        waiver = None
     by_id = {task["id"]: task for task in tasks}
     grouped = {}
     for task_id, depth in topo_levels(tasks).items():
@@ -549,26 +562,36 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
             # too small to fill the fleet is the wave-1 rule's business; warning here
             # would fire on every short plan and teach a parent to ignore the rule.
             continue
-        narrowable = [task for task in grouped[depth]
-                      if pending_task(task, states) and task["id"] not in reviewers]
-        if len(narrowable) < 2:
+        at_level = [task for task in grouped[depth] if pending_task(task, states)]
+        producers = [task for task in at_level if task["id"] not in reviewers]
+        if len(producers) < 2:
             continue
-        wave, streams, bounded_by = fill_wave(narrowable, slots, fleet)
+        # Fill the wave from everything the level would put on the fleet, skeptics
+        # included. A `review:` task owns no file but it still holds a slot and a stream
+        # the moment it goes out, so a forecast that counted only the producers reported
+        # a wave narrower than the one about to be dispatched and warned about a level
+        # that was about to fill its slots.
+        wave, streams, bounded_by = fill_wave(at_level, slots, fleet)
         forecast = len(wave)
-        if forecast >= slots or waiver:
+        # Only the slots nobody is already holding are up for grabs: a level consulted
+        # after the wave left has fewer to fill than `--slots` claims, and blaming it for
+        # the seats its own earlier dispatch is standing on is not the split's fault.
+        free = slots - sum(1 for task in tasks
+                           if states.get(task["id"], "ready") == "running")
+        if forecast >= free or waiver:
             continue
         if bounded_by == "fleet":
-            # The wave stopped for want of model streams with slots still free, which
-            # is the fleet being filled rather than a split left coarse. Telling this
-            # parent to spend more streams than the fleet has would send it past the
-            # ceiling the boxes refuse at, and GROK_BUILD_AGENTS.md names the stream
-            # count as a bound in its own right.
+            # The wave stopped for want of model streams with slots still free, every
+            # child in it already costs one stream, and no split can buy another seat:
+            # this is the fleet being filled rather than a split left coarse, and
+            # GROK_BUILD_AGENTS.md names the stream count as a bound in its own right.
             continue
-        report.warn("level %d dispatches %d of %d unblocked tasks against %d slots, so %s "
-                    "and %s sit idle there; split a coarse task, lean on a depth-2 "
-                    "mapper, or say why in `narrow waves ok:`"
-                    % (depth, forecast, len(narrowable), slots,
-                       counted(slots - forecast, "slot"), counted(fleet - streams, "stream")))
+        report.warn("level %d dispatches %d of %d unblocked tasks against %d free slots, "
+                    "so %s and %s sit idle there; split a coarse task, lean on a "
+                    "depth-2 mapper, or say why in `narrow waves ok:`"
+                    % (depth, forecast, len(at_level), free,
+                       counted(free - forecast, "slot"),
+                       counted(fleet - streams, "stream")))
 
 
 def main():

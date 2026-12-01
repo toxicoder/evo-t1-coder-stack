@@ -850,7 +850,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the level, its width, the slots, and the idle streams were all named" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots, so 2 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
   assert_match "the narrow level was a warning, not a refusal" \
     '0 errors, 1 warnings' "${output}"
 }
@@ -888,7 +888,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the empty waiver did not silence the level" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots, so 2 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
   assert_match "the reason was what the report asked for" \
     'or say why in `narrow waves ok:`' "${output}"
 }
@@ -947,7 +947,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_match "eight slots left six of them idle at level 1" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 8 slots, so 6 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 8 free slots, so 6 slots and 13 streams sit idle there' "${output}"
 
   check --slots 2
   [[ ${status} -eq 0 ]] || report_status
@@ -991,7 +991,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the unstarted plan blamed the later level by name" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots' "${output}"
   assert_not_match "the wording stayed clear of the wave 1 error" 'wave 1 is' "${output}"
 
   LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07"
@@ -999,7 +999,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the mid-run plan still blamed it" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots' "${output}"
   assert_not_match "and still never borrowed the opening wave's wording" 'wave 1 is' "${output}"
 }
 
@@ -1032,7 +1032,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the level warned before wave 1 was dispatched" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 slots, so 2 slots and 13 streams sit idle there' "${output}"
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
   assert_match "the tally kept it a warning" '0 errors, 1 warnings' "${output}"
 }
 
@@ -1212,33 +1212,44 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
 
 @test "a wave the fleet fills to its last stream stays silent" {
   # The warning exists to catch a split left coarse. It is wrong when the wave spent
-  # every stream the fleet has with slots still free: the parent is at the ceiling the
-  # rulebook itself names (GROK_BUILD_AGENTS.md's tree budget), and telling it to fill
-  # slots the boxes refuse streams for sends it past that ceiling. T01-T08 are in the
-  # Ledger already, so T10-T13 are the level the rule consults and four mappers that
-  # each fan out four price at 5 streams apiece -- three of them take the fleet to
-  # exactly 15 and the fourth cannot go at any price. T14 keeps real work at level 2 so
-  # the level is genuinely consulted rather than skipped as the deepest.
+  # every stream the fleet has with slots still free AND every child in it already costs
+  # one stream: there is nothing left to split, so the fleet, not the plan, is what is
+  # full. T01-T08 are in the Ledger and T07 was hung off T01 to keep the opening wave
+  # inside the six streams this plan declares; T10-T15 are six one-stream mappers at the
+  # level the rule consults, and T16 keeps real work at level 2 so the level is genuinely
+  # consulted rather than skipped as the deepest.
   LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07 T08"
+  task_set T07 7 "T01"
   add_task "T10|map the retry surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every retry file|results/T10.md"
   add_task "T11|map the budget surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every budget file|results/T11.md"
   add_task "T12|map the quota surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every quota file|results/T12.md"
   add_task "T13|map the cache surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every cache file|results/T13.md"
-  add_task "T14|cover the retry helper in tests/bats/search-retry.bats|tests|general-purpose|tests/bats/search-retry.bats|L0, L1-tests|T10|9|\`bazelisk test //tests:bats_search_retry_test\`|results/T14.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T14"
+  add_task "T14|map the retry-cache surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every retry-cache file|results/T14.md"
+  add_task "T15|map the lane surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every lane file|results/T15.md"
+  add_task "T16|cover the retry helper in tests/bats/search-retry.bats|tests|general-purpose|tests/bats/search-retry.bats|L0, L1-tests|T10|9|\`bazelisk test //tests:bats_search_retry_test\`|results/T16.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T16"
   write_plan
-  set_spawns T10 4
-  set_spawns T11 4
-  set_spawns T12 4
-  set_spawns T13 4
-  check --ready --slots 6
+  set_fleet 6
+  check --ready --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the wave took the fleet to its last stream" \
-    'cost: 15 streams of 15' "${stderr}"
-  assert_match "three children went out while three slots stayed free" \
-    'ready: 4 | wave: 3 | slots: 6' "${stderr}"
-  assert_match "a full fleet is not a coarse split" '0 errors, 0 warnings' "${output}"
+    'cost: 6 streams of 6' "${stderr}"
+  assert_match "six children went out while two slots stayed free" \
+    'ready: 6 | wave: 6 | slots: 8' "${stderr}"
+  assert_match "a full fleet of one-stream children is not a coarse split" \
+    '0 errors, 0 warnings' "${output}"
   assert_not_match "the level rule held its tongue" 'level 1 dispatches' "${output}"
+
+  # Matched pair, differing by one `spawns:`. The same six mappers now hold one that
+  # brings 5 children of its own, so that one task alone takes the whole fleet and five
+  # mappers are stranded behind it. The fleet is exactly as full as it was and the advice
+  # is now true: splitting that mapper into two thinner tasks puts more children on the
+  # same six streams, which is the whole thing the width rule exists to say.
+  set_spawns T10 5
+  check --ready --slots 8
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "a wave holding a spawner is a split the parent can still fix" \
+    'level 1 dispatches 1 of 6 unblocked tasks against 8 free slots, so 7 slots and 0 streams sit idle there' "${output}"
 }
 
 @test "the forecast skips a heavy candidate the way the dispatcher does" {
@@ -1278,5 +1289,46 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --ready --slots 4
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the warning is still alive when the slots really bind" \
-    'level 1 dispatches 3 of 4 unblocked tasks against 4 slots, so 1 slot and 5 streams sit idle there' "${output}"
+    'level 1 dispatches 3 of 4 unblocked tasks against 4 free slots, so 1 slot and 5 streams sit idle there' "${output}"
+}
+
+@test "a skeptic standing at a producer level fills a slot like any other child" {
+  # The forecast has to count who would actually go out. A `review:` task owns no file,
+  # but the moment the dispatcher sends it it holds a slot and a stream, so a level of
+  # two mappers plus that skeptic fills three slots and is not narrow. Counting only the
+  # producers reported a wave of 2 against 3 and warned about a wave about to go out 3
+  # wide -- the same divergence the dispatcher shares one fill_wave for.
+  LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07 T08"
+  REVIEW="T09, T30"
+  task_set T08 7 "none"
+  add_task "T10|map the retry surface|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every retry file|results/T10.md"
+  add_task "T11|map the budget surface|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every budget file|results/T11.md"
+  add_task "T30|check the retry map against the lane table|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|6|ctx/L1-review.md names the check|results/T30.md"
+  add_task "T16|map the retry helper's callers into ctx/L1-map.md|map|explore|-|L0, L1-map|T10|9|ctx/L1-map.md names every caller|results/T16.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08"
+  write_plan
+  set_spawns T10 2
+  set_spawns T11 2
+  check --ready --slots 3
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the skeptic rode in the wave it was counted in" 'wave: 3 | slots: 3' "${stderr}"
+  assert_not_match "a level that fills its slots is not narrow" 'level 1 dispatches' "${output}"
+}
+
+@test "a narrow waves ok value of none waives nothing" {
+  # The waiver is a reason, not a checkbox. `narrow waves ok: none` is the empty value
+  # wearing a word, and a parent that types the key plus a placeholder has explained
+  # nothing, so the thin level is still blamed. The empty form is pinned by its own test
+  # above; this is the shape a skeleton copy actually leaves behind.
+  add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
+  add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
+  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  NARROW_OK="none"
+  write_plan
+  assert_match "the plan carried the key with a placeholder after the colon" \
+    '^- narrow waves ok: none$' "$(cat "${PLAN}")"
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "a placeholder waiver did not silence the level" \
+    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 13 streams sit idle there' "${output}"
 }
