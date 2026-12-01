@@ -30,10 +30,12 @@ skill changes the repository, `/reflect-and-evolve` changes the agent.
 Two files ride beside this body: the session sweeper step 1 runs, shared with
 `/reflect-and-evolve`, and this skill's own evidence checklist. Their canonical sources are
 `templates/common/reflect-and-evolve.session_signals.py` and
-`templates/common/reflect-and-evolve-repo.checklist.md`, and `coder_script.stack_skills` lays
-the managed copy of each under `~/.coder/skills/` (the home the Coder Agents chat reads) and
-copies the twin into `~/.agents/skills/` (the home the Grok Build CLI reads). Use whichever
-home holds them - `ls` both before you run the sweeper.
+`templates/common/reflect-and-evolve-repo.checklist.md`. `coder_script.stack_skills` lays the
+managed copy of the checklist; `coder_script.reflect_and_evolve`, whose body is
+`templates/common/reflect-seed.sh.tftpl`, lays the sweeper's. Each lands under
+`~/.coder/skills/` (the home the Coder Agents chat reads) with its twin copied into
+`~/.agents/skills/` (the home the Grok Build CLI reads). Use whichever home holds them - `ls`
+both before you run the sweeper.
 
 ## When to Use
 

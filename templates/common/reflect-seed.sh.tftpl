@@ -1,0 +1,96 @@
+#!/bin/sh
+# tftpl: coder_script body; the three /reflect-and-evolve payloads are interpolated from the
+# map main.tf passes, each into a quoted here-doc so no shell text inside one is expanded.
+# Why this runbook rides its own script instead of sharing stack-skills.sh.tftpl: the agent
+# execs every body as one argument, and this family -- the runbook, its checklist and its
+# sweeper -- is the widest payload set in the stack; docs/coder-templates.md#the-one-argument-ceiling.
+set -u
+
+# The library arrives as a map value and Terraform does not re-interpolate one, so its
+# own dollar-brace text lands verbatim; no here-doc and no temp file carries it.
+${boot_log_lib}
+
+# Absent-only contract: a file that already exists belongs to the user, so a healthy
+# workspace writes nothing and the log says so. That log is what an operator reads. The
+# ~/.coder copy is what the Coder Agents chat reads and the ~/.agents copy what the Grok
+# Build CLI reads; the twin is always a cp of the managed ~/.coder copy, never a second
+# inline body. docs/grok-build-and-agents.md.
+
+boot_begin "reflection runbook" 2
+
+boot_stage 1 "the runbook, its checklist and its sweeper into $HOME/.coder/skills"
+boot_phase "writing each file into the coder skills home"
+
+if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
+  mkdir -p "$HOME/.coder/skills/reflect-and-evolve" 2>/dev/null
+  cat >"$HOME/.coder/skills/reflect-and-evolve/SKILL.md" <<'REFLECT_AND_EVOLVE_SKILL_MD_EOF'
+${reflect_and_evolve_skill}
+REFLECT_AND_EVOLVE_SKILL_MD_EOF
+  boot_ok "reflect-and-evolve SKILL.md written into the coder skills home"
+else
+  boot_note "reflect-and-evolve SKILL.md left alone, the coder copy is the operator's own"
+fi
+if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+  mkdir -p "$HOME/.coder/skills/reflect-and-evolve/scripts" 2>/dev/null
+  cat >"$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" <<'REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF'
+${reflect_and_evolve_session_signals}
+REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF
+  boot_ok "session_signals.py written into the coder skills home"
+else
+  boot_note "session_signals.py left alone, the coder copy is the operator's own"
+fi
+if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
+  mkdir -p "$HOME/.coder/skills/reflect-and-evolve/references" 2>/dev/null
+  cat >"$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" <<'REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF'
+${reflect_and_evolve_checklist}
+REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF
+  boot_ok "reflect-and-evolve checklist.md written into the coder skills home"
+else
+  boot_note "reflect-and-evolve checklist.md left alone, the coder copy is the operator's own"
+fi
+
+boot_stage 2 "the cp twin into $HOME/.agents/skills"
+boot_phase "copying each managed copy into the agents skills home"
+# The cp keeps its 2>/dev/null, so each twin is read back from the file rather
+# assumed: a twin that did not land is a warning, not a silence.
+
+if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ]; then
+  mkdir -p "$HOME/.agents/skills/reflect-and-evolve" 2>/dev/null
+  cp "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
+    "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" 2>/dev/null
+  if [ -f "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ]; then
+    boot_ok "reflect-and-evolve twin copied into the agents skills home"
+  else
+    boot_warn "reflect-and-evolve twin did not land in the agents skills home"
+  fi
+else
+  boot_note "reflect-and-evolve twin left alone, the agents copy is the operator's own"
+fi
+if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+  mkdir -p "$HOME/.agents/skills/reflect-and-evolve/scripts" 2>/dev/null
+  cp "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
+    "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" 2>/dev/null
+  if [ -f "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+    boot_ok "session_signals.py twin copied into the agents skills home"
+  else
+    boot_warn "session_signals.py twin did not land in the agents skills home"
+  fi
+else
+  boot_note "session_signals.py twin left alone, the agents copy is the operator's own"
+fi
+if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ]; then
+  mkdir -p "$HOME/.agents/skills/reflect-and-evolve/references" 2>/dev/null
+  cp "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
+    "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" 2>/dev/null
+  if [ -f "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ]; then
+    boot_ok "reflect-and-evolve checklist.md twin copied into the agents skills home"
+  else
+    boot_warn "reflect-and-evolve checklist.md twin did not land in the agents skills home"
+  fi
+else
+  boot_note "reflect-and-evolve checklist.md twin left alone, the agents copy is the operator's own"
+fi
+
+boot_summary
+
+exit 0

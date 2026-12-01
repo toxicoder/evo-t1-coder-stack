@@ -420,6 +420,9 @@ _SUITE_PAYLOAD = {
         "//:bazel_files",
         "//docs:content",
         "//:entry_docs",
+        # The suite greps the reflect-and-evolve payload paths as needles inside
+        # the seed body it pins, so the gate bills it for them.
+        "//:skill_sources",
     ],
     # The micro-plan dispatcher: the checker and the skill body it parses both
     # ride the template payload, and the suite drives the checker over a scratch
