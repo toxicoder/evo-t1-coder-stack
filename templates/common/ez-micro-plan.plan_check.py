@@ -153,6 +153,11 @@ def task_streams(task):
     return 1 + task.get("_spawns", 0)
 
 
+def counted(n, word):
+    """`3 slots` / `1 slot`, so a report a parent quotes into its notes reads well."""
+    return "%d %s" % (n, word if n == 1 else word + "s")
+
+
 def strip_line_range(path):
     """`src/lib/spark.sh:40-75` names a window; the file is the part that exists."""
     if ":" in path and not path.startswith("/") and not re.match(r"^[A-Za-z]:", path):
@@ -440,6 +445,51 @@ def topo_levels(tasks):
     return levels
 
 
+def fill_wave(candidates, slots, fleet):
+    """Fill one wave from `candidates` under both budgets, and report what bounded it.
+
+    Two budgets, and they are not the same number: `slots` caps how many children one
+    parent holds in flight, and the wave also stops once the tree would hold more than
+    `fleet` model streams, a spawner paying for each child it fans out.
+
+    Returns (wave, streams, bounded_by) with bounded_by "slots" when the slots filled,
+    "fleet" when the wave took the fleet down to its last stream with slots still
+    free, and "done" otherwise. The third value is the whole point: a wave narrower
+    than its slots because there was no stream left to pay for another child is the
+    fleet being used, not a split left coarse, and only the second is what the width
+    rule exists to catch.
+
+    The line is drawn at an empty fleet rather than at a refused candidate on purpose.
+    A plan that put one 7-stream spawner in a level of 8 could have dispatched a
+    fourth task had that one been split, so 5 free streams is the plan's shape and the
+    warning stands; a plan that filled 15 of 15 has nothing left to split into a
+    stream the fleet still owns, and the cheapest child it could name costs one.
+
+    One function holds the policy for both callers on purpose. The pre-dispatch forecast
+    used to stop at the first candidate too heavy for the streams left, while this
+    dispatcher skips such a candidate and lets a cheaper ready task behind it join, so
+    the forecast could report a wave narrower than the one about to go out and warn about
+    it. Forecasting a wave means filling it the same way.
+    """
+    wave = []
+    streams = 0
+    for task in candidates:
+        if len(wave) >= slots:
+            return wave, streams, "slots"
+        if streams + task_streams(task) > fleet:
+            # Skip, do not stop. A spawner too heavy for the streams still free does
+            # not own the tasks behind it: the budget exists to fill the fleet, and a
+            # cheaper ready task still fits it.
+            continue
+        wave.append(task)
+        streams += task_streams(task)
+    if len(wave) < slots and streams >= fleet:
+        # The slots stayed free and the last stream went with them, so no further
+        # candidate could have gone at any price.
+        return wave, streams, "fleet"
+    return wave, streams, "done"
+
+
 def ready_wave(tasks, states, slots, fleet):
     """Tasks whose needs are all done and which are not already running.
 
@@ -447,20 +497,9 @@ def ready_wave(tasks, states, slots, fleet):
     one parent holds in flight, and the wave also stops once the tree would hold
     more than `fleet` model streams, a spawner paying for each child it fans out.
     """
-    wave = []
-    streams = 0
-    for task in tasks:
-        if dispatchable(task, states):
-            if len(wave) >= slots:
-                break
-            if streams + task_streams(task) > fleet:
-                # Skip, do not stop. A spawner too heavy for the streams still
-                # free does not own the tasks behind it: the budget exists to
-                # fill the fleet, and a cheaper ready task still fits it.
-                continue
-            wave.append(task["id"])
-            streams += task_streams(task)
-    return wave, streams
+    wave, streams, _ = fill_wave(
+        [task for task in tasks if dispatchable(task, states)], slots, fleet)
+    return [task["id"] for task in wave], streams
 
 
 def check_level_width(tasks, states, dispatch, slots, fleet, report):
@@ -470,18 +509,22 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
     split's fault and nothing else's. Past level 0 the graph often decides the width,
     and a chain of dependencies runs one task deep for a reason, so a hard rule there
     would push a parent to invent tasks to look busy -- the opposite of what the fleet
-    is for. Hence: warn, never fail. Four silences keep it honest. A level below two
+    is for. Hence: warn, never fail. Five silences keep it honest. A level below two
     pending tasks is a chain, not a mistake. A level at or past the deepest one that
     holds real work is only followed by skeptics, so its width is the plan's size and
     the wave-1 rule is the one that speaks to a small plan. A level made only of the
-    `review:` panel is narrow by construction, since its task needs every producer. And
-    a plan that already said why carries `narrow waves ok:` in `## Dispatch`.
+    `review:` panel is narrow by construction, since its task needs every producer. A
+    wave that took the fleet down to its last stream with slots still free is the
+    fleet being filled, and the parent cannot buy streams the boxes do not have. And a
+    plan that already said why carries `narrow waves ok:` in `## Dispatch`.
 
     The forecast reads `pending_task`, not `dispatchable`: consulted before wave 1, when
     the Ledger is empty, a level's tasks are all still pending and none of them is yet
     unblocked, so a rule that asked for finished needs would answer nothing at the one
-    moment its answer can still change the split. What no plan-time arithmetic can see
-    is what the parent actually spawned, so `--ready` prints the figures to quote.
+    moment its answer can still change the split. It fills the wave through the same
+    `fill_wave` the dispatcher uses, so the width it warns about is the width that would
+    actually have gone out. What no plan-time arithmetic can see is what the parent
+    actually spawned, so `--ready` prints the figures to quote.
     """
     if not tasks:
         return
@@ -510,19 +553,22 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
                       if pending_task(task, states) and task["id"] not in reviewers]
         if len(narrowable) < 2:
             continue
-        forecast = 0
-        streams = 0
-        for task in narrowable:
-            if forecast >= slots or streams + task_streams(task) > fleet:
-                break
-            forecast += 1
-            streams += task_streams(task)
+        wave, streams, bounded_by = fill_wave(narrowable, slots, fleet)
+        forecast = len(wave)
         if forecast >= slots or waiver:
             continue
-        report.warn("level %d dispatches %d of %d unblocked tasks against %d slots, so %d "
-                    "streams sit idle there; split a coarse task, lean on a depth-2 mapper, "
-                    "or say why in `narrow waves ok:`"
-                    % (depth, forecast, len(narrowable), slots, slots - forecast))
+        if bounded_by == "fleet":
+            # The wave stopped for want of model streams with slots still free, which
+            # is the fleet being filled rather than a split left coarse. Telling this
+            # parent to spend more streams than the fleet has would send it past the
+            # ceiling the boxes refuse at, and GROK_BUILD_AGENTS.md names the stream
+            # count as a bound in its own right.
+            continue
+        report.warn("level %d dispatches %d of %d unblocked tasks against %d slots, so %s "
+                    "and %s sit idle there; split a coarse task, lean on a depth-2 "
+                    "mapper, or say why in `narrow waves ok:`"
+                    % (depth, forecast, len(narrowable), slots,
+                       counted(slots - forecast, "slot"), counted(fleet - streams, "stream")))
 
 
 def main():
