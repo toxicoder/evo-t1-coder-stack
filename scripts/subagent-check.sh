@@ -716,7 +716,7 @@ check_lanes() {
     fi
     pinned_count=$((pinned_count + 1))
     pinned_roles="${pinned_roles}${pinned_roles:+, }${group_roles//,/ }"
-  done <<< "${groups}"
+  done <<<"${groups}"
   # The groups come out in first-seen alias order; a machine reading the mapping
   # wants the roles in the order WRITER_ROLES names them, so re-order it here.
   for role in ${WRITER_ROLES}; do
