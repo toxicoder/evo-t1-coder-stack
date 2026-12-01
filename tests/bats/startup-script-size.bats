@@ -336,10 +336,13 @@ load_production_guard() {
     total="$(cat "${BATS_TEST_TMPDIR}/total-${dir}-startup.sh.tftpl")"
     [ -n "${total}" ] || return 1
     # 12 KiB of room, measured against the wall test 1 measures rather than against
-    # this file's own budget: the devcontainer twin composed 108573 bytes, the kernel
-    # refuses a single argument past 131072, and the earlier 16 KiB reserve was a taste
-    # number set while the twin was far smaller. What has to stay true is that a whole
-    # documentation-sized payload still fits - not that the reserve keeps a round size.
+    # this file's own budget: the kernel refuses a single argument past the 131072
+    # pinned above, and the earlier 16 KiB reserve was a taste number set while the
+    # twin was far smaller. How far either twin sits under that wall is what
+    # scripts/lib/startup_size.awk prints against that twin's own main.tf, so no
+    # composed total is copied here - that body still grows. What has to stay true is
+    # that a whole documentation-sized payload still fits - not that the reserve keeps
+    # a round size.
     if [ "${total}" -gt "$((ARG_LIMIT - 12288))" ]; then
       echo "templates/${dir}: the startup argument still weighs ${total} bytes" >&2
       echo "with only $((ARG_LIMIT - total)) bytes under the ${ARG_LIMIT}-byte wall:" >&2
