@@ -42,7 +42,11 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`. One seeded before a field
   existed keeps the old behaviour: empty `model` and `toolset` on a store that used tools is
   staleness, the program says so (`note: no session recorded a lane or a tool set`), and the
-  repair is `bazelisk run //scripts:refresh-configs -- --force`, never an edit to the copy.
+  repair is `bazelisk run //scripts:refresh-configs -- --force --home "$HOME"`, never an edit to
+  the copy. Drop `--home` while running inside a workspace and that command finds no `coder-*`
+  container, closes with `note: no coder-* workspace container is running - nothing to reseed` and
+  `summary: 0 ok, 0 warnings, 0 failed` at exit 0 - it reads as done and reseeds nothing. From a
+  host shell `--force` alone is the working form.
 - `/ez-learn` session logs, newest first, so a fact is not written twice (substitute `<slug>-<hash8>`, which `ls -d ~/.grok/memory/*/` prints):
   `ls -t ~/.grok/memory/<slug>-<hash8>/sessions/ | head -10`
 
@@ -97,7 +101,7 @@ The top row is a candidate, not a verdict.
   `~/.grok/config.toml` and the fleet queue before writing prose about it.
 - A high `regenerationCount` with few tool calls means the answer missed the ask: the fix is a scope or definition rule in the body
   that owns that task, not a new global rule.
-- A high `compactionCount`, or a `ctx%` at the top of the range the store really holds (live values run 0 to about 75 and never near 100), is an output-budget failure: some page told a session to read without a cap. Put the cap on that page.
+- A high `compactionCount`, or a `ctx%` at the top of the range the store really holds, is an output-budget failure: some page told a session to read without a cap. Put the cap on that page. The range to read against is the one the suite pins, not a count off a live store: `tests/bats/fixtures/reflect-and-evolve-skill/` is the store `tests/bats/reflect-and-evolve-skill.bats` sweeps, and its rows print `ctx%` from 0% to 72%, with `01a1aaaa` at 72% pinned cell-for-cell as the top of that column. Anything your own run prints over `~/.grok/sessions/` is a snapshot of a store that keeps growing between two runs, so quote it as a snapshot or leave the number out.
 
 ### Ruling a pattern in
 
@@ -118,6 +122,9 @@ A proposal is made only when all five lines exist; a missing line is a follow-up
   AGENTS.md .grok/rules/ skills/ templates/common/` (your phrase in place of the placeholder); where two pages must carry it, one is the source and the other points at it.
 - A way to tell it fired: a Bats assertion, a gate command, or a greppable marker a later session leaves behind. Name it now:
   `bazelisk test "//tests:bats_<stem>_test"` (substitute the suite stem; the quotes keep the label one word), `bazelisk test //:test-fast`
+  Name the target that reads the file you added: the `# @function` inventory gates, `bazelisk test //tests:shell_inventory` and
+  `bazelisk test //tests:doc_coverage`, walk `scripts/**/*.sh` alone, so a `.py` payload under `templates/common/` is proven by its
+  family's suite, not by them.
 - The deletion that comes with it: the owner, the condition that makes the rule stale, and the command that finds it then. A rule
   with no exit is deleted by surprise.
 

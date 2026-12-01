@@ -33,8 +33,11 @@ rendered from `templates/common/reflect-seed.sh.tftpl`, lays the managed copy of
 twin into `~/.agents/skills/reflect-and-evolve/` (the home the Grok Build CLI reads) as
 `scripts/session_signals.py` and `references/checklist.md`. Every one of those writes is
 absent-only, so a boot never overwrites a copy you already edited; to pull a stale managed
-copy forward, run `bazelisk run //scripts:refresh-configs -- --force`. Use whichever home
-holds them - `ls` both before you run the sweeper.
+copy forward, run `bazelisk run //scripts:refresh-configs -- --force --home "$HOME"`. Run
+inside a workspace without `--home`, it finds no `coder-*` container, closes with `note: no
+coder-* workspace container is running - nothing to reseed` and `summary: 0 ok, 0 warnings, 0
+failed` at exit 0, and reseeds nothing; from a host shell it needs no `--home`. Use whichever
+home holds them - `ls` both before you run the sweeper.
 
 ## When to Use
 
@@ -183,7 +186,12 @@ Make the changes directly:
   the suites already in that repo's test directory.
 - **Scripts / tools**: Add reusable scripts in an appropriate location (`scripts/`, skill
   `scripts/`, or project tools). Make them robust and document usage in AGENTS.md or the
-  skill.
+  skill, and name the target that actually asserts over the new file rather than the one that
+  sounds closest. In this stack `bazelisk test //tests:shell_inventory` and
+  `bazelisk test //tests:doc_coverage` walk `scripts/**/*.sh` only, so a `# @function` block
+  on a `.py` payload under `templates/common/` is checked by neither; what runs this body's
+  own sweeper is `bazelisk test //tests:bats_reflect_and_evolve_skill_test`, which sweeps the
+  fixture under `tests/bats/fixtures/reflect-and-evolve-skill/` and rides `//:test-fast`.
 - **Configs**: Update relevant config files. Prefer changes that are committed and
   reproducible.
 - Record significant changes in the commit message and the pull request body: this stack keeps no
