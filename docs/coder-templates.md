@@ -357,12 +357,15 @@ ever reports the crossing.
 
 Measured on 2026-11-06 with the byte algorithm in `tests/bats/startup-script-size.bats`:
 
-- the widest body is now the devcontainer startup script at 115967 bytes, 6913 clear of
-  the bound, with the workspace twin at 113767 and 9113 clear.
+- the widest body at that reading was the devcontainer startup script, the workspace twin
+  just behind it; which twin leads and how far each sits clear of the bound is what
+  `awk -f scripts/lib/startup_size.awk` against that twin's own `main.tf` prints, and no
+  total is copied here because both of those bodies still exist and still grow.
 - Before the trio moved out that same devcontainer body measured 122389 with only 491
   clear, and `ez-learn.SKILL.md` plus its heredoc accounted for roughly 7 KB of it.
-- The three payloads now travel in their own body, `coder_script.stack_skills`, which
-  composes to 36847 bytes.
+- The three payloads now travel in their own body, `coder_script.stack_skills`, and the
+  same reader prints its total; none is kept here, because that body is where a further
+  skill payload lands.
 
 Measured again on 2026-11-09 after the repository-conversion family landed:
 `coder_script.stack_repo_skills`, carrying three `SKILL.md` payloads and three python
@@ -391,16 +394,19 @@ clear). This is the ceiling behaving as documented - the fifth payload did not r
 the wall, it bought a second one.
 
 Measured again on 2026-12-01, after `/ez-micro-plan` left that family for a body of its own.
-Its skill and helper had grown `coder_script.stack_repo_skills` past the 122880 budget:
-with those two payloads inside it that one body composes to 128708 bytes, so they now ride
-`coder_script.ez_micro_plan_command` in `templates/workspace/main.tf` and
-`templates/devcontainer/main.tf` under `display_name` "Seed the dispatch planner". The
-family body measures 78269 bytes, 44611 clear, and the planner body 59219, 63661 clear,
-identically in both twins. Same rule as the 2026-11-24 entry, tripped by this branch's own
-growth: the family moved rather than the budget moving. Measured with
-`awk -f scripts/lib/startup_size.awk templates/workspace/main.tf` per body, and the
-per-file bytes as `tests/bats/startup-script-size.bats` sums them; every one of those
-figures is a function of the payloads, so re-measure before quoting one.
+Its skill and helper had grown `coder_script.stack_repo_skills` past the 122880 budget, so
+those two payloads now ride `coder_script.ez_micro_plan_command` in
+`templates/workspace/main.tf` and `templates/devcontainer/main.tf` under `display_name`
+"Seed the dispatch planner", and both twins compose each of the two bodies from the same
+`templates/common/` copies. Same rule as the 2026-11-24 entry, tripped by this branch's own
+growth: the family moved rather than the budget moving. No composed total is copied for
+either body: those two payloads change with any edit to the skill or the checker, which
+makes a hand-kept figure stale the moment it is written. Run
+`scripts/lib/startup_size.awk` against the twin you mean - it bills a body by the
+`path.module` files its own block inlines, so a twin is read through its own `main.tf` -
+and `tests/bats/startup-script-size.bats` holds the bound without printing a number. Every
+figure the entries above carry belongs to the day its own entry names, so re-measure before
+quoting one.
 
 #### Escape hatches when a body outgrows the bound
 
@@ -1532,11 +1538,13 @@ The boot clears them, from `grok_sweep_config_swaps` in
 `templates/common/agents-seed.sh.tftpl`.
 
 It runs there rather than in `startup.sh.tftpl`
-because the startup argument sits under a byte gate that holds the composed body to 110592
-bytes (12288 of room under the 122880 budget this repo sets for itself, which is itself
-8 KiB under the kernel's measured 131072 one-argument ceiling; see
-[The one-argument ceiling](#the-one-argument-ceiling)), and the `devcontainer` twin already
-composes 110242 of those, leaving 350 bytes for everything else.
+because that argument sits under this repo's own byte gate:
+`tests/bats/startup-script-size.bats` holds every exec'd body to 122880 bytes, 8 KiB under
+the kernel's measured 131072 one-argument ceiling (see
+[The one-argument ceiling](#the-one-argument-ceiling)), and the startup body is the one that
+runs out first. How much room is left in it is a measurement, not a figure to keep -
+`scripts/lib/startup_size.awk` against that twin's own `main.tf` prints it, and the
+`devcontainer` twin, which inlines more than its sibling, is the one to ask.
 
 It also runs there because
 that body is already where a stack-owned file under `~/.grok` is refreshed against its
