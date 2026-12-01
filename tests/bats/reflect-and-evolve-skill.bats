@@ -25,7 +25,18 @@
 # the control-character-and-truncation rule for a model-written title, the recency tie-break,
 # a percent derived from the token pair when the store omits the usage key, a zero that has to
 # print 0% rather than the missing-value dash, the --limit note, the documented --limit and
-# --since defaults, and a decoy transcript that must reach neither stream.
+# --since defaults, the --json model and toolset attribution (sanitized, deduped, sorted and
+# capped on an adversarial session), the same fields cut on whole escapes when an astral name
+# crosses the cap, a repository name carrying a newline that must not become a second line on
+# either stream, the note that names a stale seeded copy when nothing in the store recorded a
+# lane or a tool, the two ranking commands the checklist's triage bullet
+# hands the reader (lifted off the page and executed against the fixture rows, tool form and the
+# documented lane swap, each pinned to its exact table, and screened before it runs), the ASCII
+# fold measured on a title
+# carrying an accent, a CJK run and the U+2028 separator, on both streams, the stack marker that
+# lets a reseed overwrite a stale seeded copy, a guard that the checklist and the sweeper name the
+# canonical templates/common/ sweeper path and never the retired skills/ one under any prefix
+# outside the two managed homes, and a decoy transcript that must reach neither stream.
 #
 # The fixture carries six readable sessions plus one whose signals.json is unparsable, and its
 # dates are fixed, so the sweeper is never run against the clock here: sweep() pins --since on
@@ -38,6 +49,9 @@
 # Safety: reads templates/common/reflect-and-evolve.SKILL.md, its checklist page and its
 #         sweeper, the .grok/ link, the stack-skills seed that lays the two helpers down, the
 #         fixture session tree under tests/bats/fixtures/, and the docs page;
+#         runs the two ranking commands the checklist's triage bullet documents, lifted out of
+#         the page and repointed at the fixture rows under BATS_TEST_TMPDIR, so no test reads a
+#         fixed /tmp path or a real store;
 #         writes only per-test scratch under BATS_TEST_TMPDIR. Never touches a real ~/.grok
 #         session store, and never runs the sweeper without --home pointing at one of these.
 
@@ -473,19 +487,28 @@ import json
 import re
 import sys
 
-# The row keys, in the order the table prints its columns. A renamed key is a silent break
-# for whatever downstream reader greps it out of the JSON.
-KEYS = ["sid", "title", "turns", "tools", "toolfail", "errors", "regen", "compaction", "ctx%", "age"]
+# The row keys, in the order the table prints its columns, plus the two attribution fields that
+# --json adds. A renamed key is a silent break for whatever downstream reader greps it out of the
+# JSON; model and toolset are what let a reader concentrate failures on one tool or one lane.
+KEYS = ["sid", "title", "turns", "tools", "toolfail", "errors", "regen", "compaction", "ctx%",
+        "age", "model", "toolset"]
 # Score order, and the same six rows the table prints. gggg carries no contextWindowUsage key
 # in the fixture, so its 25 is the derived percent; eeee carries a literal 0, so its ctx is 0
-# and not None.
+# and not None. model and toolset are the sanitized attribution: bbbb's fixture tool list carries
+# a duplicate, an empty string, and a non-string element, all dropped, leaving the sorted pair.
 EXPECTED = {
-    "01a1aaaa": ("add grafana dashboards", 40, 180, 4, 1, 2, 1, 72),
-    "01a1gggg": ("derive the percent from tokens", 8, 30, 0, 2, 0, 0, 25),
-    "01a1cccc": ("rename the template twin", 12, 60, 1, 0, 0, 0, 30),
-    "01a1eeee": ("tie recency older", 9, 40, 1, 0, 0, 0, 0),
-    "01a1bbbb": ("fix litellm routing", 6, 20, 0, 0, 1, 0, 11),
-    "01a1ffff": ("refactor the observability exporters and split d..", 20, 90, 0, 0, 0, 0, 5),
+    "01a1aaaa": ("add grafana dashboards", 40, 180, 4, 1, 2, 1, 72,
+                 "agent", ["read_file", "run_terminal_command", "write"]),
+    "01a1gggg": ("derive the percent from tokens", 8, 30, 0, 2, 0, 0, 25,
+                 "agent-medium", ["grep", "read_file"]),
+    "01a1cccc": ("rename the template twin", 12, 60, 1, 0, 0, 0, 30,
+                 "agent-xhigh", ["read_file", "search_replace"]),
+    "01a1eeee": ("tie recency older", 9, 40, 1, 0, 0, 0, 0,
+                 "", []),
+    "01a1bbbb": ("fix litellm routing", 6, 20, 0, 0, 1, 0, 11,
+                 "agent-explore", ["search_tool", "use_tool"]),
+    "01a1ffff": ("refactor the observability exporters and split d..", 20, 90, 0, 0, 0, 0, 5,
+                 "agent-swarm", ["read_file", "run_terminal_command"]),
 }
 
 out_path, err_path = sys.argv[1], sys.argv[2]
@@ -515,7 +538,7 @@ for line in out_lines:
     if want is None:
         raise SystemExit("%s: unexpected sid %r" % (out_path, row["sid"]))
     got = (row["title"], row["turns"], row["tools"], row["toolfail"], row["errors"],
-           row["regen"], row["compaction"], row["ctx%"])
+           row["regen"], row["compaction"], row["ctx%"], row["model"], row["toolset"])
     if got != want:
         raise SystemExit("%s: %s carries %r, expected %r" % (out_path, row["sid"], got, want))
     if not re.fullmatch(r"\d+[mhd]", row["age"]):
@@ -536,6 +559,595 @@ if "warning: 01a1dddd has no readable signals.json, skipped" not in err_text:
 if "summary: 6 ok, 1 warnings, 0 failed" not in err_text:
     raise SystemExit("%s: the summary line is not on stderr" % err_path)
 RFE_JSON_CHECK
+}
+
+@test "reflect_and_evolve_skill: the --json model and toolset are sanitized, deduped, sorted and capped" {
+  local tree home scratch rc
+  # The fixture pins the ordinary attribution; this probe builds an adversarial session under
+  # BATS_TEST_TMPDIR to exercise the branches a tidy store never hits: a control character and an
+  # over-long model id, a tool list carrying duplicates, an over-long name, whitespace, empty and
+  # non-string elements and more valid names than the cap allows, and a title carrying an accent,
+  # a CJK run and the U+2028 separator. The title case is the one a real store ships and the
+  # committed fixture never does: without the sanitizer's ASCII fold it prints raw UTF-8 on the
+  # table, so both streams are measured here rather than assumed from the fixture.
+  tree="${BATS_TEST_TMPDIR}/attrib"
+  home="${tree}/home"
+  scratch="$(make_scratch)"
+  python3 - "${home}" <<'RFE_ATTRIB_FIXTURE'
+import json
+import os
+import sys
+
+home = sys.argv[1]
+sess = os.path.join(home, "sessions", "%2Fr",
+                    "01a1zzzz-0000-7000-8000-000000000009")
+os.makedirs(sess, exist_ok=True)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    # 58 raw characters, over the 48-char title cap, so the fold and the cap cannot swap order
+    # without changing the printed row: capping first would fold to 120 characters and let
+    # render_row truncate the row's counters away.
+    json.dump({"generated_title": "attribution " + "\u4f60\u597d" * 20 + " probe",
+               "last_active_at": "2026-11-19T09:00:00.000000Z",
+               "num_messages": 5, "current_model_id": "agent",
+               "git_root_dir": "/r"}, fh)
+tools = (["caf\u00e9_tool", "a" * 50, "a" * 50, "", "   ", 7, None, "\t"]
+         + ["t%02d" % i for i in range(40)])
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    json.dump({"turnCount": 5, "toolCallCount": 10, "toolFailureCount": 3,
+               "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+               "contextWindowUsage": 40,
+               "primaryModelId": "agent\t\u00e9" + "m" * 60,
+               "toolsUsed": tools}, fh)
+RFE_ATTRIB_FIXTURE
+  rc="$(sweep "${scratch}" "${home}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the attribution probe exited ${rc}" >&2
+    cat "${scratch}/err" >&2
+    return 1
+  }
+  local prc
+  prc="$(sweep "${scratch}/plain" "${home}" --repo /r)"
+  [[ "${prc}" -eq 0 ]] || {
+    echo "the attribution probe's plain run exited ${prc}" >&2
+    cat "${scratch}/plain/err" >&2
+    return 1
+  }
+  python3 - "${scratch}/out" "${scratch}/plain/out" "${scratch}/plain/err" <<'RFE_ATTRIB_CHECK'
+import json
+import re
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("expected one probe row, got %d" % len(rows))
+row = rows[0]
+
+# The model label: the tab collapses to a space, the accent becomes its \xNN escape, and the run
+# past 40 is cut. The escaped text is pinned because --json is ASCII from json.dumps whatever the
+# sanitizer does, so an ASCII-only check could not see this field's fold go missing.
+want_model = "agent \\xe9" + "m" * 30
+if row["model"] != want_model:
+    raise SystemExit("model is %r, expected %r" % (row["model"], want_model))
+
+# The tool set: only strings survive; empty and whitespace-only are dropped; the 50-character
+# name is truncated to 40 and sorts first; the accented name is folded, deduped and sorted into
+# place; and the sorted set is capped at 32, so t30 onward is cut while a*40 and the folded
+# caf\xe9_tool stay. The fixture spells that name \u00e9 on purpose: Python would read \u00ea as
+# the next codepoint and fold it differently, so a slipped digit changes the pin, not the row.
+ts = row["toolset"]
+want = ["a" * 40, "caf\\xe9_tool"] + ["t%02d" % i for i in range(30)]
+if ts != want:
+    raise SystemExit("toolset is %r, expected %r" % (ts, want))
+if len(ts) != 32:
+    raise SystemExit("the tool set is %d entries, expected the 32-entry cap" % len(ts))
+if sorted(ts) != ts or len(set(ts)) != len(ts):
+    raise SystemExit("the tool set is not sorted-and-unique: %r" % (ts,))
+if any(len(t) > 40 or re.search(r"[\x00-\x1f\x7f]", t) or not t for t in ts):
+    raise SystemExit("a tool name escaped the sanitizer: %r" % (ts,))
+
+# The title: 58 raw characters of CJK, folded then capped, so the printed value is exactly the
+# three pairs that fit 48 folded characters plus the ellipsis. Capping first would fold to 120
+# characters and render_row would then truncate the row's counters away, which is why the value is
+# pinned rather than just screened.
+title = row["title"]
+want_title = "attribution " + "\\u4f60\\u597d" * 3 + ".."
+if title != want_title:
+    raise SystemExit("title is %r, expected %r (fold then cap, %d chars)"
+                     % (title, want_title, len(want_title)))
+if any(ord(ch) > 127 for ch in title) or re.search(r"[\x00-\x1f\x7f]", title):
+    raise SystemExit("the title reached --json unescaped: %r" % title)
+
+for label, path in (("the table's stdout", sys.argv[2]), ("the table's stderr", sys.argv[3])):
+    raw = open(path, "rb").read()
+    stray = [b for b in raw if b > 127 or b == 127 or (b < 32 and b != 10)]
+    if stray:
+        raise SystemExit("%s carries %d bytes outside printable ASCII: %r"
+                         % (label, len(stray), raw[:160]))
+if b"attribution \\u4f60\\u597d\\u4f60\\u597d" not in open(sys.argv[2], "rb").read():
+    raise SystemExit("the table did not print the folded title at all")
+RFE_ATTRIB_CHECK
+}
+
+@test "reflect_and_evolve_skill: an astral label is cut on whole escapes and cannot splice a line" {
+  # Two shapes a store can hold that a plain ASCII scan cannot see through. An astral character
+  # folds to a ten-character \U0001f600 escape, so a cap taken from the folded text can leave half
+  # of one behind, and a control character in a value can end the line early and put a row on the
+  # stream that no session wrote. Both come from here: the model label and one tool name are
+  # pinned character by character at the boundary, and a --repo carrying a newline is checked for
+  # the line its own note would otherwise become.
+  local scratch home rc irc
+  scratch="$(make_scratch)"
+  home="${scratch}/home"
+  python3 - "${home}" <<'RFE_ASTRAL_FIXTURE'
+import json
+import os
+import sys
+
+home = sys.argv[1]
+sess = os.path.join(home, "sessions", "%2Fr",
+                    "01a1qqqq-0000-7000-8000-000000000007")
+os.makedirs(sess, exist_ok=True)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    json.dump({"generated_title": "astral probe",
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 4, "current_model_id": "agent",
+               "git_root_dir": "/r"}, fh)
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    json.dump({"turnCount": 4, "toolCallCount": 9, "toolFailureCount": 2,
+               "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+               "contextWindowUsage": 25,
+               # 35 raw characters whose folded form is 47: a cap taken after the fold would
+               # keep the first four characters of the astral escape and print them alone.
+               "primaryModelId": "agent \u00e9" + "m" * 27 + "\U0001F600",
+               # Eight astral characters fold to 80, so exactly four survive, whole.
+               "toolsUsed": ["\U0001F600" * 8, "ok_tool"]}, fh)
+RFE_ASTRAL_FIXTURE
+  rc="$(sweep "${scratch}" "${home}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the astral probe exited ${rc}" >&2
+    cat "${scratch}/err" >&2
+    return 1
+  }
+  # The same tree swept for a repository whose name carries a newline. The store lookup misses,
+  # and the note that names the repository back is the one line a spliced value could become.
+  irc="$(sweep "${scratch}/nl" "${home}" --repo $'/r\nINJECTED-LINE')"
+  [[ "${irc}" -eq 0 ]] || {
+    echo "the newline probe exited ${irc}" >&2
+    cat "${scratch}/nl/err" >&2
+    return 1
+  }
+  python3 - "${scratch}/out" "${scratch}/nl/out" <<'RFE_ASTRAL_CHECK'
+import json
+import re
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("expected one astral probe row, got %d" % len(rows))
+row = rows[0]
+
+want_model = "agent \\xe9" + "m" * 27
+if row["model"] != want_model:
+    raise SystemExit("model is %r (%d chars), expected %r: the cap cut mid-escape"
+                     % (row["model"], len(row["model"]), want_model))
+if row["toolset"] != ["\\U0001f600" * 4, "ok_tool"]:
+    raise SystemExit("toolset is %r, expected four whole astral escapes then ok_tool"
+                     % (row["toolset"],))
+if any(re.search(r"\\U0001f60$", t) or t.endswith("\\") for t in row["toolset"]):
+    raise SystemExit("a tool name ends inside an escape: %r" % (row["toolset"],))
+
+json_text = open(sys.argv[1], encoding="utf-8").read()
+if len([ln for ln in json_text.splitlines() if ln.strip()]) != 1:
+    raise SystemExit("the --json stream is not the one row: %r" % json_text)
+
+# The prose rides stdout outside --json, so the note the repository name feeds is on the same
+# stream the table would have used.
+nl_text = open(sys.argv[2], encoding="utf-8").read()
+if "no sessions for /r INJECTED-LINE" not in nl_text:
+    raise SystemExit("the newline probe's note did not collapse the control character: %r"
+                     % nl_text)
+for label, path in (("the --json stream", sys.argv[1]),
+                    ("the newline probe's stdout", sys.argv[2])):
+    lines = [ln for ln in open(path, encoding="utf-8").read().splitlines() if ln.strip()]
+    if any(ln.strip() == "INJECTED-LINE" for ln in lines):
+        raise SystemExit("%s carries a spliced line of its own: %r" % (label, lines))
+    stray = [b for b in open(path, "rb").read() if b > 127 or b == 127 or (b < 32 and b != 10)]
+    if stray:
+        raise SystemExit("%s carries %d bytes outside printable ASCII: %r"
+                         % (label, len(stray), stray[:12]))
+RFE_ASTRAL_CHECK
+}
+
+@test "reflect_and_evolve_skill: an all-empty attribution says stale payload, a partial one stays quiet" {
+  # Both attribution columns come from store fields the CLI only started writing recently, and the
+  # copy in a skill home is written absent-only, so a workspace booted before them reads every lane
+  # empty. Exit 0 plus a clean-looking ranking is then the shape of a stale payload and of a store
+  # that genuinely recorded nothing, and only the run can tell them apart, so it names the case it
+  # can see and keeps quiet on the other: one session that recorded a tool is the store's answer.
+  local scratch home rc prc
+  scratch="$(make_scratch)"
+  home="${scratch}/home"
+  make_session "${home}" 01a1aaaa "quiet one" 4 8 1 0 0 0 20 \
+    "2026-11-18T09:00:00.000000Z" >/dev/null
+  make_session "${home}" 01a1bbbb "quiet two" 3 5 0 0 0 0 10 \
+    "2026-11-17T09:00:00.000000Z" >/dev/null
+  rc="$(sweep "${scratch}" "${home}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the all-empty sweep exited ${rc}" >&2
+    cat "${scratch}/err" >&2
+    return 1
+  }
+  grep -qF -- 'no session recorded a lane or a tool set' "${scratch}/err" || {
+    echo "the all-empty sweep printed no stale-payload note:" >&2
+    cat "${scratch}/err" >&2
+    return 1
+  }
+  # The note belongs on stderr beside the summary, never in the stream a reader pipes to a
+  # ranking: stdout still holds exactly the two rows.
+  [[ "$(grep -c . "${scratch}/out")" -eq 2 ]] || {
+    echo "the all-empty sweep put prose in the --json stream:" >&2
+    cat "${scratch}/out" >&2
+    return 1
+  }
+  # Truncation is not staleness: cutting the table to one row leaves an all-empty table on the
+  # terminal, and a store that recorded nothing anywhere still has to be called stale at that
+  # limit, so the rule reads the rows the sweep took rather than the rows it printed.
+  local lrc
+  lrc="$(sweep "${scratch}/limited" "${home}" --repo /r --json --limit 1)"
+  [[ "${lrc}" -eq 0 ]] || {
+    echo "the limited all-empty sweep exited ${lrc}" >&2
+    cat "${scratch}/limited/err" >&2
+    return 1
+  }
+  grep -qF -- 'no session recorded a lane or a tool set' "${scratch}/limited/err" || {
+    echo "a --limit cut silenced the stale-payload note on an all-empty store:" >&2
+    cat "${scratch}/limited/err" >&2
+    return 1
+  }
+  # One session that did record a tool set is a store that had lanes, and the note has to go.
+  local rec
+  rec="$(make_session "${home}" 01a1cccc "recorded" 2 3 0 0 0 0 5 \
+    "2026-11-16T09:00:00.000000Z")"
+  python3 - "${rec}/signals.json" <<'RFE_STALE_PIN' || return 1
+import json
+import sys
+
+path = sys.argv[1]
+doc = json.load(open(path, encoding="utf-8"))
+doc["toolsUsed"] = ["read_file"]
+json.dump(doc, open(path, "w", encoding="utf-8"))
+RFE_STALE_PIN
+  prc="$(sweep "${scratch}/second" "${home}" --repo /r --json)"
+  [[ "${prc}" -eq 0 ]] || {
+    echo "the partial sweep exited ${prc}" >&2
+    cat "${scratch}/second/err" >&2
+    return 1
+  }
+  if grep -qF -- 'no session recorded a lane or a tool set' "${scratch}/second/err"; then
+    echo "the partial sweep called a store with a recorded tool set stale" >&2
+    cat "${scratch}/second/err" >&2
+    return 1
+  fi
+  grep -qF -- '"toolset": ["read_file"]' "${scratch}/second/out" || {
+    echo "the partial sweep lost the tool set it was given:" >&2
+    cat "${scratch}/second/out" >&2
+    return 1
+  }
+  # And the same truncation over a store that did record a lane must stay quiet even though the
+  # one row it prints carries nothing: the highest-scoring session here is one of the quiet two.
+  local prc2
+  prc2="$(sweep "${scratch}/limited2" "${home}" --repo /r --json --limit 1)"
+  [[ "${prc2}" -eq 0 ]] || {
+    echo "the limited partial sweep exited ${prc2}" >&2
+    cat "${scratch}/limited2/err" >&2
+    return 1
+  }
+  grep -q '^{"sid": "01a1aaaa"' "${scratch}/limited2/out" || {
+    echo "the limited partial sweep printed the wrong row, so the pin below proves nothing:" >&2
+    cat "${scratch}/limited2/out" >&2
+    return 1
+  }
+  if grep -qF -- 'no session recorded a lane or a tool set' "${scratch}/limited2/err"; then
+    echo "a --limit cut called a store with a recorded lane stale:" >&2
+    cat "${scratch}/limited2/err" >&2
+    return 1
+  fi
+}
+
+@test "reflect_and_evolve_skill: the checklist's ranking commands run and rank tools and lanes" {
+  local scratch rc
+  # The triage bullet tells a reader to copy two commands out of the page: the tool ranking, and,
+  # after one documented swap of the inner loop, the lane ranking. A sentence that reads like a
+  # command and does not run costs a reflection run its step-1 evidence, so both programs are
+  # lifted out of the prose here and executed against the fixture rows. The swap text is read off
+  # the page as well, so wording that stops naming two interchangeable expressions goes red too.
+  scratch="$(make_scratch)"
+  rc="$(sweep "${scratch}" "${FIXTURE}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper --json exited ${rc} on the shipped fixture" >&2
+    cat "${scratch}/err" >&2
+    return 1
+  }
+  # A row the store could not have written honestly: failures recorded against no calls at all.
+  # The page tells the ranking to drop it, because max(c,1) would otherwise divide by one and put
+  # a 900.0% ghost tool at the top of the table a reflection run is told to trust, and would charge
+  # its failures to agent, which the pinned lane table below would silently absorb.
+  # Built by concatenation, not by three printf arguments: printf takes one line per argument, and
+  # a continuation between two quoted fragments separates them, which would append three lines of
+  # invalid JSON and fail on the load rather than on the ranking this test is about.
+  local corrupt='{"sid": "01a1dead", "title": "corrupt row", "turns": 1, "tools": 0,'
+  corrupt+='"toolfail": 9, "errors": 0, "regen": 0, "compaction": 0, "ctx%": 0, "age": "1d",'
+  corrupt+='"model": "agent", "toolset": ["ghost_tool"]}'
+  printf '%s\n' "${corrupt}" >>"${scratch}/out"
+  python3 - "${CHECKLIST}" "${scratch}/out" <<'RFE_RANK_CHECK'
+import ast
+import json
+import re
+import shlex
+import subprocess
+import sys
+
+checklist_path, rows_path = sys.argv[1], sys.argv[2]
+page = open(checklist_path, encoding="utf-8").read()
+
+# The path the page tells the reader to dump the rows to, and the one backticked command the page
+# is written in. The executed copy reads the fixture rows instead of that path.
+DUMP = "/tmp/reflect-and-evolve/signals.json"
+found = re.findall(r"`(python3 -c '.*" + re.escape(DUMP) + r")`", page)
+if len(found) != 1:
+    raise SystemExit("the checklist carries %d ranking commands, expected exactly 1" % len(found))
+tool_cmd = found[0]
+
+swap = re.search(r"`(for t in [^`]+)`\s+for\s+`(for t in [^`]+)`", page)
+if not swap:
+    raise SystemExit("the checklist no longer names the loop it swaps and the loop it swaps in")
+from_expr, to_expr = swap.group(1), swap.group(2)
+if tool_cmd.count(from_expr) != 1:
+    raise SystemExit("the ranking command carries the loop the swap names %d times, expected 1"
+                     % tool_cmd.count(from_expr))
+lane_cmd = tool_cmd.replace(from_expr, to_expr).replace(DUMP, rows_path)
+tool_cmd = tool_cmd.replace(DUMP, rows_path)
+
+# The page is documentation and this next step hands what it lifts to a shell, so the program is
+# screened before it runs: a docs edit must not be able to turn //:test-fast into a runner for
+# whatever the page happens to print. Parse it, then refuse anything the documented one-liner does
+# not use. This is a deny-list around a shape, not a sandbox: it is written to refuse the specific
+# escapes that would make a docs edit into code execution -- reaching into a module's guts, reading
+# or writing a file the sanctioned dump path is not, and the reflective builtins -- and the
+# SCREEN_REFUSALS table below feeds it exactly those programs, so the screen is tested rather than
+# trusted. The page itself stays tracked and reviewable, which is why screening beats embedding.
+ALLOWED_IMPORTS = {"json", "collections", "sys"}
+# The only attribute each allowed module may be reached through. The documented program touches
+# defaultdict, loads and argv and nothing else, so sys.modules is not the shape being allowed.
+ALLOWED_MODULE_ATTRS = {"sys": {"argv"}, "json": {"loads"}, "collections": {"defaultdict"}}
+# The one dunder the documented program uses (a defaultdict is written through it by hand because
+# the comprehension cannot assign). Every other underscore-leading attribute is a path to guts.
+ALLOWED_DUNDERS = {"__setitem__"}
+FORBIDDEN_NAMES = {"os", "subprocess", "builtins", "__builtins__", "importlib", "shutil", "socket",
+                   "pathlib", "pickle", "marshal", "ctypes", "threading", "multiprocessing"}
+FORBIDDEN_CALLS = {"eval", "exec", "compile", "__import__", "globals", "locals", "vars",
+                   "getattr", "setattr", "delattr", "input", "breakpoint"}
+
+
+def screen_argv(label, argv):
+    """Screen one argv the page would hand to a shell: the documented shape, then its program.
+
+    The shape is checked first, so the page cannot smuggle a second argument or a shell
+    metacharacter past the screen: the command has to be exactly `python3 -c <program> <path>`,
+    and only <program> is parsed as Python.
+    """
+    if len(argv) != 4 or argv[0] != "python3" or argv[1] != "-c":
+        raise SystemExit("the %s ranking command is %r, expected 'python3 -c <program> <path>'"
+                         % (label, argv[:4]))
+    program = argv[2]
+    try:
+        tree = ast.parse(program, mode="exec")
+    except SyntaxError as exc:
+        raise SystemExit("the %s ranking command does not parse: %s" % (label, exc))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots = sorted(alias.name.split(".")[0] for alias in node.names)
+            if not set(roots) <= ALLOWED_IMPORTS:
+                raise SystemExit("the %s ranking command imports %s, not just %s"
+                                 % (label, roots, sorted(ALLOWED_IMPORTS)))
+        elif isinstance(node, ast.ImportFrom):
+            raise SystemExit("the %s ranking command uses a from-import" % label)
+        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
+            raise SystemExit("the %s ranking command names %r" % (label, node.id))
+        elif isinstance(node, ast.Attribute):
+            root = node.value
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(root, ast.Name) and root.id in FORBIDDEN_NAMES:
+                raise SystemExit("the %s ranking command reaches into %r" % (label, root.id))
+            if node.attr.startswith("_") and node.attr not in ALLOWED_DUNDERS:
+                raise SystemExit("the %s ranking command reads the private attribute %r"
+                                 % (label, node.attr))
+            if (isinstance(root, ast.Name) and root.id in ALLOWED_MODULE_ATTRS
+                    and node.attr not in ALLOWED_MODULE_ATTRS[root.id]):
+                raise SystemExit("the %s ranking command reaches for %s.%s, beyond the documented"
+                                 " shape" % (label, root.id, node.attr))
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
+                raise SystemExit("the %s ranking command calls %r" % (label, node.func.id))
+            # open() is the one built-in the program needs, and only on the rows file it was
+            # handed as argv: that is what keeps a page edit from reading any other path.
+            if isinstance(node.func, ast.Name) and node.func.id == "open":
+                arg = node.args[0] if node.args else None
+                ok = (isinstance(arg, ast.Subscript)
+                      and isinstance(arg.value, ast.Attribute)
+                      and arg.value.attr == "argv"
+                      and isinstance(arg.value.value, ast.Name)
+                      and arg.value.value.id == "sys")
+                if not ok:
+                    raise SystemExit("the %s ranking command opens something other than"
+                                     " sys.argv[...]" % label)
+
+
+def screen_program(label, command):
+    """Screen one backticked page command as the reader would copy it: shape, quoting, program."""
+    if len(command) > 1200:
+        raise SystemExit("the %s ranking command is %d chars, past the documented shape"
+                         % (label, len(command)))
+    try:
+        argv = shlex.split(command)
+    except ValueError as exc:
+        raise SystemExit("the %s ranking command is not quotable shell: %s" % (label, exc))
+    screen_argv(label, argv)
+
+
+screen_program("tools", tool_cmd)
+screen_program("lanes", lane_cmd)
+
+# The screen is a claim about what it refuses, so it is fed what it must refuse. Each program here
+# is a page-shaped command a docs edit could have left behind: the sanctioned dump path makes
+# them all look like the documented shape from a distance, and the only thing between them and
+# subprocess is this function.
+SCREEN_REFUSALS = (
+    ("a module reached through sys", "import sys\nos = sys.modules['os']\n"),
+    ("a file that is not the dump path", "print(open('/etc/passwd').read())\n"),
+    ("a write", "open('/tmp/evo-t1-screen-probe', 'w').write('x')\n"),
+    ("a reflective builtin", "print(getattr(json, 'loads'))\n"),
+    ("a private attribute", "print(json.__loader__)\n"),
+    ("an import of a process module", "import subprocess\nprint(1)\n"),
+    ("a from-import", "from os import getcwd\nprint(1)\n"),
+)
+for name, program in SCREEN_REFUSALS:
+    try:
+        screen_argv("screen-probe(%s)" % name, ["python3", "-c", program, "/tmp/x"])
+    except SystemExit:
+        continue
+    raise SystemExit("the screen accepted %s: %r" % (name, program))
+
+# Prove the appended row landed before trusting the two tables below: a fixture append that wrote
+# nothing would leave both rankings matching EXPECTED on its own, and the zero-call guard this
+# test exists to pin would go untested.
+rows = [json.loads(line) for line in open(rows_path, encoding="utf-8") if line.strip()]
+if len(rows) != 7:
+    raise SystemExit("the rows file carries %d rows, expected the 6 fixture rows plus the "
+                     "zero-call row" % len(rows))
+if not any(r.get("sid") == "01a1dead" and r["tools"] == 0 and r["toolfail"] == 9
+           and r.get("toolset") == ["ghost_tool"] for r in rows):
+    raise SystemExit("the zero-call row did not land in the rows file: %r"
+                     % [r.get("sid") for r in rows])
+
+# The fixture's six sessions: 01a1aaaa carries toolfail 4 over 180 calls on
+# read_file/run_terminal_command/write, 01a1cccc 1 over 60 on read_file/search_replace, and
+# 01a1eeee 1 over 40 with no recorded lane and no tool at all, which is what puts "?" on top of
+# the lane table and off the tool table.
+EXPECTED = {
+    "tools": [("write", 2.2), ("search_replace", 1.7), ("run_terminal_command", 1.5),
+              ("read_file", 1.4), ("grep", 0.0), ("search_tool", 0.0), ("use_tool", 0.0)],
+    "lanes": [("?", 2.5), ("agent", 2.2), ("agent-xhigh", 1.7), ("agent-explore", 0.0),
+              ("agent-medium", 0.0), ("agent-swarm", 0.0)],
+}
+
+for label, cmd in (("tools", tool_cmd), ("lanes", lane_cmd)):
+    if cmd.count(DUMP):
+        raise SystemExit("the %s command still reads the fixed /tmp dump path" % label)
+    run = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if run.returncode != 0:
+        raise SystemExit("the %s ranking command exited %d: %s"
+                         % (label, run.returncode, run.stderr.strip()[:200]))
+    try:
+        got = ast.literal_eval(run.stdout.strip())
+    except (SyntaxError, ValueError) as exc:
+        raise SystemExit("the %s ranking command printed %r, not a table: %s"
+                         % (label, run.stdout[:200], exc))
+    if got != EXPECTED[label]:
+        raise SystemExit("the %s ranking printed %r, expected %r (the zero-call row leaked, or "
+                         "the swap no longer matches the page)" % (label, got, EXPECTED[label]))
+    if any(name == "ghost_tool" for name, _ in got):
+        raise SystemExit("the %s ranking carried the zero-call row's tool" % label)
+RFE_RANK_CHECK
+}
+
+@test "reflect_and_evolve_skill: the checklist and the sweeper name the canonical sweeper path, never the retired skills/ one" {
+  # The tiering refactor moved the program to templates/common/. A reader who copies a stale
+  # `skills/reflect-and-evolve/scripts/session_signals.py` hits "No such file" and burns turns
+  # rediscovering the path. That tail is a real path in exactly two spellings, the managed copies
+  # the seeder lays down under ~/.agents/skills/ and ~/.coder/skills/; any other prefix, including
+  # ./skills/, ~/skills/ and $HOME/skills/, is the deleted top-level directory. A grep anchored on
+  # "not a slash" misses those three, so the rule is stated on what may precede it.
+  local file
+  for file in "${CHECKLIST}" "${SWEEPER}"; do
+    python3 - "${file}" <<'RFE_PATH_CHECK' || return 1
+import sys
+
+path = sys.argv[1]
+RETIRED = "skills/reflect-and-evolve/scripts/session_signals.py"
+MANAGED = ("/.agents/", "/.coder/")
+
+# Screen the screen first. A rule that only ever sees text it was written for cannot fail, so the
+# two spellings that decide it are run through it here: the managed home the seeder lays down, and
+# a directory whose name merely ends in the same characters, which is what a suffix that forgot the
+# separator accepts.
+MANAGED_TAIL = tuple(prefix + RETIRED for prefix in MANAGED)
+for probe, allowed in (("copy the managed ~/.agents/" + RETIRED, True),
+                       ("copy the managed ~/.coder/" + RETIRED, True),
+                       ("copy it from my.agents/" + RETIRED, False),
+                       ("copy it from my.coder/" + RETIRED, False),
+                       ("copy it from skills/" + RETIRED, False)):
+    answer = probe.endswith(MANAGED_TAIL)
+    if answer != allowed:
+        raise SystemExit("the managed-prefix rule answered %s, expected %s, for: %s"
+                         % (answer, allowed, probe[:40] + "..."))
+
+offenders = []
+for lineno, line in enumerate(open(path, encoding="utf-8"), 1):
+    start = 0
+    while True:
+        at = line.find(RETIRED, start)
+        if at < 0:
+            break
+        if not line[:at].endswith(MANAGED):
+            offenders.append("%d: %s" % (lineno, line.strip()[:100]))
+        start = at + 1
+if offenders:
+    raise SystemExit("%s names the retired sweeper path outside a managed home:\n  %s"
+                     % (path, "\n  ".join(offenders)))
+RFE_PATH_CHECK
+  done
+  grep -qF -- 'python3 templates/common/reflect-and-evolve.session_signals.py' "${CHECKLIST}" || {
+    echo "the checklist never names the canonical templates/common/ sweeper path" >&2
+    return 1
+  }
+  grep -qE '^# Canonical source: templates/common/reflect-and-evolve\.session_signals\.py' \
+    "${SWEEPER}" || {
+    echo "the sweeper's canonical-source header does not name templates/common/" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: the sweeper carries the stack marker a reseed needs to replace it" {
+  # The sweeper is stack-owned and the boot body writes it absent-only, so the copy already sitting
+  # in a skill home only changes when seed-dev-env recognises it as the stack's own, and that
+  # recognition is the marker. A sweeper that ships without one keeps every booted workspace on
+  # the old program: the checklist's ranking step then reads a field the old program never printed
+  # and comes back an empty table with exit 0, which reads as "no failures" rather than "stale".
+  grep -qF -- 'managed-by: evo-t1-coder-stack' "${SWEEPER}" || {
+    echo "the sweeper carries no stack marker, so a seeded copy can never be refreshed" >&2
+    return 1
+  }
+  # The marker is only half the repair. The other half is the CLI that overwrites a user-owned
+  # copy, and a reader who is staring at an empty lane table has to be pointed at it from the page
+  # they were already told to read, and from the roster entry that told them the command exists.
+  local where
+  for where in "${CHECKLIST}" "${DOC_PAGE}"; do
+    grep -qF -- 'refresh-configs -- --force' "${where}" || {
+      echo "$(basename "${where}") never names the reseed that replaces a stale seeded copy" >&2
+      return 1
+    }
+  done
+  # And the note the current program prints is quoted in that page: the two strings have to agree,
+  # or the roster describes a note no run ever prints.
+  local note='no session recorded a lane or a tool set'
+  for where in "${SWEEPER}" "${CHECKLIST}" "${DOC_PAGE}"; do
+    grep -qF -- "${note}" "${where}" || {
+      echo "$(basename "${where}") does not carry the stale-payload note '${note}'" >&2
+      return 1
+    }
+  done
 }
 
 @test "reflect_and_evolve_skill: a table row pins every counter in the column it belongs to" {
@@ -956,6 +1568,15 @@ RFE_ZERO_CHECK
     printf '%s\n' "${toolong}" >&2
     return 1
   }
+  # The measured side of that claim cannot see the constant: with the columns pinned to their
+  # widths the longest row this fixture can render is 113 characters, so raising LINE_MAX to 400
+  # leaves every line short enough to pass. The number is therefore read off the source too, which
+  # is the only way the cap itself can go red.
+  grep -qE '^LINE_MAX = 120$' "${SWEEPER}" || {
+    echo "the sweeper's table cap is no longer the pinned 120 characters:" >&2
+    grep -n 'LINE_MAX' "${SWEEPER}" | head -n 3 >&2
+    return 1
+  }
   for file in "${scratch}/out" "${scratch}/err" "${scratch}/json/out" "${scratch}/json/err"; do
     assert_ascii "${file}" || return 1
   done
@@ -1102,6 +1723,39 @@ RFE_ZERO_CHECK
       "${scratch}/run/err" >&2
     return 1
   fi
+  # "Never reads" is the half a sentinel cannot see: a value can be opened, read, and left
+  # unprinted. The interpreter's own audit hook sees every open() it performs, so the same tree
+  # is swept in-process here and the claim is made on what was opened, not on what came back.
+  python3 - "${SWEEPER}" "${tree}" <<'RFE_OPEN_CHECK' || return 1
+import importlib.util
+import sys
+from datetime import datetime, timezone
+
+sweeper, home = sys.argv[1], sys.argv[2]
+opened = []
+
+
+def hook(event, args):
+    if event in ("open", "os.open"):
+        opened.append(str(args[0]))
+
+
+sys.addaudithook(hook)
+spec = importlib.util.spec_from_file_location("session_signals", sweeper)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+with open("/dev/null", "w", encoding="utf-8") as sink:
+    rc = module.run(home, "/r", 20, 3650, False, sink, sink,
+                    datetime(2026, 11, 20, tzinfo=timezone.utc))
+if rc != 0:
+    raise SystemExit("the in-process sweep exited %d" % rc)
+# Only paths inside the probe tree are this claim's business: loading the module opens the
+# sweeper's own file, and the interpreter opens whatever its bootstrap needs.
+under = sorted({p.rsplit("/", 1)[-1] for p in opened if p.startswith(home)})
+if under != ["signals.json", "summary.json"]:
+    raise SystemExit("the sweep opened %r under the store, expected the two sanctioned files"
+                     % (under,))
+RFE_OPEN_CHECK
 }
 
 @test "reflect_and_evolve_skill: an unreadable signals.json is one error line and one failed" {
@@ -1147,4 +1801,161 @@ RFE_ZERO_CHECK
     echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed'" >&2
     return 1
   }
+}
+
+@test "reflect_and_evolve_skill: a deeply nested signals.json is one warning and the run survives" {
+  # json.loads raises RecursionError on a document nested thousands deep, and that is a
+  # RuntimeError, not the ValueError the unparsable-file handler already catches for a truncated
+  # write. Uncaught it ends the sweep with a traceback and no closing summary line, so the one
+  # corrupt directory destroys every other row the run was invoked to read.
+  local tree rc last
+  tree="${BATS_TEST_TMPDIR}/deep"
+  make_session "${tree}" 01a1dddd "the good neighbour" 4 6 1 0 0 0 9 \
+    "2026-11-18T09:00:00.000000Z" >/dev/null
+  python3 - "${tree}/sessions/%2Fr" <<'RFE_DEEP_FIXTURE'
+import json
+import os
+import sys
+
+root = sys.argv[1]
+sess = os.path.join(root, "01a1eeee-0000-7000-8000-000000000000")
+os.makedirs(sess, exist_ok=True)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    json.dump({"generated_title": "the deep one",
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 2, "git_root_dir": "/r"}, fh)
+# Two hundred thousand levels: well past the interpreter's recursion limit, and the shape a
+# hand-edited or loop-written file takes when nobody meant to nest that far.
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"a": ' + "[" * 200000 + "]" * 200000 + "}")
+RFE_DEEP_FIXTURE
+  rc="$(sweep "${BATS_TEST_TMPDIR}/deep-run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the deep-nesting probe exited ${rc}, expected 0 with the bad session skipped" >&2
+    cat "${BATS_TEST_TMPDIR}/deep-run/out" "${BATS_TEST_TMPDIR}/deep-run/err" >&2
+    return 1
+  }
+  grep -qF -- 'warning: 01a1eeee has no readable signals.json, skipped' \
+    "${BATS_TEST_TMPDIR}/deep-run/out" || {
+    echo "the deep session produced no warning:" >&2
+    cat "${BATS_TEST_TMPDIR}/deep-run/out" "${BATS_TEST_TMPDIR}/deep-run/err" >&2
+    return 1
+  }
+  grep -qE '^01a1dddd ' "${BATS_TEST_TMPDIR}/deep-run/out" || {
+    echo "the deep session stopped the readable neighbour from printing:" >&2
+    cat "${BATS_TEST_TMPDIR}/deep-run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${BATS_TEST_TMPDIR}/deep-run/out")"
+  [[ "${last}" == "summary: 1 ok, 1 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 0 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: a --since window that ages the lane out is not called stale" {
+  # The stale-payload note is a claim about the store, so it has to survive a window that hides
+  # the evidence: here the only session that ever recorded a lane is 400 days old, and the 30-day
+  # sweep is left holding one row with nothing in its attribution columns. Reading the printed
+  # rows would send the operator to force-re-materialize a payload that is current.
+  local tree rc old recent
+  tree="${BATS_TEST_TMPDIR}/aged"
+  old="$(date -u -d '400 days ago' +%Y-%m-%dT%H:%M:%S.000000Z)"
+  recent="$(date -u -d 'yesterday' +%Y-%m-%dT%H:%M:%S.000000Z)"
+  make_session "${tree}" 01a1ffff "the aged lane" 6 12 1 0 0 0 20 "${old}" >/dev/null
+  make_session "${tree}" 01a1gggg "the recent blank" 3 4 0 0 0 0 7 "${recent}" >/dev/null
+  python3 - "${tree}/sessions/%2Fr/01a1ffff-0000-7000-8000-000000000000/signals.json" \
+    <<'RFE_AGED_PIN' || return 1
+import json
+import sys
+
+path = sys.argv[1]
+doc = json.load(open(path, encoding="utf-8"))
+doc["primaryModelId"] = "agent-xhigh"
+doc["toolsUsed"] = ["read_file", "write"]
+json.dump(doc, open(path, "w", encoding="utf-8"))
+RFE_AGED_PIN
+  rc="$(sweep "${BATS_TEST_TMPDIR}/aged-run" "${tree}" --repo /r --json --since 30)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the aged sweep exited ${rc}" >&2
+    cat "${BATS_TEST_TMPDIR}/aged-run/err" >&2
+    return 1
+  }
+  # The probe has to have been swept and the window to have done its work, or the silence below
+  # would only prove that nothing ran.
+  grep -qF -- '"sid": "01a1gggg"' "${BATS_TEST_TMPDIR}/aged-run/out" || {
+    echo "the 30-day sweep printed no recent row, so it proved nothing:" >&2
+    cat "${BATS_TEST_TMPDIR}/aged-run/out" "${BATS_TEST_TMPDIR}/aged-run/err" >&2
+    return 1
+  }
+  if grep -qF -- '"sid": "01a1ffff"' "${BATS_TEST_TMPDIR}/aged-run/out"; then
+    echo "the 30-day window kept the aged session, so the claim below is untested:" >&2
+    cat "${BATS_TEST_TMPDIR}/aged-run/out" >&2
+    return 1
+  fi
+  if grep -qF -- 'no session recorded a lane or a tool set' "${BATS_TEST_TMPDIR}/aged-run/err"; then
+    echo "a window that hid the one attributed session called the payload stale:" >&2
+    cat "${BATS_TEST_TMPDIR}/aged-run/err" >&2
+    return 1
+  fi
+}
+
+@test "reflect_and_evolve_skill: a folded label unescapes back to what the store held" {
+  # cap_ascii's contract is that a reader can undo the fold, and undoing it means unicode_escape
+  # over the printed value. A stored backslash has to survive that: doubled on the way out, it
+  # prints as two characters and comes back as the one the store held, rather than turning a
+  # literal \x41 in a title into an A, or a literal \n into a second line.
+  local tree rc
+  tree="${BATS_TEST_TMPDIR}/unescape"
+  make_session "${tree}" 01a1jjjj "placeholder" 3 5 0 0 0 0 6 \
+    "2026-11-18T09:00:00.000000Z" >/dev/null
+  # The title is written with json.dump, not through make_session's printf: the store holds a
+  # literal backslash, which JSON spells as two of them, and a hand-quoted \x41 in the file is an
+  # escape the decoder refuses outright -- which would skip the session and test nothing.
+  python3 - "${tree}/sessions/%2Fr/01a1jjjj-0000-7000-8000-000000000000/summary.json" \
+    <<'RFE_UNESCAPE_FIXTURE' || return 1
+import json
+import sys
+
+path = sys.argv[1]
+doc = json.load(open(path, encoding="utf-8"))
+doc["generated_title"] = "path \\x41 and \\n end"
+json.dump(doc, open(path, "w", encoding="utf-8"))
+RFE_UNESCAPE_FIXTURE
+  rc="$(sweep "${BATS_TEST_TMPDIR}/unescape-run" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the unescape probe exited ${rc}" >&2
+    cat "${BATS_TEST_TMPDIR}/unescape-run/err" >&2
+    return 1
+  }
+  # The table has to print the same folded label the JSON line holds: the row is built from cells
+  # that each folded on their own way in, so a row-level fold there escapes the escapes a second
+  # time and the two streams disagree on one stored backslash.
+  local prc
+  prc="$(sweep "${BATS_TEST_TMPDIR}/unescape-plain" "${tree}" --repo /r)"
+  [[ "${prc}" -eq 0 ]] || {
+    echo "the unescape probe's plain run exited ${prc}" >&2
+    cat "${BATS_TEST_TMPDIR}/unescape-plain/err" >&2
+    return 1
+  }
+  grep -qF -- 'path \\x41 and \\n end' "${BATS_TEST_TMPDIR}/unescape-plain/out" || {
+    echo "the table did not print the doubled label the JSON line holds:" >&2
+    cat "${BATS_TEST_TMPDIR}/unescape-plain/out" >&2
+    return 1
+  }
+  python3 - "${BATS_TEST_TMPDIR}/unescape-run/out" <<'RFE_UNESCAPE_CHECK' || return 1
+import json
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("expected one probe row, got %d" % len(rows))
+title = rows[0]["title"]
+stored = "path \\x41 and \\n end"
+if title != "path \\\\x41 and \\\\n end":
+    raise SystemExit("title is %r, expected the stored backslashes doubled" % title)
+back = title.encode("ascii", "backslashreplace").decode("unicode_escape")
+if back != stored:
+    raise SystemExit("unicode_escape returned %r, expected the stored %r" % (back, stored))
+RFE_UNESCAPE_CHECK
 }

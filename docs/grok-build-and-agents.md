@@ -2591,11 +2591,23 @@ It reads the per-session `signals.json` under `~/.grok/sessions/<escaped-cwd>/`,
 sweeper `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - in the repository
 that ships it, `templates/common/reflect-and-evolve.session_signals.py`, which is still the only
 sanctioned way into `~/.grok/sessions/` - plus the `/ez-learn` session logs and the notes file.
-It changes the seeds in the shipping repository, never the copies a workspace booted with.
+Each `--json` row also carries the session's `model` lane and `toolset` (the tool names it used),
+so a run concentrates `toolFailureCount` on one tool or one lane straight off the ranked table,
+without opening a transcript. It changes the seeds in the shipping repository, never the copies a
+workspace booted with.
 Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
 `templates/common/reflect-and-evolve.SKILL.md`, and discovered in the shipping repository
 through the `.grok/skills/reflect-and-evolve/SKILL.md` symlink, pinned by
 `tests/bats/reflect-and-evolve-skill.bats`.
+
+That seed writes each payload only when it is absent, so a copy already in a skill home keeps the
+behaviour it was booted with; what makes one replaceable is the `managed-by: evo-t1-coder-stack`
+marker the payload carries, and what replaces it is
+`bazelisk run //scripts:refresh-configs -- --force` from a host shell. A sweeper too old to know
+the two attribution fields prints rows with an empty `model` and an empty `toolset` and exits 0,
+which reads as a clean store; the current program prints
+`note: no session recorded a lane or a tool set` on stderr instead. Repair comes from the CLI
+either way, never from editing the copy.
 
 ### The repo-scoped runbook
 

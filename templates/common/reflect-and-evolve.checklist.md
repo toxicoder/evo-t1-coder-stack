@@ -10,10 +10,15 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   `grep -m1 -H '^description:' ~/.agents/skills/*/SKILL.md | cut -c1-160 | head -30`
 - The ranked session table, the only sanctioned way into `~/.grok/sessions/`:
 
-      python3 skills/reflect-and-evolve/scripts/session_signals.py \
+      python3 templates/common/reflect-and-evolve.session_signals.py \
         [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
 
   Defaults: `--home` is `$GROK_HOME` else `~/.grok`, `--repo` the cwd, `--limit` 20, `--since` 90.
+  That path is the canonical source; `coder_script.stack_skills` lays a managed, absent-only copy
+  at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`. One seeded before a field
+  existed keeps the old behaviour: empty `model` and `toolset` on a store that used tools is
+  staleness, the program says so (`note: no session recorded a lane or a tool set`), and the
+  repair is `bazelisk run //scripts:refresh-configs -- --force`, never an edit to the copy.
 - `/ez-learn` session logs, newest first, so a fact is not written twice (substitute `<slug>-<hash8>`, which `ls -d ~/.grok/memory/*/` prints):
   `ls -t ~/.grok/memory/<slug>-<hash8>/sessions/ | head -10`
 
@@ -34,12 +39,10 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
 
 ### Limits binding on every read
 
-- Hard limits, binding on every read above: never `cat` a `chat_history.jsonl`, `prompt_history.jsonl`, or `events.jsonl` into the
-  transcript; derive the `%2F`-escaped session directory with `ls ~/.grok/sessions/`, never by retyping it; cap every read with
-  `head -n`, `--limit`, or a `/tmp` scratch file.
-- Never list, read, or cite `/var/lib/grok-session-archive`. `.env` and `.env.*` are agent-denied: name the CLI that prints the value
-  (`bazelisk run //scripts:dev-stack -- status`, `//scripts:bootstrap -- --check`, `//scripts:update-configs`) or read
-  `.env.example` for the key's shape.
+- Hard limits, binding on every read above: derive the `%2F`-escaped session directory with
+  `ls ~/.grok/sessions/`, never by retyping it, and cap every read with `head -n`, `--limit`, or a
+  `/tmp` scratch file. "Reads and seeds you may not touch" carries the deny list and the CLIs that
+  print a denied value.
 
 ## Signal reading
 
@@ -52,9 +55,19 @@ The top row is a candidate, not a verdict.
 
 ### Reading each signal
 
-- A high `toolFailureCount` concentrated in one tool name is a guard, a hook, or a missing rule. Take counts and titles only, never a
-  message body: `python3 skills/reflect-and-evolve/scripts/session_signals.py --json --limit 30 >
-  /tmp/reflect-and-evolve/signals.json`, then `head -c 2000` of it.
+- A high `toolFailureCount` concentrated in one tool name is a guard, a hook, or a missing rule;
+  a high one carried by one `model` lane is the transport, not the rulebook. Each `--json` row
+  carries `toolset` (the sorted tool names that session used) and `model`, so attribute without
+  opening a transcript. Dump the rows, then rank the tools by the failure rate of the sessions
+  that used them (the store holds one per-session total, so each tool is charged its sessions'
+  whole call count: a pointer at a tool, a guard or a lane, not a measurement of the tool):
+  `python3 templates/common/reflect-and-evolve.session_signals.py --repo . --json --limit 30 >
+  /tmp/reflect-and-evolve/signals.json` then
+  `python3 -c 'import json,collections,sys;a=collections.defaultdict(lambda:[0,0]);[(a[t].__setitem__(0,a[t][0]+r["toolfail"]),a[t].__setitem__(1,a[t][1]+r["tools"])) for r in map(json.loads,open(sys.argv[1])) for t in r.get("toolset",[]) if r["tools"]>0];print(sorted(((t,round(100*f/max(c,1),1)) for t,(f,c) in a.items()),key=lambda x:(-x[1],x[0]))[:8])' /tmp/reflect-and-evolve/signals.json`.
+  A row with no recorded calls is dropped: nothing bounds its rate, and an unbounded one sorts
+  first. To rank the lanes instead, swap the inner loop `for t in r.get("toolset",[])` for
+  `for t in [r.get("model") or "?"]`, which files a session with no recorded lane under `"?"`. A
+  `use_tool`/`search_tool` set leading the table points at the MCP lane and its argument shape.
 - A repeated user correction outweighs any count, so count the repeats off the `title` each `--json` row carries:
   `grep -o '"title": "[^"]*"' /tmp/reflect-and-evolve/signals.json | sort | uniq -c | sort -rn | head -10`
 - A high `errorCount` over a quiet tool log is the model layer or the lane, not the rulebook: check the pins in

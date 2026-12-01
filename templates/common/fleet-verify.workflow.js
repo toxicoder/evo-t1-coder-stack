@@ -118,3 +118,7 @@ export default async function fleetVerify(args) {
   }
   return lines.join("\n");
 }
+
+// Canonical source: templates/common/fleet-verify.workflow.js in evo-t1-coder-stack -- change the seed
+// there and re-materialize this copy; editing the copy in a home invites restoration.
+// managed-by: evo-t1-coder-stack

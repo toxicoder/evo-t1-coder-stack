@@ -1245,3 +1245,39 @@ EVO_RENDER_REPO_BODY
   printf '%s\n' "${out}" | grep -qF -- "stack-repo-commands SKILL.md into" || {
     printf 'FAIL: the boot log never named the copy it wrote:\n%s\n' "${out}" >&2; return 1; }
 }
+
+@test "seed-dev-env: every verbatim seeded payload carries the marker that makes it reseedable" {
+  # seed_target_owner classifies an existing copy by its marker alone: without one it answers
+  # user, and the seeder leaves a drifted file exactly as it is unless the operator reaches for
+  # --force. A payload mapped below as file: but shipped marker-free is therefore a copy no reseed
+  # can ever repair, which is the defect the session sweeper and the four workflows shipped with.
+  # The list is read out of the manifest rather than kept by hand, so the next mapped payload is
+  # covered the moment it is added.
+  local lib="${REPO_ROOT}/scripts/lib/config_seed.sh"
+  [[ -f "${lib}" ]] || {
+    echo "scripts/lib/config_seed.sh is missing" >&2
+    return 1
+  }
+  local srcs="" src missing="" counted=0
+  srcs="$(grep -E "'~/.+" "${lib}" | sed -n 's/.*	file:\([^'"'"' ]*\).*/\1/p' | sort -u)"
+  while IFS= read -r src; do
+    [[ -n "${src}" ]] || continue
+    counted=$((counted + 1))
+    if [[ ! -f "${REPO_ROOT}/${src}" ]]; then
+      missing+="  ${src}: mapped as file: but not in the tree"$'\n'
+    elif ! grep -q -e 'managed-by: evo-t1-coder-stack' -e '"__evoT1Stack": true' \
+      -e '__evoT1Stack = true' "${REPO_ROOT}/${src}"; then
+      missing+="  ${src}: no stack marker, so a seeded copy stays user-owned forever"$'\n'
+    fi
+  done <<<"${srcs}"
+  [[ -z "${missing}" ]] || {
+    printf 'a file: seed target carries no stack marker and cannot be reseeded:\n%s' \
+      "${missing}" >&2
+    return 1
+  }
+  # A manifest that yielded nothing means the parse broke, not that every payload is clean.
+  ((counted > 20)) || {
+    echo "the manifest yielded ${counted} file: targets, too few to trust the sweep" >&2
+    return 1
+  }
+}
