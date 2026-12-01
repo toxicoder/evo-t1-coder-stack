@@ -2623,9 +2623,10 @@ contract. Its sibling `/reflect-and-evolve-repo` still rides `coder_script.stack
 That seed writes each payload only when it is absent, so a copy already in a skill home keeps the
 behaviour it was booted with; what makes one replaceable is the `managed-by: evo-t1-coder-stack`
 marker the payload carries, and what replaces it is
-`bazelisk run //scripts:refresh-configs -- --force` from a host shell, or the same command
-with `--home "$HOME"` from inside the workspace whose home it names -- run there without
-`--home` and the CLI finds no `coder-*` container, reports `0 ok`, and lands nothing.
+`bazelisk run //scripts:refresh-configs -- --force` from a host shell, or
+`bazelisk run //scripts:refresh-configs -- --force --home "$HOME"` from inside the workspace
+whose home it names -- run there without `--home` and the CLI finds no `coder-*` container,
+reports `0 ok`, and lands nothing.
 A sweeper too old to know the two attribution fields prints rows with an empty `model` and an empty `toolset` and exits 0,
 which reads as a clean store; the current program prints
 `note: no session recorded a lane or a tool set` on stderr instead. Repair comes from the CLI

@@ -187,11 +187,12 @@ Make the changes directly:
 - **Scripts / tools**: Add reusable scripts in an appropriate location (`scripts/`, skill
   `scripts/`, or project tools). Make them robust and document usage in AGENTS.md or the
   skill, and name the target that actually asserts over the new file rather than the one that
-  sounds closest. In this stack `bazelisk test //tests:shell_inventory` and
-  `bazelisk test //tests:doc_coverage` walk `scripts/**/*.sh` only, so a `# @function` block
-  on a `.py` payload under `templates/common/` is checked by neither; what runs this body's
-  own sweeper is `bazelisk test //tests:bats_reflect_and_evolve_skill_test`, which sweeps the
-  fixture under `tests/bats/fixtures/reflect-and-evolve-skill/` and rides `//:test-fast`.
+  sounds closest. In this stack the two inventory gates (`shell_inventory` and `doc_coverage`,
+  both declared in `tests/BUILD.bazel`) walk `scripts/**/*.sh` only, so a `# @function` block
+  on a `.py` payload under `templates/common/` is checked by neither; what runs this body's own
+  sweeper is `bazelisk test //tests:bats_<stem>_test` at `stem=reflect_and_evolve_skill`, which
+  sweeps the fixture under `tests/bats/fixtures/reflect-and-evolve-skill/` and rides
+  `//:test-fast`.
 - **Configs**: Update relevant config files. Prefer changes that are committed and
   reproducible.
 - Record significant changes in the commit message and the pull request body: this stack keeps no
