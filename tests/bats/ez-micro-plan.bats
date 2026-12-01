@@ -27,6 +27,9 @@
 # Safety: the suite writes only into its own scratch directory (make_scratch) and
 # runs python3 over those files; no network, no docker, no bazelisk, and nothing
 # outside the per-test tree is touched. The checker is read from the real checkout.
+# The body-shape gates at the foot of the file read templates/common/
+# ez-micro-plan-seed.sh.tftpl, both main.tf twins and scripts/lib/template-push.sh,
+# and run awk plus `sh -n` over the body; they write nothing either.
 
 bats_require_minimum_version 1.5.0
 
@@ -67,10 +70,24 @@ NARROW_OK=""
 # shape must warn exactly as if the key were absent.
 NARROW_OK_EMPTY=""
 
+# The checker's own family in the templates: the body of
+# coder_script "ez_micro_plan_command", the two payloads main.tf inlines into it,
+# and the here-doc tag plus the map key each travels under. The shape gates at the
+# bottom of this file read them off the checkout; boot-log.lib.sh is the third map
+# entry and is named where it is asserted, not stored here, because the body reaches
+# it through the interpolated library rather than through a tag of its own.
+EZMP_SEED=""
+EZMP_BODY="ez-micro-plan-seed.sh.tftpl"
+EZMP_PAYLOADS=(ez-micro-plan.SKILL.md ez-micro-plan.plan_check.py)
+EZMP_TARGETS=(ez-micro-plan/SKILL.md ez-micro-plan/scripts/plan_check.py)
+EZMP_TAGS=(EZ_MICRO_PLAN_SKILL_MD_EOF EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF)
+EZMP_KEYS=(ez_micro_plan_skill ez_micro_plan_plan_check)
+
 setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
   CHECKER="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
   [[ -f ${CHECKER} ]] || skip "templates/common/ez-micro-plan.plan_check.py is not in the tree"
+  EZMP_SEED="${REPO_ROOT}/templates/common/${EZMP_BODY}"
   ROOT="$(make_scratch)/repo"
   PLAN_DIR="${ROOT}/.grok/plans/search-lane"
   PLAN="${PLAN_DIR}/plan.md"
@@ -303,6 +320,32 @@ ready_csv() {
   local ids
   ids="$(printf '%s\n' "${output}" | grep -E '^T[0-9]+$' || true)"
   [[ -n ${ids} ]] && printf '%s' "${ids}" | paste -sd, -
+}
+
+# hdoc_open - the two characters that open a here-document, built from two halves on
+# purpose: bats' preprocessor reads that digraph inside a needle as the opener of a
+# real here-document and swallows every line below it, so the body's quoted
+# delimiters can be pinned without ever spelling them out.
+hdoc_open() {
+  printf '%s%s' '<' '<'
+}
+
+# seed_interps - every terraform interpolation the seed body renders, brace-free and
+# sorted, one per line. Nothing in the body spells `${` any other way, so this is the
+# whole set of map keys main.tf is asked to fill.
+seed_interps() {
+  grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*\}' "${EZMP_SEED}" | sed 's/[${}]//g' | sort -u
+}
+
+# push_payloads - the staged-payload list template_push_one refuses to push without,
+# as one space-separated word list. The list is backslash-continued and its last item
+# carries the `; do`, so it is split on whitespace and the terminator rather than
+# deleted.
+push_payloads() {
+  awk '/^  for payload in \\/ { on = 1; next }
+       on && /^  done$/ { exit }
+       on { print }' "${REPO_ROOT}/scripts/lib/template-push.sh" |
+    tr ' \t;' '\n' | tr -d '\\' | sed '/^$/d' | paste -sd' ' -
 }
 
 @test "a well-formed plan passes and the summary reports no errors" {
@@ -991,4 +1034,178 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   assert_match "the level warned before wave 1 was dispatched" \
     'level 1 dispatches 2 of 2 unblocked tasks against 4 slots, so 2 streams sit idle there' "${output}"
   assert_match "the tally kept it a warning" '0 errors, 1 warnings' "${output}"
+}
+
+# ---------------------------------------------------------------------------
+# The shape of the body that ships this checker. coder_script
+# "ez_micro_plan_command" in both main.tf twins renders EZMP_BODY with the two
+# payloads plus the boot logger inlined; nothing else in the tree gates a
+# coder_script body, so a payload that quietly stops arriving is a /ez-micro-plan
+# that is simply gone on every workspace built from either twin. These are the
+# same invariants tests/bats/ez-skill-authoring.bats pins for the bodies that
+# bought their own ceiling for the same reason.
+# ---------------------------------------------------------------------------
+
+@test "ez-micro-plan seed: it seeds both payloads into the coder home only while absent" {
+  # Absent-only is the takeover contract: a file that exists belongs to the operator,
+  # so a body that lost a guard silently rewrites the SKILL.md or the checker a person
+  # edited, and the mkdir is what makes each write reachable - a guard that covers the
+  # cat but not the mkdir protects nothing. The agents-side copy is a cp of the managed
+  # coder copy because two inline bodies drift the moment one is edited, and the CLI's
+  # first-match-wins dedupe then decides which of the two actually runs.
+  [[ -f ${EZMP_SEED} ]] || skip "the seed body is not reachable at ${EZMP_SEED}"
+  local i target dir n bad
+  for i in "${!EZMP_TARGETS[@]}"; do
+    target="${EZMP_TARGETS[i]//[.]/\\.}"
+    dir="$(dirname "${EZMP_TARGETS[i]}")"
+    dir="${dir//[.]/\\.}"
+    assert_contains_file "${EZMP_TARGETS[i]} coder guard" "${EZMP_SEED}" \
+      '^if \[ ! -f "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
+    assert_contains_file "${EZMP_TARGETS[i]} coder mkdir" "${EZMP_SEED}" \
+      'mkdir -p "\$HOME/\.coder/skills/'"${dir}"'" 2>/dev/null'
+    assert_contains_file "${EZMP_TARGETS[i]} coder cat" "${EZMP_SEED}" \
+      'cat >"\$HOME/\.coder/skills/'"${target}"'" '"$(hdoc_open)"
+    assert_contains_file "${EZMP_TARGETS[i]} agents guard" "${EZMP_SEED}" \
+      '^if \[ ! -f "\$HOME/\.agents/skills/'"${target}"'" \]; then$'
+    assert_contains_file "${EZMP_TARGETS[i]} agents mkdir" "${EZMP_SEED}" \
+      'mkdir -p "\$HOME/\.agents/skills/'"${dir}"'" 2>/dev/null'
+    assert_contains_file "${EZMP_TARGETS[i]} copies the managed coder copy" "${EZMP_SEED}" \
+      'cp "\$HOME/\.coder/skills/'"${target}"'" \\'
+    assert_contains_file "${EZMP_TARGETS[i]} lands it in the agents home" "${EZMP_SEED}" \
+      '"\$HOME/\.agents/skills/'"${target}"'" 2>/dev/null'
+    n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${EZMP_SEED}" || true)"
+    assert_eq "${EZMP_TARGETS[i]} never gets its own here-doc on the agents side" "0" "${n}"
+  done
+  n="$(grep -cE '^if \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${EZMP_SEED}" || true)"
+  assert_eq "both copies of every payload sit behind their own absent guard" \
+    "$((2 * ${#EZMP_TARGETS[@]}))" "${n}"
+  # The guards above are matched by name; this walks the body and refuses any writer
+  # that reaches a skills path with no guard open above it, which is what catches a
+  # guard deleted rather than a guard whose text was retyped.
+  bad="$(awk '
+    /^#/ { next }
+    /^if \[ ! -f "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
+    /^fi$/ { guard = 0 }
+    /(cat >"\$HOME\/\.(coder|agents)\/skills\/|mkdir -p "\$HOME\/\.(coder|agents)\/skills\/|cp "[^"]*\/skills\/)/ && !guard { print NR ": " $0; bad = 1 }
+    END { exit bad }
+  ' "${EZMP_SEED}")" || true
+  if [ -n "${bad}" ]; then
+    printf 'FAIL: %s writes a skills path outside an absent guard:\n%s\n' "${EZMP_SEED}" "${bad}" >&2
+    return 1
+  fi
+}
+
+@test "ez-micro-plan seed: each payload arrives through a quoted here-doc fed by exactly its map keys" {
+  # An UNQUOTED delimiter lets the shell expand the dollar-brace text the skill and the
+  # checker are made of while the boot runs, so the file that lands is not the payload;
+  # a tag that is not exactly twice in the body is a here-doc that never terminates, so
+  # the boot swallows the rest of the script; and an opener whose next line is not the
+  # interpolation is an empty payload behind a guard that still logs a boot_ok. The
+  # interpolation set is pinned in both directions because a key main.tf fills that the
+  # body never renders spends the single-argument ceiling on bytes nobody reads, and an
+  # extra token is a hole where a payload used to be.
+  [[ -f ${EZMP_SEED} ]] || skip "the seed body is not reachable at ${EZMP_SEED}"
+  local i tag key n after want got
+  n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_EOF'" "${EZMP_SEED}" || true)"
+  assert_eq "the body holds one quoted here-doc per payload" "${#EZMP_TAGS[@]}" "${n}"
+  for i in "${!EZMP_TAGS[@]}"; do
+    tag="${EZMP_TAGS[i]}"
+    key="${EZMP_KEYS[i]}"
+    n="$(grep -cF -- "${tag}" "${EZMP_SEED}" || true)"
+    assert_eq "${tag} appears exactly twice (opener + closer)" "2" "${n}"
+    n="$(grep -cF -- "$(hdoc_open)'${tag}'" "${EZMP_SEED}" || true)"
+    assert_eq "${tag} opens quoted exactly once" "1" "${n}"
+    n="$(grep -cFx -- "${tag}" "${EZMP_SEED}" || true)"
+    assert_eq "${tag} closes alone on its own line" "1" "${n}"
+    after="$(grep -A 1 -F -- "$(hdoc_open)'${tag}'" "${EZMP_SEED}" | tail -n 1)"
+    assert_eq "${tag} is fed by its payload interpolation" "\${${key}}" "${after}"
+    n="$(grep -cF -- "\${${key}}" "${EZMP_SEED}" || true)"
+    assert_eq "${key} is rendered exactly once by the body" "1" "${n}"
+  done
+  want="$(printf '%s\n' boot_log_lib "${EZMP_KEYS[@]}" | sort | tr '\n' ' ')"
+  got="$(seed_interps | tr '\n' ' ')"
+  assert_eq "the body consumes exactly its two payload keys plus the boot logger" \
+    "${want}" "${got}"
+}
+
+@test "ez-micro-plan seed: the file is a plain-ASCII POSIX sh coder_script body" {
+  # Coder hands every coder_script.script to sh, not bash, and the agent execs it as
+  # one argument: a bashism is a script that dies at boot and leaves the home
+  # unseeded, and a stray CR or non-ASCII byte reaches every workspace of both twins
+  # as text a byte-wise comparison reads as a different file. The ledger lines are the
+  # body's only report to the operator, and they belong to the library main.tf
+  # interpolates - a body that grew its own copy has a summary nobody reads.
+  [[ -f ${EZMP_SEED} ]] || skip "the seed body is not reachable at ${EZMP_SEED}"
+  local stray n_cr n_defs
+  assert_eq "it opens with a POSIX shebang" '#!/bin/sh' "$(head -n 1 "${EZMP_SEED}")"
+  assert_eq "it closes with a successful exit" 'exit 0' "$(tail -n 1 "${EZMP_SEED}")"
+  assert_contains_file "it treats an unset variable as an error" "${EZMP_SEED}" '^set -u$'
+  assert_contains_file "it opens the boot ledger" "${EZMP_SEED}" '^boot_begin "micro-plan planner"'
+  assert_contains_file "it closes the boot ledger" "${EZMP_SEED}" '^boot_summary$'
+  n_defs="$(grep -cE '^boot_(begin|ok|note|warn|summary)\(\)' "${EZMP_SEED}" || true)"
+  assert_eq "it borrows the boot logger instead of carrying its own" "0" "${n_defs}"
+  stray="$(tr -d '\0-\177' <"${EZMP_SEED}" | wc -c | tr -d ' ')"
+  if [ "${stray}" -ne 0 ]; then
+    printf 'FAIL: %s holds %s non-ASCII byte(s)\n' "${EZMP_SEED}" "${stray}" >&2
+    LC_ALL=C grep -n '[^ -~]' "${EZMP_SEED}" >&2
+    return 1
+  fi
+  n_cr="$(grep -c $'\r' "${EZMP_SEED}" || true)"
+  assert_eq "it carries no carriage return" "0" "${n_cr}"
+  run sh -n "${EZMP_SEED}"
+  [[ ${status} -eq 0 ]] || {
+    printf 'FAIL: sh -n rejected the seed body:\n%s\n' "${output}" >&2
+    return 1
+  }
+}
+
+@test "ez-micro-plan seed: both twins measure the body and every payload it inlines" {
+  # scripts/lib/startup_size.awk is what keeps the one-argument ceiling honest, and
+  # this body is a second resource precisely to buy a second ceiling: a payload the
+  # reader emits no record for is bytes nobody weighs, and that failure surfaces as a
+  # workspace that comes up reporting "A startup script has failed" rather than as a
+  # refused push. HEREDOC, OTHER and CLASH are the reader's own ways of saying it could
+  # not measure the body at all.
+  local twin out name esc n tab
+  tab="$(printf '\t')"
+  [[ -f "${REPO_ROOT}/scripts/lib/startup_size.awk" ]] ||
+    skip "startup_size.awk is not reachable under ${REPO_ROOT}/scripts/lib"
+  for twin in workspace devcontainer; do
+    out="$(awk -f "${REPO_ROOT}/scripts/lib/startup_size.awk" \
+      "${REPO_ROOT}/templates/${twin}/main.tf")"
+    for name in "${EZMP_BODY}" boot-log.lib.sh "${EZMP_PAYLOADS[@]}"; do
+      esc="${name//[.]/\\.}"
+      assert_match "the ${twin} twin sizes ${name} inside the planner body" \
+        "^ez-micro-plan-seed\.sh\.tftpl${tab}${esc}\$" "${out}"
+    done
+    n="$(printf '%s\n' "${out}" | grep -cE "^ez-micro-plan-seed\.sh\.tftpl${tab}" || true)"
+    assert_eq "the ${twin} twin bills the body itself plus exactly its three entries" \
+      "4" "${n}"
+    assert_not_match "the ${twin} twin never reports the planner body as unmeasurable" \
+      "^ez-micro-plan-seed\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
+  done
+}
+
+@test "ez-micro-plan seed: the push stage names the body and both payloads" {
+  # Both main.tf twins render these three files out of the pushed copy of
+  # templates/common/, so a push that shipped without one leaves a template that
+  # renders an empty here-doc into every workspace made from it afterwards. That the
+  # list agrees with both twins and with the push guard is tests/bats/push-template.bats'
+  # claim; what this suite has to hold on its own is that this family's three files are
+  # in the guarded list at all, because a payload nobody guards is the one a later edit
+  # can drop without anything noticing.
+  local lib got p missing
+  lib="${REPO_ROOT}/scripts/lib/template-push.sh"
+  [[ -f ${lib} ]] || skip "no template-push lib at ${lib}"
+  got="$(push_payloads)"
+  [[ -n ${got} ]] || {
+    printf 'FAIL: %s names no staged payload at all\n' "${lib}" >&2
+    return 1
+  }
+  missing=""
+  for p in "${EZMP_PAYLOADS[@]}" "${EZMP_BODY}"; do
+    list_has "${got}" "${p}" || missing="${missing}${p} "
+  done
+  assert_eq "the staged-payload guard covers the planner body and its payloads" \
+    "" "${missing}"
 }
