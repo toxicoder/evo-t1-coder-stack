@@ -241,7 +241,7 @@ The two levers that actually move load off a shedding box:
        and every mapper such a child raises holds a stream the same way its parent does, so
        a parent sums the in-flight `1 + spawns` over every task and keeps that total at or
        below the fleet's stream count (`fleet:` in the plan, 15 by default,
-       `templates/common/ez-micro-plan.plan_check.py:42`).
+       `templates/common/ez-micro-plan.plan_check.py:44`).
      - That checker refuses a wave whose cost passes the fleet, and the sum is a separate
        figure from the session cap `[subagents] max_concurrent` sets, because a grandchild
        opens its own session.
