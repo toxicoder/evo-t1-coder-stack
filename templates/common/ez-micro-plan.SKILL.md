@@ -394,8 +394,13 @@ It errors on:
   deeper level of the `needs:` graph: the width rule binds every wave, and a wave that
   cannot fill the fleet means the split is too coarse
 
-The warning stays silent where the narrowness is correct rather than sloppy: a level
-holding one or zero dispatchable tasks, a level made only of the `review:` panel, and
+The warning stays silent where the narrowness is correct rather than sloppy, and there are
+five such places: a level holding one or zero dispatchable tasks, which is a chain rather
+than a split; a level at or past the deepest one that holds real work, since only skeptics
+wait behind it and its width is the plan's size; a level made only of the `review:` panel,
+which is narrow by construction because its task needs every producer; a wave that took the
+fleet down to its last stream with slots still free, which is the fleet being used and not a
+split left coarse, and no advice to split further can buy a stream the boxes do not own; and
 any plan whose `## Dispatch` carries a `narrow waves ok: <why>` line. Nothing here asks
 you to manufacture tasks to look busy.
 
