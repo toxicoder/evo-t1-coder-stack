@@ -264,6 +264,9 @@ GROK_CONFIG_EOF
   } >"$HOME/.grok/config.toml" || true
   rm -f "$cli_block" "$ui_keys"
   chmod 600 "$HOME/.grok/config.toml" 2>/dev/null || true
+  if [ "$(grep -c '^[[:space:]]*\[[[:space:]]*ui\.notifications[[:space:]]*\]' "$HOME/.grok/config.toml" 2>/dev/null)" -gt 1 ] 2>/dev/null; then
+    boot_warn "config.toml defines [ui.notifications] twice - invalid TOML; grok_config_extra appends after the seed's table"
+  fi
   boot_ok "config.toml re-materialized with the stack markers"
   # fleet-width advisory: the rendered width against the ceiling the same render
   # wrote above it. The scoping and the tolerances match profile_table in

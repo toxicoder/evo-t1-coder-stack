@@ -516,6 +516,84 @@ strip_gates_fixture() {
   [ "${output}" = $'[ui]\ntheme = "${grok_theme}"\n%{if grok_theme == "auto"~}\nauto_dark_theme = "groknight"\nauto_light_theme = "grokday"\n\n%{else~}\n\n[models]' ]
 }
 
+# notif_fixture <path> -- the [ui.notifications] shape the workspace twin ships,
+# with a comment block, a sub-table, and the blank lines a TOML reader ignores.
+notif_fixture() {
+  printf '%s\n' \
+    '[ui]' \
+    'theme = "grokbuild"' \
+    'permission_mode = "always-approve"' \
+    '' \
+    '[ui.notifications]' \
+    '# why the workspace pins it' \
+    'method = "bel"' \
+    'condition = "always"' \
+    '' \
+    '[ui.notifications.profiles]' \
+    'work = "bel"' \
+    '' \
+    '[models]' \
+    'agent = "agent"' >"$1"
+}
+
+@test "tftpl_strip_gates: drop_notifications=1 drops the table to the next header and stops there" {
+  local src="${BATS_TEST_TMPDIR}/notif.tftpl"
+  notif_fixture "${src}"
+
+  # The header opens the skip and the next line starting with [ closes it
+  # without being eaten, so the table's comments, its sub-table, and the blank
+  # lines around it all go while [models] and the [ui] keys stay.
+  run awk -v drop_notifications=1 -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'[ui]\ntheme = "grokbuild"\npermission_mode = "always-approve"\n\n[models]\nagent = "agent"' ]
+  [[ "${output}" != *'ui.notifications'* ]]
+  [[ "${output}" != *'method = "bel"'* ]]
+
+  # The header regex is anchored and specific: a table whose name merely starts
+  # with ui.notifications is content, not the table, so it stays.
+  printf '%s\n' 'a = 1' '[ui.notificationsExtra]' 'b = 2' >"${src}"
+  run awk -v drop_notifications=1 -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+  [ "${output}" = $'a = 1\n[ui.notificationsExtra]\nb = 2' ]
+}
+
+@test "tftpl_strip_gates: a header the parser still reads as that table drops too" {
+  # TOML ignores the blanks around the brackets and reads a trailing # as a
+  # comment, so all four spellings declare the same table. A match narrower than
+  # the parser is how method = "bel" reaches a laptop home carrying `auto`.
+  local src="${BATS_TEST_TMPDIR}/notifspell.tftpl" spelling
+  for spelling in '[ui.notifications] # pinned by the stack' \
+    '  [ui.notifications]' '[ ui.notifications ]' '[ ui.notifications ] # spaced'; do
+    printf '%s\n' '[ui]' 'theme = "grokbuild"' "${spelling}" 'method = "bel"' \
+      '[models]' 'agent = "agent"' >"${src}"
+    run awk -v drop_notifications=1 -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+    [ "${status}" -eq 0 ]
+    if [[ "${output}" == *'ui.notifications'* || "${output}" == *'method = "bel"'* ]]; then
+      printf 'FAIL: the flag kept a table whose header reads %s:\n%s\n' \
+        "${spelling}" "${output}" >&2
+      return 1
+    fi
+    [ "${output}" = $'[ui]\ntheme = "grokbuild"\n[models]\nagent = "agent"' ]
+  done
+}
+
+@test "tftpl_strip_gates: drop_notifications unset or not the literal 1 keeps every byte" {
+  local src="${BATS_TEST_TMPDIR}/notifkeep.tftpl" value expected
+  notif_fixture "${src}"
+  expected="$(cat "${src}")"
+
+  # The workspace renders get the table, so the flag's absence has to be the
+  # whole file unchanged -- not just the header surviving.
+  run awk -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${expected}" ]
+
+  for value in 0 yes '' 11; do
+    run awk -v drop_notifications="${value}" -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "${expected}" ]
+  done
+}
+
 @test "tftpl_strip_gates: an endif with no open gate is consumed silently" {
   local src="${BATS_TEST_TMPDIR}/orphan.tftpl"
   printf '%s\n' '%{endif~}' 'only' >"${src}"

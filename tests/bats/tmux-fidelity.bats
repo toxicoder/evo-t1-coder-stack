@@ -30,10 +30,14 @@
 # the one copy route that is left (an app inside a pane driving the machine
 # clipboard over OSC 52), extended-keys, and the RGB terminal-features entry; the
 # extkeys entry is the one Doctor leaves to the operator. Doctor's
-# allow-passthrough fix is seeded off instead and scoped to one window by Prefix p,
-# because OSC 52 reaches a read-only client with passthrough off (measured on the
-# shipped tmux 3.4) while with it on every DCS-wrapped pane sequence is copied to
-# every attached client, the ones that stopped draining included. The same suite
+# allow-passthrough fix ships on, at the value the fix writes: tmux forwards a
+# DCS-wrapped pane sequence to the client only with it on (its FAQ has required it
+# from 3.3, and the shipped 3.4 defaults to off by itself), and Grok's OSC 11
+# theme read and its OSC 7501 program-status report both ride that route. The OSC
+# 52 copy is not one of them -- it reaches a read-only client with passthrough off
+# (measured on the shipped tmux 3.4) and set-clipboard carries it alone -- so
+# Prefix p stays the per-window drop for a pane app that floods the screen with
+# its own raw sequences. The same suite
 # pins the two options that bound what the server pushes per tick: status-interval
 # at the finest step the stock clock can show, and set-titles off. tmux rewrites 24-bit color down to what the attached client
 # advertises, so a missing RGB entry washes a theme out in the browser while the
@@ -116,10 +120,10 @@ runnable_tmux_seed() {
   # A drifted twin would seed a different terminal for one hosting mode.
   grep -Fc 'set -g mouse off' "${COMMON_TMUX}" | grep -qx 1
   grep -Fc 'set -g set-clipboard on' "${COMMON_TMUX}" | grep -qx 1
-  # Off by default, with the switch back scoped to one window: the clipboard
-  # survives without it (the live OSC 52 read below), and every DCS-wrapped pane
-  # sequence would otherwise go to every attached client.
-  grep -Fc 'set -g allow-passthrough off' "${COMMON_TMUX}" | grep -qx 1
+  # On, at the value the doctor fix writes: the wrapped form has to reach the
+  # client for Grok's OSC 11 theme read and its OSC 7501 report, and the clipboard
+  # survives either way (the live OSC 52 read below). Prefix p is the way back.
+  grep -Fc 'set -g allow-passthrough on' "${COMMON_TMUX}" | grep -qx 1
   grep -Fc "bind-key p if-shell -F '#{==:#{allow-passthrough},on}'" "${COMMON_TMUX}" | grep -qx 1
   # Server option at the finest step the stock clock shows; -g leaves the shipped 15.
   grep -Fc 'set -g status-interval 60' "${COMMON_TMUX}" | grep -qx 1
@@ -361,7 +365,7 @@ twin_name() {
   [ "${status}" -eq 0 ]
   assert_contains_file "the client keeps the click" "${home}/.tmux.conf" '^set -g mouse off$'
   assert_contains_file "OSC 52 clipboard" "${home}/.tmux.conf" '^set -g set-clipboard on$'
-  assert_contains_file "passthrough scoped off" "${home}/.tmux.conf" '^set -g allow-passthrough off$'
+  assert_contains_file "passthrough ships on" "${home}/.tmux.conf" '^set -g allow-passthrough on$'
   assert_contains_file "per-window passthrough switch" "${home}/.tmux.conf" '^bind-key p if-shell'
   assert_contains_file "status timer at the clock step" "${home}/.tmux.conf" '^set -g status-interval 60$'
   assert_contains_file "no client title churn" "${home}/.tmux.conf" '^set -g set-titles off$'
@@ -458,8 +462,8 @@ teardown() {
     echo "aggressive-resize came up on: inert under window-size latest, and tmux(1) calls it poor for shells" >&2
     return 1; }
   run tmux -L "${SCRATCH_TMUX_SOCKET}" show-options -wg allow-passthrough
-  [ "${output}" = "allow-passthrough off" ] || {
-    echo "passthrough is not scoped off, so every DCS-wrapped pane sequence goes to every client: ${output}" >&2
+  [ "${output}" = "allow-passthrough on" ] || {
+    echo "passthrough is not on, so a DCS-wrapped OSC 11 read or an OSC 7501 report never reaches the client: ${output}" >&2
     return 1; }
   # Both of these are per-tick work the server does for every attached client, and
   # both are easy to ship into the wrong table: status-interval written -s is
@@ -528,11 +532,11 @@ teardown() {
   assert_contains_file "the SGR mouse report" "${COMMON_TMUX}" 'ESC\[\?1006h'
   assert_contains_file "the alternate screen report" "${COMMON_TMUX}" 'ESC\[\?1049h'
   # The one copy route left is the app's own, and set-clipboard alone carries it:
-  # the payload has to say so, because that measurement is what lets passthrough go
-  # off by default. Passthrough then reads as the scoped option it is.
+  # the payload has to say so, because that measurement is what keeps the copy out
+  # of passthrough's way now that passthrough ships on for the wrapped kinds.
   assert_contains_file "an app still copies over OSC 52" "${COMMON_TMUX}" 'OSC 52'
   assert_contains_file "the clipboard route stays on" "${COMMON_TMUX}" 'set-clipboard on'
-  assert_contains_file "passthrough defaults off" "${COMMON_TMUX}" 'the default here is off'
+  assert_contains_file "passthrough ships on" "${COMMON_TMUX}" 'ships on here'
   assert_contains_file "the passthrough switch is Prefix p" "${COMMON_TMUX}" 'Prefix p'
   assert_contains_file "what passthrough carries" "${COMMON_TMUX}" 'DCS-wrapped'
   # The retired browser-copy claims stay out of the file an operator reads: tmux
@@ -660,15 +664,15 @@ boot_scratch() {
   scratch_tmux_reap
 }
 
-@test "tmux seed: a live server scopes passthrough off and carries the window switch" {
+@test "tmux seed: a live server ships passthrough on and carries the window switch" {
   command -v tmux >/dev/null 2>&1 || skip "tmux not on PATH (the golden image ships it)"
   boot_scratch "bats-pt-$$-${BATS_TEST_NUMBER}" pt
   local sock="${SCRATCH_TMUX_SOCKET}" bound
-  # The payload's default is the window global, which an untouched window carries no
-  # local copy of, so the default reads -wg and only a pressed switch writes a window.
+  # The payload sets the option at server scope, which an untouched window carries
+  # no local copy of, so the value reads -wg and only a pressed switch writes one.
   run tmux -L "${sock}" show-options -wg allow-passthrough
-  [ "${output}" = "allow-passthrough off" ] || {
-    echo "the payload did not scope passthrough off: ${output}" >&2; return 1; }
+  [ "${output}" = "allow-passthrough on" ] || {
+    echo "the payload did not ship passthrough on: ${output}" >&2; return 1; }
   # The route back has to be the line the payload binds, with both branches present:
   # a bind-key that tmux refuses to parse leaves the option stuck at off. A press
   # needs a tty for its client, which a sandboxed run has none of, so this reads the
@@ -677,7 +681,7 @@ boot_scratch() {
   [[ "${bound}" == *"if-shell"* && "${bound}" == *"setw allow-passthrough off"* \
     && "${bound}" == *"setw allow-passthrough on"* ]] || {
     echo "Prefix p is bound to: ${bound}" >&2; return 1; }
-  # And the switch is the only writer: the window inherits the off global rather than
+  # And the switch is the only writer: the window inherits the on global rather than
   # carrying a value of its own out of the payload.
   run tmux -L "${sock}" show-options -t pt:0 -w allow-passthrough
   [ -z "${output}" ] || {

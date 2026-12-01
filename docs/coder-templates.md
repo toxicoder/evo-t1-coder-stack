@@ -1255,14 +1255,21 @@ The order above is not incidental; each line is a constraint the script has to k
   hands that app - and a client that blocks OSC 52 (iTerm2 by default) gets nothing at
   all, because there is no tmux buffer left to fall back to.
 
-  - `allow-passthrough` ships off. What that option carries is the DCS-wrapped kind
-  alone: a pane app's own sequences in tmux's `ESC Ptmux;` form,
-  which the server hands to every attached client when it is on, and which is the
-  class that turns into garbage on screen when a client downstream stops draining.
-  The OSC 52 copy needs none of it (measured on the shipped tmux 3.4: that escape
-  reaches a read-only client with passthrough off). `Prefix p` switches it for the
-  one window that really wants its own sequences, and
-  `tmux show-options -gw allow-passthrough` reads the value back.
+  - `allow-passthrough` ships on, at the value `grok doctor fix dcs-passthrough`
+  writes. What that option carries is the DCS-wrapped kind alone: a pane app's own
+  sequences in tmux's `ESC Ptmux;` form, which the server forwards to the attached
+  client only with this option on - what tmux's own FAQ has required since 3.3 - and
+  hands to every attached client when it is on, which is the class that turns into
+  garbage on screen when a client downstream stops draining. That is the price of the
+  two sequences Grok wraps in that form itself, the OSC 11 background query that picks
+  the theme and the OSC 7501 program-status report
+  (`~/.grok/docs/user-guide/05-configuration.md:485`, `06-theming.md:100`); tmux 3.4
+  defaults the option to off, so an unseeded server is what loses them. The OSC 52
+  copy needs none of it (measured on the shipped tmux 3.4: that escape reaches a
+  read-only client with passthrough off). `Prefix p` switches it off for the one
+  window whose app really emits its own sequences, and
+  `tmux show-options -gw allow-passthrough` reads the value the seed ships -
+  `tmux show-options -w allow-passthrough` reads what that one window settled on.
 
   - The browser build of VS
   Code drops that escape as well

@@ -508,6 +508,88 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: both config twins pin the same [ui.notifications] table" {
+  # Both twins render into a Coder workspace, where the terminal is code-server's
+  # xterm.js behind tmux, which Grok reads as unknown because tmux rewrites
+  # TERM_PROGRAM, and an unknown terminal gets BEL with focus tracking unavailable
+  # (~/.grok/docs/user-guide/05-configuration.md:510-524): "bel" names the protocol
+  # the operator already gets, and with no focus report "always" is the only
+  # condition a notification can fire under. The contributor home is the one place
+  # the table must not land -- scripts/seed-dev-env.sh:471 renders the workspace
+  # twin into a laptop whose native terminal answers the protocol query and
+  # reports focus, so that render drops the block. The one-[ui]-table and
+  # theme-first rules are pinned by the two tests above; the counts below
+  # re-assert them for each twin, since a duplicated header is a TOML parse error.
+  local twin tf notif keys want pm ni
+  want=""
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    require_count "one [ui] table in the ${twin} twin" 1 '^\[ui\][[:space:]]*$' "${tf}" || return 1
+    require_count "one permission_mode line in the ${twin} twin" 1 \
+      '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" || return 1
+    require_count "one [ui.notifications] table in the ${twin} twin" 1 \
+      '^\[ui\.notifications\][[:space:]]*$' "${tf}" || return 1
+    notif="$(awk '/^\[ui\.notifications\][[:space:]]*$/{inn=1; next} /^\[/{inn=0} inn' "${tf}")"
+    require_in "${twin} twin: method takes bel" \
+      '^[[:space:]]*method[[:space:]]*=[[:space:]]*"bel"[[:space:]]*$' "${notif}" || return 1
+    require_in "${twin} twin: condition takes always" \
+      '^[[:space:]]*condition[[:space:]]*=[[:space:]]*"always"[[:space:]]*$' "${notif}" || return 1
+    # The table has to sit below every bare [ui] key: the operator carry-over in
+    # templates/workspace/startup.sh.tftpl folds an operator's own [ui] keys in right
+    # after the [ui] header and stops at the next [, so a sub-table header sitting
+    # above permission_mode would make that merged file invalid TOML.
+    pm="$(grep -nE '^[[:space:]]*permission_mode[[:space:]]*=' "${tf}" | cut -d: -f1)"
+    ni="$(grep -nE '^\[ui\.notifications\][[:space:]]*$' "${tf}" | cut -d: -f1)"
+    if [[ -z "${pm}" || -z "${ni}" || "${ni}" -le "${pm}" ]]; then
+      printf 'FAIL: %s: [ui.notifications] opens at line %s, not below the permission_mode line at %s\n' \
+        "${tf}" "${ni}" "${pm}" >&2
+      return 1
+    fi
+    # One decision in two files that must not drift: the header plus both key lines,
+    # with comments and blanks dropped, are byte-identical between the twins.
+    keys="$(awk '/^\[ui\.notifications\][[:space:]]*$/{print; inn=1; next} /^\[/{inn=0} inn && NF && $0 !~ /^[[:space:]]*#/' "${tf}")"
+    if [[ -z "${want}" ]]; then
+      want="${keys}"
+    elif [[ "${keys}" != "${want}" ]]; then
+      printf 'FAIL: the [ui.notifications] table is not identical in both twins:\nworkspace:\n%s\n%s:\n%s\n' \
+        "${want}" "${twin}" "${keys}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "grok_profile: each twin renders to a config the CLI's own parser accepts" {
+  # The boot prints its ok: line without ever parsing what it wrote, and the one
+  # render that does parse (tests/bats/seed-dev-env.bats) drops this table first,
+  # so the two keys this seed pins were the two nobody asked a parser about. Run
+  # the gate stripper the contributor seed runs, with its drop flag left off --
+  # that is the render a Coder workspace gets -- resolve the theme gate the way
+  # the caller does, give the two numeric slots a number, and hand the file over.
+  local twin tf out
+  python3 -c 'import tomllib' >/dev/null 2>&1 ||
+    skip "tomllib is not available (needs Python 3.11+)"
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    out="$(make_scratch)/config.toml"
+    if ! awk -f "${REPO_ROOT}/scripts/lib/tftpl_strip_gates.awk" "${tf}" |
+      sed -e '/^%{/d' \
+        -e 's|${grok_subagent_max_concurrent}|5|g' \
+        -e 's|${grok_subagent_max_depth}|2|g' >"${out}"; then
+      printf 'FAIL: %s: the stripper failed on the twin\n' "${tf}" >&2
+      return 1
+    fi
+    # A render that quietly lost the table would parse just as well, so the file
+    # has to still carry it before the parser is allowed to bless it.
+    require_count "one [ui.notifications] table in the ${twin} render" 1 \
+      '^\[ui\.notifications\][[:space:]]*$' "${out}" || return 1
+    python3 -c 'import tomllib,sys; tomllib.load(open(sys.argv[1],"rb"))' "${out}" || {
+      printf 'FAIL: %s: the shipped config is not valid TOML, [ui] reads:\n%s\n' \
+        "${tf}" "$(grep -n -A8 '^\[ui\]' "${out}")" >&2
+      return 1
+    }
+  done
+}
+
 # require_page <file> - fail naming the payload groups that have to ship an operator
 # page this suite reads. A missing page is a failure, not a skip: a suite that skips
 # reads identical to one that passes.

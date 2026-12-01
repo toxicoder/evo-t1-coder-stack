@@ -14,12 +14,28 @@
 # for). Any other value, and no -v at all, drops the block whole, so a keyless
 # laptop keeps the pre-flag behaviour.
 #
+# drop_notifications is the contributor seed's flag. Only the literal 1 acts,
+# and then the [ui.notifications] table is skipped whole, along with any
+# [ui.notifications.sub] sub-table under it, up to but not including the next
+# line that opens a table. The header match takes the blanks TOML allows around
+# the brackets and a trailing comment: a spelling the parser still reads as that
+# header has to drop out here too. //scripts:seed-dev-env passes that 1, and it
+# renders the workspace twin into a laptop home, where a native terminal answers
+# the protocol query and reports focus, so a pinned method/condition pair there
+# takes OSC 777 away from a Ghostty and fires the bell at the window being
+# watched. Any other value, and no -v at all, keeps the table, which is what
+# every Coder workspace render gets.
+#
 # Invariants:
 #   - The github_mcp and grok_config_extra blocks are always dropped whole.
 #   - The search_mcp block loses its own if/endif lines but keeps its body; a
 #     kept context7_mcp block is handled exactly the same way.
 #   - Every %{endif~} is consumed, so a kept block never leaves a directive
 #     behind.
+#   - The notification skip rides its own flag, not the gate skip: a line is
+#     dropped for that reason only under drop_notifications=1, and a line
+#     already swallowed by a dropped gate never reaches it. With the flag
+#     unset the output is byte-identical to the flag-less run.
 #   - The [ui] theme gate is NOT one of the gates this program knows. Its value
 #     is a caller's choice, not a capability probe, so the caller resolves it:
 #     seed_render_grok_config in scripts/seed-dev-env.sh pairs this program with
@@ -27,7 +43,7 @@
 #     the other along with its gate lines. That is why the theme gate survives
 #     this pass with its %{if~} and %{else~} lines still in place.
 
-BEGIN { skip = 0 }
+BEGIN { skip = 0; drop_ns = 0 }
 /%\{if github_mcp~\}/ { skip = 1; next }
 /%\{if context7_mcp~\}/ {
   # Kept blocks behave like search_mcp: the gate line goes, the body stays.
@@ -42,4 +58,16 @@ BEGIN { skip = 0 }
   next
 }
 skip { next }
+# The contributor seed's notification drop, kept below the gate rules so a line
+# a dropped gate already swallowed never reaches it. The header opens the skip
+# and the next line that opens a table closes it without being eaten, so the
+# table's keys, its comments, and the blank line it leaves go with it. Both
+# patterns read a header the way the parser does: blanks around the brackets and
+# a trailing comment are still that header.
+drop_notifications == "1" &&
+  /^[[:space:]]*\[[[:space:]]*ui\.notifications(\.[A-Za-z_]+)*[[:space:]]*\][[:space:]]*([#].*)?$/ {
+    drop_ns = 1; next
+  }
+drop_ns && /^[[:space:]]*\[/ { drop_ns = 0 }
+drop_ns { next }
 { print }

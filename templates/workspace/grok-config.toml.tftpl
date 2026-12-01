@@ -45,9 +45,10 @@ disable_web_search = true
 # The create form's "Grok theme" for this workspace. Any value but "auto" is a
 # fixed theme; "auto" follows the terminal's dark/light appearance, and the CLI
 # honours the per-appearance pair only alongside it, so both sides are named
-# here (the pair the CLI itself maps to). With the approval mode below these are
-# the only [ui] keys the template writes; the rest of [ui] is the operator's,
-# and the startup render carries it over.
+# here (the pair the CLI itself maps to). With the approval mode and the
+# [ui.notifications] table below, these are the only [ui] keys and sub-tables the
+# template writes; the rest of [ui] is the operator's, and the startup render
+# carries it over.
 [ui]
 theme = "${grok_theme}"
 %{if grok_theme == "auto"~}
@@ -58,6 +59,17 @@ auto_light_theme = "grokday"
 
 %{endif~}
 permission_mode = "${grok_permission_mode}"
+
+[ui.notifications]
+# The terminal here is code-server's xterm.js behind tmux, and tmux rewrites
+# TERM_PROGRAM, so Grok reads it as unknown -- and an unknown terminal gets BEL
+# with no focus report at all, which leaves "always" as the only condition a
+# notification can fire under (~/.grok/docs/user-guide/05-configuration.md).
+# //scripts:seed-dev-env drops this table from the contributor home, where the
+# terminal is native; grok_config_extra appends after it, so a second copy there
+# is a TOML error and the boot says so.
+method = "bel"
+condition = "always"
 
 [models]
 # `agent` (Spark vLLM) is the alias the agent loop needs: it returns a real

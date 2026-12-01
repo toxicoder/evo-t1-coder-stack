@@ -831,6 +831,37 @@ EVO_RENDER_REPO_BODY
   }
 }
 
+@test "seed-dev-env: the contributor render drops the [ui.notifications] table the workspace pins" {
+  load_seed_api
+  local scratch out tpl
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+
+  # The twin ships the table because a workspace's terminal is code-server's
+  # xterm.js behind tmux, where nothing reaches the outer emulator. A contributor
+  # home is the opposite: a native terminal answers the protocol query and
+  # reports focus, so the pin there takes OSC 777 away from a Ghostty and rings
+  # the window being watched. The strip is the one difference this render may
+  # make to the [ui] region.
+  seed_render_grok_config "${tpl}" "${out}"
+  assert_not_fixed "no pinned method" "${out}" 'method = "bel"'
+  assert_not_fixed "no pinned condition" "${out}" 'condition = "always"'
+  # Anchored on the line start, because the [ui] comment above the table names
+  # it in prose and that sentence survives by design.
+  if grep -q '^\[ui\.notifications' "${out}"; then
+    printf 'FAIL: %s: the contributor render kept the pinned table:\n%s\n' \
+      "${out}" "$(grep -n '^\[ui\.notifications' "${out}")" >&2
+    return 1
+  fi
+
+  # And the two keys the seed owns outright must survive the same pass, or the
+  # contributor home loses its theme and its approval mode with the table.
+  assert_fixed "theme survives" "${out}" 'theme = "grokbuild"'
+  assert_fixed "approval mode survives" "${out}" 'permission_mode = "always-approve"'
+  assert_not_fixed "no directive left behind" "${out}" '%{'
+}
+
 @test "seed-dev-env: the context7 lane is kept when a key or --context7-mcp says so" {
   load_seed_api
   local scratch home out tpl

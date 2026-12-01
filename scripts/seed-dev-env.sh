@@ -134,9 +134,9 @@ resolve_repo_root() {
 
 # @function seed_render_grok_config
 # Render grok-config.toml.tftpl for a contributor home with the contributor
-# defaults fixed here (no Coder Terraform variables): github and
-# grok_config_extra blocks dropped, the search block kept, the context7 block
-# kept only with CONTEXT7_API_KEY set or the --context7-mcp verdict.
+# defaults fixed here (no Coder Terraform variables): github,
+# grok_config_extra and [ui.notifications] dropped, search kept, context7 kept
+# only with CONTEXT7_API_KEY set or the --context7-mcp verdict.
 # ${litellm_url} becomes STACK_LITELLM_URL, the affinity key is contributor, the
 # cache-proxy path re-roots under the seed home, and each fan-out role ships on
 # the alias its template variable defaults to: writers on agent-swarm, the
@@ -279,11 +279,17 @@ seed_render_grok_config() {
   # Drop the gated blocks a contributor seed does not turn on. A kept block
   # (always search, and context7 when keep7 is 1) loses its own if/endif lines
   # but keeps its body. Every endif is consumed so a kept block does not leave
-  # a directive behind. The sed re-roots the cache-proxy config path, unfolds
-  # the doubled dollar the kept context7 env line carries, and resolves the
-  # theme if/else to the branch GROK_THEME names.
+  # a directive behind. drop_notifications also drops the [ui.notifications]
+  # table the workspace twin carries: this render lands in a laptop home, where
+  # the human sits in a native terminal that answers the protocol query and
+  # reports focus, so the pin a Coder workspace needs there is a downgrade here
+  # (Ghostty loses OSC 777 and the bell fires at the window being watched).
+  # The sed re-roots the cache-proxy config path, unfolds the doubled dollar the
+  # kept context7 env line carries, and resolves the theme if/else to the branch
+  # GROK_THEME names.
   # SELF_DIR is the entry's scripts/ dir; extracted-function tests set it too.
-  if ! awk -v keep_context7="${keep7}" -f "${SELF_DIR:-${REPO_ROOT}/scripts}/lib/tftpl_strip_gates.awk" "${src}" | sed \
+  if ! awk -v keep_context7="${keep7}" -v drop_notifications=1 \
+    -f "${SELF_DIR:-${REPO_ROOT}/scripts}/lib/tftpl_strip_gates.awk" "${src}" | sed \
     -e "s|\\\$\\\$${lbrace}|${dollar}${lbrace}|g" \
     -e "s|\${litellm_url}|${STACK_LITELLM_URL}|g" \
     -e 's|\${grok_default_model}|agent|g' \
