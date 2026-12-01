@@ -107,6 +107,7 @@ COMMON_PAYLOADS=(
   tz.sh
   terminal-launchers.sh.tftpl
   stack-repo-skills.sh.tftpl
+  ez-micro-plan-seed.sh.tftpl
   trunk-refactor-seed.sh.tftpl
   stack-advisors.sh.tftpl
   stack-hooks.sh.tftpl
@@ -185,6 +186,7 @@ write_common_payloads() {
   printf '%s\n' '#!/bin/sh' >"${dest}/tz.sh"
   printf '%s\n' '#!/bin/sh' >"${dest}/terminal-launchers.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-repo-skills.sh.tftpl"
+  printf '%s\n' '#!/bin/bash' >"${dest}/ez-micro-plan-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/trunk-refactor-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-advisors.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-hooks.sh.tftpl"

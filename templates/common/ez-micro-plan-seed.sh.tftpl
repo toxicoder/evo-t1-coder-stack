@@ -1,0 +1,69 @@
+#!/bin/sh
+# tftpl: coder_script body; the two /ez-micro-plan payloads are interpolated from the map
+# main.tf passes, each into a quoted here-doc so no shell text inside one is expanded.
+# Why this family rides its own script rather than stack-repo-skills.sh.tftpl: the agent
+# execs every body as one argument, Linux caps one argument at 131072 bytes, and with
+# these two payloads in it that body composes to 127274 bytes against the 122880-byte
+# budget this tree's gate holds every body to;
+# docs/coder-templates.md#the-one-argument-ceiling.
+set -u
+
+# The library arrives as one map value main.tf passes. Terraform does not re-interpolate
+# a map value, so its own dollar-brace text lands here verbatim: no here-doc, no temp
+# file, and every comment in this file spells that token out instead of writing it.
+${boot_log_lib}
+
+# Absent-only contract: a file that already exists belongs to the user, so a healthy
+# workspace writes nothing; the log names what it wrote and what it left to the
+# operator. The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents
+# copy what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder
+# copy, never a second inline body. A skill whose body shells out to a helper gets
+# that helper under scripts/ in both homes, because the body names the ~/.agents path
+# and the chat agent reads the same body from ~/.coder.
+
+boot_begin "micro-plan planner" 1
+
+boot_stage 1 "the dispatch planner and its readiness checker"
+
+if [ ! -f "$HOME/.coder/skills/ez-micro-plan/SKILL.md" ]; then
+  mkdir -p "$HOME/.coder/skills/ez-micro-plan" 2>/dev/null
+  cat >"$HOME/.coder/skills/ez-micro-plan/SKILL.md" <<'EZ_MICRO_PLAN_SKILL_MD_EOF'
+${ez_micro_plan_skill}
+EZ_MICRO_PLAN_SKILL_MD_EOF
+  boot_ok "ez-micro-plan SKILL.md"
+else
+  boot_note "ez-micro-plan SKILL.md is the operator's own"
+fi
+
+if [ ! -f "$HOME/.agents/skills/ez-micro-plan/SKILL.md" ]; then
+  mkdir -p "$HOME/.agents/skills/ez-micro-plan" 2>/dev/null
+  cp "$HOME/.coder/skills/ez-micro-plan/SKILL.md" \
+    "$HOME/.agents/skills/ez-micro-plan/SKILL.md" 2>/dev/null
+fi
+
+if [ ! -f "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" ]; then
+  mkdir -p "$HOME/.coder/skills/ez-micro-plan/scripts" 2>/dev/null
+  cat >"$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" <<'EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF'
+${ez_micro_plan_plan_check}
+EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
+  boot_ok "ez-micro-plan plan_check.py"
+else
+  boot_note "ez-micro-plan plan_check.py is the operator's own"
+fi
+
+if [ ! -f "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" ]; then
+  mkdir -p "$HOME/.agents/skills/ez-micro-plan/scripts" 2>/dev/null
+  cp "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" \
+    "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" 2>/dev/null
+fi
+
+# The twin cp runs with its errors quieted, so the outcome is read back instead of
+# trusted: an artifact missing from either home here is a seed that failed quietly.
+for f in ez-micro-plan/SKILL.md ez-micro-plan/scripts/plan_check.py; do
+  [ -f "$HOME/.coder/skills/$f" ] || boot_warn "no coder copy of $f"
+  [ -f "$HOME/.agents/skills/$f" ] || boot_warn "no agents twin of $f"
+done
+
+boot_summary
+
+exit 0

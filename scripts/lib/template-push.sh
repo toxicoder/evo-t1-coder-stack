@@ -25,9 +25,12 @@
 #     reflect-and-evolve-repo.SKILL.md with its checklist) and their
 #     stack-skills.sh.tftpl seed body, the repository-command skills
 #     (ez-bazel-first.SKILL.md with its two helpers, ez-strong-types.SKILL.md
-#     with its one, ez-micro-plan.SKILL.md with its one, and
-#     ez-trunk-based-repo.SKILL.md with none) and their
-#     stack-repo-skills.sh.tftpl seed body, trunk-refactor.SKILL.md and its
+#     with its one, and ez-trunk-based-repo.SKILL.md with none) and their
+#     stack-repo-skills.sh.tftpl seed body, the /ez-micro-plan planner
+#     (ez-micro-plan.SKILL.md with its one helper) and its
+#     ez-micro-plan-seed.sh.tftpl seed body, which that family needs of its own
+#     because the four payloads above pass the one-argument ceiling with it in,
+#     trunk-refactor.SKILL.md and its
 #     trunk-refactor-seed.sh.tftpl seed body, which that family needs of its own
 #     because the five payloads together pass the one-argument ceiling, the fleet
 #     suite (six agent
@@ -213,6 +216,7 @@ template_push_one() {
     tz.sh \
     terminal-launchers.sh.tftpl \
     stack-repo-skills.sh.tftpl \
+    ez-micro-plan-seed.sh.tftpl \
     trunk-refactor-seed.sh.tftpl \
     stack-advisors.sh.tftpl \
     stack-hooks.sh.tftpl \

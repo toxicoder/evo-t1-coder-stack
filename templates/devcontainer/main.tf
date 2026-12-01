@@ -985,9 +985,27 @@ resource "coder_script" "stack_repo_skills" {
     ez_strong_types_skill            = chomp(file("${path.module}/ez-strong-types.SKILL.md"))
     ez_strong_types_type_baseline    = chomp(file("${path.module}/ez-strong-types.type_baseline.py"))
     ez_trunk_based_repo_skill        = chomp(file("${path.module}/ez-trunk-based-repo.SKILL.md"))
-    ez_micro_plan_skill              = chomp(file("${path.module}/ez-micro-plan.SKILL.md"))
-    ez_micro_plan_plan_check         = chomp(file("${path.module}/ez-micro-plan.plan_check.py"))
     stack_repo_commands_skill        = chomp(file("${path.module}/stack-repo-commands.SKILL.md"))
+  })
+}
+
+# The /ez-micro-plan planner seeds in a body of its own for one reason: the four payloads
+# above compose to 127274 bytes with these two in them, past the 122880-byte budget this
+# tree's gate holds every exec'd body to, and a second resource is what buys a second
+# ceiling. Same absent-only contract, same two homes.
+resource "coder_script" "ez_micro_plan_command" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the dispatch planner"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/ez-micro-plan-seed.sh.tftpl", {
+    boot_log_lib             = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_micro_plan_skill      = chomp(file("${path.module}/ez-micro-plan.SKILL.md"))
+    ez_micro_plan_plan_check = chomp(file("${path.module}/ez-micro-plan.plan_check.py"))
   })
 }
 
