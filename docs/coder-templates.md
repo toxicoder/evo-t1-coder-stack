@@ -111,10 +111,24 @@ missing one fails the push before the CLI runs.
 
   So these payloads are what make the three commands exist, and the `ez-` prefix is what
   keeps them clear of those upstream names.
-- `stack-skills.sh.tftpl` is the `coder_script "stack_skills"` body that seeds that trio,
-  rendered with `templatefile()` from the three `chomp(file())` entries `main.tf` passes it.
+- `stack-skills.sh.tftpl` is the `coder_script "stack_skills"` body that seeds that trio
+  and the `/reflect-and-evolve-repo` runbook with the `references/checklist.md` it reads,
+  rendered with `templatefile()` from the six `chomp(file())` entries `main.tf` passes it:
+  `boot_log_lib`, `ez_learn_skill`, `ez_skillify_skill`, `ez_create_skill_skill`,
+  `reflect_and_evolve_repo_skill` and `reflect_and_evolve_repo_checklist`.
   It is absent-only and silent on a healthy workspace, because its log is what an operator
   reads when a skill is missing.
+- `reflect-and-evolve.SKILL.md`, `reflect-and-evolve.checklist.md` and
+  `reflect-and-evolve.session_signals.py` are the reflection runbook, the evidence
+  checklist it reads, and the python sweeper that ranks the sessions it reviews.
+  `reflect-seed.sh.tftpl` is the `coder_script "reflect_and_evolve"` body that seeds the
+  three, from four `chomp(file())` entries: `boot_log_lib`, `reflect_and_evolve_skill`,
+  `reflect_and_evolve_checklist` and `reflect_and_evolve_session_signals`. Each goes into
+  `~/.coder/skills/reflect-and-evolve/` - as `SKILL.md`, as `scripts/session_signals.py`,
+  as `references/checklist.md` - and is then `cp`'d as its twin into
+  `~/.agents/skills/reflect-and-evolve/`, each only while absent. It rides a body of its
+  own rather than the one above for the reason that body exists at all: see "The
+  one-argument ceiling".
 
 #### The rulebook body and the repository-conversion family
 
@@ -124,8 +138,8 @@ missing one fails the push before the CLI runs.
   lines a person deleted stays theirs. `scripts/lib/config_seed.sh` names the same file and
   target for the host-side reseed.
 - `ez-bazel-first.SKILL.md`, `ez-strong-types.SKILL.md` and `ez-trunk-based-repo.SKILL.md`
-  are the stack's three repository-conversion commands, and they stand in for nothing
-  upstream:
+  are three of the stack's four repository-conversion commands, and they stand in for
+  nothing upstream:
 
   - `/ez-bazel-first` puts every tracked file behind a target and budgets the `glob()`s
   - `/ez-strong-types` pins a strict checker profile per language and ratchets the
@@ -153,8 +167,9 @@ missing one fails the push before the CLI runs.
   - The bodies name the `~/.agents` spelling of those helpers, which is why the twin copy is
   not optional.
 - `stack-repo-skills.sh.tftpl` is the `coder_script "stack_repo_skills"` body that seeds
-  that family, from eight `chomp(file())` entries: one `SKILL.md` per command plus the four
-  python helpers. It is a second body rather than eight
+  that family, from ten `chomp(file())` entries: one `SKILL.md` per command, the four
+  python helpers, the `stack-repo-commands` recipe sheet, and the boot log lib. It is a
+  second body rather than nine
   more heredocs in the first one for the reason this whole file keeps repeating: each
   `coder_script.script` is its own `execve` argument with its own ceiling, and a family
   that ships helpers grows faster than one that ships a `SKILL.md` each.
@@ -162,7 +177,7 @@ missing one fails the push before the CLI runs.
   converts a repository onto trunk-based development, and `trunk-refactor-seed.sh.tftpl`
   is its `coder_script "trunk_refactor_command"` body. It is the one command of that
   family with a body to itself: the four above already fill most of one argument, and
-  adding a fifth `SKILL.md` to that map is what crossed the bound the first time.
+  adding one more `SKILL.md` to that map is what crossed the bound the first time.
 
 #### The advisor commands and their body
 
@@ -355,8 +370,8 @@ Measured on 2026-11-06 with the byte algorithm in `tests/bats/startup-script-siz
   the bound, with the workspace twin at 113767 and 9113 clear.
 - Before the trio moved out that same devcontainer body measured 122389 with only 491
   clear, and `ez-learn.SKILL.md` plus its heredoc accounted for roughly 7 KB of it.
-- The three payloads now travel in their own body, `coder_script.stack_skills`, which
-  composes to 36847 bytes.
+- The three payloads travelled into their own body, `coder_script.stack_skills`, which
+  composed to 36847 bytes that day.
 
 Measured again on 2026-11-09 after the repository-conversion family landed:
 `coder_script.stack_repo_skills`, carrying three `SKILL.md` payloads and three python
@@ -383,6 +398,17 @@ bytes, past the 122880 budget, so the fifth member now seeds from its own
 family body is back to 113597 (9283 clear) and the new body composes to 30210 (92670
 clear). This is the ceiling behaving as documented - the fifth payload did not raise
 the wall, it bought a second one.
+
+Measured again on 2026-11-30 with the same reader
+(`awk -f scripts/lib/startup_size.awk templates/workspace/main.tf`, bytes summed per
+body), after the reflection family left `coder_script.stack_skills` for its own
+`reflect-seed.sh.tftpl` body under `coder_script.reflect_and_evolve`. With all five
+single-agent skills in it, that shared body read 122846 bytes - 34 clear of the 122880
+budget, the tightest margin any entry above records - and the reflection runbook was the
+growth. Each body now stands alone: `coder_script.stack_skills` composes to 74566 (48314
+clear) and `coder_script.reflect_and_evolve` to 56847 (66033 clear), and neither startup
+twin moved. The bound did not move either; the family did, the way `/trunk-refactor` did
+above.
 
 #### Escape hatches when a body outgrows the bound
 
@@ -1674,9 +1700,9 @@ vocabulary covers the host CLIs and the workspace boot.
 
 - The verbs live in one payload, `templates/common/boot-log.lib.sh`, and both twins hand it
   to every exec'd body as the `boot_log_lib` key of that body's `templatefile()` map: the
-  startup body plus ten `coder_script`s in `workspace`
-  (`templates/workspace/main.tf:509-510`), and eleven in the `devcontainer` twin, which adds
-  one body, `dind-bootstrap.sh.tftpl`.
+  startup body (`templates/workspace/main.tf:559`) plus fourteen `coder_script`s in
+  `workspace`, and fifteen in the `devcontainer` twin, which adds one body,
+  `dind-bootstrap.sh.tftpl`.
 
   The two bodies nothing execs, `settings.json.tftpl` and
   `grok-config.toml.tftpl`, take no such key.
@@ -1796,8 +1822,12 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
 
   The payloads of the other families are not among them:
 
-  - `ez_learn_skill`, `ez_skillify_skill` and `ez_create_skill_skill` belong to the
+  - `ez_learn_skill`, `ez_skillify_skill`, `ez_create_skill_skill`,
+    `reflect_and_evolve_repo_skill` and `reflect_and_evolve_repo_checklist` belong to the
     `coder_script.stack_skills` map
+  - `reflect_and_evolve_skill`, `reflect_and_evolve_checklist` and
+    `reflect_and_evolve_session_signals` belong to the `coder_script.reflect_and_evolve`
+    map
   - `tz_probe` to `coder_script.tz_setup`
   - `grok_build_agents` to `coder_script.agents_seed`
   - the fleet's thirteen to `coder_script.stack_fleet`
