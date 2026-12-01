@@ -119,10 +119,14 @@ per file, every path in exactly one `owns` set.
 
 The lane is a width decision, not a preference: a session-pinned lane queues every child
 behind that one box's `PARALLEL` 5, so its useful width caps near 4 however high
-`max_concurrent` sits. This machine's session store measured 1968 sessions over 39 days
-in which 178 fanned out at all, and only 9 of those rode `agent-swarm` against 64 on
-`agent-xhigh` and 55 on `agent` -- no burst here ever passed 4 of 15 streams (median 1,
-p90 2). A parent that intends to fan out rides the unpinned lane. Whatever the lane, the
+`max_concurrent` sits, and only the unpinned `agent-swarm` lane places a wave over every
+box. How often this machine fans out at all, and on which lanes, is a store question the
+sanctioned reader answers -- run it and quote its `note: fan-out:` line, and never copy an
+integer out of it into a plan, because its denominator is however many sessions are readable
+at the moment you ask. It cannot tell you how wide any wave was either: `signals.json` keeps
+`toolsUsed` de-duplicated, so a session shows that it spawned and never how many children
+went out at once, which is why the width rule below is checked before the wave goes out.
+Whatever the lane, the
 wave is `min(slots, ready tasks)` wide, and a wave narrower than that is a dispatch
 defect unless the checker's own `ready:` / `cost:` figures show the ready set or the
 fleet's stream count bound it -- which never means padding the wave with work nobody

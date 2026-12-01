@@ -86,11 +86,20 @@ If this one instead reports a pinned Spark lane, someone rolled it back with
 `--var grok_subagents_lane=agent`, and the fix is to put that lane back rather than to
 plan a smaller wave. `docs/litellm-routing.md` explains the trade.
 
-This machine's session store shows what that rollback costs a fleet. Over 1968 sessions
-in 39 days, 178 fanned out at all, and of those only 9 rode `agent-swarm` while 64 rode
-`agent-xhigh` and 55 rode `agent` -- the two aliases session-pinned to a single box. No
-dispatch burst recorded here ever passed 4 of 15 streams (median 1, p90 2). A pinned
-lane queues every child behind that one box's `PARALLEL` 5, so the useful width caps
+What that rollback costs a fleet is a store question, and the store holds no answer worth
+writing down: the reflection family's session sweeper prints how many sessions here ever
+fanned out and which lanes they rode, and its denominator is however many sessions are
+readable at the moment you ask -- it printed three different numbers in this repository
+while this paragraph was being written. Quote its `note: fan-out:` line into the plan when
+you have it; never copy an integer out of it, and never let a count you cannot re-print
+decide your wave. `bazelisk run //scripts:subagent-check` is the one that answers the lane
+question for the session you are in, and it is the one to read before wave 1.
+
+Nor can the store say how wide a wave was: `signals.json` keeps `toolsUsed` already
+de-duplicated, so a session shows that it spawned and never how many children went out at
+once -- which is why the width rule below lives in this checker and not in a report read
+afterwards. What does not move is the mechanism: a pinned lane queues every child behind
+that one box's `PARALLEL` 5, so the useful width caps
 near 4 however high `max_concurrent` sits: a parent that intends to fan out puts the
 unpinned lane back and keeps the wave wide, and a deep queue on a pinned lane is that
 signal, never a reason to plan a narrower wave.

@@ -1227,13 +1227,23 @@ its wave accounting to stderr, so the stdout list stays bare enough to pipe: the
 price `cost: <n> streams of <fleet>`, and beside it the width figures `ready: <n> |
 wave: <w> | slots: <s>`, the line that says how much of the fleet the wave left empty.
 
-Width is what that check exists for, and it is what this machine does not do on its own:
-measured here over 1968 sessions across 39 days, the median dispatch burst was 1, the p90
-was 2, and the widest observed was 4 against a ceiling of 15. Only 178 sessions (9%) fan
-out at all, and of those 9 rode the unpinned `agent-swarm` lane while 64 rode `agent-xhigh`
-and 55 rode `agent` - both of those session-pinned to one box, whose `PARALLEL` 5 caps
-useful width near 4 whatever `max_concurrent` says. These are this machine's numbers, not
-constants.
+Width is what that check exists for, and it is what this machine does not do on its own: a
+session-pinned alias queues every child behind that one box's `PARALLEL` 5
+(`scripts/spark-configure.sh:92`), so useful width caps near 4 whatever `max_concurrent`
+says, and only the unpinned `agent-swarm` lane places a wave over all three boxes.
+`bazelisk run //scripts:subagent-check` prints which lane this session's own pins put your
+children on, with the remedy in the line below it.
+
+How often this machine fans out at all, and on which lanes, is a store question, and it is
+one that should never be answered by a number sitting in this file. The sanctioned reader is
+the reflection family's session sweeper, whose `note: fan-out:` line prints the count and
+the lane mix; quote that line into a dispatch note instead of copying an integer out of it.
+The denominator is however many sessions are readable at the moment you ask, and it printed
+three different numbers in this one repository while this change was being written. The
+store cannot say how wide any wave was, either: `signals.json` keeps `toolsUsed` already
+de-duplicated, so a session shows that it spawned and never how many children it put on the
+fleet at once -- which is precisely why the width rule lives in the checker above rather than
+in a report somebody reads afterwards.
 
 The refusals are the collisions a fan-out otherwise discovers at wave 3; a plan with two
 ready tasks on the same file and a
