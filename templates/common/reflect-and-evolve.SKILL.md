@@ -101,8 +101,11 @@ Collect as much real signal as possible before proposing changes:
       says whether parents used the fan-out at all and which lane they rode. `agent-swarm`
       sitting far below `agent` means the writers are queued behind one box's
       `PARALLEL`, which is a lane placement you fix with `--var grok_subagents_lane`, not a
-      behaviour you fix with prose. A per-row count also rides the JSON as `"subagents"`, so
-      a wide parent and a narrow one stay distinguishable after the fold
+      behaviour you fix with prose. A per-row flag also rides the JSON as `"subagents"`,
+      and it is a flag: `signals.json` stores `toolsUsed` already de-duplicated, so it says
+      that a session fanned out, never how wide its widest wave was. Read a wide-versus-
+      narrow question off `ez-micro-plan`'s `--ready` line at dispatch time, which knows
+      `slots` and `fleet`, not off this store.
   - `~/.grok/memory/<slug>-<hash8>/sessions/*.md` for the session logs written
     by `/ez-learn`
   - `~/.grok/notes/<host>/<owner>/<repo>/notes.md` for stored notes

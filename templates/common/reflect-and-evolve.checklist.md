@@ -30,9 +30,12 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   the run: it becomes one `error: <sid8> could not be read:` line, the neighbours still print, and
   the sweep exits 0.
   Every run closes with one `note: fan-out: N of M sessions spawned a subagent; lanes: ...` line
-  (at most 5 lanes named, the rest folded) plus a per-row `"subagents"` count in `--json` output.
+  (at most 5 lanes named, the rest folded) plus a per-row `"subagents"` flag in `--json` output.
   It counts the exact `spawn_subagent` verb, so the tools that merely name a subagent do not
-  inflate it. Read that note before writing any friction row about the fleet, and read the
+  inflate it, and it is a flag: `toolsUsed` arrives de-duplicated, so the store says a session
+  fanned out and never how wide its widest wave was. A wave's width is `ez-micro-plan`'s
+  `--ready` line at dispatch time, which knows `slots` and `fleet`.
+  Read that note before writing any friction row about the fleet, and read the
   `bazelisk run //scripts:subagent-check` verdict next to it: a swarm lane far below the pinned
   `agent` lane is a template variable to move, not a behaviour to lecture about.
   Outside a checkout, run the same program from its managed home,

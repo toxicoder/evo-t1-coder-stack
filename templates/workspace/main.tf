@@ -899,12 +899,13 @@ resource "coder_script" "stack_skills" {
 
 # The reflection runbook, its working checklist and its session sweeper, in a body of
 # their own for the reason every other wide family has one: each coder_script.script is a
-# separate execve with its own single-argument ceiling. This family -- one runbook, one
+# separate execve with its own single-argument ceiling, and this family -- one runbook, one
 # checklist, one python helper that reads every session on the box -- is what pushed the
-# shared seed body past every other one: with all five skills in it, scripts/lib/
-# startup_size.awk read the stack_skills body at 122846 bytes against this repo's 122880
-# bound, 34 bytes of room, and the runbook this block seeds was the growth. The family
-# moved out rather than the bound moving. docs/coder-templates.md#the-one-argument-ceiling.
+# shared seed body past every other one. The family moved out rather than the bound
+# moving. No composed size is copied in here, because these payloads change with any edit
+# to the runbook: scripts/lib/startup_size.awk against this main.tf is what bills a body
+# against the files it inlines, and tests/bats/startup-script-size.bats holds the bound.
+# docs/coder-templates.md#the-one-argument-ceiling.
 resource "coder_script" "reflect_and_evolve" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
