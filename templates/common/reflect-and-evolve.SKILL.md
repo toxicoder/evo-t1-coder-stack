@@ -92,10 +92,15 @@ Collect as much real signal as possible before proposing changes:
       (`MAX_PRINTED_LINES`), each kind then closes with one `note: N more warnings folded` or
       `note: N more errors folded`, and the closing `summary: N ok, W warnings, F failed` still
       counts every folded line, so read the summary rather than the tail for the totals
+    - one `note: reading store <path>` line opens every run, on the table stream and on
+      stderr under `--json`, so a `--repo` that resolved to a different repository's key is
+      visible in the output rather than inferred from which friction looked odd
     - one `note: fan-out:` line closes every run, whether or not anything else printed:
       `note: fan-out: N of M sessions spawned a subagent; lanes: <alias> x<count>, ...`,
-      counted from the exact `spawn_subagent` verb in each row's `toolset` (the sibling
-      tools whose names merely contain "subagent" do not count), with at most 5 lanes named
+      counted from the exact `spawn_subagent` verb in each session's stored tool list --
+      counted off the uncut names, so a namespaced tool past the printed row's cap is still
+      a fan-out (the sibling tools whose names merely contain "subagent" do not count) --
+      with at most 5 lanes named
       (`MAX_PRINTED_LANES`) and the rest folded into `N more lane folded`. Read it before
       you write a friction row about the fleet: it is the one number in this output that
       says whether parents used the fan-out at all and which lane they rode. `agent-swarm`

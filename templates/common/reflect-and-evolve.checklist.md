@@ -29,6 +29,8 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   And a non-regular file where a `signals.json` belongs (a FIFO, a device node) no longer blocks
   the run: it becomes one `error: <sid8> could not be read:` line, the neighbours still print, and
   the sweep exits 0.
+  Every run opens with one `note: reading store <path>` line, which is how you confirm the
+  `--repo` you passed swept the repository you meant.
   Every run closes with one `note: fan-out: N of M sessions spawned a subagent; lanes: ...` line
   (at most 5 lanes named, the rest folded) plus a per-row `"subagents"` flag in `--json` output.
   It counts the exact `spawn_subagent` verb, so the tools that merely name a subagent do not

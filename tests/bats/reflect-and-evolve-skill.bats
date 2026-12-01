@@ -48,7 +48,11 @@
 # read off the whole tool set rather than the print-capped one, the screen_row ASCII fold reached
 # directly on a row still carrying one, the reseed command the stale-payload note prints being one
 # that lands inside a workspace, and the coder_script block that hands this family
-# its own seed body.
+# its own seed body, the note that names the store directory every run read, the fan-out note's
+# lane being the same bytes as that session's --json model, the sid column unable to open with one
+# of the report's own prefixes, the spawn verb matched on the uncut tool name, a dangling
+# signals.json link named as the link it is, and the store-directory comment claiming only the
+# refusal its lstat actually makes.
 #
 # The fixture carries six readable sessions plus one whose signals.json is unparsable, and its
 # dates are fixed, so the sweeper is never run against the clock here: sweep() pins --since on
@@ -1633,11 +1637,15 @@ RFE_ZERO_CHECK
     echo "the json run exited ${rc}" >&2
     return 1
   }
-  # The 120-character cap the contract pins is the columns table's, so it is measured on the
-  # plain run. --json prints one unpadded object per session and is held to ASCII below.
+  # The 120-character cap the contract pins is the columns table's, so it is measured on the rows.
+  # Report prose is bounded by being one line, not by a width -- the stale-payload note runs far
+  # past any table cap and the store note carries a path as long as the operator's home -- so the
+  # four prefixes the report writes are what separates the two, and no row can carry one of them
+  # because short_id folds a name that opens that way.
   # LC_ALL=C so awk counts bytes: a multi-byte title would otherwise slip past the cap as
   # fewer characters than the line really occupies on a terminal.
-  toolong="$(LC_ALL=C awk 'length > 120 { printf "%s:%d is %d bytes\n", FILENAME, FNR, length }' \
+  toolong="$(LC_ALL=C awk '!/^(warning: |error: |note: |summary: )/ && length > 120 \
+    { printf "%s:%d is %d bytes\n", FILENAME, FNR, length }' \
     "${scratch}/out" "${scratch}/err")"
   [[ -n "$(sed -n '1p' "${scratch}/out")" ]] || {
     echo "the plain run printed no table at all" >&2
@@ -3425,4 +3433,572 @@ for text in messages:
     if "signals.json" not in text:
         raise SystemExit("a refused directory reported %r, which names no file" % text)
 RFE_FD_LEAK
+}
+
+@test "reflect_and_evolve_skill: every run names the store directory it read" {
+  local homes alpha beta scratch rc last want
+  # The store key is the absolute repository path with every slash spelled %2F, and --repo is a
+  # path a person types, a create-form default, or a checkout that moved. It used to select the
+  # store in silence: run from alpha's directory with --repo ../beta and the table filled with
+  # beta's rows while the header, the fan-out note and the summary named nothing, so another
+  # repository's friction read as this one's. Every run now puts one `note: reading store <path>`
+  # line on the stream that carries its prose, in both modes, so the key that was swept is
+  # checkable from the run rather than from what the caller meant to pass.
+  homes="${BATS_TEST_TMPDIR}/home"
+  alpha="${BATS_TEST_TMPDIR}/repos/alpha"
+  beta="${BATS_TEST_TMPDIR}/repos/beta"
+  mkdir -p "${alpha}" "${beta}"
+  scratch="$(make_scratch)"
+  python3 - "${homes}" "${alpha}" "${beta}" <<'RFE_STORE_NOTE_STORE' || return 1
+import json
+import os
+import sys
+
+home, alpha, beta = sys.argv[1], sys.argv[2], sys.argv[3]
+for repo, sid, title in ((alpha, "01a1a111", "the alpha session"),
+                         (beta, "01a1b222", "the beta session")):
+    sess = os.path.join(home, "sessions", repo.replace("/", "%2F"),
+                        "%s-0000-7000-8000-000000000000" % sid)
+    os.makedirs(sess, exist_ok=True)
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump({"generated_title": title,
+                   "last_active_at": "2026-11-18T09:00:00.000000Z",
+                   "num_messages": 4, "git_root_dir": repo}, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        json.dump({"turnCount": 4, "toolCallCount": 8, "toolFailureCount": 0,
+                   "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+                   "contextWindowUsage": 20, "primaryModelId": "agent-swarm",
+                   "toolsUsed": ["spawn_subagent"]}, fh)
+RFE_STORE_NOTE_STORE
+  want="note: reading store ${homes}/sessions/${beta//\//%2F}"
+  # The repro: standing in alpha, asked for beta. The rows are beta's and the run has to say so.
+  rc="$(cd "${alpha}" && sweep "${scratch}/plain" "${homes}" --repo ../beta)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the wrong-store run exited ${rc}, expected 0" >&2
+    cat "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/plain/out" || {
+    echo "no line named the store the table was read from, expected '${want}':" >&2
+    cat "${scratch}/plain/out" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: reading store ' "${scratch}/plain/out")" -eq 1 ]] || {
+    echo "the store was named by more than one line:" >&2
+    grep -n '^note: reading store ' "${scratch}/plain/out" >&2
+    return 1
+  }
+  # The note and the table agree: beta's row printed and alpha's did not, and alpha's key appears
+  # nowhere, so the line names what was read rather than where the caller stood.
+  grep -qE '^01a1b222 ' "${scratch}/plain/out" || {
+    echo "the run read from the store the note names, but printed no beta row:" >&2
+    cat "${scratch}/plain/out" >&2
+    return 1
+  }
+  if grep -qE '^01a1a111 ' "${scratch}/plain/out"; then
+    echo "the run reached into the store of the directory it stood in:" >&2
+    cat "${scratch}/plain/out" >&2
+    return 1
+  fi
+  if grep -qF -- "${alpha//\//%2F}" "${scratch}/plain/out" "${scratch}/plain/err"; then
+    echo "the other repository's store key was named anywhere on either stream:" >&2
+    grep -nF -- "${alpha//\//%2F}" "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  fi
+  # Table prose stays on the table's stream: the note is where a reader of the table looks.
+  if grep -qF -- 'reading store' "${scratch}/plain/err"; then
+    echo "the table run sent its store note to stderr, where the table's reader never looks:" >&2
+    cat "${scratch}/plain/err" >&2
+    return 1
+  fi
+  last="$(tail -n 1 "${scratch}/plain/out")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed'" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/plain/out"
+  assert_ascii "${scratch}/plain/err"
+  # --json: the same line on the prose stream, stdout still nothing but objects.
+  rc="$(cd "${alpha}" && sweep "${scratch}/json" "${homes}" --repo ../beta --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the wrong-store --json run exited ${rc}, expected 0" >&2
+    cat "${scratch}/json/out" "${scratch}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/json/err" || {
+    echo "--json printed no store note on stderr, expected '${want}':" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: reading store ' "${scratch}/json/err")" -eq 1 ]] || {
+    echo "--json named the store by more than one line:" >&2
+    grep -n '^note: reading store ' "${scratch}/json/err" >&2
+    return 1
+  }
+  if grep -qF -- 'reading store' "${scratch}/json/out"; then
+    echo "the store note landed on the machine-readable stream:" >&2
+    cat "${scratch}/json/out" >&2
+    return 1
+  fi
+  grep -qF -- '"sid": "01a1b222"' "${scratch}/json/out" || {
+    echo "the --json row does not come from the store the note names:" >&2
+    cat "${scratch}/json/out" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/json/out"
+  assert_ascii "${scratch}/json/err"
+  # The path is argv, so it is screened like every other prose value: a --repo holding a newline
+  # names its store on one line rather than handing the stream a second one.
+  rc="$(sweep "${scratch}/newline" "${homes}" --repo $'/r\nnote: forged')"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the newline --repo run exited ${rc}, expected 0" >&2
+    cat "${scratch}/newline/out" "${scratch}/newline/err" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: reading store ' "${scratch}/newline/out")" -eq 1 ]] || {
+    echo "a --repo carrying a newline split the store note over more than one line:" >&2
+    cat "${scratch}/newline/out" >&2
+    return 1
+  }
+  if grep -qE '^note: forged' "${scratch}/newline/out" "${scratch}/newline/err"; then
+    echo "a newline in --repo opened a second report line:" >&2
+    grep -n '^note:' "${scratch}/newline/out" "${scratch}/newline/err" >&2
+    return 1
+  fi
+  assert_ascii "${scratch}/newline/out"
+  assert_ascii "${scratch}/newline/err"
+}
+
+@test "reflect_and_evolve_skill: the note's lane is the --json row's model byte for byte" {
+  local tree scratch rc want
+  # One store, two streams, one lane label. clean_label folds a lane that leaves ASCII into its
+  # escape form, and Report.emit folded it again on the way out, so the fan-out note printed
+  # lane\\xe9-x where the same session's --json row printed lane\xe9-x -- the two views of one run
+  # disagreeing about the lane a reader is being asked to rank. The note now goes out unscreened,
+  # which is safe because its only store text is clean_label output.
+  tree="${BATS_TEST_TMPDIR}/folded-lane"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_FOLDED_LANE_STORE' || return 1
+import json
+import os
+import sys
+
+# The accent is written as an escape so this file stays pure ASCII: clean_label folds it, and the
+# fold is the whole subject of the test.
+sess = os.path.join(sys.argv[1], "sessions", "%2Fr",
+                    "01a1w000-0000-7000-8000-000000000000")
+os.makedirs(sess, exist_ok=True)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    json.dump({"generated_title": "the folded lane",
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 3, "git_root_dir": "/r"}, fh)
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    json.dump({"turnCount": 3, "toolCallCount": 9, "toolFailureCount": 0,
+               "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+               "contextWindowUsage": 15, "primaryModelId": "lane\u00e9-x",
+               "toolsUsed": ["spawn_subagent"]}, fh)
+RFE_FOLDED_LANE_STORE
+  rc="$(sweep "${scratch}/json" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the folded-lane --json run exited ${rc}, expected 0" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/plain" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the folded-lane plain run exited ${rc}, expected 0" >&2
+    cat "${scratch}/plain/err" >&2
+    return 1
+  }
+  # The exact note, with the lane holding the single backslash of one fold and not two.
+  want='note: fan-out: 1 of 1 sessions spawned a subagent; lanes: lane\xe9-x x1'
+  grep -qxF -- "${want}" "${scratch}/plain/out" || {
+    echo "the fan-out note does not print the lane once-folded, expected '${want}':" >&2
+    grep -n '^note: fan-out' "${scratch}/plain/out" >&2
+    return 1
+  }
+  # The claim in the form the reader meets: the lane on the note equals the model on the row.
+  python3 - "${scratch}/json/out" "${scratch}/plain/out" <<'RFE_FOLDED_LANE_CROSS' || return 1
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    rows = [json.loads(line) for line in handle if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("%s: %d rows, expected the one" % (sys.argv[1], len(rows)))
+model = rows[0]["model"]
+if "\\" not in model:
+    raise SystemExit("%s: the lane holds no escape, so the two streams cannot disagree"
+                     % sys.argv[1])
+with open(sys.argv[2], encoding="utf-8") as handle:
+    notes = [line.rstrip("\n") for line in handle
+             if line.startswith("note: fan-out:")]
+if len(notes) != 1:
+    raise SystemExit("%s: %d fan-out notes, expected the one" % (sys.argv[2], len(notes)))
+if "; lanes: " not in notes[0] or not notes[0].endswith(" x1"):
+    raise SystemExit("%s: the note does not end in one lane x1: %r"
+                     % (sys.argv[2], notes[0]))
+lane = notes[0].split("; lanes: ", 1)[1][:-3]
+if lane != model:
+    raise SystemExit("%s prints the lane %r where %s prints the model %r"
+                     % (sys.argv[2], lane, sys.argv[1], model))
+RFE_FOLDED_LANE_CROSS
+  assert_ascii "${scratch}/plain/out"
+  assert_ascii "${scratch}/plain/err"
+  assert_ascii "${scratch}/json/out"
+  assert_ascii "${scratch}/json/err"
+}
+
+@test "reflect_and_evolve_skill: a session named after a report prefix cannot forge one" {
+  local tree scratch rc last errors warnings row whitelist
+  # Rows and report prose share one stream, and the sid column went onto the row with no guard
+  # against the prefixes the report itself writes. Three directories named `error: x`, `warning:`
+  # and `note: fa` printed rows opening with those tokens, so `grep -c '^error:'` -- the count a
+  # reader takes to check the closing summary -- disagreed with it, and a forged `note:` row read
+  # as one of the run's own notes. The column now folds a leading report prefix, so a row can
+  # never be a report line.
+  tree="${BATS_TEST_TMPDIR}/forged-prefix"
+  scratch="$(make_scratch)"
+  make_session "${tree}" "error: x" "the forged error row" 3 9 0 0 0 0 15 \
+    "2026-11-18T09:00:00.000000Z" >/dev/null
+  make_session "${tree}" "warning:" "the forged warning row" 3 9 0 0 0 0 15 \
+    "2026-11-18T09:00:00.000000Z" >/dev/null
+  make_session "${tree}" "note: fa" "the forged note row" 3 9 0 0 0 0 15 \
+    "2026-11-18T09:00:00.000000Z" >/dev/null
+  # And one genuine failure beside them, so the count the reader takes is not zero either way.
+  local victim
+  victim="$(make_session "${tree}" 01a1v000 "the linked one" 3 9 0 0 0 0 12 \
+    "2026-11-18T10:00:00.000000Z")"
+  printf '{}\n' >"${tree}/sibling-signals.json"
+  rm -f "${victim}/signals.json"
+  ln -s "${tree}/sibling-signals.json" "${victim}/signals.json"
+  [[ -L "${victim}/signals.json" ]] || {
+    echo "the probe built no symlinked signals.json, so the failure count would be vacuous" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the forged-prefix run exited ${rc}, expected 0" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  # The summary is the authority, so the counts are taken off the stream and compared to it.
+  last="$(tail -n 1 "${scratch}/run/out")"
+  if [[ "${last}" =~ ^summary:\ ([0-9]+)\ ok,\ ([0-9]+)\ warnings,\ ([0-9]+)\ failed$ ]]; then
+    errors="${BASH_REMATCH[3]}"
+    warnings="${BASH_REMATCH[2]}"
+  else
+    echo "the closing line is '${last}', not a summary a count can be read off" >&2
+    return 1
+  fi
+  [[ "${errors}" -eq 1 ]] || {
+    echo "the run counted ${errors} failed, expected the one symlinked signals.json" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  [[ "$(grep -c '^error:' "${scratch}/run/out")" -eq "${errors}" ]] || {
+    echo "the stream carries $(grep -c '^error:' "${scratch}/run/out") '^error:' lines while the" \
+      "summary reports ${errors} failed, so a row is posing as a report line:" >&2
+    grep -n '^error:' "${scratch}/run/out" >&2
+    return 1
+  }
+  [[ "$(grep -c '^warning:' "${scratch}/run/out")" -eq "${warnings}" ]] || {
+    echo "the stream carries $(grep -c '^warning:' "${scratch}/run/out") '^warning:' lines while" \
+      "the summary reports ${warnings} warnings:" >&2
+    grep -n '^warning:' "${scratch}/run/out" >&2
+    return 1
+  }
+  # And every note: line is one this program wrote. The whitelist is the report's own vocabulary.
+  whitelist='^note: ((reading store )|(no sessions for )|(no session recorded )'
+  whitelist="${whitelist}|(showing [0-9]+ of )|(fan-out: )|([0-9]+ more (warnings|errors) folded))"
+  if grep -vE -- "${whitelist}" "${scratch}/run/out" | grep -q '^note:'; then
+    echo "a note: line the program does not write reached the stream:" >&2
+    grep -vE -- "${whitelist}" "${scratch}/run/out" | grep '^note:' >&2
+    return 1
+  fi
+  # The three forged sessions still print, each in its own eight-character column with its title
+  # where the pinned layout puts it, so the guard folded the prefix rather than the row.
+  local pair word title
+  for pair in "error|the forged error row" "warning|the forged warning row" \
+    "note|the forged note row"; do
+    word="${pair%%|*}"
+    title="${pair#*|}"
+    [[ "$(grep -cF -- "${title}" "${scratch}/run/out")" -eq 1 ]] || {
+      echo "the session named after '${word}' printed no single row:" >&2
+      cat "${scratch}/run/out" >&2
+      return 1
+    }
+    row="$(grep -F -- "${title}" "${scratch}/run/out")"
+    [[ "${row:9:${#title}}" == "${title}" ]] || {
+      echo "the row for '${word}' does not start its title at column 10, so the sid column" \
+        "changed width: '${row}'" >&2
+      return 1
+    }
+    [[ "${row:0:8}" == "${word}"* ]] || {
+      echo "the row for '${word}' lost its own name in the first column: '${row}'" >&2
+      return 1
+    }
+    [[ "${row}" != "${word}:"* ]] || {
+      echo "the row for '${word}' still opens with the report prefix '${word}:'" >&2
+      return 1
+    }
+  done
+  assert_ascii "${scratch}/run/out"
+  assert_ascii "${scratch}/run/err"
+}
+
+@test "reflect_and_evolve_skill: a namespaced spawn tool past the name cap is still counted" {
+  local tree scratch rc want
+  # The spawn test is a substring match on purpose, because the tool is reached under a namespace
+  # as often as bare. It ran against the name already cut to TOOL_MAX for print, so a name long
+  # enough to lose its tail to that cut stopped holding the verb: a session whose whole fan-out
+  # was mcp__<long_server>__spawn_subagent reported "subagents": 0 and dropped out of the note.
+  # The print cut is a print bound and stays; the count reads the name as the store wrote it.
+  tree="${BATS_TEST_TMPDIR}/namespaced"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" "${SWEEPER}" <<'RFE_NAMESPACED_STORE' || return 1
+import importlib.util
+import json
+import os
+import sys
+
+spec = importlib.util.spec_from_file_location("sweeper", sys.argv[2])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+NAME = "mcp__a_very_long_namespaced_server_prefix__spawn_subagent"
+if mod.SPAWN_TOOL not in NAME:
+    raise SystemExit("the fixture name no longer carries the spawn verb at all")
+if len(NAME) <= mod.TOOL_MAX:
+    raise SystemExit("the fixture name fits the %d-character print cut, so the count proves"
+                     " nothing" % mod.TOOL_MAX)
+if mod.SPAWN_TOOL in NAME[:mod.TOOL_MAX]:
+    raise SystemExit("the fixture name keeps the verb after the print cut, so the count proves"
+                     " nothing")
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+sess = os.path.join(store, "01a1n000-0000-7000-8000-000000000000")
+os.makedirs(sess, exist_ok=True)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    json.dump({"generated_title": "spawned through a namespace",
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 5, "git_root_dir": "/r"}, fh)
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    json.dump({"turnCount": 5, "toolCallCount": 30, "toolFailureCount": 0,
+               "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+               "contextWindowUsage": 30, "primaryModelId": "agent-swarm",
+               "toolsUsed": [NAME, "read_file", NAME]}, fh)
+RFE_NAMESPACED_STORE
+  rc="$(sweep "${scratch}/json" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the namespaced-spawn run exited ${rc}, expected 0" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  grep -qF -- '"subagents": 1' "${scratch}/json/out" || {
+    echo "the session that spawned through a namespaced tool was counted as running alone:" >&2
+    cat "${scratch}/json/out" >&2
+    return 1
+  }
+  # The print bound is untouched: the name still goes out cut to TOOL_MAX, still without the verb,
+  # and the duplicate entry is still de-duplicated to two names.
+  python3 - "${scratch}/json/out" "${SWEEPER}" <<'RFE_NAMESPACED_ROW' || return 1
+import importlib.util
+import json
+import sys
+
+spec = importlib.util.spec_from_file_location("sweeper", sys.argv[2])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("%s: %d rows, expected the one" % (sys.argv[1], len(rows)))
+toolset = rows[0]["toolset"]
+if len(toolset) != 2:
+    raise SystemExit("%s: the printed tool set holds %d names, expected the stored two"
+                     % (sys.argv[1], len(toolset)))
+for name in toolset:
+    if len(name) > mod.TOOL_MAX:
+        raise SystemExit("%s: the print cut let %r past the %d-character bound"
+                         % (sys.argv[1], name, mod.TOOL_MAX))
+if mod.SPAWN_TOOL in toolset[0]:
+    raise SystemExit("%s: the tool set prints the uncut name %r, so the cap moved"
+                     % (sys.argv[1], toolset[0]))
+if toolset[0] != "mcp__a_very_long_namespaced_server_prefi":
+    raise SystemExit("%s: the namespaced name printed as %r, not as the cut form"
+                     % (sys.argv[1], toolset[0]))
+RFE_NAMESPACED_ROW
+  # And the fleet number agrees with the row rather than reporting a store that never spread.
+  want='note: fan-out: 1 of 1 sessions spawned a subagent; lanes: agent-swarm x1'
+  rc="$(sweep "${scratch}/plain" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the namespaced-spawn plain run exited ${rc}, expected 0" >&2
+    cat "${scratch}/plain/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/plain/out" || {
+    echo "the fan-out note missed the session the print cut hid:" >&2
+    grep -n '^note: fan-out' "${scratch}/plain/out" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/plain/out"
+  assert_ascii "${scratch}/json/err"
+}
+
+@test "reflect_and_evolve_skill: a dangling signals.json link is named as a link" {
+  local tree scratch good ghost dangling rc last
+  # A link planted where a session's signals.json belongs is the shape a sibling workspace on the
+  # shared sessions volume leaves behind, and one whose target is gone has to read as the link it
+  # is rather than as a session that never wrote the file. The open answers ELOOP for a link on
+  # this kernel, measured, so the ENOENT branch this guard sits in is reached only where the flag
+  # is not honoured or the link appears behind the open -- which is why the branch itself is
+  # driven below with the open answering ENOENT, and the store shape above is held by the run.
+  tree="${BATS_TEST_TMPDIR}/dangling"
+  scratch="$(make_scratch)"
+  good="$(make_session "${tree}" 01a1k000 "the readable neighbour" 5 11 0 0 0 0 8 \
+    "2026-11-18T09:00:00.000000Z")"
+  [[ -s "${good}/signals.json" ]] || {
+    echo "the probe tree built no readable neighbour session, so the claim would be vacuous" >&2
+    return 1
+  }
+  dangling="$(make_session "${tree}" 01a1d000 "the dangling one" 4 9 0 0 0 0 6 \
+    "2026-11-18T10:00:00.000000Z")"
+  rm -f "${dangling}/signals.json"
+  ln -s "${tree}/no-such-file.json" "${dangling}/signals.json"
+  [[ -L "${dangling}/signals.json" && ! -e "${dangling}/signals.json" ]] || {
+    echo "the probe built no dangling signals.json link, so the claim would be vacuous" >&2
+    return 1
+  }
+  ghost="$(make_session "${tree}" 01a1g000 "never wrote signals" 4 9 0 0 0 0 6 \
+    "2026-11-18T11:00:00.000000Z")"
+  rm -f "${ghost}/signals.json"
+  [[ ! -e "${ghost}/signals.json" && ! -L "${ghost}/signals.json" ]] || {
+    echo "the probe left a file where the truly absent session belongs" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the dangling-link run exited ${rc}, expected the 0 of a run that carried on" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qF -- 'error: 01a1d000 could not be read: signals.json is a symlink' \
+    "${scratch}/run/out" || {
+    echo "the dangling link printed no line naming it a symlink:" >&2
+    grep -n '01a1d000' "${scratch}/run/out" >&2
+    return 1
+  }
+  if grep -qF -- '01a1d000 has no readable signals.json' "${scratch}/run/out"; then
+    echo "a planted link read as a session that never wrote its signals.json:" >&2
+    grep -n '01a1d000' "${scratch}/run/out" >&2
+    return 1
+  fi
+  # The other half of the guard: a session that truly never wrote the file still says so, so the
+  # link check cannot swallow the ordinary missing-file case.
+  grep -qF -- 'warning: 01a1g000 has no readable signals.json, skipped' \
+    "${scratch}/run/out" || {
+    echo "the session with no signals.json at all stopped printing its missing-file warning:" >&2
+    grep -n '01a1g000' "${scratch}/run/out" >&2
+    return 1
+  }
+  grep -qE '^01a1k000 ' "${scratch}/run/out" || {
+    echo "one planted link stopped the readable neighbour printing:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 1 ok, 1 warnings, 1 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 1 failed'" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/run/out"
+  assert_ascii "${scratch}/run/err"
+  # The branch itself, driven directly: an open() that answers ENOENT for a path islink names a
+  # link -- what a filesystem that does not honour O_NOFOLLOW hands this program, and what the
+  # module's own comment already treats as the link case on the other branch. Absent is still
+  # absent, so the guard cannot turn a missing file into a failure.
+  python3 - "${SWEEPER}" "${tree}" <<'RFE_DANGLING_BRANCH' || return 1
+import importlib.util
+import os
+import sys
+
+spec = importlib.util.spec_from_file_location("sweeper", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+store = os.path.join(sys.argv[2], "sessions", "%2Fr")
+victim = os.path.join(store, "01a1d000-0000-7000-8000-000000000000", "signals.json")
+if not os.path.islink(victim):
+    raise SystemExit("%s: the victim is not a link, so the branch cannot be reached" % victim)
+absent = os.path.join(store, "01a1g000-0000-7000-8000-000000000000", "signals.json")
+if os.path.islink(absent) or os.path.exists(absent):
+    raise SystemExit("%s: the absent case is not an ordinary missing file" % absent)
+
+real_open = os.open
+
+
+def enoent_open(path, flags, *args):
+    if os.path.abspath(path) == victim:
+        raise FileNotFoundError(2, "No such file or directory")
+    return real_open(path, flags, *args)
+
+
+mod.os.open = enoent_open
+try:
+    try:
+        got = mod.load_json_object(victim)
+    except mod.ReadError as exc:
+        got = "ReadError: %s" % exc
+    else:
+        if got is not None:
+            raise SystemExit("%s: the link read as a document, not as a link" % victim)
+        raise SystemExit("%s: an open that answered ENOENT over a planted link returned absent,"
+                         " which is what a session that never wrote the file says" % victim)
+    if "is a symlink" not in got:
+        raise SystemExit("%s: the link reported %r, which does not name a symlink"
+                         % (victim, got))
+    if mod.load_json_object(absent) is not None:
+        raise SystemExit("%s: a genuinely missing file stopped reading as absent" % absent)
+finally:
+    mod.os.open = real_open
+RFE_DANGLING_BRANCH
+}
+
+@test "reflect_and_evolve_skill: the store lstat comment claims only the refusal it makes" {
+  # The comment over the store-directory lstat used to say the guard stops a sibling handing this
+  # run a fabricated row to rank and to count in the fan-out denominator. It stops the link and
+  # nothing else: the same sibling's ordinary mkdir under the store key, with two regular JSON
+  # files in it, lands a row that ranks beside the real ones, because a volume every one of this
+  # owner's workspaces mounts carries nothing this run could authenticate a directory by. The
+  # comment has to say which of the two it refuses.
+  python3 - "${SWEEPER}" <<'RFE_STORE_COMMENT' || return 1
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    lines = handle.read().splitlines()
+hit = None
+for index, text in enumerate(lines):
+    if text.strip() == "store_entry = os.lstat(store)":
+        hit = index
+        break
+if hit is None:
+    raise SystemExit("%s: the store lstat is gone, so the comment has nothing to document" % path)
+start = hit
+while start > 0 and lines[start - 1].strip().startswith("#"):
+    start -= 1
+comment = " ".join(text.strip().lstrip("#").strip() for text in lines[start:hit])
+if not comment:
+    raise SystemExit("%s:%d: the store lstat carries no comment" % (path, hit + 1))
+if "symlink" not in comment:
+    raise SystemExit("the comment never names the symlink its guard refuses: %s" % comment)
+if "planted directory" not in comment or "authenticat" not in comment:
+    raise SystemExit("the comment does not say an ordinary planted directory under the store key"
+                     " is left unauthenticated: %s" % comment)
+for claim in ("fabricated row", "fan-out denominator"):
+    if claim in comment:
+        raise SystemExit("the comment still promises the guard closes the %s: %s"
+                         % (claim, comment))
+RFE_STORE_COMMENT
 }

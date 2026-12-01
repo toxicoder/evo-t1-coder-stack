@@ -19,8 +19,9 @@ names, the last two so the skill's ranking step (failures concentrated in one to
 needs no hand-read `signals.json`. Each row also carries `subagents` -- how many of its tool names
 denote spawning a subagent -- and the run closes with one `note:` line giving the fan-out count and
 the lane mix among the rows that spawned, which is the fleet-usage question the retrospective asks.
-Every label goes through one sanitizer, so both streams stay
-control-free and ASCII, and no table line passes 120 characters.
+Every run also names the store directory it swept, on the same stream as its prose, so a reader
+can tell whose sessions the table is before it ranks them. Every label goes through one sanitizer,
+so both streams stay control-free and ASCII, and no table line passes 120 characters.
 
 Usage:
     session_signals.py [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
@@ -134,7 +135,10 @@ class Report:
 
     def __init__(self, stream: TextIO) -> None:
         self.stream = stream
-        self.lines: List[str] = []
+        # One line plus the flag saying whether its caller screened it already: a value a
+        # sanitizer folded has to reach the stream as it arrived, or the reader's unescape
+        # returns the wrong text.
+        self.lines: List[Tuple[str, bool]] = []
         self.ok = 0
         self.warnings = 0
         self.failed = 0
@@ -149,7 +153,7 @@ class Report:
         self.warnings += 1
         if self.warn_shown < MAX_PRINTED_LINES:
             self.warn_shown += 1
-            self.lines.append("warning: %s" % line)
+            self.lines.append(("warning: %s" % line, False))
         else:
             self.warn_folded += 1
 
@@ -157,21 +161,31 @@ class Report:
         self.failed += 1
         if self.fail_shown < MAX_PRINTED_LINES:
             self.fail_shown += 1
-            self.lines.append("error: %s" % line)
+            self.lines.append(("error: %s" % line, False))
         else:
             self.fail_folded += 1
 
     def note(self, line: str) -> None:
-        self.lines.append("note: %s" % line)
+        self.lines.append(("note: %s" % line, False))
+
+    def note_screened(self, line: str) -> None:
+        """Append a note whose text a sanitizer already folded.
+
+        screen over a value that is already folded escapes its own escapes, so a line built
+        out of `clean_label` output -- the fan-out note's lane labels -- goes out as it
+        arrived, and prints the same bytes the `--json` row of the same run prints for the
+        same lane.
+        """
+        self.lines.append(("note: %s" % line, True))
 
     def emit(self) -> None:
-        lines = self.lines
+        lines = list(self.lines)
         if self.warn_folded:
-            lines = lines + ["note: %d more warnings folded" % self.warn_folded]
+            lines.append(("note: %d more warnings folded" % self.warn_folded, False))
         if self.fail_folded:
-            lines = lines + ["note: %d more errors folded" % self.fail_folded]
-        for line in lines:
-            self.stream.write("%s\n" % screen(line))
+            lines.append(("note: %d more errors folded" % self.fail_folded, False))
+        for line, screened in lines:
+            self.stream.write("%s\n" % (line if screened else screen(line)))
 
 
 def load_json_object(path: str) -> Optional[Dict[str, JsonValue]]:
@@ -190,6 +204,12 @@ def load_json_object(path: str) -> Optional[Dict[str, JsonValue]]:
     try:
         fd = os.open(path, flags)
     except FileNotFoundError:
+        # A link whose target is gone answers ENOENT at the open instead of ELOOP, so the link
+        # has to be named here, ahead of the "absent" answer below: a planted one otherwise
+        # reads exactly like a session that never wrote the file, which is what a session that
+        # truly never wrote one is told.
+        if os.path.islink(path):
+            raise ReadError("%s is a symlink" % os.path.basename(path))
         return None
     except OSError as exc:
         # O_NOFOLLOW answers a link with ELOOP, and a link a sibling workspace planted in this
@@ -370,14 +390,33 @@ def cap_ascii(raw: str, cap: int) -> str:
     return to_ascii(cut)
 
 
+# The three tokens Report writes at the head of its own lines. Rows and report prose share one
+# stream, and the first column of a row is the head of a store directory name, so a directory
+# named `error: x` printed a row that a reader counting '^error:' -- the count that checks the
+# closing summary -- took for a report line. Such a name loses its colon to a dot: the column
+# stays eight characters wide, the name stays readable, and the row cannot be a report line.
+REPORT_PREFIXES = ("error:", "warning:", "note:")
+
+
 def short_id(raw: str) -> str:
     """The first eight characters of a session directory name, screened like every other label.
 
     The CLI writes this name as a UUID, so it is normally a no-op; it is screened because it is
     store text reaching both streams and one sanitizer is the contract. A name that folds to
-    nothing prints the title column's dash, so the row keeps a referenceable first cell.
+    nothing prints the title column's dash, so the row keeps a referenceable first cell, and a
+    name opening with one of REPORT_PREFIXES has that colon folded so no row reads as prose.
     """
-    return clean_label(raw, 8) or "-"
+    label = clean_label(raw, 8)
+    for prefix in REPORT_PREFIXES:
+        if label[: len(prefix)].lower() == prefix:
+            label = "%s.%s" % (label[: len(prefix) - 1], label[len(prefix) :])
+            break
+    return label or "-"
+
+
+def collapse_name(raw: str) -> str:
+    """One stored identifier with its control characters blanked and its runs of space folded."""
+    return " ".join(blank_controls(raw).split())
 
 
 def clean_label(raw: str, cap: int) -> str:
@@ -386,7 +425,7 @@ def clean_label(raw: str, cap: int) -> str:
     Both are model-written store text, so either can carry a control character or run long;
     neither is a transcript, and both are screened the way the title is.
     """
-    return cap_ascii(" ".join(blank_controls(raw).split()), cap)
+    return cap_ascii(collapse_name(raw), cap)
 
 
 def as_model(doc: Dict[str, JsonValue], key: str = "primaryModelId") -> str:
@@ -395,13 +434,37 @@ def as_model(doc: Dict[str, JsonValue], key: str = "primaryModelId") -> str:
     return clean_label(raw, MODEL_MAX) if isinstance(raw, str) else ""
 
 
+def stored_tool_names(
+    doc: Dict[str, JsonValue], key: str = "toolsUsed"
+) -> Tuple[str, ...]:
+    """The session's tool names as the store wrote them: de-duplicated, sorted, uncapped.
+
+    `tool_names` cuts every name at TOOL_MAX to print it, and a namespaced name long enough to
+    lose its tail to that cut -- `mcp__<server>__spawn_subagent` -- stops holding the verb it
+    still carries, so anything that reads a tool name for what it denotes rather than for what
+    it prints reads this instead. A non-list and a non-string element are dropped the same way.
+    """
+    raw = doc.get(key)
+    if not isinstance(raw, list):
+        return ()
+    seen = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        collapsed = collapse_name(item)
+        if collapsed:
+            seen.add(collapsed)
+    return tuple(sorted(seen))
+
+
 def tool_names(doc: Dict[str, JsonValue], key: str = "toolsUsed") -> Tuple[str, ...]:
-    """The session's tool names, de-duplicated and sorted for a stable order, uncapped.
+    """The session's tool names, de-duplicated and sorted for a stable order, as they print.
 
     A list of identifiers, not message bodies, so surfacing it crosses no transcript boundary;
     it is what makes the checklist's "failures concentrated in one tool name" step answerable from
-    `--json`. A non-list, a non-string element or an empty name is dropped. This is the whole set,
-    which is what the fan-out count reads; `as_toolset` is the bounded view that gets printed.
+    `--json`. A non-list, a non-string element or an empty name is dropped. Each name here is cut
+    to TOOL_MAX for print; `stored_tool_names` is the uncapped form, and `as_toolset` is the view
+    cut again to TOOLSET_MAX names.
     """
     raw = doc.get(key)
     if not isinstance(raw, list):
@@ -433,10 +496,11 @@ def is_spawn_tool(name: str) -> bool:
 def spawn_count(toolset: Sequence[str]) -> int:
     """How many distinct names in one tool set denote spawning a subagent.
 
-    The set arrives already de-duplicated by `tool_names`, so one spawn tool repeated across a
-    hundred tool calls is one here. It is counted off the uncapped set on purpose: a spawn tool
-    sorting past the printed `TOOLSET_MAX` cut is still a session that fanned out, and reading it
-    back off the printed row would under-count the fan-out this feature exists to measure.
+    The set arrives already de-duplicated by `stored_tool_names`, so one spawn tool repeated
+    across a hundred tool calls is one here. It is counted off the stored names on purpose: the
+    verb is a substring test, and a name the printed cut truncates still carries it, while a
+    spawn tool sorting past the `TOOLSET_MAX` cut is still a session that fanned out. Reading
+    either count back off the printed row would under-state the fan-out this exists to measure.
     """
     return sum(1 for name in toolset if is_spawn_tool(name))
 
@@ -446,10 +510,11 @@ def fanout_note(fanout: Sequence["Row"], swept: int) -> str:
 
     `fanout` is the rows that spawned and `swept` the rows the window kept, so the sentence reads
     "N of M sessions". The lane mix counts only the fan-out rows, highest first, with the lane
-    name as the tie-break so two stores of the same counts print the same line. Every lane label is
-    already a folded `clean_label` output (control-free ASCII, capped) and the whole line goes
-    through the report's own screen before it reaches a stream, so no stored value can add a line
-    or a control character here.
+    name as the tie-break so two stores of the same counts print the same line. Every lane label
+    is a folded `clean_label` output (control-free ASCII, capped) and nothing else here is store
+    text, so the caller emits the line through `Report.note_screened`: screen over a label that
+    is already folded escapes its own escapes, and the lane would stop matching the `model`
+    value that session's `--json` row prints. Only sanitized labels may reach here.
     """
     if not fanout:
         return "fan-out: 0 of %d sessions spawned a subagent" % swept
@@ -542,9 +607,11 @@ def row_for(
     compaction = as_int(signals, "compactionCount")
     last_active = parse_time(as_str(summary, "last_active_at"))
     toolset = as_toolset(signals)
-    # Counted off the uncapped set: as_toolset cuts the printed list at TOOLSET_MAX, and a spawn
-    # tool sorting past that cut is still a session that fanned out.
-    spawns = spawn_count(tool_names(signals))
+    # Counted off the stored names, not the printed ones: as_toolset cuts each name at TOOL_MAX,
+    # which strips the verb off a namespaced variant, and cuts the list at TOOLSET_MAX, which can
+    # drop the spawn tool out of the row entirely. Either cut is a print bound, and a session
+    # that fanned out behind one still fanned out.
+    spawns = spawn_count(stored_tool_names(signals))
     return Row(
         sid=short_id(sid),
         title=clean_title(as_str(summary, "generated_title")),
@@ -593,11 +660,15 @@ def collect(
 ) -> Sweep:
     """Read every session directory under store; count each skip into the report."""
     try:
-        # lstat the store itself before listdir follows it. This directory sits on the per-owner
-        # volume every one of this owner's workspaces mounts, so a sibling can point
-        # sessions/%2F<owner>%2F<repo> at its own tree and hand this run a whole fabricated row to
-        # rank and to count in the fan-out denominator. The session directory below refuses the
-        # same trick one level down; the store must not accept it either.
+        # lstat the store itself before listdir follows it. The refusal below closes the symlink
+        # route and nothing wider: this directory sits on the per-owner volume every one of this
+        # owner's workspaces mounts, so a sibling can point sessions/%2F<owner>%2F<repo> at its
+        # own tree and have this run rank another tree's sessions as this repository's. The
+        # session directory one level down refuses that same link; the store must not either. An
+        # ordinary planted directory under the store key is the case the shared volume leaves
+        # open, and it stays open: an mkdir plus two regular JSON files is the shape the CLI
+        # writes, and the volume hands this run no owner, uid, or write time it could
+        # authenticate such a directory by, so its row prints and ranks beside the real ones.
         store_entry = os.lstat(store)
         if stat.S_ISLNK(store_entry.st_mode):
             report.fail("cannot read %s: the store directory is a symlink" % store)
@@ -730,7 +801,14 @@ def run(
     """Sweep one repository's store and print the table or the JSON lines."""
     report = Report(out if not as_json else err)
     since = timedelta(days=since_days) if since_days >= 0 else None
-    swept = collect(sessions_dir(home, repo), repo, since, now, report)
+    store = sessions_dir(home, repo)
+    # Which store this run swept has to be checkable from the run itself. --repo is a path a
+    # person types, a create-form default, or a checkout that moved, and the key is that path
+    # with every slash spelled %2F, so the rows of a neighbouring repository read exactly like
+    # this one's until something names the directory they came from. The path is argv and store
+    # text, so it joins the prose Report screens on its way out.
+    report.note("reading store %s" % store)
+    swept = collect(store, repo, since, now, report)
     rows, attributed = swept.rows, swept.attributed
     kept = rows[:limit]
     report.ok = len(kept)
@@ -770,8 +848,10 @@ def run(
     # run the body promises it on, an empty store, an aged-out --since window and a store of
     # nothing but refused links included, so a run that named no fan-out never reads the same as a
     # run that never looked. fanout_note drops the "; lanes:" tail at zero, so the line stays well
-    # formed at nothing, and it is one line whatever the store holds, so it cannot flood.
-    report.note(fanout_note([row for row in rows if row.subagents], len(rows)))
+    # formed at nothing, and it is one line whatever the store holds, so it cannot flood. It is
+    # emitted unscreened: its lane labels arrive folded from clean_label, and folding them again
+    # would put a lane on this line that the --json row of the same run does not print.
+    report.note_screened(fanout_note([row for row in rows if row.subagents], len(rows)))
 
     # Flushed first so that in --json mode a reader merging both streams still sees every
     # object before the prose and the summary.
