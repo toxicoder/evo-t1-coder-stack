@@ -36,23 +36,34 @@
 # carrying an accent, a CJK run and the U+2028 separator, on both streams, the stack marker that
 # lets a reseed overwrite a stale seeded copy, a guard that the checklist and the sweeper name the
 # canonical templates/common/ sweeper path and never the retired skills/ one under any prefix
-# outside the two managed homes, and a decoy transcript that must reach neither stream.
+# outside the two managed homes, a decoy transcript that must reach neither stream, the two store
+# shapes that used to end a run outside the documented exit codes (an out-of-range --since, and a
+# FIFO standing where a signals.json belongs), an explicitly empty --home or --repo that has to
+# refuse rather than read the fallback store, the three shapes a sibling workspace on the same
+# sessions volume can plant (a symlinked signals.json, a symlinked session directory, a file sized
+# far past MAX_SIGNAL_BYTES), the %-escaped --repo that would otherwise read another repository's
+# store silently, the printed-line cap that folds a warning flood at 20 while the summary still
+# counts all of it, and the coder_script block that hands this family
+# its own seed body.
 #
 # The fixture carries six readable sessions plus one whose signals.json is unparsable, and its
 # dates are fixed, so the sweeper is never run against the clock here: sweep() pins --since on
 # every call, and the two defaults are read off the sweeper's own source text and its --help
-# output instead. The privacy probe and the unreadable-file case build their own throwaway
-# session trees under BATS_TEST_TMPDIR, because a store written to be provably unopened is not
-# something to commit into the repo.
+# output instead. The privacy probe, the unreadable-file case, the FIFO and the empty-argument
+# case build their own throwaway session trees under BATS_TEST_TMPDIR, because a store written to
+# be provably unopened is not something to commit into the repo.
 #
 # Usage: bazelisk test //tests:bats_reflect_and_evolve_skill_test   (from any cwd)
 # Safety: reads templates/common/reflect-and-evolve.SKILL.md, its checklist page and its
-#         sweeper, the .grok/ link, the stack-skills seed that lays the two helpers down, the
-#         fixture session tree under tests/bats/fixtures/, and the docs page;
+#         sweeper, the .grok/ link, the reflect seed body that lays the two helpers down, the two
+#         main.tf twins that render it, the fixture session tree under tests/bats/fixtures/, and
+#         the docs page;
 #         runs the two ranking commands the checklist's triage bullet documents, lifted out of
 #         the page and repointed at the fixture rows under BATS_TEST_TMPDIR, so no test reads a
 #         fixed /tmp path or a real store;
-#         writes only per-test scratch under BATS_TEST_TMPDIR. Never touches a real ~/.grok
+#         writes only per-test scratch under BATS_TEST_TMPDIR, into which setup copies the
+#         fixture tree with its links resolved so every sweep reads a store-shaped directory
+#         rather than Bazel's symlinked runfiles. Never touches a real ~/.grok
 #         session store, and never runs the sweeper without --home pointing at one of these.
 
 bats_require_minimum_version 1.5.0
@@ -111,12 +122,17 @@ setup() {
   SKILL_LINK="${REPO_ROOT}/.grok/skills/reflect-and-evolve/SKILL.md"
   CHECKLIST="${REPO_ROOT}/templates/common/reflect-and-evolve.checklist.md"
   SWEEPER="${REPO_ROOT}/templates/common/reflect-and-evolve.session_signals.py"
-  # The stack seed is what lays the two helpers down under the skill's own home, which is the
-  # path the body's References section sends a reader to.
-  SEED="${REPO_ROOT}/templates/common/stack-skills.sh.tftpl"
+  # The reflection family's own seed body is what lays the two helpers down under the skill's
+  # home, which is the path the body's References section sends a reader to. Both main.tf twins
+  # render it through coder_script.reflect_and_evolve.
+  SEED="${REPO_ROOT}/templates/common/reflect-seed.sh.tftpl"
   # The fixture is this suite's own tree, so it is reached from the suite directory rather
-  # than by re-spelling the suite path.
-  FIXTURE="${BATS_TEST_DIRNAME}/fixtures/reflect-and-evolve-skill"
+  # than by re-spelling the suite path. It is copied with its links resolved into the per-test
+  # tmpdir first: Bazel materializes runfiles as a symlink per file, and the sweeper refuses a
+  # file or a directory that is a link (a sibling workspace shares a session store's volume), so
+  # sweeping the runfiles tree directly would read as a store of nothing but planted links.
+  FIXTURE="${BATS_TEST_TMPDIR}/fixture-store"
+  cp -rL "${BATS_TEST_DIRNAME}/fixtures/reflect-and-evolve-skill" "${FIXTURE}"
   DOC_PAGE="${REPO_ROOT}/${DOC_PATH}"
 }
 
@@ -160,6 +176,17 @@ subsection() {
        on { print }' "${1}"
 }
 
+# main_block <main.tf> <resource type> <resource name> - print one resource block, from its
+# header to the brace that closes it at column zero. The seed claims are made on the block rather
+# than on the file, so a key that also sits in some other resource cannot answer for this one.
+main_block() {
+  awk -v type="${2}" -v name="${3}" '
+    $0 ~ "^resource \"" type "\" \"" name "\" \\{" { on = 1 }
+    on { print }
+    on && /^\}/ { exit }
+  ' "${1}"
+}
+
 # sweep <dir> <home> <args...> - run the sweeper against <home> with its two streams captured
 # to <dir>/out and <dir>/err, and print its exit status. Every call in this suite points
 # --home at a tree this suite ships or a per-test scratch directory, never at a real profile.
@@ -176,8 +203,17 @@ sweep() {
     fi
   done
   ((has_since)) || set -- "$@" --since "${WINDOW}"
-  # shellcheck disable=SC2086  # the caller passes the sweeper's own argv
-  python3 "${SWEEPER}" --home "${home}" "$@" >"${dir}/out" 2>"${dir}/err" || rc="${?}"
+  # A caller that sets SWEEP_TIMEOUT gets the run wrapped in coreutils timeout, so a store entry
+  # that blocks (a FIFO standing where a signals.json belongs) fails with 124 instead of wedging
+  # the suite forever. Unset, the run is bare, exactly as every other call above has always run it.
+  if [[ -n "${SWEEP_TIMEOUT:-}" ]]; then
+    # shellcheck disable=SC2086  # the caller passes the sweeper's own argv
+    timeout "${SWEEP_TIMEOUT}" python3 "${SWEEPER}" --home "${home}" "$@" \
+      >"${dir}/out" 2>"${dir}/err" || rc="${?}"
+  else
+    # shellcheck disable=SC2086  # the caller passes the sweeper's own argv
+    python3 "${SWEEPER}" --home "${home}" "$@" >"${dir}/out" 2>"${dir}/err" || rc="${?}"
+  fi
   printf '%s' "${rc}"
 }
 
@@ -491,7 +527,7 @@ import sys
 # --json adds. A renamed key is a silent break for whatever downstream reader greps it out of the
 # JSON; model and toolset are what let a reader concentrate failures on one tool or one lane.
 KEYS = ["sid", "title", "turns", "tools", "toolfail", "errors", "regen", "compaction", "ctx%",
-        "age", "model", "toolset"]
+        "age", "model", "toolset", "subagents"]
 # Score order, and the same six rows the table prints. gggg carries no contextWindowUsage key
 # in the fixture, so its 25 is the derived percent; eeee carries a literal 0, so its ctx is 0
 # and not None. model and toolset are the sanitized attribution: bbbb's fixture tool list carries
@@ -540,7 +576,12 @@ for line in out_lines:
     got = (row["title"], row["turns"], row["tools"], row["toolfail"], row["errors"],
            row["regen"], row["compaction"], row["ctx%"], row["model"], row["toolset"])
     if got != want:
-        raise SystemExit("%s: %s carries %r, expected %r" % (out_path, row["sid"], got, want))
+        raise SystemExit(
+            "%s: %s carries %r, expected %r" % (out_path, row["sid"], got, want))
+    # No fixture tool set names the spawn tool, so every row reports a session that ran alone.
+    if row["subagents"] != 0:
+        raise SystemExit("%s: %s reports subagents %r over a fixture tool set that spawns"
+                         " nothing: %r" % (out_path, row["sid"], row["subagents"], row["toolset"]))
     if not re.fullmatch(r"\d+[mhd]", row["age"]):
         raise SystemExit("%s: %s has age %r, not a coarse m/h/d token"
                          % (out_path, row["sid"], row["age"]))
@@ -929,16 +970,27 @@ FORBIDDEN_CALLS = {"eval", "exec", "compile", "__import__", "globals", "locals",
                    "getattr", "setattr", "delattr", "input", "breakpoint"}
 
 
+# The three tokens a page command may not vary, and the characters none of them may carry. The
+# program is quoted, so an operator inside it is Python text; these three reach execve as they
+# stand, so a page edit must not be able to hide a second command in one of them.
+SHELL_METACHARS = ";|&<>()`$*{}\\\n\r"
+
+
 def screen_argv(label, argv):
     """Screen one argv the page would hand to a shell: the documented shape, then its program.
 
-    The shape is checked first, so the page cannot smuggle a second argument or a shell
-    metacharacter past the screen: the command has to be exactly `python3 -c <program> <path>`,
-    and only <program> is parsed as Python.
+    The shape is checked first, and the three tokens the shape pins are then screened for shell
+    operators, so neither a second argument nor a metacharacter survives: the command has to be
+    exactly `python3 -c <program> <path>`, and only <program> is parsed as Python.
     """
     if len(argv) != 4 or argv[0] != "python3" or argv[1] != "-c":
         raise SystemExit("the %s ranking command is %r, expected 'python3 -c <program> <path>'"
                          % (label, argv[:4]))
+    for index in (0, 1, 3):
+        hit = sorted(set(argv[index]) & set(SHELL_METACHARS))
+        if hit:
+            raise SystemExit("the %s ranking command's argv[%d] is %r, carrying shell operator %r"
+                             % (label, index, argv[index], hit))
     program = argv[2]
     try:
         tree = ast.parse(program, mode="exec")
@@ -1019,6 +1071,25 @@ for name, program in SCREEN_REFUSALS:
         continue
     raise SystemExit("the screen accepted %s: %r" % (name, program))
 
+# The shape and the operator rules are claims of their own, and the programs above all arrive in
+# the sanctioned four-token shape, so nothing above would notice the shape gate or the operator
+# check being removed. These arrive as argv, which is what the refusal has to be measured on.
+SCREEN_SHAPE_REFUSALS = (
+    ("a second argument", ["python3", "-c", "print(1)\n", "/tmp/x", "extra"]),
+    ("a different interpreter", ["python3.12", "-c", "print(1)\n", "/tmp/x"]),
+    ("a missing -c", ["python3", "rank.py", "/tmp/x"]),
+    ("a path carrying a command separator",
+     ["python3", "-c", "print(1)\n", "/tmp/x;id>/tmp/evo-t1-screen-probe"]),
+    ("a path carrying a substitution", ["python3", "-c", "print(1)\n", "/tmp/$(id)"]),
+    ("a path carrying a redirect", ["python3", "-c", "print(1)\n", "/tmp/x>/tmp/evo-t1-probe"]),
+)
+for name, argv in SCREEN_SHAPE_REFUSALS:
+    try:
+        screen_argv("shape-probe(%s)" % name, list(argv))
+    except SystemExit:
+        continue
+    raise SystemExit("the screen accepted %s: %r" % (name, argv))
+
 # Prove the appended row landed before trusting the two tables below: a fixture append that wrote
 # nothing would leave both rankings matching EXPECTED on its own, and the zero-call guard this
 # test exists to pin would go untested.
@@ -1045,7 +1116,10 @@ EXPECTED = {
 for label, cmd in (("tools", tool_cmd), ("lanes", lane_cmd)):
     if cmd.count(DUMP):
         raise SystemExit("the %s command still reads the fixed /tmp dump path" % label)
-    run = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    # The screen pinned this to `python3 -c <program> <path>`, so it goes straight to execve: no
+    # shell sits between a page edit and the run, which is what makes the operator rule above a
+    # belt rather than the only barrier.
+    run = subprocess.run(shlex.split(cmd), shell=False, capture_output=True, text=True)
     if run.returncode != 0:
         raise SystemExit("the %s ranking command exited %d: %s"
                          % (label, run.returncode, run.stderr.strip()[:200]))
@@ -1480,13 +1554,14 @@ RFE_ZERO_CHECK
     echo "the --limit run closed with '${last}', expected the count it printed" >&2
     return 1
   }
-  # The note is a truncation note: a run that prints every row must not claim it hid any.
+  # The note is a truncation note: a run that prints every row must not claim it hid any. Scoped
+  # to that note, because the run closes with a second, permanent one on the fan-out.
   rc="$(sweep "${scratch}/all" "${FIXTURE}" --repo /r --limit 6)"
   [[ "${rc}" -eq 0 ]] || {
     echo "the untruncated run exited ${rc}" >&2
     return 1
   }
-  if grep -q '^note: ' "${scratch}/all/out"; then
+  if grep -q '^note: showing ' "${scratch}/all/out"; then
     echo "a run that printed all six sessions still printed a note line:" >&2
     cat "${scratch}/all/out" >&2
     return 1
@@ -1577,6 +1652,25 @@ RFE_ZERO_CHECK
     grep -n 'LINE_MAX' "${SWEEPER}" | head -n 3 >&2
     return 1
   }
+  # The truncation the cap depends on is unreachable from the fixture, so it is exercised directly
+  # on a row wider than any the store could hand over. Without this the guard could be deleted and
+  # every run above would stay green, because no fixture row ever reaches the bound.
+  python3 - "${SWEEPER}" <<'RFE_TRUNC_CHECK' || return 1
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("evo_t1_sweeper", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+wide = module.Row(sid="01a1wide", title="w" * 400, turns=9, tools=9, toolfail=9, errors=9,
+                  regen=9, compaction=9, ctx_pct=99, age="999d", score=9, last_active=None)
+line = module.render_row(wide)
+if len(line) > module.LINE_MAX:
+    raise SystemExit("a row over the bound came back %d characters: %r" % (len(line), line[:60]))
+if not line.endswith(".."):
+    raise SystemExit("the row was cut without the truncation mark, so the branch never ran: %r"
+                     % line[-30:])
+RFE_TRUNC_CHECK
   for file in "${scratch}/out" "${scratch}/err" "${scratch}/json/out" "${scratch}/json/err"; do
     assert_ascii "${file}" || return 1
   done
@@ -1644,7 +1738,78 @@ RFE_ZERO_CHECK
     '.coder/skills/reflect-and-evolve/references/checklist.md' \
     '.coder/skills/reflect-and-evolve/scripts/session_signals.py'; do
     grep -qF -- "\$HOME/${home}" "${SEED}" || {
-      echo "stack-skills.sh.tftpl never lays down \$HOME/${home}" >&2
+      echo "reflect-seed.sh.tftpl never lays down \$HOME/${home}" >&2
+      return 1
+    }
+  done
+}
+
+@test "reflect_and_evolve_skill: both main.tf twins render the family's own seed body" {
+  # The three payloads this suite guards travel through coder_script.reflect_and_evolve, a body
+  # of their own because coder_agent.startup_script and every coder_script.script is one execve
+  # with one argument ceiling, and this family is the widest set in the stack. A twin that lost
+  # the block, the body name, or one map key leaves that payload unseeded on every workspace made
+  # from it while the body itself still reads fine.
+  [[ -f "${SEED}" ]] || {
+    echo "missing ${SEED}: nothing lays the runbook, its checklist or its sweeper down" >&2
+    return 1
+  }
+  local twin block pair key uses
+  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+    block="$(main_block "${twin}/main.tf" coder_script reflect_and_evolve)"
+    [[ -n "${block}" ]] || {
+      echo "${twin}/main.tf has no coder_script reflect_and_evolve block" >&2
+      return 1
+    }
+    grep -qE 'display_name[[:space:]]+=[[:space:]]+"Seed the reflection runbook"' <<<"${block}" || {
+      echo "${twin}/main.tf does not name the block 'Seed the reflection runbook'" >&2
+      return 1
+    }
+    grep -qE 'script[[:space:]]+=[[:space:]]+templatefile\("\$\{path\.module\}/reflect-seed\.sh\.tftpl"' \
+      <<<"${block}" || {
+      echo "${twin}/main.tf renders no reflect-seed.sh.tftpl as its script" >&2
+      cat <<<"${block}" >&2
+      return 1
+    }
+    # Each key has to arrive chomped and bound to the payload its own name says it does: a key
+    # that lost its chomp lands a trailing newline inside the here-doc, and a key aimed at the
+    # wrong file seeds the checklist where the sweeper belongs.
+    for pair in \
+      'boot_log_lib=boot-log.lib.sh' \
+      'reflect_and_evolve_skill=reflect-and-evolve.SKILL.md' \
+      'reflect_and_evolve_checklist=reflect-and-evolve.checklist.md' \
+      'reflect_and_evolve_session_signals=reflect-and-evolve.session_signals.py'; do
+      grep -qE "^[[:space:]]*${pair%%=*}[[:space:]]+=" <<<"${block}" || {
+        echo "${twin}/main.tf never passes ${pair%%=*} to the block" >&2
+        return 1
+      }
+      grep -qF -- 'chomp(file("${path.module}/'"${pair#*=}"'"))' <<<"${block}" || {
+        echo "${twin}/main.tf does not chomp ${pair#*=} into the block as ${pair%%=*}" >&2
+        return 1
+      }
+    done
+    # One block, and one feed of each of the three family keys: a second copy is two bodies
+    # competing to write one seeded file.
+    [[ "$(grep -cF -- 'coder_script" "reflect_and_evolve"' "${twin}/main.tf")" -eq 1 ]] || {
+      echo "${twin}/main.tf declares coder_script reflect_and_evolve other than once" >&2
+      return 1
+    }
+    for key in reflect_and_evolve_skill reflect_and_evolve_checklist \
+      reflect_and_evolve_session_signals; do
+      [[ "$(grep -cF -- "${key}" "${twin}/main.tf")" -eq 1 ]] || {
+        echo "${twin}/main.tf mentions ${key} outside the block, so the seed drifted back into" \
+          "another resource" >&2
+        return 1
+      }
+    done
+  done
+  # The two sides of the seam have to agree on the key names: a key main.tf feeds and the body
+  # ignores, or one the body reads that nobody passes, is a hole where a payload used to land.
+  for key in boot_log_lib reflect_and_evolve_skill reflect_and_evolve_checklist \
+    reflect_and_evolve_session_signals; do
+    uses="$(grep -oF -- '${'"${key}"'}' "${SEED}" | wc -l | tr -d ' ')"
+    [[ "${uses}" == "1" ]] || {
+      echo "reflect-seed.sh.tftpl interpolates \${${key}} ${uses} times, expected exactly once" >&2
       return 1
     }
   done
@@ -1958,4 +2123,916 @@ back = title.encode("ascii", "backslashreplace").decode("unicode_escape")
 if back != stored:
     raise SystemExit("unicode_escape returned %r, expected the stored %r" % (back, stored))
 RFE_UNESCAPE_CHECK
+}
+
+@test "reflect_and_evolve_skill: an out-of-range --since is a usage error and never a traceback" {
+  local scratch rc last
+  # timedelta(days=) takes a magnitude up to 999999999 and raises OverflowError past it (an int
+  # too wide for C overflows it even earlier), and run() built one straight from --since while
+  # main() only refused the negatives. Unbounded, the one flag the docstring calls a usage error
+  # ended the run on a traceback with exit 1 and no closing summary line, which a reader cannot
+  # tell apart from a store that broke.
+  scratch="$(make_scratch)"
+  rc="$(sweep "${scratch}/huge" "${FIXTURE}" --repo /r --since 1000000000)"
+  [[ "${rc}" -eq 2 ]] || {
+    echo "--since 1000000000 exited ${rc}, expected the 2 every other usage error exits with" >&2
+    cat "${scratch}/huge/out" "${scratch}/huge/err" >&2
+    return 1
+  }
+  if grep -qE 'Traceback|OverflowError' "${scratch}/huge/out" "${scratch}/huge/err"; then
+    echo "--since 1000000000 escaped as a traceback instead of a refusal:" >&2
+    grep -nE 'Traceback|OverflowError' "${scratch}/huge/out" "${scratch}/huge/err" >&2
+    return 1
+  fi
+  [[ ! -s "${scratch}/huge/out" ]] || {
+    echo "--since 1000000000 printed a table before refusing:" >&2
+    cat "${scratch}/huge/out" >&2
+    return 1
+  }
+  grep -qE '^usage: ' "${scratch}/huge/err" || {
+    echo "--since 1000000000 printed no 'usage:' line on stderr" >&2
+    cat "${scratch}/huge/err" >&2
+    return 1
+  }
+  grep -qF -- 'error: --since' "${scratch}/huge/err" || {
+    echo "the refusal does not name --since, so an operator cannot see what to fix:" >&2
+    cat "${scratch}/huge/err" >&2
+    return 1
+  }
+  # The other shape: an int past what C can hold, which overflows timedelta before its days
+  # magnitude is even checked.
+  rc="$(sweep "${scratch}/wide" "${FIXTURE}" --repo /r --since=999999999999999999999)"
+  [[ "${rc}" -eq 2 ]] || {
+    echo "--since=999999999999999999999 exited ${rc}, expected 2" >&2
+    cat "${scratch}/wide/out" "${scratch}/wide/err" >&2
+    return 1
+  }
+  if grep -qE 'Traceback|OverflowError' "${scratch}/wide/out" "${scratch}/wide/err"; then
+    echo "--since=999999999999999999999 escaped as a traceback:" >&2
+    grep -nE 'Traceback|OverflowError' "${scratch}/wide/out" "${scratch}/wide/err" >&2
+    return 1
+  fi
+  # And the bound has to sit at that ceiling rather than somewhere narrower: a window past any
+  # real store is the ordinary way to ask for every session, so a legal value just under it (and
+  # one at half of it) still prints the whole fixture.
+  rc="$(sweep "${scratch}/bound" "${FIXTURE}" --repo /r --since 999999999)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the legal --since 999999999 exited ${rc}, expected 0" >&2
+    cat "${scratch}/bound/out" "${scratch}/bound/err" >&2
+    return 1
+  }
+  grep -qE '^01a1aaaa ' "${scratch}/bound/out" || {
+    echo "a legal wide --since printed no row, so the refusal above is a tighter cap:" >&2
+    cat "${scratch}/bound/out" "${scratch}/bound/err" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/bound/out")"
+  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: a FIFO where a signals.json belongs is one error line, not a hung run" {
+  local tree good bad linked rc last scratch
+  # open() on a FIFO blocks until a writer arrives, and a store entry is free to be one: a
+  # hand-made signals.json, a leftover mkfifo, a device node planted by anything that can write
+  # the profile. Unguarded it wedged the whole sweep with no row and no summary line, so the one
+  # seam that opens the file has to refuse anything that is not a regular file and let the run
+  # go on. SWEEP_TIMEOUT turns a hang into exit 124 rather than a stalled suite.
+  tree="${BATS_TEST_TMPDIR}/fifo"
+  scratch="$(make_scratch)"
+  good="$(make_session "${tree}" 01a1kkkk "the readable neighbour" 5 11 0 0 0 0 8 \
+    "2026-11-18T09:00:00.000000Z")"
+  bad="$(make_session "${tree}" 01a1jjjj "the fifo one" 4 9 1 0 0 0 6 \
+    "2026-11-18T10:00:00.000000Z")"
+  [[ -s "${good}/signals.json" ]] || {
+    echo "the probe tree built no readable neighbour session, so the claim would be vacuous" >&2
+    return 1
+  }
+  rm -f "${bad}/signals.json"
+  mkfifo "${bad}/signals.json"
+  [[ -p "${bad}/signals.json" ]] || {
+    echo "the probe built no FIFO at ${bad}/signals.json, so the claim would be vacuous" >&2
+    return 1
+  }
+  # The store rides a per-owner volume every one of that owner's workspaces mounts, so a sibling
+  # can plant a link under a session name that points at a regular file anywhere on the box. What
+  # sits on the far side is not this store's to read, so the guard is on the link itself: this
+  # pair is refused the way an unreadable file is and only the neighbour prints a row.
+  linked="$(make_session "${tree}" 01a1llll "the symlinked pair" 3 7 0 0 0 0 5 \
+    "2026-11-18T09:00:00.000000Z")"
+  mkdir -p "${tree}/outside"
+  mv "${linked}/summary.json" "${tree}/outside/summary.json"
+  mv "${linked}/signals.json" "${tree}/outside/signals.json"
+  ln -s "${tree}/outside/summary.json" "${linked}/summary.json"
+  ln -s "${tree}/outside/signals.json" "${linked}/signals.json"
+  [[ -L "${linked}/summary.json" && -f "${linked}/signals.json" ]] || {
+    echo "the probe built no symlinked pair, so the claim would be vacuous" >&2
+    return 1
+  }
+  local SWEEP_TIMEOUT=20
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "a FIFO signals.json exited ${rc} (124 is a hang timeout), expected the 0 of a run that" \
+      "carried on" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qF -- 'error: 01a1jjjj could not be read:' "${scratch}/run/out" || {
+    echo "the FIFO produced no error: line naming its session" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  if grep -qE '^01a1jjjj ' "${scratch}/run/out"; then
+    echo "the session holding the FIFO still printed a table row:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qE '^01a1kkkk ' "${scratch}/run/out" || {
+    echo "the FIFO stopped the readable neighbour from printing:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  if grep -qE '^01a1llll ' "${scratch}/run/out"; then
+    echo "the run printed a row for a session whose files are links:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qF -- 'error: 01a1llll could not be read: summary.json is a symlink' "${scratch}/run/out" || {
+    echo "the symlinked pair produced no error: line naming it a symlink" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 2 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 2 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: an empty --home or --repo refuses instead of reading the fallback store" {
+  local fake src src2 rc out err cwd_dir cwd_abs store when
+  # A flag handed an empty string used to read as though it had never been passed, so --home
+  # "$MISSET_VAR" fell back to $GROK_HOME or ~/.grok and printed the operator's own sessions
+  # under a command that asked for something else, and --repo '' fell back to the cwd the same
+  # way. Both stores the two flags can fall back to are planted here, so the silence below can
+  # only mean the fallback was refused, and the same trees prove an absent flag still resolves.
+  fake="${BATS_TEST_TMPDIR}/fake-profile"
+  when="2026-11-18T09:00:00.000000Z"
+  src="$(make_session "${fake}/.grok" 01a1mmmm "planted in the home fallback" 5 11 0 0 0 0 8 \
+    "${when}")"
+  [[ -s "${src}/summary.json" ]] || {
+    echo "no session was planted at the home fallback, so the claim would be vacuous" >&2
+    return 1
+  }
+  # GROK_HOME is set to the empty string on purpose: that is a variable an operator exported but
+  # left empty, and the fallback chain below has to answer it with ~/.grok under HOME.
+  # shellcheck disable=SC1007  # the empty assignment is the value, not a typo
+  rc="$(HOME="${fake}" GROK_HOME= sweep "${BATS_TEST_TMPDIR}/empty-home" "" --repo /r)"
+  [[ "${rc}" -eq 2 ]] || {
+    echo "--home '' exited ${rc}, expected the 2 of a usage error" >&2
+    cat "${BATS_TEST_TMPDIR}/empty-home/out" "${BATS_TEST_TMPDIR}/empty-home/err" >&2
+    return 1
+  }
+  if grep -qF -- '01a1mmmm' "${BATS_TEST_TMPDIR}/empty-home/out" \
+    "${BATS_TEST_TMPDIR}/empty-home/err"; then
+    echo "--home '' read the fallback store and printed its row:" >&2
+    grep -nF -- '01a1mmmm' "${BATS_TEST_TMPDIR}/empty-home/out" \
+      "${BATS_TEST_TMPDIR}/empty-home/err" >&2
+    return 1
+  fi
+  [[ ! -s "${BATS_TEST_TMPDIR}/empty-home/out" ]] || {
+    echo "--home '' printed a table before refusing:" >&2
+    cat "${BATS_TEST_TMPDIR}/empty-home/out" >&2
+    return 1
+  }
+  grep -qF -- 'error: --home' "${BATS_TEST_TMPDIR}/empty-home/err" || {
+    echo "the refusal does not name --home" >&2
+    cat "${BATS_TEST_TMPDIR}/empty-home/err" >&2
+    return 1
+  }
+  # The absent-flag side of the same seam, which must keep working exactly as documented: with no
+  # --home the run still resolves ~/.grok under HOME, and the planted row prints.
+  out="${BATS_TEST_TMPDIR}/fallback-home.out"
+  err="${BATS_TEST_TMPDIR}/fallback-home.err"
+  # shellcheck disable=SC1007  # the empty GROK_HOME is the value under test
+  HOME="${fake}" GROK_HOME= python3 "${SWEEPER}" --repo /r --since "${WINDOW}" \
+    >"${out}" 2>"${err}" || {
+    echo "the run with no --home exited $?, expected 0" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  grep -qE '^01a1mmmm ' "${out}" || {
+    echo "a run with no --home no longer falls back to ~/.grok, so the guard overreached:" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+  # Now the cwd fallback, planted under the store directory the cwd escapes to.
+  cwd_dir="${BATS_TEST_TMPDIR}/cwdrepo"
+  mkdir -p "${cwd_dir}"
+  # os.path.abspath(os.getcwd()) is the physical path, so the store name has to come from pwd -P
+  # rather than from ${BATS_TEST_TMPDIR} as spelled here.
+  cwd_abs="$(cd "${cwd_dir}" && pwd -P)"
+  store="${fake}/.grok/sessions/$(printf '%s' "${cwd_abs}" | sed 's|/|%2F|g')"
+  mkdir -p "${store}"
+  src2="$(make_session "${BATS_TEST_TMPDIR}/cwd-src" 01a1nnnn "planted in the cwd fallback" \
+    3 7 0 0 0 0 5 "${when}")"
+  mv "${src2}" "${store}/01a1nnnn-0000-7000-8000-000000000000"
+  [[ -s "${store}/01a1nnnn-0000-7000-8000-000000000000/summary.json" ]] || {
+    echo "no session was planted at the cwd fallback, so the claim would be vacuous" >&2
+    return 1
+  }
+  out="${BATS_TEST_TMPDIR}/empty-repo.out"
+  err="${BATS_TEST_TMPDIR}/empty-repo.err"
+  rc=0
+  ( cd "${cwd_dir}" && python3 "${SWEEPER}" --home "${fake}/.grok" --repo '' \
+      --since "${WINDOW}" >"${out}" 2>"${err}" ) || rc="${?}"
+  [[ "${rc}" -eq 2 ]] || {
+    echo "--repo '' exited ${rc}, expected the 2 of a usage error" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+  if grep -qF -- '01a1nnnn' "${out}" "${err}"; then
+    echo "--repo '' read the cwd fallback and printed its row:" >&2
+    grep -nF -- '01a1nnnn' "${out}" "${err}" >&2
+    return 1
+  fi
+  [[ ! -s "${out}" ]] || {
+    echo "--repo '' printed a table before refusing:" >&2
+    cat "${out}" >&2
+    return 1
+  }
+  grep -qF -- 'error: --repo' "${err}" || {
+    echo "the refusal does not name --repo" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  out="${BATS_TEST_TMPDIR}/fallback-repo.out"
+  err="${BATS_TEST_TMPDIR}/fallback-repo.err"
+  rc=0
+  ( cd "${cwd_dir}" && python3 "${SWEEPER}" --home "${fake}/.grok" \
+      --since "${WINDOW}" >"${out}" 2>"${err}" ) || rc="${?}"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the run with no --repo exited ${rc}, expected 0" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  grep -qE '^01a1nnnn ' "${out}" || {
+    echo "a run with no --repo no longer falls back to the cwd, so the guard overreached:" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: a symlinked signals.json is one error line and the neighbour still prints" {
+  local tree scratch good victim decoy rc last
+  # The store rides the per-owner sessions volume that every one of that owner's workspaces
+  # mounts, so a sibling workspace is free to drop a file anywhere on the box and a link where a
+  # signals.json belongs. A stat followed by an open let that link name the far file and print its
+  # counters as this session's; the open is now O_NOFOLLOW with the type taken off the descriptor,
+  # so the link is refused as its own error line and the session beside it still prints a row.
+  tree="${BATS_TEST_TMPDIR}/link-file"
+  scratch="$(make_scratch)"
+  good="$(make_session "${tree}" 01a1kkkk "the readable neighbour" 5 11 0 0 0 0 8 \
+    "2026-11-18T09:00:00.000000Z")"
+  [[ -s "${good}/signals.json" ]] || {
+    echo "the probe tree built no readable neighbour session, so the claim would be vacuous" >&2
+    return 1
+  }
+  victim="$(make_session "${tree}" 01a1pppp "the linked one" 4 9 0 0 0 0 6 \
+    "2026-11-18T10:00:00.000000Z")"
+  decoy="${BATS_TEST_TMPDIR}/sibling-workspace"
+  mkdir -p "${decoy}"
+  python3 - "${decoy}/signals.json" <<'RFE_LINK_DECOY' || return 1
+import json
+import sys
+
+# Counters no session in this store holds, so one of them reaching either stream means the run
+# read through the link and served another tree's numbers up as this repository's friction.
+json.dump({"turnCount": 424242, "toolCallCount": 424242, "toolFailureCount": 424242,
+           "errorCount": 424242, "regenerationCount": 424242, "compactionCount": 424242,
+           "contextWindowUsage": 99, "primaryModelId": "agent-xhigh",
+           "toolsUsed": ["web_fetch"]}, open(sys.argv[1], "w", encoding="utf-8"))
+RFE_LINK_DECOY
+  rm -f "${victim}/signals.json"
+  ln -s "${decoy}/signals.json" "${victim}/signals.json"
+  [[ -L "${victim}/signals.json" ]] || {
+    echo "the probe built no symlink at ${victim}/signals.json, so the claim would be vacuous" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "a symlinked signals.json exited ${rc}, expected the 0 of a run that carried on" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qF -- 'error: 01a1pppp could not be read: signals.json is a symlink' \
+    "${scratch}/run/out" || {
+    echo "the symlink produced no error: line naming it a symlink, in the per-row shape:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  local errors
+  errors="$(grep -c '^error: ' "${scratch}/run/out")"
+  [[ "${errors}" -eq 1 ]] || {
+    echo "the symlinked file cost ${errors} error lines, expected the one per-row line" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  if grep -qE '^01a1pppp ' "${scratch}/run/out"; then
+    echo "the session whose signals.json is a link still printed a table row:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qE '^01a1kkkk ' "${scratch}/run/out" || {
+    echo "the symlink stopped the readable neighbour from printing:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  if grep -qF -- '424242' "${scratch}/run/out" "${scratch}/run/err"; then
+    echo "a counter from the file behind the link reached the output, so it was read:" >&2
+    grep -nF -- '424242' "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  fi
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: a symlinked session directory is skipped as a warning, not swept" {
+  local tree scratch other moved good store rc last
+  # Same volume, one level up: a link standing where a session directory belongs used to be
+  # accepted by os.path.isdir, which follows it, so the whole tree behind the link was swept and
+  # ranked as this repository's. The candidate is now lstat'ed and a link is skipped through the
+  # same report path a bad row takes, so it shows as the warning it is and counts.
+  tree="${BATS_TEST_TMPDIR}/link-dir"
+  scratch="$(make_scratch)"
+  store="${tree}/sessions/%2Fr"
+  good="$(make_session "${tree}" 01a1kkkk "the readable neighbour" 5 11 0 0 0 0 8 \
+    "2026-11-18T09:00:00.000000Z")"
+  [[ -s "${good}/signals.json" ]] || {
+    echo "the probe tree built no readable neighbour session, so the claim would be vacuous" >&2
+    return 1
+  }
+  other="${BATS_TEST_TMPDIR}/elsewhere"
+  moved="$(make_session "${other}" 01a1qqqq "the linked session dir" 9 20 4 3 0 0 7 \
+    "2026-11-18T09:00:00.000000Z")"
+  [[ -s "${moved}/signals.json" ]] || {
+    echo "the probe built no session behind the link, so the claim would be vacuous" >&2
+    return 1
+  }
+  ln -s "${moved}" "${store}/01a1qqqq-0000-7000-8000-000000000000"
+  [[ -L "${store}/01a1qqqq-0000-7000-8000-000000000000" ]] || {
+    echo "the probe built no symlinked session directory, so the claim would be vacuous" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "a symlinked session directory exited ${rc}, expected 0" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qF -- 'warning: 01a1qqqq is a symlink, skipped' "${scratch}/run/out" || {
+    echo "the symlinked session directory printed no warning naming it:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  if grep -qE '^01a1qqqq ' "${scratch}/run/out"; then
+    echo "the run swept the tree behind the link and printed it as a row:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  fi
+  if grep -qF -- 'the linked session dir' "${scratch}/run/out" "${scratch}/run/err"; then
+    echo "a title from behind the linked session directory reached the output:" >&2
+    grep -nF -- 'the linked session dir' "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  fi
+  grep -qE '^01a1kkkk ' "${scratch}/run/out" || {
+    echo "the linked directory stopped the readable neighbour from printing:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 1 ok, 1 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 0 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: an oversized signals.json is refused by size and the run stays small" {
+  local tree scratch good victim rc last rss
+  # One session document is a few hundred bytes, so a megabyte-scale file under a store name is a
+  # planted file rather than a session. read() with no bound made the sweep pay for all of it at
+  # --limit 1 (a 160 MB plant measured 776 MiB of peak RSS), which turns one hostile directory
+  # into a memory exhaustion on every reflection run. The read is now bounded by MAX_SIGNAL_BYTES
+  # and a bigger file is reported the way an unreadable one already is, naming its size.
+  tree="${BATS_TEST_TMPDIR}/oversize"
+  scratch="$(make_scratch)"
+  good="$(make_session "${tree}" 01a1kkkk "the readable neighbour" 5 11 0 0 0 0 8 \
+    "2026-11-18T09:00:00.000000Z")"
+  victim="$(make_session "${tree}" 01a1vvvv "the oversized one" 4 9 0 0 0 0 6 \
+    "2026-11-18T10:00:00.000000Z")"
+  python3 - "${victim}/signals.json" <<'RFE_BIG_FILE' || return 1
+import sys
+
+with open(sys.argv[1], "wb") as fh:
+    # Sparse: st_size names 200 MiB with nothing behind it, which is exactly what a hostile
+    # directory costs a sweep that reads whatever it finds.
+    fh.truncate(209715200)
+RFE_BIG_FILE
+  [[ "$(wc -c <"${victim}/signals.json")" -eq 209715200 ]] || {
+    echo "the probe built no oversized signals.json, so the claim would be vacuous" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r --limit 1)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "an oversized signals.json exited ${rc}, expected the 0 of a run that carried on" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qF -- 'error: 01a1vvvv could not be read: signals.json is 209715200 bytes, over the 33554432 byte read cap' \
+    "${scratch}/run/out" || {
+    echo "the oversized file produced no error: line naming its size and the cap:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qE '^MAX_SIGNAL_BYTES = 33554432$' "${SWEEPER}" || {
+    echo "the cap named in the message is not the constant the read uses:" >&2
+    grep -n 'MAX_SIGNAL_BYTES' "${SWEEPER}" >&2
+    return 1
+  }
+  if grep -qE '^01a1vvvv ' "${scratch}/run/out"; then
+    echo "the session holding the oversized file still printed a table row:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qE '^01a1kkkk ' "${scratch}/run/out" || {
+    echo "the oversized file stopped the readable neighbour from printing:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  # The refusal has to be cheap, not just quiet: peak child RSS is the measurement the audit
+  # quoted, so an unbounded read fails here on the number rather than on the wording above.
+  rss="$(python3 - "${SWEEPER}" "${tree}" "${WINDOW}" <<'RFE_BIG_RSS' || return 1
+import resource
+import subprocess
+import sys
+
+subprocess.run(
+    [sys.executable, sys.argv[1], "--home", sys.argv[2], "--repo", "/r",
+     "--since", sys.argv[3], "--limit", "1"],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024)
+RFE_BIG_RSS
+)"
+  [[ "${rss}" =~ ^[0-9]+$ ]] || {
+    echo "the peak-RSS probe printed '${rss}', expected a MiB figure" >&2
+    return 1
+  }
+  [[ "${rss}" -lt 128 ]] || {
+    echo "the bounded read peaked at ${rss} MiB of child RSS, expected well under the 200 MiB file" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: a %-escaped --repo refuses instead of selecting another store" {
+  local scratch rc last
+  # The store key is the absolute cwd with every slash spelled %2F, so a value that already
+  # carries an escape names some other repository's store: --repo '/a%2Fb' sweeps the sessions of
+  # the cwd /a/b, and since no printed line names the store, that friction reads as this
+  # repository's own. It is refused at the same seam as the two empty values, as a usage error.
+  scratch="$(make_scratch)"
+  rc="$(sweep "${scratch}/pct" "${FIXTURE}" --repo '/a%2Fb')"
+  [[ "${rc}" -eq 2 ]] || {
+    echo "--repo '/a%2Fb' exited ${rc}, expected the 2 every other usage error exits with" >&2
+    cat "${scratch}/pct/out" "${scratch}/pct/err" >&2
+    return 1
+  }
+  if grep -qE 'Traceback|Error:' "${scratch}/pct/out" "${scratch}/pct/err"; then
+    echo "a %-escaped --repo escaped as a traceback instead of a refusal:" >&2
+    grep -nE 'Traceback|Error:' "${scratch}/pct/out" "${scratch}/pct/err" >&2
+    return 1
+  fi
+  [[ ! -s "${scratch}/pct/out" ]] || {
+    echo "a %-escaped --repo printed a table before refusing:" >&2
+    cat "${scratch}/pct/out" >&2
+    return 1
+  }
+  grep -qE '^usage: ' "${scratch}/pct/err" || {
+    echo "a %-escaped --repo printed no 'usage:' line on stderr" >&2
+    cat "${scratch}/pct/err" >&2
+    return 1
+  }
+  grep -qF -- 'error: --repo' "${scratch}/pct/err" || {
+    echo "the refusal does not name --repo, so an operator cannot see what to fix:" >&2
+    cat "${scratch}/pct/err" >&2
+    return 1
+  }
+  local errlines
+  errlines="$(grep -c 'error: ' "${scratch}/pct/err")"
+  [[ "${errlines}" -eq 1 ]] || {
+    echo "the refusal printed ${errlines} error: lines, expected the one usage error" >&2
+    cat "${scratch}/pct/err" >&2
+    return 1
+  }
+  # Any percent is the same class of value, not just the slash escape the key itself produces.
+  rc="$(sweep "${scratch}/one-pct" "${FIXTURE}" --repo '/a%b')"
+  [[ "${rc}" -eq 2 ]] || {
+    echo "--repo '/a%b' exited ${rc}, expected 2" >&2
+    cat "${scratch}/one-pct/out" "${scratch}/one-pct/err" >&2
+    return 1
+  }
+  # And the guard must not overreach: an ordinary path still resolves its own store.
+  rc="$(sweep "${scratch}/plain" "${FIXTURE}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the plain --repo /r exited ${rc}, expected 0, so the guard overreached" >&2
+    cat "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  }
+  grep -qE '^01a1aaaa ' "${scratch}/plain/out" || {
+    echo "the plain --repo /r printed no row, so it no longer selects its own store:" >&2
+    cat "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/plain/out")"
+  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: a warning flood folds at the cap while the summary still counts all of it" {
+  local tree scratch good rc last shown
+  # --limit bounds the rows and nothing else, so a store of 20,000 half-empty sessions wrote
+  # 20,002 lines at --limit 1 and buried the table and the summary. Individually-printed warning
+  # and failure lines now cap at MAX_PRINTED_LINES and the rest fold into one note, while the
+  # closing counts still report every one of them.
+  tree="${BATS_TEST_TMPDIR}/flood"
+  scratch="$(make_scratch)"
+  good="$(make_session "${tree}" 01a1kkkk "the readable row" 5 11 0 0 0 0 8 \
+    "2026-11-18T09:00:00.000000Z")"
+  [[ -s "${good}/summary.json" ]] || {
+    echo "the probe tree built no readable row, so the claim would be vacuous" >&2
+    return 1
+  }
+  python3 - "${tree}" <<'RFE_FLOOD' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+for i in range(25):
+    sess = os.path.join(store, "01a1w%03d-0000-7000-8000-000000000000" % i)
+    os.makedirs(sess, exist_ok=True)
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump({"generated_title": "the flood %d" % i,
+                   "last_active_at": "2026-11-18T09:00:00.000000Z",
+                   "num_messages": 3, "current_model_id": "agent",
+                   "git_root_dir": "/r"}, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        # A JSON document that is not an object reads as an unreadable one, so each of these
+        # sessions costs the run exactly one warning, which is the line kind this floods.
+        json.dump("not a session document", fh)
+RFE_FLOOD
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r --limit 1)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the flood run exited ${rc}, expected 0" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qE '^MAX_PRINTED_LINES = 20$' "${SWEEPER}" || {
+    echo "the sweeper carries no printed-line cap of 20:" >&2
+    grep -n 'MAX_PRINTED_LINES' "${SWEEPER}" >&2
+    return 1
+  }
+  shown="$(grep -c '^warning: ' "${scratch}/run/out")"
+  [[ "${shown}" -le 20 ]] || {
+    echo "the run printed ${shown} warning lines at --limit 1, expected the cap of 20" >&2
+    grep -n '^warning: ' "${scratch}/run/out" | tail -n 3 >&2
+    return 1
+  }
+  [[ "${shown}" -eq 20 ]] || {
+    echo "the run printed ${shown} warning lines, expected the full 20 the cap allows" >&2
+    return 1
+  }
+  grep -qxF -- 'note: 5 more warnings folded' "${scratch}/run/out" || {
+    echo "the 5 folded warnings produced no note naming how many folded:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  if grep -qF -- '01a1w024' "${scratch}/run/out"; then
+    echo "a folded session still printed its own warning line:" >&2
+    grep -nF -- '01a1w024' "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qF -- '01a1w019' "${scratch}/run/out" || {
+    echo "the twentieth warning folded too, so the cap sits under 20:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  if grep -qE '^error: ' "${scratch}/run/out"; then
+    echo "a warning-only store printed error: lines:" >&2
+    grep -n '^error: ' "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qE '^01a1kkkk ' "${scratch}/run/out" || {
+    echo "the flood left no room for the table row the reader came for:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 1 ok, 25 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 25 warnings, 0 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: subagents counts the spawn tool and the note ranks the lanes" {
+  local tree scratch rc last prev
+  # How much of the fleet a repository's sessions actually used is the question a reflection run
+  # arrives with, and the counters alone cannot answer it. Measured over this box's own store, 178
+  # sessions carry `spawn_subagent` while 488 carry some tool name holding the word "subagent"
+  # (get_command_or_subagent_output, kill_command_or_subagent, send_subagent_message,
+  # wait_commands_or_subagents), none of which spawns anything, so a match on the word would
+  # overstate the fan-out by 310 sessions. The row counts the spawn tool and the run closes with
+  # the fan-out and the lane mix among the rows that spawned.
+  tree="${BATS_TEST_TMPDIR}/fanout"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_FANOUT_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+SPEC = [
+    ("01a1s001", "fan out on swarm", "agent-swarm", ["spawn_subagent", "read_file"]),
+    ("01a1s002", "one spawn tool twice", "agent-xhigh",
+     ["spawn_subagent", "spawn_subagent", "read_file"]),
+    ("01a1s003", "only the word subagent", "agent",
+     ["get_command_or_subagent_output", "kill_command_or_subagent", "send_subagent_message",
+      "wait_commands_or_subagents"]),
+    ("01a1s004", "fan out on xhigh", "agent-xhigh", ["spawn_subagent"]),
+    ("01a1s005", "ran alone", "agent", ["read_file"]),
+]
+for sid, title, lane, tools in SPEC:
+    sess = os.path.join(store, "%s-0000-7000-8000-000000000000" % sid)
+    os.makedirs(sess, exist_ok=True)
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump({"generated_title": title,
+                   "last_active_at": "2026-11-18T09:00:00.000000Z",
+                   "num_messages": 4, "current_model_id": lane, "git_root_dir": "/r"}, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        json.dump({"turnCount": 4, "toolCallCount": 9, "toolFailureCount": 0,
+                   "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+                   "contextWindowUsage": 20, "primaryModelId": lane,
+                   "toolsUsed": tools}, fh)
+RFE_FANOUT_STORE
+  rc="$(sweep "${scratch}/json" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the fan-out sweep exited ${rc}" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  python3 - "${scratch}/json/out" <<'RFE_FANOUT_ROWS' || return 1
+import json
+import sys
+
+# 01a1s002 holds the spawn tool twice and has to report one, because the field counts distinct
+# names in a set that as_toolset already de-duplicates. 01a1s003 is the decoy: four names holding
+# "subagent", no spawn, so it did not fan out.
+WANT = {"01a1s001": 1, "01a1s002": 1, "01a1s003": 0, "01a1s004": 1, "01a1s005": 0}
+rows = {}
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.strip():
+        row = json.loads(line)
+        rows[row["sid"]] = row
+if sorted(rows) != sorted(WANT):
+    raise SystemExit("%s: rows are %r, expected %r" % (sys.argv[1], sorted(rows), sorted(WANT)))
+for sid, want in WANT.items():
+    got = rows[sid].get("subagents")
+    if got != want:
+        raise SystemExit("%s: %s reports subagents %r, expected %r from toolset %r"
+                         % (sys.argv[1], sid, got, want, rows[sid]["toolset"]))
+RFE_FANOUT_ROWS
+  # The closing line on the plain stream: three of five spawned, and the mix names only the lanes
+  # those three rode, busiest first. agent-xhigh ahead of agent-swarm is the ranking, not the
+  # alphabet, which would put the swarm lane first.
+  local note='note: fan-out: 3 of 5 sessions spawned a subagent;'
+  note="${note} lanes: agent-xhigh x2, agent-swarm x1"
+  rc="$(sweep "${scratch}/plain" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the plain fan-out run exited ${rc}" >&2
+    cat "${scratch}/plain/err" >&2
+    return 1
+  }
+  grep -qxF -- "${note}" "${scratch}/plain/out" || {
+    echo "the closing fan-out note is not the line this store calls for:" >&2
+    grep -n '^note: ' "${scratch}/plain/out" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/plain/out"
+  # It sits after every row and before the summary, which stays the last line and keeps its shape.
+  last="$(tail -n 1 "${scratch}/plain/out")"
+  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 5 ok, 0 warnings, 0 failed'" >&2
+    return 1
+  }
+  prev="$(tail -n 2 "${scratch}/plain/out" | head -n 1)"
+  [[ "${prev}" == "${note}" ]] || {
+    echo "the line before the summary is '${prev}', expected the fan-out note" >&2
+    return 1
+  }
+  # The table itself keeps its pinned columns: the new field is --json only, so no row carries it.
+  if grep -E '^01a1s' "${scratch}/plain/out" | grep -qF -- 'subagents'; then
+    echo "a table row printed the derived field, so the column layout moved:" >&2
+    grep -E '^01a1s' "${scratch}/plain/out" >&2
+    return 1
+  fi
+}
+
+@test "reflect_and_evolve_skill: a store where nothing spawned says zero and still exits 0" {
+  local tree scratch rc last
+  # The measurement this feeds is a count, so the zero case has to print a count too rather than
+  # fall silent: a run that named no fan-out at all would read the same as a run that never looked.
+  tree="${BATS_TEST_TMPDIR}/no-fanout"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_ZERO_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+for i, lane in enumerate(("agent", "agent-xhigh")):
+    sess = os.path.join(store, "01a1n00%d-0000-7000-8000-000000000000" % i)
+    os.makedirs(sess, exist_ok=True)
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump({"generated_title": "solo session %d" % i,
+                   "last_active_at": "2026-11-18T09:00:00.000000Z",
+                   "num_messages": 3, "current_model_id": lane, "git_root_dir": "/r"}, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        json.dump({"turnCount": 3, "toolCallCount": 7, "toolFailureCount": 0,
+                   "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+                   "contextWindowUsage": 15, "primaryModelId": lane,
+                   "toolsUsed": ["read_file", "grep"]}, fh)
+RFE_ZERO_STORE
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "a store where nothing spawned exited ${rc}, expected 0" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -qxF -- 'note: fan-out: 0 of 2 sessions spawned a subagent' "${scratch}/run/out" || {
+    echo "the zero fan-out run printed no note counting zero:" >&2
+    grep -n '^note: ' "${scratch}/run/out" >&2
+    return 1
+  }
+  # No spawner means no lane to rank, so the note stops at the count rather than printing an
+  # empty mix or the lanes the solo sessions rode.
+  if grep -qF -- 'lanes:' "${scratch}/run/out"; then
+    echo "the zero fan-out note named lanes anyway:" >&2
+    grep -n '^note: ' "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qE '^01a1n000 ' "${scratch}/run/out" || {
+    echo "the zero run lost the rows it still had to rank:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: a hostile spawn tool name still prints the note inertly" {
+  local tree scratch rc last notes
+  # Both fields behind the note are store text: a session can carry a tool name or a lane holding
+  # an escape, a newline, or prose shaped like one of this program's own report lines. The note is
+  # one screened line, so none of that may split it, add a line, or leave a control byte behind.
+  tree="${BATS_TEST_TMPDIR}/hostile-fanout"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_HOSTILE_STORE' || return 1
+import json
+import os
+import sys
+
+sess = os.path.join(sys.argv[1], "sessions", "%2Fr",
+                    "01a1h000-0000-7000-8000-000000000000")
+os.makedirs(sess, exist_ok=True)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    json.dump({"generated_title": "the hostile one",
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 3, "current_model_id": "agent\x01-swarm\nfast",
+               "git_root_dir": "/r"}, fh)
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    json.dump({"turnCount": 3, "toolCallCount": 9, "toolFailureCount": 0,
+               "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+               "contextWindowUsage": 15,
+               "primaryModelId": "agent\x01-swarm\nfast",
+               "toolsUsed": ["spawn_subagent\x1b[31m", "spawn_subagent\nnote: forged",
+                             "read_file"]}, fh)
+RFE_HOSTILE_STORE
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the hostile fan-out run exited ${rc}, expected 0" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/run/out"
+  assert_ascii "${scratch}/run/err"
+  notes="$(grep -c '^note: fan-out' "${scratch}/run/err")"
+  [[ "${notes}" -eq 1 ]] || {
+    echo "the hostile store produced ${notes} fan-out note lines, expected the one:" >&2
+    grep -n '^note:' "${scratch}/run/err" >&2
+    return 1
+  }
+  if grep -qE '^(note: forged|\[31m)' "${scratch}/run/out" "${scratch}/run/err"; then
+    echo "a stored control character opened a new line on either stream:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  fi
+  # Still counted as the spawn it is, with the lane folded to what is safe to print.
+  grep -qF -- '"subagents": 2' "${scratch}/run/out" || {
+    echo "the hostile tool names were not counted as two distinct spawns:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  grep -qxF -- 'note: fan-out: 1 of 1 sessions spawned a subagent; lanes: agent -swarm fast x1' \
+    "${scratch}/run/err" || {
+    echo "the note does not carry the screened lane:" >&2
+    grep -n '^note:' "${scratch}/run/err" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/err")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: the lane list folds at the five busiest" {
+  local tree scratch rc last
+  # A store that spread over every lane ever configured must not put its whole roster on the
+  # stream, so the note names the five busiest lanes and folds the rest into a count, the same
+  # discipline that caps the printed warnings. All counts here are one except lane-h's two, so the
+  # line also pins that the ranking is by count with the name only as the tie-break.
+  tree="${BATS_TEST_TMPDIR}/many-lanes"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_LANES_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+lanes = ["lane-%s" % letter for letter in "abcdefg"] + ["lane-h", "lane-h"]
+for i, lane in enumerate(lanes):
+    sess = os.path.join(store, "01a1l%03d-0000-7000-8000-000000000000" % i)
+    os.makedirs(sess, exist_ok=True)
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump({"generated_title": "spawn on %s" % lane,
+                   "last_active_at": "2026-11-18T09:00:00.000000Z",
+                   "num_messages": 2, "current_model_id": lane, "git_root_dir": "/r"}, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        json.dump({"turnCount": 2, "toolCallCount": 5, "toolFailureCount": 0,
+                   "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+                   "contextWindowUsage": 10, "primaryModelId": lane,
+                   "toolsUsed": ["spawn_subagent"]}, fh)
+RFE_LANES_STORE
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the many-lane run exited ${rc}" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  local want='note: fan-out: 9 of 9 sessions spawned a subagent; lanes: lane-h x2, lane-a x1,'
+  want="${want} lane-b x1, lane-c x1, lane-d x1; 3 more lanes folded"
+  grep -qxF -- "${want}" "${scratch}/run/out" || {
+    echo "the lane mix is not the five busiest plus a fold count:" >&2
+    grep -n '^note: ' "${scratch}/run/out" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: fan-out' "${scratch}/run/out")" -eq 1 ]] || {
+    echo "the fold printed more than one note line:" >&2
+    grep -n '^note:' "${scratch}/run/out" >&2
+    return 1
+  }
+  if grep -qE 'lane-[efg] x' "${scratch}/run/out"; then
+    echo "a folded lane still appeared on the mix:" >&2
+    grep -n '^note: ' "${scratch}/run/out" >&2
+    return 1
+  fi
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 9 ok, 0 warnings, 0 failed" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 9 ok, 0 warnings, 0 failed'" >&2
+    return 1
+  }
 }

@@ -8,15 +8,18 @@
 
 The retrospective this feeds asks where the last two weeks actually hurt, and the answer is in
 the session store as counters: each session directory carries a `summary.json` (title, last
-activity, model) and a sibling `signals.json` (turn, tool-call, tool-failure, error,
-regeneration and compaction counts, plus context window usage).
+activity) and a sibling `signals.json` (the model lane, the tool names, and the turn, tool-call,
+tool-failure, error, regeneration and compaction counts, plus context window usage).
 
 Reading only those two files is also the safety boundary. The directory holds
 `chat_history.jsonl`, `prompt_history.jsonl` and `events.jsonl` too -- prompts, tool output and
 diffs -- and this program never opens them: no message body, prompt, diff, credential or file
 contents reach a stream, only counters, a truncated title, the model lane and the sorted tool
 names, the last two so the skill's ranking step (failures concentrated in one tool name or lane)
-needs no hand-read `signals.json`. Every label goes through one sanitizer, so both streams stay
+needs no hand-read `signals.json`. Each row also carries `subagents` -- how many of its tool names
+denote spawning a subagent -- and the run closes with one `note:` line giving the fan-out count and
+the lane mix among the rows that spawned, which is the fleet-usage question the retrospective asks.
+Every label goes through one sanitizer, so both streams stay
 control-free and ASCII, and no table line passes 120 characters.
 
 Usage:
@@ -26,14 +29,20 @@ Exit codes: 0 a run that read the store (or found no store), 2 usage error.
 """
 
 import argparse
+import errno
 import json
 import os
+import stat
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, NamedTuple, Optional, Sequence, TextIO, Tuple, Union
 
 DEFAULT_LIMIT = 20
 DEFAULT_SINCE_DAYS = 90
+# The widest --since the sweep can build: timedelta(days=) takes a magnitude up to 999999999 and
+# raises OverflowError past it (an int too wide for C overflows it even earlier), so main()
+# refuses at that bound, where a value out of range is a usage error rather than a traceback.
+MAX_SINCE_DAYS = 999999999
 TITLE_MAX = 48
 LINE_MAX = 120
 # Caps on the two attribution fields, both model-written store text screened before print: a
@@ -44,6 +53,27 @@ TOOLSET_MAX = 32
 MODEL_MAX = 40
 SUMMARY_NAME = "summary.json"
 SIGNALS_NAME = "signals.json"
+# One session document is a few hundred bytes, so anything past this is a planted file rather
+# than a session: the read is bounded by the cap and a larger file is reported the way an
+# unreadable one already is.
+MAX_SIGNAL_BYTES = 33554432
+# Individually-printed warning and failure lines per run. A store of 20,000 half-empty sessions
+# used to write 20,000 lines at --limit 1; past this each kind folds into one note and every one
+# of them still counts toward the summary.
+MAX_PRINTED_LINES = 20
+# Lanes the fan-out note names before the rest fold into one count. The five busiest carry the
+# finding, and a store spanning every lane ever configured must not put its whole roster on the
+# stream -- the same folding discipline as the cap above, applied to one line's worth of items.
+MAX_PRINTED_LANES = 5
+# The one tool name that means a session fanned out at all. Decided on evidence, not on a guess
+# at a naming convention: measured over this machine's own session store (1999 readable
+# signals.json), 178 sessions carry `spawn_subagent` while 488 carry some tool name holding the
+# word "subagent" -- get_command_or_subagent_output 458, kill_command_or_subagent 104,
+# send_subagent_message 17, wait_commands_or_subagents 1 -- and none of those four spawn
+# anything, so matching the word alone would overstate the fan-out by 310 sessions. The spawn
+# verb itself is the test, matched as a substring so a namespaced or prefixed variant of the same
+# tool still counts; no other name is admitted without measurement behind it.
+SPAWN_TOOL = "spawn_subagent"
 
 # One width per column, so the numbers line up under the header tokens
 # sid8 title turns tools toolfail errors regen compaction ctx% age
@@ -65,11 +95,11 @@ TIME_FORMATS = (
 
 
 class ReadError(Exception):
-    """One session file could not be read at all, which is a failure, not a warning."""
+    """One session file could not be read at all: a failure, not a warning."""
 
 
 class Row(NamedTuple):
-    """One session as the table prints it, and as one `--json` object spells it."""
+    """One session as the table and the `--json` object both spell it."""
 
     sid: str
     title: str
@@ -88,14 +118,17 @@ class Row(NamedTuple):
     # untouched; --json is where failures get concentrated on one tool name or one lane.
     model: str = ""
     toolset: Tuple[str, ...] = ()
+    # How many distinct names in `toolset` denote spawning a subagent, so a reader can tell the
+    # sessions that fanned out from the ones that ran alone. Derived, carried rather than
+    # recomputed, and printed by --json only -- the table's pinned columns are untouched.
+    subagents: int = 0
 
 
 class Report:
     """Collect the prose lines of one run so the summary can stay the last line.
 
-    Rows go out as they are rendered and these lines wait, because a reader scanning the
-    table should see the ranked rows first and the skipped sessions after them. In `--json`
-    mode the whole report moves to stderr so stdout stays machine-readable.
+    Rows print as they render and these lines wait, so a reader meets the ranked rows
+    first. In `--json` mode the report moves to stderr, keeping stdout machine-readable.
     """
 
     def __init__(self, stream: TextIO) -> None:
@@ -104,20 +137,39 @@ class Report:
         self.ok = 0
         self.warnings = 0
         self.failed = 0
+        # Printed and folded totals per kind, kept apart from the two counters the summary
+        # reports, so folding a flood never costs the run a counted warning or failure.
+        self.warn_shown = 0
+        self.warn_folded = 0
+        self.fail_shown = 0
+        self.fail_folded = 0
 
     def warn(self, line: str) -> None:
-        self.lines.append("warning: %s" % line)
         self.warnings += 1
+        if self.warn_shown < MAX_PRINTED_LINES:
+            self.warn_shown += 1
+            self.lines.append("warning: %s" % line)
+        else:
+            self.warn_folded += 1
 
     def fail(self, line: str) -> None:
-        self.lines.append("error: %s" % line)
         self.failed += 1
+        if self.fail_shown < MAX_PRINTED_LINES:
+            self.fail_shown += 1
+            self.lines.append("error: %s" % line)
+        else:
+            self.fail_folded += 1
 
     def note(self, line: str) -> None:
         self.lines.append("note: %s" % line)
 
     def emit(self) -> None:
-        for line in self.lines:
+        lines = self.lines
+        if self.warn_folded:
+            lines = lines + ["note: %d more warnings folded" % self.warn_folded]
+        if self.fail_folded:
+            lines = lines + ["note: %d more errors folded" % self.fail_folded]
+        for line in lines:
             self.stream.write("%s\n" % screen(line))
 
 
@@ -127,15 +179,58 @@ def load_json_object(path: str) -> Optional[Dict[str, JsonValue]]:
     A session interrupted mid-write leaves a truncated file behind as often as a corrupt one,
     so unparsable JSON is a warning about that session, not a failed run.
     """
+    # The type check and the open are one step, not a stat then an open. The store rides a
+    # per-owner volume that every one of that owner's workspaces mounts, so a sibling can plant a
+    # link where a summary.json belongs, and a stat-then-open lets that link name some other file
+    # on the box between the two calls. O_NOFOLLOW makes the link fail at the open and O_NONBLOCK
+    # stops a device node from blocking there, so the type fstat reports below is the type of the
+    # descriptor this call opened, and only a regular session-sized file is read.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            raw = handle.read()
+        fd = os.open(path, flags)
     except FileNotFoundError:
         return None
     except OSError as exc:
+        # O_NOFOLLOW answers a link with ELOOP, and a link a sibling workspace planted in this
+        # shared store is the case worth naming, so it says "symlink" rather than the kernel's
+        # own "too many levels of symbolic links". islink is the fallback for an open() that
+        # reached the target and found a link underneath a dangling intermediate path.
+        if exc.errno == getattr(errno, "ELOOP", -1) or os.path.islink(path):
+            raise ReadError("%s is a symlink" % os.path.basename(path))
         raise ReadError(str(exc))
+    handle = None
     try:
-        parsed = json.loads(raw)
+        handle = os.fdopen(fd, "rb")
+        info = os.fstat(handle.fileno())
+        # One reached through a symlink included, anything that is not a regular file is refused
+        # the way an unreadable file already is: open() on a FIFO or a device node named
+        # signals.json blocks forever and takes the whole sweep down with it.
+        if not stat.S_ISREG(info.st_mode):
+            raise ReadError("%s is not a regular file" % os.path.basename(path))
+        # st_size names the size in the message; the bounded read is the real bound, so a file
+        # lying about its length still costs MAX_SIGNAL_BYTES and nothing more.
+        if info.st_size > MAX_SIGNAL_BYTES:
+            raise ReadError(
+                "%s is %d bytes, over the %d byte read cap"
+                % (os.path.basename(path), info.st_size, MAX_SIGNAL_BYTES)
+            )
+        raw = handle.read(MAX_SIGNAL_BYTES + 1)
+        # A special or networked file can lie about st_size, so the read itself is the bound and
+        # one byte over it is refused the same way, rather than handed to the decoder truncated.
+        if len(raw) > MAX_SIGNAL_BYTES:
+            raise ReadError(
+                "%s is at least %d bytes, over the %d byte read cap"
+                % (os.path.basename(path), len(raw), MAX_SIGNAL_BYTES)
+            )
+    except OSError as exc:
+        raise ReadError(str(exc))
+    finally:
+        if handle is None:
+            os.close(fd)
+        else:
+            handle.close()
+    try:
+        parsed = json.loads(raw.decode("utf-8", "replace"))
     except (ValueError, RecursionError):
         # A deeply nested document overflows the decoder itself, and an uncaught one here
         # would end the sweep with a traceback and no summary line.
@@ -146,10 +241,8 @@ def load_json_object(path: str) -> Optional[Dict[str, JsonValue]]:
 
 
 def as_int(doc: Dict[str, JsonValue], key: str) -> int:
-    """Read one counter, defaulting anything that is not a plain number to zero.
-
-    A session missing a field still prints a row, so every key access goes through here
-    with a default instead of raising.
+    """Read one counter, defaulting anything that is not a plain number to zero, so a session
+    missing a field still prints a row.
     """
     value = doc.get(key)
     if isinstance(value, bool):
@@ -292,7 +385,7 @@ def clean_label(raw: str, cap: int) -> str:
 
 
 def as_model(doc: Dict[str, JsonValue], key: str = "primaryModelId") -> str:
-    """The session's primary model lane, capped, or an empty string when the store omits it."""
+    """The session's primary model lane, capped, or empty when the store omits it."""
     raw = doc.get(key)
     return clean_label(raw, MODEL_MAX) if isinstance(raw, str) else ""
 
@@ -316,6 +409,50 @@ def as_toolset(doc: Dict[str, JsonValue], key: str = "toolsUsed") -> Tuple[str, 
         if cleaned:
             seen.add(cleaned)
     return tuple(sorted(seen)[:TOOLSET_MAX])
+
+
+def is_spawn_tool(name: str) -> bool:
+    """Whether one tool name denotes spawning a subagent; see SPAWN_TOOL for how that was decided."""
+    return SPAWN_TOOL in name.lower()
+
+
+def spawn_count(toolset: Sequence[str]) -> int:
+    """How many distinct names in one tool set denote spawning a subagent.
+
+    The set arrives already de-duplicated by `as_toolset`, so one spawn tool repeated across a
+    hundred tool calls is one here, and the bound is TOOLSET_MAX.
+    """
+    return sum(1 for name in toolset if is_spawn_tool(name))
+
+
+def fanout_note(fanout: Sequence["Row"], swept: int) -> str:
+    """The one closing line: how much of the sweep fanned out, and which lanes rode it.
+
+    `fanout` is the rows that spawned and `swept` the rows the window kept, so the sentence reads
+    "N of M sessions". The lane mix counts only the fan-out rows, highest first, with the lane
+    name as the tie-break so two stores of the same counts print the same line. Every lane label is
+    already a folded `clean_label` output (control-free ASCII, capped) and the whole line goes
+    through the report's own screen before it reaches a stream, so no stored value can add a line
+    or a control character here.
+    """
+    if not fanout:
+        return "fan-out: 0 of %d sessions spawned a subagent" % swept
+    lanes: Dict[str, int] = {}
+    for row in fanout:
+        lane = row.model or "no lane"
+        lanes[lane] = lanes.get(lane, 0) + 1
+    ranked = sorted(lanes.items(), key=lambda item: (-item[1], item[0]))
+    named = ", ".join(
+        "%s x%d" % (lane, count) for lane, count in ranked[:MAX_PRINTED_LANES]
+    )
+    parts = [
+        "fan-out: %d of %d sessions spawned a subagent" % (len(fanout), swept),
+        "lanes: %s" % named,
+    ]
+    folded = len(ranked) - MAX_PRINTED_LANES
+    if folded > 0:
+        parts.append("%d more %s folded" % (folded, "lane" if folded == 1 else "lanes"))
+    return "; ".join(parts)
 
 
 def parse_time(raw: str) -> Optional[datetime]:
@@ -388,6 +525,7 @@ def row_for(
     regen = as_int(signals, "regenerationCount")
     compaction = as_int(signals, "compactionCount")
     last_active = parse_time(as_str(summary, "last_active_at"))
+    toolset = as_toolset(signals)
     return Row(
         sid=short_id(sid),
         title=clean_title(as_str(summary, "generated_title")),
@@ -402,16 +540,17 @@ def row_for(
         score=2 * toolfail + 2 * errors + regen + compaction,
         last_active=last_active,
         model=as_model(signals),
-        toolset=as_toolset(signals),
+        toolset=toolset,
+        subagents=spawn_count(toolset),
     )
 
 
 def sort_key(row: Row) -> Tuple[int, int, float, str]:
     """Score descending, then the more recent session first, then the id ascending.
 
-    The recency leg carries a flag ahead of the timestamp so a session with no usable
-    `last_active_at` sorts after every dated one at the same score instead of colliding with the
-    epoch and jumping to the top; the id leg makes the order total.
+    The recency leg carries a flag ahead of the timestamp, so a session with no usable
+    `last_active_at` sorts after every dated one at the same score instead of colliding
+    with the epoch; the id leg makes the order total.
     """
     if row.last_active is None:
         return (-row.score, 1, 0.0, row.sid)
@@ -448,7 +587,19 @@ def collect(
     attributed = False
     for name in names:
         session = os.path.join(store, name)
-        if not os.path.isdir(session) or name.startswith("."):
+        if name.startswith("."):
+            continue
+        # lstat, not isdir: a session directory is one the CLI wrote, so a link planted under the
+        # store name points at a tree this run has no claim on, and this store is shared with
+        # every workspace of this owner. A link is skipped the way a bad row is.
+        try:
+            entry = os.lstat(session)
+        except OSError:
+            continue
+        if stat.S_ISLNK(entry.st_mode):
+            report.warn("%s is a symlink, skipped" % short_id(name))
+            continue
+        if not stat.S_ISDIR(entry.st_mode):
             continue
         seen += 1
         try:
@@ -534,6 +685,7 @@ def json_row(row: Row) -> Dict[str, JsonValue]:
         "age": row.age,
         "model": row.model,
         "toolset": list(row.toolset),
+        "subagents": row.subagents,
     }
 
 
@@ -580,6 +732,15 @@ def run(
                 "showing %d of %d sessions; raise --limit for the rest"
                 % (limit, len(rows))
             )
+
+    # How much of this store actually fanned out, which is the fleet-usage question the
+    # retrospective asks and the one the counters above cannot answer. It counts every row the
+    # window kept rather than the --limit slice the table printed, for the same reason the
+    # stale-payload note reads `rows`: a truncated table is not a truncated store. Gated on rows
+    # so a run that found no store says nothing beyond the note it already prints, and it is one
+    # line whatever the store holds, so it cannot flood the stream.
+    if rows:
+        report.note(fanout_note([row for row in rows if row.subagents], len(rows)))
 
     # Flushed first so that in --json mode a reader merging both streams still sees every
     # object before the prose and the summary.
@@ -630,11 +791,30 @@ def main(argv: Sequence[str]) -> int:
         parser.error("--limit must be at least 1")
     if args.since < 0:
         parser.error("--since must be 0 or more days")
+    if args.since > MAX_SINCE_DAYS:
+        parser.error("--since must be %d days or fewer" % MAX_SINCE_DAYS)
+    # An empty value a person typed is not the same as a flag they never passed: --home "$MISSET"
+    # has to refuse rather than fall through to the real profile store below. None is what
+    # argparse hands back for absent, so the two defaults stay reachable.
+    if args.home is not None and not args.home:
+        parser.error("--home needs a directory")
+    if args.repo is not None and not args.repo:
+        parser.error("--repo needs a path")
+    # The store key is the absolute cwd with every slash spelled %2F, so a value already carrying
+    # an escape names some other repository's store -- --repo '/a%2Fb' reads the sessions of /a/b
+    # -- and nothing printed names the store, so that friction reads as this repository's own. A
+    # percent is not a character a filesystem path is asked to carry here.
+    if args.repo is not None and "%" in args.repo:
+        parser.error("--repo needs a path, not a %-escaped store name")
 
     home_env = os.environ.get("GROK_HOME", "")
-    home_raw = args.home if args.home else (home_env if home_env else "~/.grok")
+    home_raw = (
+        args.home if args.home is not None else (home_env if home_env else "~/.grok")
+    )
     home = os.path.abspath(os.path.expanduser(home_raw))
-    repo = os.path.abspath(os.path.expanduser(args.repo if args.repo else os.getcwd()))
+    repo = os.path.abspath(
+        os.path.expanduser(args.repo if args.repo is not None else os.getcwd())
+    )
     return run(
         home,
         repo,
