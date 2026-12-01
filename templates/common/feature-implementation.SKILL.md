@@ -58,7 +58,9 @@ Budget: 20 to 35 of your own calls plus the waves.
 
 ## Step 0 -- decide whether the fleet is worth it (2 calls)
 
-A single file or one obvious edit: do it yourself and stop here.
+A single file or one obvious edit: do it yourself and stop here, after reading your slot count and
+saying what the fleet could not take -- 15 slots over a 15-stream fleet, 3 Spark boxes x `PARALLEL` 5.
+A two-file change is not that edit: it is two children, dispatched in one turn.
 
 Otherwise read your real slot count once, and set up the branch, since it exists before the first
 edit and children

@@ -57,9 +57,10 @@ credential is about to leak.
 ### Spawning and editing
 
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
-  ships no file of its own. Run up to three read-only mappers at a time to pull the trace or
-  the shipped artifact you need, instead of handing the request back to the parent and
-  waiting another round trip.
+  ships no file of its own. Run read-only mappers, three at minimum, to pull the trace or the
+  shipped artifact you need instead of handing the request back to the parent and waiting
+  another round trip: three is the floor, and the only ceiling is the streams still free --
+  3 skeptics x (1 + 3) is 12 of the fleet's 15, so 3 are spare for the parent.
 - You edit nothing: you carry no write tool, so a file outside your owned paths is a finding
   to report, never an edit to make, and the spawn tool reaches readers only.
 

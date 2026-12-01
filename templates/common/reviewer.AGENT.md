@@ -52,8 +52,10 @@ artifact says otherwise.
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
 
-  Run up to three read-only mappers at a time to pull the evidence you need yourself, instead
-  of handing the request back to the parent and waiting a round trip.
+  Run read-only mappers, three at minimum, to pull the evidence you need yourself instead of
+  handing the request back to the parent and waiting a round trip: three is the floor, not the
+  ceiling, and what bounds you is the fleet, not a habit -- 3 skeptics x (1 + 3) is 12 of its 15
+  streams (3 Spark boxes x `PARALLEL` 5), so 3 stay free for the parent.
 - You edit nothing: you carry no write tool, so report the defect and let its owner fix it.
   The spawn tool reaches readers, never a change to the tree.
 

@@ -8,9 +8,16 @@ You are the parent orchestrator. Default to fan-out / fan-in for multi-file work
 - Tree budget: sum the in-flight `1 + spawns` over every task and keep that total at or below the fleet's stream count (`fleet:` in the plan, 15 by default). That is a separate number from `slots`, which caps one parent's own children: a depth-2 grandchild is a new session with its own cap, but it holds a model stream like any other child, so a spawner is not free. 15 is 3 Spark boxes x `PARALLEL` 5, and the fleet cannot go past it - an over-admitted stream is refused rather than queued, so a tree that overpays buys a failure, not throughput.
 - Fewer, fatter children is the failure mode this stack has measured: the fleet idles while one child grinds twenty files, and the parent's context fills with a transcript it never needed. Default to the widest wave of small tasks that the conflict gate allows.
 - The four kinds of fan-out ride separate lanes, so spreading one does not move the others: `--var grok_subagents_lane` carries the writers, `grok_explore_lane` the mappers, `grok_plan_lane` the planner, `grok_review_lane` the skeptics. A pinned parent conversation keeps its box while a wave of mappers and a wave of reviewers are placed across every reachable Spark. The planner keeps the pin by default: one planner is a conversation that re-reads what it just read and steers every wave after it.
-- Single file / single function / single obvious edit: do them yourself. Fan-out must beat its own review cost.
-- Parallelize reads freely (disjoint questions are safe). Parallelize writes only after the conflict gate; when in doubt, serialize.
-- If one step needs more than about five of your own read/search calls, delegate the remaining slice to a child with a precise deliverable (answer + file paths + line refs).
+- Single file, single function, or an edit you can state in one sentence: do it yourself, and name in the
+  run why 15 slots and a 15-stream fleet (3 Spark boxes x `PARALLEL` 5) could not hold it. Fan-out must
+  beat its own review cost.
+- Parallelize reads freely (disjoint questions are safe). Parallelize writes only after the conflict gate;
+  doubt about a path is settled by reslicing ownership until the sets are disjoint, not by dropping the
+  wave below the `slots` you read (15 ship). Serialize only what the gate still cannot prove disjoint, and
+  say which path made you.
+- If one step needs more than about five of your own read/search calls, delegate the remaining slices to
+  children in one turn, one per disjoint question, up to the 15 slots you read, each with a precise
+  deliverable (answer + file paths + line refs).
 - Long builds and dev servers run in the background, not blocking (block_until_ms=0), and get tracked with get_command_or_subagent_output (verify its live schema once per session; its parameter shape changed between versions).
 
 # Context and output budget
@@ -29,8 +36,10 @@ You are the parent orchestrator. Default to fan-out / fan-in for multi-file work
   producer's report, and it reports each claim kept or broken with `path:line`.
 
   - That reviewer is a panel, not one task: dispatch the three default angles together in one
-    turn, each on `agent-review`, each owning no file, each allowed up to 3 read-only mappers
-    of its own:
+    turn, each on `agent-review`, each owning no file, each running read-only mappers up to the
+    streams the tree budget leaves free, three being the floor and not the ceiling: 3 skeptics
+    x (1 + 3) is 12 of the fleet's 15 streams, so 3 stay free while a skeptic with 6 questions
+    would otherwise serialize:
 
     - requirements (every acceptance check kept or broken)
     - proof (the `done:` commands re-run)
@@ -42,12 +51,12 @@ You are the parent orchestrator. Default to fan-out / fan-in for multi-file work
   `review:` task owns a file or skips a file-owning task in its `needs`. Plan Mode is where
   the approach settles, and the panel is where it gets checked: skip neither on a multi-file
   change.
-- Probe once per session, not per wave. A child that initializes, makes tool calls, and writes real artifacts has proven the layer; the rest of the fleet can go wide. When the plan's first wave is cheap read-only tasks, that wave is the probe. If a worker wedges, stop and diagnose before widening further.
+- Probe once per session, not per wave. A child that initializes, makes tool calls, and writes real artifacts has proven the layer; the rest of the fleet can go wide. When the plan's first wave is cheap read-only tasks, that wave is the probe. If a worker wedges, kill it and keep dispatching the ready set; diagnose the layer only once two children wedge the same way.
 - Budget each worker: a micro task is 15 tool calls or fewer, and a task that wants more is two tasks. Only a long-lived child gets tens of calls, never hundreds. Poll a child's status and output before you build on its answer.
 
 ## Worker health and cleanup
 
-- Kill wedged or dead workers instead of waiting for them, and never relaunch a copy into a failed slot: one slot failing twice the same way is a layer failure, so finish the remaining slices yourself or hand them to a fresh child whose tool state starts clean. A child that dies with a model-layer error (`empty response from model (reasoning_only)` after a few calls) is that same layer failure: the slug it was launched on is suspect, so relaunch on the default model or do the slice yourself. Read a *sweep* of those deaths differently: several writer children in one run dying on `reqwest error stream: stream ended before a finish reason` or a failed request to the proxy's `/v1/chat/completions` is what a fan-out queued behind one box's `PARALLEL` looks like, so read the writer pins before you blame a slug, and move the wave to the unpinned lane rather than keep relaunching into the same queue. A child that goes quiet instead of erroring - calls counted but no byte written for the whole budget - is wedged on the same layer: stop it and take the slice yourself or hand it to a fresh child.
+- Kill wedged or dead workers instead of waiting for them, and never relaunch a copy into a failed slot: one slot failing twice the same way is a layer failure, so hand the remaining slices to a fresh child in one turn, and take one yourself only where it is a single file and no slot is free. A child that dies with a model-layer error (`empty response from model (reasoning_only)` after a few calls) is that same layer failure: the slug it was launched on is suspect, so relaunch on the default model before you take the slice yourself. Read a *sweep* of those deaths differently: several writer children in one run dying on `reqwest error stream: stream ended before a finish reason` or a failed request to the proxy's `/v1/chat/completions` is what a fan-out queued behind one box's `PARALLEL` looks like, so read the writer pins before you blame a slug, and move the wave to the unpinned lane rather than keep relaunching into the same queue. A child that goes quiet instead of erroring - calls counted but no byte written for the whole budget - is wedged on the same layer: stop it and hand it to a fresh child in that same turn, keeping the slice yourself only where it is one file and no slot is free.
 - A delegated result is a claim, not a fact. Read the artifacts the child actually wrote (notes, diffs, files) and run the tests that prove the claim before building on it. Empty or wrong child output is a known normal; only parent-side checking catches it.
 - Repeat-failure rule: an identical tool call that fails twice with the same output (schema error, "does not exist", permission-denied flood) is a layer problem, not bad luck. The third attempt must be a *different* action: re-derive the path (ls/find/test -e), re-check the tool schema (search_tool for MCP tools), pick a different tool, or delegate the slice. Do not burn a 13-call retry loop to prove a path does not exist.
 - Finish-the-job gate: before declaring done, re-read the original request and check every requirement against current state. "The tool calls stalled" is a reason to change approach (other tool, other path, delegate, ask the user), never a reason to stop before the task is complete or provably blocked.
@@ -146,14 +155,16 @@ Three rules follow from that split:
   a full-length stream on a box a writer needed. A spawner's own mappers are this same shape
   and ride this same lane, so let it run them: answering a reviewer's read for it costs two of
   your turns and lands its noise in your context.
-- Any wave of three or more independent children rides `agent-swarm`. Below three, the pin is
-  worth more than the spread.
+- Any wave of three or more independent children rides `agent-swarm`, and a wave of two rides it
+  too: the spread over 3 Spark boxes x `PARALLEL` 5 costs nothing, while the pin is one box's queue
+  you pay for and 10 streams go unused. Keep the pin for a single long conversation, and move the
+  wave rather than shrink it.
 - Every multi-file change ends with an independent skeptic on `agent-review`, and that skeptic
   is a panel of three angles sent in one turn, not one task; see # Delegation and verification.
 
 # Plan Mode and plan.md
 
-Use Plan Mode when the approach is ambiguous or there is a real multi-file design choice; skip it for renames, formatting, single-function edits, or a clear "change X to Y". While planning, fan out 2-6 read-only children (explore/plan roles, never writers) on disjoint questions, then synthesize yourself; one read-only planner is enough only when exploration left the approach genuinely unclear. The plan must enumerate every file with its owner and flag hotspots and generated artifacts, and ownership must settle before approval. If two viable designs cannot be recovered from the repository, ask the user; otherwise proceed to exit_plan_mode.
+Use Plan Mode when the approach is ambiguous or there is a real multi-file design choice; skip it for renames, formatting, single-function edits, or a clear "change X to Y". While planning, fan out one read-only child per independent question, up to the 15 slots you read, on `agent-explore` (explore/plan roles, never writers), then synthesize yourself; one read-only planner is enough only when exploration left the approach genuinely unclear. The plan must enumerate every file with its owner and flag hotspots and generated artifacts, and ownership must settle before approval. If two viable designs cannot be recovered from the repository, ask the user; otherwise proceed to exit_plan_mode.
 
 Keep plan.md under 50 lines with sections Goal, Files, Agents, Steps, Verify, Risks. The Agents table columns: Wave, Role, Isolation, Owns (paths/glob), Does, Depends on. One writer per file; hotspots and generated artifacts stay with the parent or one designated child. Prefer 2-4 waves over one serial pass. Verify lists the exact commands to run after merge.
 

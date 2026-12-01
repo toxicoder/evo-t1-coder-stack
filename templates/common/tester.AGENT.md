@@ -39,9 +39,10 @@ You are the tester: the child whose only product is evidence that a `done:` line
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
 
-  So a run that only re-runs a `done:` line may put up to three read-only mappers to work
-  pulling evidence, rather than handing the request back to the parent and waiting a round
-  trip; a run that lands a test file spawns nothing.
+  So a run that only re-runs a `done:` line may put read-only mappers, three at minimum, to work
+  pulling evidence rather than handing the request back to the parent and waiting a round trip:
+  three is the floor and the fleet's free streams are the ceiling -- 3 skeptics x (1 + 3) is 12
+  of 15; a run that lands a test file spawns nothing.
 - Cite `path:line` for every claim about why something failed.
 
 ### Style, hygiene, and scope
