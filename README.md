@@ -958,9 +958,11 @@ Only `reviewer`, `security-auditor` and `tester` name
 `spawn_subagent` in their `tools`, so a deeper wave is read-only work.
 
 Every in-flight
-child holds one of the fleet's 15 streams, so a parent sums `1 + spawns` per task and
-keeps that total at or below the fleet's stream count (the `fleet:` figure in a
-micro-plan), a separate figure from the session's `slots`.
+child holds one of the fleet's streams, so a parent sums `1 + spawns` per task and keeps
+that total at or below the fleet's stream count - the total `bazelisk run
+//scripts:subagent-check` prints over the boxes whose per-box `PARALLEL` `recipe_parallel`
+in `scripts/lib/spark_recipe.sh` reads - rather than a number this page remembers (it is
+the `fleet:` figure in a micro-plan), a separate figure from the session's `slots`.
 
 The mandatory review that ends
 a multi-file change is a panel of skeptics dispatched in one turn - requirements, proof,
