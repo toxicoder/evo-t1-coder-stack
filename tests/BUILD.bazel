@@ -1035,6 +1035,12 @@ sh_test(
         # litellm/*.py added to that group left this gate printing ok at 7/7.
         "//litellm:config",
         "//scripts:py_programs",
+        # tests/python/test_skill_helpers.py imports the five skill helper programs by
+        # path, and it refuses rather than skips when one is absent -- the same rule
+        # coverage/py_cov.sh applies to a missing suite directory, so a gate cannot
+        # bill nothing and print ok. The group, not the five files: a sixth helper
+        # joining //templates/common:payload has to be measurable by that suite too.
+        "//templates/common:payload",
         # glob-policy: coverage/py_cov.sh discovers tests/python/test_*.py at runtime, so a new unittest module must arrive in runfiles or the suite silently measures less
     ] + glob(
         ["python/**"],
