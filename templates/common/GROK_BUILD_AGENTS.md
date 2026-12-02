@@ -37,9 +37,9 @@ You are the parent orchestrator. Default to fan-out / fan-in for multi-file work
 
   - That reviewer is a panel, not one task: dispatch the three default angles together in one
     turn, each on `agent-review`, each owning no file, each running read-only mappers up to the
-    streams the tree budget leaves free, three being the floor and not the ceiling: 3 skeptics
-    x (1 + 3) is 12 of the fleet's 15 streams, so 3 stay free while a skeptic with 6 questions
-    would otherwise serialize:
+    streams the tree budget leaves free, three being a floor not a ceiling: a spawner is not
+    free, so the panel's `1 + spawns` must fit the fleet's stream count - the `# fleet-width:`
+    line beside `[subagents]`:
 
     - requirements (every acceptance check kept or broken)
     - proof (the `done:` commands re-run)
