@@ -28,6 +28,14 @@
 # issue nobody meant to close all parse clean and edit the real tracker instead. Those
 # are pinned below by reading the workflow source as data.
 #
+# The fifth is arithmetic, and it belongs to all four. Each workflow caps its widest wave
+# with `args.limit` and defaults that cap to the fleet's stream count, so a run nobody
+# parameterised fills the fleet rather than two of its seats. The figure has two authorities,
+# neither of them a workflow: the per-box PARALLEL scripts/spark-configure.sh writes onto a
+# Spark box, and the box count that same script ships. A cap typed as a literal in a workflow
+# is a wave that quietly stops being the fleet's width the day either factor moves, so the
+# two factors are read below and only multiplied.
+#
 # Usage: bazelisk test //tests:bats_agent_workflows_test   (from any cwd)
 # Safety: reads the workflow directory and litellm/config.yaml; writes nothing. node is
 # probed for and the parse test skips, rather than fails, when the runner has none.
@@ -41,6 +49,14 @@ REPO_ROOT=""
 WORKDIR=""
 CONFIG=""
 OPEN_BUGS=""
+# The two files the fleet's stream count is derived from: the recipe that sets the per-box
+# PARALLEL and ships the box list, and the lib that defines the one reader of the first.
+SPARK_CONFIGURE=""
+RECIPE_LIB=""
+# Set by fleet_streams: the product plus its two factors, so a failure names all three.
+FLEET_STREAMS=""
+FLEET_BOXES=""
+FLEET_PARALLEL=""
 
 # The aliases this repo declares. Anything outside it is a cloud id or a typo, and both
 # mean a call that cannot be served from this box.
@@ -51,6 +67,8 @@ setup() {
   WORKDIR="${REPO_ROOT}/.grok/workflows"
   CONFIG="${REPO_ROOT}/litellm/config.yaml"
   OPEN_BUGS="${WORKDIR}/open-bugs.js"
+  SPARK_CONFIGURE="${REPO_ROOT}/scripts/spark-configure.sh"
+  RECIPE_LIB="${REPO_ROOT}/scripts/lib/spark_recipe.sh"
 }
 
 # tracker_pins <file> <"why||regex">... -- one python pass that reads the workflow source as
@@ -354,4 +372,118 @@ PY
   tracker_pins "${OPEN_BUGS}" \
     'the guard refuses to close, reopen, reassign or milestone an issue it does not own||never close, reopen, reassign, or milestone' \
     'and a line that answers another person goes to the operator as a draft||hand it back in note as a draft for the '
+}
+
+# ---------------------------------------------------------------------------
+# The default cap on the wide wave, priced against the fleet that has to serve it.
+#
+# The two factors below are both read off the files that own them, never typed in. The
+# per-box figure travels the same road a CLI takes -- the shipped
+# `keys="PARALLEL=<n> ...` line copied into a fixture, then read back by recipe_parallel --
+# because that function is the authority the recipe names, and a second sed here would be a
+# second reader free to disagree with it.
+
+# fleet_streams -- set FLEET_STREAMS to the fleet's stream count and FLEET_BOXES and
+# FLEET_PARALLEL to its two factors: the host list scripts/spark-configure.sh ships a run
+# with when no argument, no SPARK_HOSTS, and no .env names one, times the PARALLEL its own
+# recipe line states. DEFAULT_PARALLEL is deliberately a figure no recipe can carry, so a
+# fixture that never parsed answers zero and fails here rather than agreeing by accident with
+# the fallback a caller would otherwise have supplied.
+fleet_streams() {
+  local recipe="${BATS_TEST_TMPDIR}/recipe-fixture.sh"
+  sed -nE '/^[[:space:]]*keys="PARALLEL=/p' "${SPARK_CONFIGURE}" | head -n 1 >"${recipe}" || true
+  [ -s "${recipe}" ] || {
+    printf 'FAIL: %s carries no keys="PARALLEL=... line, so the per-box figure has no source\n' "${SPARK_CONFIGURE}" >&2
+    return 1
+  }
+  FLEET_BOXES="$(sed -nE 's/^[[:space:]]*hosts=\(([^)]*spark[^)]*)\)$/\1/p' "${SPARK_CONFIGURE}" | head -n 1 | tr -d '"' | wc -w | tr -d ' ' || true)"
+  [[ "${FLEET_BOXES}" =~ ^[1-9][0-9]*$ ]] || {
+    printf 'FAIL: %s ships no fallback host list, so the box count has no source\n' "${SPARK_CONFIGURE}" >&2
+    return 1
+  }
+  if [ ! -f "${RECIPE_LIB}" ]; then
+    printf 'FAIL: %s is not in the tree, so the per-box figure has no reader\n' "${RECIPE_LIB}" >&2
+    return 1
+  fi
+  # shellcheck source=/dev/null
+  source "${RECIPE_LIB}"
+  SPARK_RECIPE="${recipe}" REPO_ROOT_RESOLVED="${REPO_ROOT}" DEFAULT_PARALLEL=0
+  FLEET_PARALLEL="$(recipe_parallel)"
+  [[ "${FLEET_PARALLEL}" =~ ^[1-9][0-9]*$ ]] || {
+    printf 'FAIL: recipe_parallel read %s from the fixture built off %s\n' "${FLEET_PARALLEL}" "${SPARK_CONFIGURE}" >&2
+    return 1
+  }
+  FLEET_STREAMS=$((FLEET_BOXES * FLEET_PARALLEL))
+}
+
+# assert_default_cap <name> -- the shipped default has to BE the derived count. Both numbers
+# print on a failure because they answer to different fixes: a cap nobody retuned when the
+# recipe moved, and a cap that was never the fleet's width, look identical from here.
+assert_default_cap() {
+  local name="$1"
+  local file="${WORKDIR}/${name}.js" cap
+  fleet_streams || return 1
+  cap="$(awk '/const limit = Number\.isFinite/ {f=1}
+              f && /^[[:space:]]*: [1-9][0-9]*;[[:space:]]*$/ {gsub(/[^0-9]/, ""); print; exit}' "${file}")"
+  if [ -z "${cap}" ]; then
+    printf 'FAIL: %s: the const limit ternary carries no `: <n>;` default line, so nothing here can be priced against the fleet\n' "${file}" >&2
+    return 1
+  fi
+  [ "${cap}" -eq "${FLEET_STREAMS}" ] || {
+    printf 'FAIL: %s: the default cap is %s, but the fleet serves %s streams (%s box(es) x %s per box, both factors read off %s)\n' \
+      "${file}" "${cap}" "${FLEET_STREAMS}" "${FLEET_BOXES}" "${FLEET_PARALLEL}" "${SPARK_CONFIGURE}" >&2
+    return 1
+  }
+}
+
+# assert_phase_lanes <name> -- the frame's phase lines are what a person reads to know a
+# run's shape before calling it, and other suites grep them, so each line still has to name
+# its wave (the label and the -- that introduces it) and the family has to name the lane each
+# wave rides: the read-only wave on the explore lane, the writer on the swarm lane, the
+# skeptics on the review lane. A phase that lost one describes a run nobody can predict.
+assert_phase_lanes() {
+  local name="$1"
+  local file="${WORKDIR}/${name}.js" phases unlabeled
+  phases="$(grep -E '^[[:space:]]*\*[[:space:]]*phase:' "${file}" || true)"
+  if [ -z "${phases}" ]; then
+    printf 'FAIL: %s: the frame carries no phase line, so the run has no shape to report\n' "${file}" >&2
+    return 1
+  fi
+  unlabeled="$(printf '%s\n' "${phases}" | grep -vE '^[[:space:]]*\*[[:space:]]*phase:[[:space:]]*[A-Za-z][A-Za-z0-9/ -]*[[:space:]]-- ' || true)"
+  if [ -n "${unlabeled}" ]; then
+    printf 'FAIL: %s: a phase line lost its wave label or the -- that introduces it: %s\n' "${file}" "${unlabeled}" >&2
+    return 1
+  fi
+  printf '%s\n' "${phases}" | grep -q 'agent-explore' || {
+    printf 'FAIL: %s: no phase line names the explore lane, so the read-only wave rides an unnamed one\n' "${file}" >&2
+    return 1
+  }
+  printf '%s\n' "${phases}" | grep -qE 'agent-swarm|swarm lane' || {
+    printf 'FAIL: %s: no phase line names the swarm lane the writer wave runs on\n' "${file}" >&2
+    return 1
+  }
+  printf '%s\n' "${phases}" | grep -q 'agent-review' || {
+    printf 'FAIL: %s: no phase line names the review lane, so the skeptic wave is off the frame\n' "${file}" >&2
+    return 1
+  }
+}
+
+@test "open-bugs: the default cap is the fleet's stream count and every phase names its wave and lane" {
+  assert_default_cap open-bugs
+  assert_phase_lanes open-bugs
+}
+
+@test "implement-reviewed: the default cap is the fleet's stream count and every phase names its wave and lane" {
+  assert_default_cap implement-reviewed
+  assert_phase_lanes implement-reviewed
+}
+
+@test "debug-fix: the default cap is the fleet's stream count and every phase names its wave and lane" {
+  assert_default_cap debug-fix
+  assert_phase_lanes debug-fix
+}
+
+@test "fleet-verify: the default cap is the fleet's stream count and every phase names its wave and lane" {
+  assert_default_cap fleet-verify
+  assert_phase_lanes fleet-verify
 }
