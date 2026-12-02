@@ -60,7 +60,12 @@ Budget: 20 to 35 of your own calls plus the waves.
 
 A single file or one obvious edit: do it yourself and stop here, after reading your slot count and
 saying what the fleet could not take -- 15 slots over a 15-stream fleet, 3 Spark boxes x `PARALLEL` 5.
-A two-file change is not that edit: it is two children, dispatched in one turn.
+A two-file change is not that edit: it is a wave dispatched in one turn, and two children is only what
+that wave looks like when the ready set holds two tasks -- an example, never a cap. The width comes
+from the ready set the `/ez-micro-plan` checker returns, capped by the slot count you just read, and
+never from a number this file could name: two ready tasks over those fifteen slots is two children,
+ten ready tasks over the same fifteen slots is ten. A wave narrower than that pairing is a split too
+coarse to dispatch -- split it again rather than send half the fleet.
 
 Otherwise read your real slot count once, and set up the branch, since it exists before the first
 edit and children
