@@ -307,7 +307,9 @@ silences the deeper-level width warning for the whole plan, so write the real re
 level is thin and leave the key out when you do not have one -- a wave you narrowed to
 avoid splitting a coarse task is the wave the warning is for. The skeleton above ships
 the key with no value, and an empty value waives nothing: the waiver needs its reason.
-The opening wave has no waiver: it stays an error.
+The opening wave honours the same waiver and keeps its severity: with no reason on the
+page a narrow first wave is a refusal, because a fleet that idles on the first dispatch is
+the split's fault, and a reason you already wrote should not have to be written twice.
 
 #### The fleet ceiling
 

@@ -1191,7 +1191,8 @@ It carries `## Goal` with numbered acceptance checks, `## Dispatch` (lane, `slot
 count came from, `parent keeps:` for the hotspots the parent merges itself, and the optional
 `narrow waves ok:` waiver whose value is a reason rather than a switch, so leaving it empty
 waives nothing (`templates/common/ez-micro-plan.plan_check.py`'s `parse_dispatch` and its
-`check_level_width`, which reads a placeholder as no waiver)), `## Lanes`,
+`narrow_waves_waived`, the one reader both the opening-wave refusal and
+`check_level_width`'s warning consult)), `## Lanes`,
 `## Tasks`, `## Ledger`, and `## Not doing`. Beside it sit the context briefs and the
 child reports:
 

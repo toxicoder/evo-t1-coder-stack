@@ -14,8 +14,10 @@
 # blocks; a first wave too narrow to fill the fleet, which is the whole point of the
 # gate, and the same arithmetic past level 0: the level whose unblocked tasks cannot
 # fill the slots, the `narrow waves ok:` reason that waives it only when a reason is
-# actually there, and the `ready: n | wave: n | slots: n` mirror `--ready` prints on
-# stderr above the stream price; a `review:` skeptic that owns a file or skips a
+# actually there and at both entry points -- the plan-time forecast and the `--ready`
+# dispatch that reads it, and the `ready: n | wave: n | slots: n` mirror `--ready`
+# prints on stderr above the stream price; a `review:` panel of fewer than the three
+# angles that make it a panel, and a `review:` skeptic that owns a file or skips a
 # producer, which is the independent review that never happens; and a Ledger that
 # drifted from the task blocks in either direction. Past those sit the shapes a run
 # only shows up in once it is under way: two task blocks sharing an id, which the ready
@@ -29,9 +31,11 @@
 # and a plan that left the key out is warned about, both read off the same file the
 # width rule already reads. That block also decides what a task's `role:` may say: the
 # value is the subagent_type the spawn carries, so every key it pins is a legal role and
-# any name outside it is refused. Each of those gets an asserting
+# any name outside it is refused -- and a task under one of the four writer keys that
+# ships no file is warned about, because that key's pin is what places a wave of writers
+# over the boxes and a read should not be buying it. Each of those gets an asserting
 # test below, driven
-# over one nine-task, four-lane fixture that a helper writes into the test's own
+# over one eleven-task, four-lane fixture that a helper writes into the test's own
 # scratch directory, so the fixture lives in exactly one place and a variant
 # mutates a row rather than repeating the document.
 #
@@ -142,13 +146,14 @@ setup() {
   cd "${ROOT}"
 }
 
-# reset_fixture - the one copy of the plan's task and lane tables. Nine tasks over
+# reset_fixture - the one copy of the plan's task and lane tables. Eleven tasks over
 # four lanes: three writers and the doc task in src, two writers in tests, one
 # read-only map task, and T08, which needs the resolver T03 writes and carries the
-# L2 brief. T09 is the skeptic Dispatch `review:` names: read-only, and it needs
-# every task that owns a file.
+# L2 brief. T09, T20, T21 are the panel Dispatch `review:` names: three read-only
+# skeptics, each needing every task that owns a file, because a `review:` that names
+# fewer than three angles is a refusal and every case below is built on this table.
 reset_fixture() {
-  REVIEW="T09"
+  REVIEW="T09, T20, T21"
   LANE_ROWS=(
     "src|scripts/lib/search.sh|general-purpose|ctx/L1-src.md|resolver lives here"
     "tests|tests/bats/search.bats|general-purpose|ctx/L1-tests.md|bats suite"
@@ -165,6 +170,8 @@ reset_fixture() {
     "T07|document the lane in docs/search-lane.md|src|general-purpose|docs/search-lane.md|L0, L1-src|none|6|\`grep -q swarm lane docs/search-lane.md\`|results/T07.md"
     "T08|cover the lane reader in tests/bats/search-lane.bats|tests|general-purpose|tests/bats/search-lane.bats|L0, L1-tests, L2-T08|T03|11|\`bazelisk test //tests:bats_search_lane_test\`|results/T08.md"
     "T09|independently review the whole change|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T09.md quotes each producer's own done command and its result|results/T09.md"
+    "T20|check the change against the goal's acceptance checks|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T20.md answers each acceptance check with its evidence|results/T20.md"
+    "T21|break the change from the adversary angle|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T21.md names each edge state it broke and how|results/T21.md"
   )
 }
 
@@ -211,6 +218,18 @@ task_set() {
     fi
   done
   return 1
+}
+
+# panel_needs <needs> - set the `needs:` of every skeptic the fixture's `review:` names.
+# A test that adds a producer owes it to all three: each named skeptic re-runs every
+# producer's own done check, so a plan that hands only T09 the new task fails the panel
+# rule before the rule under test gets to speak. The negative tests set one skeptic's
+# needs by hand instead, which is how they name the gap.
+panel_needs() {
+  local id
+  for id in T09 T20 T21; do
+    task_set "${id}" 7 "$1"
+  done
 }
 
 # move_task_first <id> - put one task block at the head of ## Tasks. The dispatcher
@@ -330,7 +349,7 @@ drop_section() {
 }
 
 # add_task <row> - append a row to the fixture task table, for a test that needs a
-# task the nine-row fixture does not carry, such as the second skeptic on the panel.
+# task the eleven-row fixture does not carry, such as the second skeptic on the panel.
 add_task() {
   TASK_ROWS+=("$1")
 }
@@ -507,8 +526,8 @@ push_payloads() {
 @test "a well-formed plan passes and the summary reports no errors" {
   check
   [[ ${status} -eq 0 ]] || report_status
-  assert_eq "nine tasks over four lanes, wave four wide, nothing to fix" \
-    "summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
+  assert_eq "eleven tasks over four lanes, wave four wide, nothing to fix" \
+    "summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
     "${lines[0]}"
 }
 
@@ -623,7 +642,7 @@ print("|".join(str(d[k]) for k in
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "the shared path was no longer a collision" 'both own' "${output}"
   assert_eq "the plan dispatched clean" \
-    "summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
+    "summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
     "${lines[0]}"
 }
 
@@ -732,10 +751,54 @@ print("|".join(str(d[k]) for k in
     'wave 1 is 3 tasks wide against 8 slots; the fleet idles' "${output}"
 }
 
+@test "the opening-wave waiver is honoured by the dispatch path too" {
+  # `narrow waves ok:` is the plan's own reason for a wave it knows is narrow, and the
+  # level forecast already honoured it. The dispatch path is the one a parent cannot
+  # route around -- it is where the wave comes from -- so a refusal there makes the
+  # recorded reason useless at the moment it is needed. Three shapes: no key refuses, a
+  # placeholder refuses, a real reason lets the very same `--ready` wave out.
+  local pre
+  pre="$(make_scratch)/plan_check_no_opening_waiver.py"
+  checker_prechange "${pre}" 'and not opening_waived' \
+    '{ gsub(/and not opening_waived/, "") }
+     { print }' || return 1
+  task_set T02 7 T01
+  task_set T03 7 T01
+  task_set T04 7 T01
+  task_set T05 7 T01
+  write_plan
+
+  check --ready --slots 8
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "with no reason on the page the narrow opening wave was refused" \
+    'wave 1 is 3 tasks wide against 8 slots; the fleet idles' "${output}"
+
+  NARROW_OK="none"
+  write_plan
+  check --ready --slots 8
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "a placeholder after the colon waived nothing" \
+    'wave 1 is 3 tasks wide against 8 slots' "${output}"
+
+  NARROW_OK="the four cache tasks are one file each and cannot split further"
+  write_plan
+  run --separate-stderr python3 "${pre}" "${PLAN}" --ready --slots 8
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the checker before the fix refused the dispatch it had justified" \
+    'wave 1 is 3 tasks wide against 8 slots' "${output}"
+
+  check --ready --slots 8
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the recorded reason silenced the opening-wave refusal" 'wave 1 is' "${output}"
+  assert_eq "and the dispatch still printed its wave" "T01,T06,T07" "$(ready_csv)"
+  assert_match "the level forecast read the same reason the same way" \
+    '0 errors, 0 warnings' "${output}"
+}
+
 @test "a plan mid-run is not asked to re-prove the opening wave it already ran" {
   # The gate above fires at the one moment its answer changes what gets dispatched:
   # before wave 1. A parent driving a run re-runs --ready after every landing, and by
-  # the review stage the only task left is the skeptic, which needs every producer,
+  # the review stage the only tasks left are the panel, each needing every producer,
   # so an empty opening wave is the shape of a correct late dispatch. Refusing it
   # there makes the dispatch tool report an error at the exact step that needs a
   # clean answer, and teaches a parent to distrust or skip the gate.
@@ -743,7 +806,7 @@ print("|".join(str(d[k]) for k in
   write_plan
   check --ready
   [[ ${status} -eq 0 ]] || report_status
-  assert_eq "the lone skeptic is the wave" "T09" "$(ready_csv)"
+  assert_eq "the panel is the wave" "T09,T20,T21" "$(ready_csv)"
   assert_not_match "the opening wave was left alone" 'wave 1 is' "${output}"
 }
 
@@ -803,7 +866,7 @@ print("|".join(str(d[k]) for k in
   check --no-files
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "with the disk out of it the plan is dispatchable" \
-    "summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
+    "summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
     "${lines[0]}"
 }
 
@@ -898,7 +961,7 @@ print("|".join(str(d[k]) for k in
     'warning: T04 reads scripts/lib/spark.sh:40-75, which is not in the checkout' "${output}"
   # The findings print before the tally, so the one warning occupies the first line.
   assert_eq "one warning, no errors" \
-    "summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings" \
+    "summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings" \
     "${lines[1]}"
 }
 
@@ -976,7 +1039,9 @@ print("|".join(str(d[k]) for k in
 }
 
 @test "a review task the plan does not define is refused" {
-  REVIEW="T77"
+  # Two real angles ride along so the unknown id is the plan's only finding: a panel
+  # of one would be refused by the floor before this message could be read.
+  REVIEW="T77, T09, T20"
   write_plan
   check
   [[ ${status} -eq 1 ]] || report_status
@@ -995,38 +1060,77 @@ print("|".join(str(d[k]) for k in
     'warning: Dispatch names no .review:. task' "${output}"
   # The findings print before the tally, so the one warning occupies the first line.
   assert_eq "one warning, no errors" \
-    "summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings" \
+    "summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings" \
     "${lines[1]}"
 
   check --strict
   [[ ${status} -eq 1 ]] || report_status
 }
 
-@test "a review panel of two skeptics that own nothing and need every producer is clean" {
-  # The review phase is a wave of skeptics dispatched in one turn, so `review:` takes
-  # a list and each named task is held to the reviewer rules on its own. T10 joins
-  # T09 in the review lane: read-only, and it waits on all eight producers too.
-  add_task "T10|break the change from the adversary angle|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T10.md quotes each producer's own done command and its result|results/T10.md"
-  REVIEW="T09, T10"
+@test "a review panel narrower than three angles is refused" {
+  # The review phase is a wave of skeptics dispatched in one turn, and a panel is what
+  # makes it independent: one skeptic over a whole tree re-reads its own reading, which
+  # is the review that never really happens. Two angles is the shape a parent reaches
+  # for when it names the skeptic it wrote plus a spare, so it is the shape refused --
+  # and the pair below shows the checker before the floor let it through clean.
+  local pre
+  pre="$(make_scratch)/plan_check_no_panel.py"
+  checker_prechange "${pre}" 'REVIEW_PANEL_MIN' \
+    '/REVIEW_PANEL_MIN = / { next }
+     /if len\(angles\) < REVIEW_PANEL_MIN:/ { skip = 1; next }
+     skip == 1 && /REVIEW_PANEL_MIN\)/ { skip = 2; next }
+     skip == 2 && /^[[:space:]]*\)[[:space:]]*$/ { skip = 0; next }
+     skip { next }
+     { print }' || return 1
+  REVIEW="T09, T20"
+  write_plan
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the same two-angle plan was clean before the floor" \
+    '0 errors, 0 warnings' "${output}"
+
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the thin panel was refused with the ids it named" \
+    'error: Dispatch `review:` names 2 angles \(T09, T20\); a panel is 3 angles' "${output}"
+
+  # One angle is the same refusal, and a single id repeated three times is still one
+  # angle: the rule counts skeptics, not commas.
+  REVIEW="T09, T09, T09"
+  write_plan
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "a skeptic named three times is one angle" \
+    'names 1 angle \(T09\)' "${output}"
+}
+
+@test "a panel of three angles or more is accepted" {
+  # The floor is a floor: three is the default fixture, so this adds a fourth skeptic
+  # and asks that the extra angle earn no finding of its own. Each named skeptic is
+  # still held to the reviewer rules, and none of them enters the wave ahead of its
+  # producers.
+  add_task "T10|re-run every producer's own done check|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T10.md quotes each producer's own done command and its result|results/T10.md"
+  REVIEW="T09, T20, T21, T10"
   write_plan
   check
   [[ ${status} -eq 0 ]] || report_status
-  assert_eq "ten tasks over four lanes, both skeptics accepted" \
-    "summary: 10 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
+  assert_eq "twelve tasks over four lanes, four skeptics accepted" \
+    "summary: 12 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
     "${lines[0]}"
 
   check --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "the panel waits behind its producers, so the wave is what it was" \
     "T01,T02,T03,T04" "$(ready_csv)"
-  assert_not_match "neither skeptic entered the wave" 'T09|T10' "${output}"
+  assert_not_match "no skeptic entered the wave" 'T09|T10|T20|T21' "${output}"
 }
 
 @test "a panel reviewer that skips a file-owning task is refused" {
   # A skeptic is only as good as its needs list: T10 that never waits on T04 never
-  # re-runs T04's own done check, which leaves a hole in the panel.
+  # re-runs T04's own done check, which leaves a hole in the panel. T20 is named too,
+  # so the panel is three angles and the gap is the plan's only finding.
   add_task "T10|break the change from the adversary angle|review|explore|-|L0, L1-review|T01, T02, T03, T05, T06, T07, T08|12|results/T10.md quotes each producer's own done command and its result|results/T10.md"
-  REVIEW="T09, T10"
+  REVIEW="T09, T10, T20"
   write_plan
   check
   [[ ${status} -eq 1 ]] || report_status
@@ -1171,15 +1275,15 @@ print("|".join(str(d[k]) for k in
 
 @test "a panel written with spaces instead of commas still reads as a panel" {
   # `review:` is documented as a comma or space separated list, and a checker that
-  # reads only one separator turns "T09 T10" into a single unknown id: the plan still
-  # looks like a review wave to the parent while the skeptic never got a panel.
-  add_task "T10|break the change from the adversary angle|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T10.md quotes each producer's own done command and its result|results/T10.md"
-  REVIEW="T09 T10"
+  # reads only one separator turns "T09 T20 T21" into a single unknown id: the plan
+  # still looks like a review wave to the parent while the skeptic never got a panel,
+  # and the three-angle floor would read that one id as a one-angle panel.
+  REVIEW="T09 T20 T21"
   write_plan
   check
   [[ ${status} -eq 0 ]] || report_status
-  assert_eq "both skeptics were taken as panel members" \
-    "summary: 10 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
+  assert_eq "all three skeptics were taken as panel members" \
+    "summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings" \
     "${lines[0]}"
 }
 
@@ -1223,8 +1327,8 @@ print("|".join(str(d[k]) for k in
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "the wave stopped at the slot count, not the fleet" \
     "T01,T02,T03,T04,T05,T06" "$(ready_csv)"
-  assert_eq "nine tasks, six in the wave, nothing to fix" \
-    "summary: 9 tasks | 4 lanes | 6 slots | wave width 6 | 0 errors, 0 warnings" \
+  assert_eq "eleven tasks, six in the wave, nothing to fix" \
+    "summary: 11 tasks | 4 lanes | 6 slots | wave width 6 | 0 errors, 0 warnings" \
     "${lines[0]}"
   assert_match "the wave was priced against the default fleet" 'cost: 6 streams of 15' "${stderr}"
   assert_not_match "no finding was printed" '^error:' "${output}"
@@ -1240,7 +1344,7 @@ print("|".join(str(d[k]) for k in
   # speaks at the one moment its answer can still change the split.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   write_plan
   check
   [[ ${status} -eq 0 ]] || report_status
@@ -1258,7 +1362,7 @@ print("|".join(str(d[k]) for k in
   # work waiting at level 2, and the Ledger is empty.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   NARROW_OK="T08 and T10 share the lane fixture, so two tasks deep is the plan"
   write_plan
   check
@@ -1275,7 +1379,7 @@ print("|".join(str(d[k]) for k in
   # level 2, so the warning is live without the key.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   NARROW_OK_EMPTY=1
   write_plan
   assert_match "the plan carried the key with nothing after the colon" \
@@ -1313,19 +1417,20 @@ print("|".join(str(d[k]) for k in
 
 @test "a level holding only the review panel is not warned about" {
   # The panel is narrow by construction: every skeptic waits on every producer, so no
-  # number of skeptics fills a fleet. T10 joins T09 at that level to make it two tasks
-  # wide, which is the shape the rule has to skip because both are reviewers and for
-  # no other reason. T11 is a fix-up task that waits on both skeptics, so the panel
-  # level is no longer the deepest real work and the `review:` exclusion, not the
-  # nothing-behind-it rule, is the only thing left to keep it quiet.
+  # number of skeptics fills a fleet. T10 joins the fixture's three at that level, and
+  # all four are named by `review:`, which is the shape the rule has to skip because
+  # every task there is a reviewer and for no other reason. T11 is a fix-up task that
+  # waits on the panel, so the panel level is no longer the deepest real work and the
+  # `review:` exclusion, not the nothing-behind-it rule, is the only thing left to keep
+  # it quiet.
   add_task "T10|break the change from the adversary angle|review|explore|-|L0, L1-review|T01, T02, T03, T04, T05, T06, T07, T08|12|results/T10.md quotes each producer's own done command and its result|results/T10.md"
-  add_task "T11|fix up what the panel found in tests/bats/search-review.bats|tests|general-purpose|tests/bats/search-review.bats|L0, L1-tests|T09, T10|9|\`bazelisk test //tests:bats_search_review_test\`|results/T11.md"
-  REVIEW="T09, T10"
+  add_task "T11|fix up what the panel found in tests/bats/search-review.bats|tests|general-purpose|tests/bats/search-review.bats|L0, L1-tests|T09, T10, T20, T21|9|\`bazelisk test //tests:bats_search_review_test\`|results/T11.md"
+  REVIEW="T09, T10, T20, T21"
   LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07 T08"
   write_plan
   check --ready --slots 4
   [[ ${status} -eq 0 ]] || report_status
-  assert_eq "both skeptics stood unblocked at the same level" "T09,T10" "$(ready_csv)"
+  assert_eq "the four skeptics stood unblocked at the same level" "T09,T20,T21,T10" "$(ready_csv)"
   assert_not_match "the panel level was not blamed for its width" 'streams sit idle' "${output}"
 }
 
@@ -1337,7 +1442,7 @@ print("|".join(str(d[k]) for k in
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
   add_task "T12|document the cache in docs/search-lane-cache.md|src|general-purpose|docs/search-lane-cache.md|L0, L1-src|none|6|\`grep -q cache docs/search-lane-cache.md\`|results/T12.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
   write_plan
   check --slots 8
   [[ ${status} -eq 0 ]] || report_status
@@ -1389,9 +1494,9 @@ print("|".join(str(d[k]) for k in
   check --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the stranded count and the row that strands it were both named" \
-    '3 tasks left and nothing can be dispatched, ready or running' "${output}"
+    '5 tasks left and nothing can be dispatched, ready or running' "${output}"
   assert_match "and the warning said which need can no longer be paid" \
-    'T03 is failed and holds T08, T09' "${output}"
+    'T03 is failed and holds T08, T09, T20, T21' "${output}"
   assert_match "the mirror still showed the fleet standing idle" \
     'ready: 0 | wave: 0 | slots: 4' "${stderr}"
   assert_match "the tally kept it a warning, not a refusal" '0 errors, 1 warnings' "${output}"
@@ -1402,7 +1507,7 @@ print("|".join(str(d[k]) for k in
   check --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_match "a parked producer holds its dependents by the same name" \
-    'T03 is blocked and holds T08, T09' "${output}"
+    'T03 is blocked and holds T08, T09, T20, T21' "${output}"
 }
 
 @test "a stalled wave names the tasks it strands and the ids they wait on" {
@@ -1420,7 +1525,7 @@ print("|".join(str(d[k]) for k in
      { print }' || return 1
 
   LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07 T08"
-  LEDGER_STATE="T09=blocked"
+  LEDGER_STATE="T09=blocked T20=blocked T21=blocked"
   write_plan
   run --separate-stderr python3 "${pre}" "${PLAN}" --ready
   [[ ${status} -eq 0 ]] || report_status
@@ -1431,7 +1536,7 @@ print("|".join(str(d[k]) for k in
   check --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_match "this checker names the stranded task and its own Ledger state" \
-    'warning: 1 task left and nothing can be dispatched, ready or running; stranded T09 is blocked and waits on nothing' \
+    'warning: 3 tasks left and nothing can be dispatched, ready or running; stranded T09 is blocked and waits on nothing; T20 is blocked and waits on nothing; T21 is blocked and waits on nothing' \
     "${output}"
   assert_match "and the tally kept it a warning, not a refusal" '0 errors, 1 warnings' "${output}"
   assert_not_match "while the need nobody wrote down is gone from the report" \
@@ -1479,7 +1584,7 @@ print("|".join(str(d[k]) for k in
   # level 2, so the warning is live in both the unstarted and the mid-run reading.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   write_plan
   check --ready
   [[ ${status} -eq 0 ]] || report_status
@@ -1502,7 +1607,7 @@ print("|".join(str(d[k]) for k in
   # deep. T10 makes level 1 two tasks wide against four slots and nothing but T09 waits
   # past it: the plan is small, which is the wave-1 rule's business, not this one's.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10"
   write_plan
   check --slots 4
   [[ ${status} -eq 0 ]] || report_status
@@ -1519,9 +1624,9 @@ print("|".join(str(d[k]) for k in
   # a parent can still re-split.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   write_plan
-  assert_eq "every ledger row still reads ready" "11" "$(grep -c '| ready |' "${PLAN}")"
+  assert_eq "every ledger row still reads ready" "13" "$(grep -c '| ready |' "${PLAN}")"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the level warned before wave 1 was dispatched" \
@@ -1540,7 +1645,7 @@ print("|".join(str(d[k]) for k in
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|3|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T03|3|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
   add_task "T12|cover the lane reader in tests/bats/search-lane-reader.bats|tests|general-purpose|tests/bats/search-lane-reader.bats|L0, L1-tests|T08|3|\`bazelisk test //tests:bats_search_lane_reader_test\`|results/T12.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
   write_plan
   check --slots 4
   [[ ${status} -eq 0 ]] || report_status
@@ -1566,7 +1671,7 @@ print("|".join(str(d[k]) for k in
   # has to speak the report's own grammar, so one empty seat reads `1 stream`.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   write_plan
   check --slots 4
   [[ ${status} -eq 0 ]] || report_status
@@ -1589,7 +1694,7 @@ print("|".join(str(d[k]) for k in
   # aside -- which is the same value the placeholder is compared against.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   local value
   for value in 0 false no nil null x -- - " No " "  FALSE  "; do
     NARROW_OK="${value}"
@@ -1905,7 +2010,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   add_task "T14|map the retry-cache surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every retry-cache file|results/T14.md"
   add_task "T15|map the lane surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every lane file|results/T15.md"
   add_task "T16|cover the retry helper in tests/bats/search-retry.bats|tests|general-purpose|tests/bats/search-retry.bats|L0, L1-tests|T10|9|\`bazelisk test //tests:bats_search_retry_test\`|results/T16.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T16"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T16"
   write_plan
   set_fleet 6
   check --ready --slots 8
@@ -1943,7 +2048,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   add_task "T12|map the quota surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every quota file|results/T12.md"
   add_task "T13|map the cache surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every cache file|results/T13.md"
   add_task "T14|cover the retry helper in tests/bats/search-retry.bats|tests|general-purpose|tests/bats/search-retry.bats|L0, L1-tests|T10|9|\`bazelisk test //tests:bats_search_retry_test\`|results/T14.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T14"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T14"
   write_plan
   set_fleet 8
   set_spawns T12 6
@@ -1960,7 +2065,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   add_task "T11|map the budget surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every budget file|results/T11.md"
   add_task "T12|map the quota surface into ctx/L1-map.md|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every quota file|results/T12.md"
   add_task "T14|cover the retry helper in tests/bats/search-retry.bats|tests|general-purpose|tests/bats/search-retry.bats|L0, L1-tests|T10|9|\`bazelisk test //tests:bats_search_retry_test\`|results/T14.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T14"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T14"
   write_plan
   set_fleet 8
   set_spawns T12 6
@@ -1977,7 +2082,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   # producers reported a wave of 2 against 3 and warned about a wave about to go out 3
   # wide -- the same divergence the dispatcher shares one fill_wave for.
   LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07 T08"
-  REVIEW="T09, T30"
+  REVIEW="T09, T20, T21, T30"
   task_set T08 7 "none"
   add_task "T10|map the retry surface|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every retry file|results/T10.md"
   add_task "T11|map the budget surface|map|explore|-|L0, L1-map|T01|9|ctx/L1-map.md names every budget file|results/T11.md"
@@ -2000,7 +2105,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   # above; this is the shape a skeleton copy actually leaves behind.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
-  task_set T09 7 "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   NARROW_OK="none"
   write_plan
   assert_match "the plan carried the key with a placeholder after the colon" \
@@ -2026,7 +2131,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
     '[[]subagents[]] max_concurrent in ' "${output}"
   assert_match "and the profile it read it from" "${GROK_CONFIG}" "${output}"
   assert_match "it stayed a warning over the plan's own 4-slot wave" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' "${output}"
 }
 
 @test "a plan wider than the session's real slots is refused, not dispatched" {
@@ -2060,7 +2165,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_not_match "a plan claiming 99 was held to the session either" \
     'this session has' "${output}"
   assert_match "the plan's own ceiling still went out" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
 }
 
 @test "a profile that carries only sampling_limit still sets the ceiling" {
@@ -2136,7 +2241,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_not_match "no finding was made against a plan that claimed nothing" \
     'this session has' "${output}"
   assert_match "the wave ran under the session's own 6" \
-    'summary: 9 tasks | 4 lanes | 6 slots | wave width 6 | 0 errors, 0 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 6 slots | wave width 6 | 0 errors, 0 warnings' "${output}"
   assert_match "and the mirror named the profile as its source" \
     'ready: 7 | wave: 6 | slots: 6 | slots source: config | session slots: 6' "${stderr}"
 }
@@ -2188,7 +2293,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_eq "and with nothing to read it took the default" \
     "default|15|15" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
   assert_eq "the existing keys survived the two new ones beside them" \
-    "9|4|15" "$(json_field tasks)|$(json_field lanes)|$(json_field fleet)"
+    "11|4|15" "$(json_field tasks)|$(json_field lanes)|$(json_field fleet)"
 }
 
 @test "the same plan and profile are silent on the checker before this check existed" {
@@ -2207,7 +2312,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_not_match "the pre-change checker measured the plan against itself" \
     'this session has' "${output}"
   assert_match "and read the under-wide wave as a healthy run" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "while this checker warns on that very same pair" \
@@ -2239,7 +2344,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_not_match "the checker before the finding took the plan's word for the lane" \
     'writers lane' "${output}"
   assert_match "and read that same plan as a clean dispatch" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
 
   check
   [[ ${status} -eq 1 ]] || report_status
@@ -2249,7 +2354,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_match "and says which table in which file answered" \
     '[[]subagents.models[]] in '"${GROK_CONFIG}" "${output}"
   assert_match "one refusal over a plan otherwise fit to dispatch" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 1 errors, 0 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 1 errors, 0 warnings' "${output}"
   assert_not_match "the read-only role's own pin never entered the finding" \
     'agent-explore' "${output}"
 }
@@ -2265,7 +2370,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "a lane that matches the pin is no finding" 'writers lane' "${output}"
   assert_match "and the plan still reads as a clean wave" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
 }
 
 @test "a split pin names only the role that rides elsewhere" {
@@ -2305,7 +2410,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_not_match "the checker before the finding never asked where the writers rode" \
     'writers lane' "${output}"
   assert_match "and called that plan clean" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
 
   check
   [[ ${status} -eq 0 ]] || report_status
@@ -2314,7 +2419,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
     "${output}"
   assert_match "naming the profile it read the pins from" "${GROK_CONFIG}" "${output}"
   assert_match "and kept it a warning over a wave that still goes out" \
-    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' "${output}"
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' "${output}"
   check --strict
   [[ ${status} -eq 1 ]] || report_status
   assert_match "which is the class --strict fails on" '0 errors, 1 warnings' "${output}"
@@ -2395,7 +2500,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   # Each name goes on the task that already fits it: a writer on a file-owning task, a
   # read-only definition on the mapper, which owns nothing.
   local role
-  local clean="summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings"
+  local clean="summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings"
   for role in general-purpose implementer documenter tester; do
     reset_fixture
     task_set T01 4 "${role}"
@@ -2426,11 +2531,11 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   task_set T06 4 explorer
   task_set T09 4 reviewer
   write_plan
-  checker_prechange "${pre}" '"security-auditor")' \
-    '/^ROLES = \(/,/"security-auditor"\)/ {
+  checker_prechange "${pre}" '"tester",' \
+    '/^ROLES = \(/,/^\)/ {
        if (!seen++) print "ROLES = (\"general-purpose\", \"explore\", \"plan\")"
        next }
-     /^READ_ONLY_ROLES = \(/,/"security-auditor"\)/ {
+     /^READ_ONLY_ROLES = \(/,/^\)/ {
        if (seen2++) print "READ_ONLY_ROLES = (\"explore\", \"plan\")"
        next }
      { print }' || return 1
@@ -2480,7 +2585,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
 
 @test "a plan whose tasks name the definitions still dispatches the same wave" {
   # The dispatch question has to answer out of the routed vocabulary, not merely accept
-  # it: the same nine tasks over the same four lanes, every role a seeded key, still
+  # it: the same eleven tasks over the same four lanes, every role a seeded key, still
   # hands back the wave the dispatcher fills the slots with.
   task_set T01 4 implementer
   task_set T02 4 implementer
@@ -2496,5 +2601,58 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "the wave is still the first four ready tasks" \
     "T01,T02,T03,T04" "$(ready_csv)"
+}
+
+@test "a task on a writer key that ships no file pays a writer's placement, and is named" {
+  # `role:` is the subagent_type the spawn carries, so it is the key [subagents.models]
+  # matches on. The four writer keys share one pin -- grok_subagents_lane -- whose whole
+  # job is placing a wave of writers over every box, so a task under one of them that
+  # owns no file buys a writer's placement and a writer's seat to do a read the roles
+  # pinned to other lanes exist to take. All four keys are held to it, from the same
+  # constant the role vocabulary is read from, and the two shapes that earn nothing earn
+  # nothing: the writer that ships a file, and the no-file task on a read-only key.
+  local pre role
+  pre="$(make_scratch)/plan_check_unpriced_lane.py"
+  checker_prechange "${pre}" "owns no file; the writer roles ride" \
+    '/if not owns and role in WRITER_ROLES:/ { skip = 1 }
+     skip && /% \(task\["id"\], role\)\)/ { skip = 0; next }
+     skip { next }
+     { print }' || return 1
+
+  for role in general-purpose implementer documenter tester; do
+    reset_fixture
+    task_set T06 4 "${role}"
+    write_plan
+    run --separate-stderr python3 "${pre}" "${PLAN}"
+    [[ ${status} -eq 0 ]] || report_status
+    assert_not_match "the checker before the rule let a ${role} read ride in a writer's seat" \
+      "writer's placement" "${output}"
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_match "the ${role} task that ships nothing was named beside its lane" \
+      "T06 is ${role} but owns no file; the writer roles ride grok_subagents_lane" \
+      "${output}"
+  done
+
+  # A warning about placement, never a refusal: the task is still dispatchable, and
+  # --strict is what turns the finding into a failed gate.
+  check --strict
+  [[ ${status} -eq 1 ]] || report_status
+
+  reset_fixture
+  write_plan
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the writer that ships its file was not blamed" 'owns no file' "${output}"
+
+  for role in explore explorer plan architect reviewer security-auditor; do
+    reset_fixture
+    task_set T06 4 "${role}"
+    write_plan
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_not_match "the ${role} task that ships nothing was left alone" \
+      'owns no file' "${output}"
+  done
 }
 
