@@ -438,20 +438,21 @@ max_concurrent = ${grok_subagent_max_concurrent}
 max_depth = ${grok_subagent_max_depth}
 limit_behavior = "queue"
 
-# Pin every built-in subagent type to the fan-out lane. The three are general-purpose
-# (the type a spawn gets when it names none, and the one every writer in a fan-out
-# runs as), explore, and plan. Naming only the two read-only types is the mistake this
-# block exists to prevent: the writers then inherit the parent's model, which on a
-# pinned Spark lane means the whole write fan-out queues behind one box's streams
-# while the swarm-named readers spread over three.
+# Pin every subagent type the CLI can route on. Each key below is one value a spawn can
+# pass as subagent_type: the seven role definitions under .grok/agents/ -- the six
+# coder_script.stack_fleet seeds plus the documenter coder_script.stack_advisors seeds
+# -- and the three built-ins a session names with no definition file: general-purpose
+# (the type a spawn gets when it names none) and the read-only explore and plan. A key
+# absent here rides the parent's own model, which on a pinned Spark lane queues a whole
+# wave behind one box's streams -- the mistake this block exists to prevent.
 #
-# The pins then split by what the type does, each from its own --var so any one rolls back
-# alone: general-purpose stays on the fan-out lane (it is the writer); explore goes to
-# agent-explore, low effort and no pin, the traffic that gains most from spreading; plan
-# stays pinned, because one planner is a conversation that steers every wave after it. The
-# named keys are the project definitions under .grok/agents/ that coder_script.stack_fleet
-# seeds; a key no session selects is inert, and naming them pins the skeptics on
-# agent-review, the one seam that sets how hard the review phase thinks.
+# The ten split into four groups, each from its own --var so any one rolls back alone:
+# the writers (general-purpose, implementer, documenter, tester) read grok_subagents_lane;
+# the mappers (explore, explorer) read grok_explore_lane, low effort and no pin, the
+# traffic that gains most from spreading; the planners (plan, architect) read
+# grok_plan_lane and stay pinned, because one planner is a conversation that steers
+# every wave after it; the skeptics (reviewer, security-auditor) read grok_review_lane,
+# the one seam that sets how hard the review phase thinks.
 [subagents.models]
 # The pins and their placement meaning live together here: each key is one
 # subagent type, each value the lane that type rides, each lane from its own
