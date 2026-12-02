@@ -754,8 +754,12 @@ while the managed block is intact.
 - The `agent-swarm` default is where widening pays: that
   group carries no pin, so each subagent request is placed on
   whichever reachable box has the fewest requests in flight and the ceiling becomes
-  `PARALLEL` per box rather than per workspace - 3 boxes x 5 = 15, which asks the fleet
-  for every stream it has, so treat 15 as a one-workspace-at-a-time number.
+  `PARALLEL` per box rather than per workspace - the per-box figure is the recipe's, read
+  through `recipe_parallel` in `scripts/lib/spark_recipe.sh`, and a width that asks the
+  fleet for every stream its boxes hold is a one-workspace-at-a-time number, since a
+  second workspace wants those same streams. Neither figure is this page's to keep;
+  [The fan-out seam](#the-fan-out-seam) names the readers for both, `bazelisk run
+  //scripts:subagent-check` among them.
 - `sampling_limit` is deliberately left unset: it defaults to `max_concurrent`, so the
   two caps cannot drift apart. `limit_behavior = "queue"` below them holds the overflow
   instead of failing the spawn, so overshoot costs a subagent latency rather than its
@@ -1106,8 +1110,12 @@ rather than a smaller wave.
 [litellm-routing.md](litellm-routing.md#the-fan-out-lanes-agent-explore-and-agent-review)
 is where what each lane buys is worked out - so each child lands on whichever reachable
 box has the fewest requests in flight and the ceiling
-becomes `PARALLEL` per box: 3 boxes x 5 = 15, which is every stream the fleet has and
-therefore a one-workspace-at-a-time number.
+becomes `PARALLEL` per box rather than per workspace, so a width that asks the fleet for
+every stream its boxes hold is a one-workspace-at-a-time number. Neither figure is this
+page's to keep: the readers - `recipe_parallel` in `scripts/lib/spark_recipe.sh`, the
+`# fleet-width:` line beside `[subagents]`, and
+`bazelisk run //scripts:subagent-check` - are named with what each prints in
+[The fan-out seam](#the-fan-out-seam).
 
 The pins no longer put every type on that one lane: `[subagents.models]` renders
 

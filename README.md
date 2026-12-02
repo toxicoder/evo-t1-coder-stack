@@ -871,18 +871,22 @@ does not follow the lane: `grok_subagent_max_concurrent` is the variable's own s
 `main.tf` renders that number into `[subagents] max_concurrent` on every lane, because
 `agent-swarm` stays selectable on any spawn even when the default lane is pinned.
 
-That 15 is the fleet ceiling - `PARALLEL` per box (`scripts/spark-configure.sh`, 5 by
-default) x 3 boxes = 15 - so it asks every box for all of its streams.
+That width is priced against the fleet rather than remembered here: `recipe_parallel` in
+`scripts/lib/spark_recipe.sh` reads the per-box `PARALLEL` off the recipe
+`scripts/spark-configure.sh` writes, and `bazelisk run //scripts:subagent-check` prints the
+fleet's stream count against the lane this session's pins actually put the children on - so
+the shipped width asks every box for all of its streams.
 
 `grok_swarm_width` (default 15) is the fleet's own ceiling, rendered as the
 `# fleet-width:` line beside `max_concurrent`, and the width a workspace gets only when
 it sets `grok_subagent_max_concurrent = null` on purpose.
 
-On a pinned lane only one box is reachable, so what is usable there is that box's `PARALLEL`
-minus the parent's own stream: past about 4 in flight you deepen
-LiteLLM's queue rather than buying capacity, and an operator who pins every lane narrows
-the number by hand. Read those pins before wave 1 rather than trust the shipped default -
-`grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
+On a pinned lane only one box is reachable, so the useful width there is that box's
+`PARALLEL` with the parent's own stream taken off it - the figure `recipe_parallel` in
+`scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes - and
+going past it deepens LiteLLM's queue rather than buying capacity, so an operator who pins
+every lane narrows the number by hand. Read those pins before wave 1 rather than trust the
+shipped default - `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
 //scripts:subagent-check`, whose lanes phase says whether the writers ride a pin-lifted
 alias or a session-pinned one. A workspace whose pins name `agent` is that pinned case
 whatever `grok_subagents_lane` defaults to, and the remedy there is the lane variable, not

@@ -224,9 +224,9 @@ The two levers that actually move load off a shedding box:
      of failing the spawn, so the cost of overshoot is a subagent's latency.
    - That 15 is `grok_subagent_max_concurrent`'s own shipped default, the same on every lane
      whatever the operator picks there.
-   - `grok_swarm_width` (3 boxes x `PARALLEL` 5) is the fleet's own ceiling, rendered as the
-     `# fleet-width:` line beside `max_concurrent`, and the width a workspace gets only when
-     it sets `grok_subagent_max_concurrent = null` on purpose. So an operator who shares the
+   - `grok_swarm_width` is the fleet's own ceiling, rendered as the `# fleet-width:` line
+     beside `max_concurrent`, and the width a workspace gets only when it sets
+     `grok_subagent_max_concurrent = null` on purpose. So an operator who shares the
      fleet shrinks it with two knobs, not one: `grok_swarm_width` moves the ceiling and
      `grok_subagent_max_concurrent` moves the width. Drop the first alone and the session
      still ships 15, and 15 streams over a 10-stream fleet is refused by the box with
@@ -489,9 +489,13 @@ Two facts not to get wrong:
   saturated box keeps shedding load in its own scheduler; the proxy parks nothing behind
   an in-memory semaphore.
 
-That is the arithmetic the lane exists for: 3 boxes x `PARALLEL` 5 full-length streams is
-15 concurrent streams, and a pinned workspace only ever reaches the 5 of the one box its
-key resolves to.
+That is what the lane exists for: an unpinned wave reaches the stream count of the whole
+fleet, where a pinned workspace only ever reaches the streams of the one box its key
+resolves to. Neither figure is written down here - the box count is the `agent-swarm-spark-`
+deployments in `litellm/config.yaml`, the per-box figure is `recipe_parallel`
+(`scripts/lib/spark_recipe.sh:50`) reading the recipe line `scripts/spark-configure.sh`
+writes, and `bazelisk run //scripts:subagent-check` prints that product beside the width's
+verdict.
 
 ### The fan-out lanes: `agent-explore` and `agent-review`
 
