@@ -296,6 +296,7 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
         "lib/probes/spark-verify.sh",
         "lib/spark.sh",
+        "lib/spark_recipe.sh",
     ],
     "stack-prs": [
         "lib/common.sh",

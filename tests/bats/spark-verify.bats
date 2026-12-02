@@ -133,6 +133,25 @@ spark_ok_body() {
   printf '{"data":[{"id":"Qwen3.8-Flash-Next"}],"streams": {"max": 5}, "requests_running": %s}' "$1"
 }
 
+# The same box, answering the drift comparison with whatever figure the test put beside
+# it. The pair of tests that price the streams figure need a box whose reported
+# streams.max agrees with the figure the run derived, because a run that remembered 5
+# while the recipe said 3 has to show up as a drift FAIL rather than a quiet pass.
+spark_contract_body() {
+  printf '{"data":[{"id":"Qwen3.8-Flash-Next"}],"streams": {"max": %s}, "requests_running": %s}' "$1" "$2"
+}
+
+# recipe_with_parallel <scratch> <n> - the recipe file scripts/spark-configure.sh
+# --apply writes, down to the one keys="PARALLEL=<n> ..." line the reader greps. A
+# fixture that spelled that line differently would test the fallback and read as a pass.
+recipe_with_parallel() {
+  mkdir -p "$1/scripts"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    "keys=\"PARALLEL=$2 CONTEXT=262144 KV_DTYPE=int8 SERVED_NAME=Qwen3.8-Flash-Next \\\\" \
+    '  MAX_LENGTH=262144"' >"$1/scripts/spark-configure.sh"
+}
+
 # The assignment block the entry script prepends to the remote probe body, decoded out of
 # the base64 handed to the ssh stub. That block is the entire contract with the far side:
 # the remote gates read nothing else, so this is where a mistranslation shows up.
@@ -359,6 +378,11 @@ transferred_assignments() {
   assert_match "the help names the flag" '--expect-down <host>' "${output}"
   assert_match "the help calls it the outage taken on purpose" 'on purpose' "${output}"
   assert_match "and says the box is skipped rather than failed" 'skipped, not failed' "${output}"
+  # The window is a line range over this script's own header, so any edit above it that
+  # adds lines silently cuts the last sentence off mid-word. This is the sentence that
+  # sits at the edge of the window, and the reason the range is measured in sentences.
+  assert_match "the help ends on a whole sentence" \
+    'it disagrees with one of its peers\.$' "${output}"
 
   run --separate-stderr env REPO_ROOT="${scratch}" STUB_SSH_RC=1 \
     bash "${SCRIPT}" --no-tests 10.0.0.1
@@ -368,4 +392,85 @@ transferred_assignments() {
     'spark-verify -- --no-tests --expect-down <host>' "${output}"
   assert_match "with the unnamed allowance named beside it" \
     'allow N unnamed with --tolerate-unreachable' "${output}"
+}
+
+@test "spark-verify: the streams figure every box is compared against comes off the recipe" {
+  # resolve_parallel_want ranks three sources -- the --parallel flag, the recipe,
+  # then DEFAULT_PARALLEL -- and says which answered. The figure used to be a literal
+  # in this script, so a recipe change to PARALLEL left the drift gate comparing live
+  # boxes against the number the previous fleet ran with, and a box that had just been
+  # retuned to 3 passed as long as it still answered 5. scratch_checkout ships no
+  # recipe, so every other case in this file rides the fallback; this one plants the
+  # file scripts/spark-configure.sh --apply writes and asks the run to read it. The
+  # box agrees with the recipe at 3, which is what makes a remembered 5 visible: it
+  # would compare 5 against the reported 3 and fail.
+  local scratch
+  scratch="$(scratch_checkout)"
+  recipe_with_parallel "${scratch}" 3
+
+  run --separate-stderr env REPO_ROOT="${scratch}" \
+    STUB_CURL_OUT="$(spark_contract_body 3 0)" \
+    bash "${SCRIPT}" --no-tests 10.0.0.1
+  [ "${status}" -eq 0 ]
+  assert_match "the run says which figure it routes with" \
+    'streams: each box is compared against 3 streams' "${output}"
+  assert_match "and names the recipe it read it off" \
+    'read off the recipe at .*scripts/spark-configure\.sh$' "${output}"
+  assert_not_match "the fallback is not what answered" 'no recipe was reachable' "${output}"
+  assert_not_match "a box that agrees with the recipe is not drift" \
+    'was offered 3 streams and the fleet routes with' "${stderr}${output}"
+  assert_eq "resolve_parallel_want is defined once and called once, so no second place fills the figure" \
+    "2" "$(grep -cE '^resolve_parallel_want\(\) \{$|^resolve_parallel_want$' "${SCRIPT}")"
+}
+
+@test "spark-verify: a run that cannot reach the recipe says it assumed the figure" {
+  # The fallback has to read like a fallback. A run that quietly compared boxes
+  # against 5 with no recipe on disk looked identical to one that had read 5 off the
+  # recipe, which is how an out-of-date figure survives a retune: the operator has no
+  # way to tell that nothing was consulted. scratch_checkout deliberately ships no
+  # recipe, so this is the shape every other case in this file runs in.
+  local scratch
+  scratch="$(scratch_checkout)"
+
+  run --separate-stderr env REPO_ROOT="${scratch}" STUB_CURL_OUT="$(spark_ok_body 0)" \
+    bash "${SCRIPT}" --no-tests 10.0.0.1
+  [ "${status}" -eq 0 ]
+  assert_match "the fallback figure is announced" \
+    'streams: each box is compared against 5 streams' "${output}"
+  assert_match "as an assumption, with the path it looked for" \
+    'read off the fallback, because no recipe was reachable at .*scripts/spark-configure\.sh$' \
+    "${output}"
+}
+
+@test "spark-verify: --parallel outranks the recipe and refuses a figure that is not a count" {
+  # The flag is how an operator verifies one retuned box before the recipe catches up,
+  # so it has to beat the recipe rather than be beaten by it -- and it has to be a
+  # count, because a typo'd value would otherwise become the number every box on this
+  # run is failed against.
+  local scratch
+  scratch="$(scratch_checkout)"
+  recipe_with_parallel "${scratch}" 3
+
+  run --separate-stderr env REPO_ROOT="${scratch}" \
+    STUB_CURL_OUT="$(spark_contract_body 7 0)" \
+    bash "${SCRIPT}" --no-tests --parallel 7 10.0.0.1
+  [ "${status}" -eq 0 ]
+  assert_match "the flag wins over the recipe" \
+    'streams: each box is compared against 7 streams, read off the --parallel flag$' "${output}"
+  assert_not_match "and the recipe stays out of the answer" 'read off the recipe' "${output}"
+}
+
+@test "spark-verify: --parallel refuses a figure that is not a count before dialling" {
+  # A typo'd value would otherwise become the number every box on this run is failed
+  # against, so the refusal belongs before the first probe and says what it got.
+  local scratch
+  scratch="$(scratch_checkout)"
+
+  run --separate-stderr env REPO_ROOT="${scratch}" STUB_CURL_OUT="$(spark_ok_body 0)" \
+    bash "${SCRIPT}" --no-tests --parallel zero 10.0.0.1
+  [ "${status}" -eq 1 ]
+  assert_match "a value that is not a count is refused" \
+    'error: --parallel wants a whole number of streams, got .zero.' "${stderr}"
+  [ "$(stub_log_count curl)" -eq 0 ]
+  [ "$(stub_log_count ssh)" -eq 0 ]
 }

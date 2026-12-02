@@ -35,7 +35,9 @@
 #      all three boxes as well as against the one id litellm/config.yaml declares.
 #   2. GET :8888/health must be green and must show requests_running capacity for
 #      ${parallel_want} streams — the "streams": {..., "max": N} object plus the
-#      "requests_running" count.
+#      "requests_running" count. That figure is read off the recipe this fleet's own
+#      setup writes (scripts/lib/spark_recipe.sh, recipe_parallel), so a box retuned
+#      there moves this check with it; --parallel <n> outranks the recipe for one run.
 #   3. With a recipe clone on the box, its own four probes, in this order:
 #        scripts/toolcheck.py
 #        scripts/needle.py --length 195000   the window proof: a 195k needle only fits a
@@ -108,10 +110,42 @@ unset JSON_MODE
 ROOT_DIR="$(resolve_checkout "${SELF_DIR}")" || exit 5
 cd "${ROOT_DIR}"
 
+# The per-box stream figure is read off the recipe that sets it instead of being
+# restated here: scripts/lib/spark_recipe.sh is the one reader of that recipe's
+# keys="PARALLEL=<n> ..." line, and scripts/subagent-check.sh sources the same file,
+# so a recipe change moves both verdicts rather than one. The three globals the reader
+# uses are set before the source, because the lib defines none of its own: SPARK_RECIPE
+# lets a run reach the recipe under another path, REPO_ROOT_RESOLVED is where this
+# checkout's own recipe sits, and DEFAULT_PARALLEL answers only a run that cannot reach
+# that recipe at all.
+REPO_ROOT_RESOLVED="${ROOT_DIR}"
+SPARK_RECIPE="${SPARK_RECIPE:-${REPO_ROOT_RESOLVED}/scripts/spark-configure.sh}"
+DEFAULT_PARALLEL=5
+SPARK_RECIPE_LIB=""
+for recipe_lib_candidate in \
+  "${REPO_ROOT_RESOLVED}/scripts/lib/spark_recipe.sh" \
+  "${SELF_DIR}/lib/spark_recipe.sh"; do
+  if [ -f "${recipe_lib_candidate}" ]; then
+    SPARK_RECIPE_LIB="${recipe_lib_candidate}"
+    break
+  fi
+done
+if [ -z "${SPARK_RECIPE_LIB}" ]; then
+  printf 'error: spark-verify cannot run without its helpers: no scripts/lib/spark_recipe.sh above\n' >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "${SPARK_RECIPE_LIB}"
+
 # The fleet's contract, as facts to CHECK. Nothing here is ever written anywhere: use
 # bazelisk run //scripts:spark-configure -- --apply to change what a box actually runs with.
 model_id="Qwen3.8-Flash-Next"
-parallel_want=5
+# The streams figure is no literal here: it is filled below from the recipe
+# (recipe_parallel) unless --parallel outranks that, and DEFAULT_PARALLEL above is what
+# answers a run that cannot reach the recipe. Writing it down again would park a second
+# copy of the number beside the one the recipe actually pushes onto a box.
+parallel_want=""
+parallel_from_flag=""
 context_want=262144
 container="qwen38-flash-next-tf"
 recipe_dir='${HOME}/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold'
@@ -203,7 +237,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,86p' "$0"
+      sed -n '2,88p' "$0"
       exit 0
       ;;
     -*)
@@ -215,6 +249,40 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+# @function resolve_parallel_want
+# Set the streams figure every probe on this run compares a box against, and name which
+# of its three sources answered. The --parallel flag outranks everything; the normal
+# answer is the keys="PARALLEL=<n> ..." line scripts/spark-configure.sh writes, read
+# through recipe_parallel; and DEFAULT_PARALLEL speaks only for a run that could not
+# reach that recipe at all. Naming the source is the point: a fallback that prints like
+# a fact turns a verify that checked the fleet's contract into one that assumed it.
+# Globals:
+#   parallel_want, parallel_from_flag, SPARK_RECIPE, DEFAULT_PARALLEL
+# Arguments:
+#   None
+# Outputs:
+#   Sets the two globals; logs the source it chose.
+# Returns:
+#   0, always
+resolve_parallel_want() {
+  if [ -n "${parallel_want}" ]; then
+    if ! [[ ${parallel_want} =~ ^[1-9][0-9]*$ ]]; then
+      die "--parallel wants a whole number of streams, got '${parallel_want}'"
+    fi
+    parallel_from_flag="the --parallel flag"
+    return 0
+  fi
+  if [ -r "${SPARK_RECIPE}" ]; then
+    parallel_want="$(recipe_parallel)"
+    parallel_from_flag="the recipe at ${SPARK_RECIPE}"
+  else
+    parallel_want="${DEFAULT_PARALLEL}"
+    parallel_from_flag="the fallback, because no recipe was reachable at ${SPARK_RECIPE}"
+  fi
+}
+resolve_parallel_want
+log "  streams: each box is compared against ${parallel_want} streams, read off ${parallel_from_flag}"
 
 if [ "${#hosts[@]}" -eq 0 ]; then
   if [ -n "${SPARK_HOSTS:-}" ]; then
