@@ -353,3 +353,106 @@ source_libs() {
   PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" bash "${runner}"
   [ "$(stub_log_count git)" -eq 0 ]
 }
+
+# boot_lane_notes <twin> <profile> -- run one twin's two subagent advisories against a
+# fixture profile and print only what the boot notes. The region runs from the
+# fleet-width comment to the else that closes the stack-marker branch; the only
+# templatefile escape inside it is the lane note's $${sub_writer_lane}, so unescaping
+# that is the whole of what render would do here. boot_note is the suite's own stub, the
+# same stand-in the clone-stage test above uses, so the assertion is on the exact text
+# the body hands the boot logger.
+boot_lane_notes() {
+  local twin="$1" profile="$2" home stage runner out
+  home="${BATS_TEST_TMPDIR}/home-${twin}"
+  mkdir -p "${home}/.grok"
+  printf '%s\n' "${profile}" >"${home}/.grok/config.toml"
+  stage="${BATS_TEST_TMPDIR}/lane-advisory-${twin}.sh"
+  awk '/# fleet-width advisory:/{on = 1} on && /^else$/{exit} on{print}' \
+    "${REPO_ROOT}/templates/${twin}/startup.sh.tftpl" >"${stage}"
+  [[ -s ${stage} ]] || {
+    echo "templates/${twin}/startup.sh.tftpl: no fleet-width advisory to slice from" >&2
+    return 1
+  }
+  runner="${BATS_TEST_TMPDIR}/lane-advisory-${twin}-run.sh"
+  {
+    printf '%s\n' '#!/usr/bin/env bash' 'set -u' \
+      'boot_note() { printf "boot_note: %s\n" "$*"; }'
+    sed 's/\$\${/${/g' "${stage}"
+  } >"${runner}"
+  run env HOME="${home}" bash "${runner}"
+  [ "${status}" -eq 0 ] || {
+    echo "templates/${twin}: the advisory region exited ${status}" >&2
+    printf '%s\n' "${output}" >&2
+    return 1
+  }
+  out="$(printf '%s\n' "${output}" | grep '^boot_note: ' || true)"
+  printf '%s' "${out}"
+}
+
+@test "startup boot: a pinned writer pin prints the lane note in both twins" {
+  local twin notes profile
+  # plan and architect ride the same pinned alias on purpose: neither writes, so
+  # neither may put the note on the boot log. Width equals fleet-width, so the only
+  # note that can print is the lane one.
+  profile=$'[subagents]\n# fleet-width: 15\nmax_concurrent = 15\nmax_depth = 2\n\n[subagents.models]\ngeneral-purpose = "agent"\nexplore = "agent-explore"\nplan = "agent"\narchitect = "agent"\nimplementer = "agent"\ndocumenter = "agent"\ntester = "agent"\nreviewer = "agent-review"'
+  for twin in workspace devcontainer; do
+    notes="$(boot_lane_notes "${twin}" "${profile}")"
+    assert_eq "templates/${twin}: one lane note, in the checker's words" \
+      "boot_note: subagent writers ride agent (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box (docs/troubleshooting.md#only-about-4-subagents-run-at-once-though-subagents-max_concurrent-says-15---the-writers-are-on-a-pinned-lane)" \
+      "${notes}"
+  done
+}
+
+@test "startup boot: the swarm lane and an unreadable pin print nothing" {
+  local twin notes
+  for twin in workspace devcontainer; do
+    # Every writer rides the pin-lifted lane while the planner keeps its pin: the
+    # state the render writes, and the one that must stay silent.
+    notes="$(boot_lane_notes "${twin}" $'[subagents]\n# fleet-width: 15\nmax_concurrent = 15\n\n[subagents.models]\ngeneral-purpose = "agent-swarm"\nexplore = "agent-explore"\nplan = "agent"\narchitect = "agent"\nimplementer = "agent-swarm"\ndocumenter = "agent-swarm"\ntester = "agent-swarm"\nreviewer = "agent-review"')"
+    assert_eq "templates/${twin}: a pinned planner is not a pinned writer" '' "${notes}"
+    # A profile that predates the render has no pins to read, and a note that guesses
+    # at a lane is worse than the silence this must answer with.
+    notes="$(boot_lane_notes "${twin}" $'[subagents]\n# fleet-width: 15\nmax_concurrent = 15\nmax_depth = 2')"
+    assert_eq "templates/${twin}: no pins, no note" '' "${notes}"
+    # The veto list is space-delimited, not a substring test: an alias that merely
+    # starts like a pin-lifted one is not on that lane and has to say so.
+    notes="$(boot_lane_notes "${twin}" $'[subagents]\n# fleet-width: 15\nmax_concurrent = 15\n\n[subagents.models]\ngeneral-purpose = "agent-swar"')"
+    assert_match "templates/${twin}: a near-miss alias is not the swarm lane" \
+      'subagent writers ride agent-swar \(session-pinned' "${notes}"
+  done
+}
+
+@test "startup boot: the lane note mirrors the checker's own rule" {
+  # The boot body keeps a copy of two of the checker's constants because no boot path
+  # reaches the CLI. Copies are only safe while something proves they agree, so both
+  # come out of scripts/subagent-check.sh here rather than being written down again.
+  local chk="${REPO_ROOT}/scripts/subagent-check.sh" twin block unpinned
+  [[ -f ${chk} ]] || skip "scripts/subagent-check.sh is not in this suite's data"
+  unpinned="$(sed -nE 's/^UNPINNED_LANES="([^"]*)".*/\1/p' "${chk}")"
+  [[ -n ${unpinned} ]] || {
+    echo "scripts/subagent-check.sh no longer names UNPINNED_LANES, so the boot's veto" >&2
+    echo "list has nothing to be held against - move the constant or drop this pin" >&2
+    return 1
+  }
+  for twin in workspace devcontainer; do
+    block="$(awk '/# pinned-writer-lane advisory:/{on = 1} on{print} on && /^  fi$/{exit}' \
+      "${REPO_ROOT}/templates/${twin}/startup.sh.tftpl")"
+    [[ -n ${block} ]] || {
+      echo "templates/${twin}/startup.sh.tftpl carries no pinned-writer-lane advisory" >&2
+      return 1
+    }
+    printf '%s\n' "${block}" | grep -Fq -- " ${unpinned} " || {
+      echo "templates/${twin}: the boot vetoes a different lane list than the checker's" >&2
+      echo "checker: ${unpinned}" >&2
+      return 1
+    }
+    printf '%s\n' "${block}" | grep -Fq -- '--var grok_subagents_lane=agent-swarm puts a fan-out on every box' || {
+      echo "templates/${twin}: the remedy line is no longer the checker's own wording" >&2
+      return 1
+    }
+    # The boot reads one key, so it has to be the key the checker reports as the
+    # writer a fan-out gets when it names no type.
+    assert_contains_file "templates/${twin}: both read the default writer's key" \
+      "${chk}" 'profile_role_lane general-purpose'
+  done
+}

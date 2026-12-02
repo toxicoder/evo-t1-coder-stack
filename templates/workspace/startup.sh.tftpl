@@ -281,6 +281,18 @@ GROK_CONFIG_EOF
   if [ "$sub_narrow" = "y" ]; then
     boot_note "subagents width $sub_w is below the fleet's $sub_f - a value that outlived its template, unless you set it on purpose (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
   fi
+  # pinned-writer-lane advisory: the general-purpose pin above is the type a spawn gets
+  # when it names none, so it is the lane a fan-out's writers ride, and an alias served
+  # with the session pin still on puts them all behind one box's streams. The veto list
+  # copies UNPINNED_LANES from scripts/subagent-check.sh; the per-box PARALLEL sits in a
+  # recipe no boot path reaches, so no figure is quoted, and an unread pin says nothing.
+  sub_writer_lane="$(awk -v want=subagents.models "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null |
+    sed -nE 's/^[[:space:]]*"?general-purpose"?[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' |
+    head -1)"
+  if [ -n "$sub_writer_lane" ] &&
+    [[ " agent-swarm agent-explore agent-review agent-swarm-fast " != *" $${sub_writer_lane} "* ]]; then
+    boot_note "subagent writers ride $${sub_writer_lane} (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box (docs/troubleshooting.md#only-about-4-subagents-run-at-once-though-subagents-max_concurrent-says-15---the-writers-are-on-a-pinned-lane)"
+  fi
 else
   # Same marker contract as ~/.tmux.conf above; the loss costs this model catalog.
   echo "WARNING: $HOME/.grok/config.toml carries neither stack marker (no" \
