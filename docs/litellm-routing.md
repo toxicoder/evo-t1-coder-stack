@@ -241,7 +241,7 @@ The two levers that actually move load off a shedding box:
        and every mapper such a child raises holds a stream the same way its parent does, so
        a parent sums the in-flight `1 + spawns` over every task and keeps that total at or
        below the fleet's stream count (`fleet:` in the plan, 15 by default,
-       `templates/common/ez-micro-plan.plan_check.py:44`).
+       `templates/common/ez-micro-plan.plan_check.py`'s `FLEET_DEFAULT`).
      - That checker refuses a wave whose cost passes the fleet, and the sum is a separate
        figure from the session cap `[subagents] max_concurrent` sets, because a grandchild
        opens its own session.
@@ -493,10 +493,11 @@ the other two boxes sit reachable and under-offered.
 
 That check is a panel of three skeptics dispatched in one turn - the requirements angle,
 the proof angle that re-runs the producers' own `done:` commands, and the adversary angle -
-each riding `agent-review`, each owning no file, and each allowed up to three read-only
-mappers of its own under `max_depth` 2.
+each riding `agent-review`, each owning no file, and each running three read-only mappers
+of its own at minimum under `max_depth` 2, with more going out while the tree budget still
+has free streams.
 
-Three spawners with three mappers each is twelve of
+Three spawners with the floor's three mappers each is twelve of
 the fifteen streams the fleet owns, which fits beside a parent still holding its own
 conversation, and the panel is cheap precisely because the writers have all landed by the
 time it runs: the fleet is then idle, and both the skeptics and the mappers they spawn are

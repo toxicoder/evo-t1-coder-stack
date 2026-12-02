@@ -1764,8 +1764,9 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
 
 - A review panel that arrives one at a time is the same queueing. The panel is three
   skeptics dispatched in one turn - requirements, proof, adversary - each on
-  `agent-review`, each owning no file, each allowed up to 3 read-only mappers of its own,
-  and all of them want the fleet's streams at once.
+  `agent-review`, each owning no file, each running three read-only mappers of its own at
+  minimum and as many more as the tree budget leaves free, and all of them want the fleet's
+  streams at once.
 
   While writers are still in flight the
   panel waits behind them, so dispatch it once the writers have landed.

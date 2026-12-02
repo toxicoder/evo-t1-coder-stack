@@ -960,8 +960,8 @@ micro-plan), a separate figure from the session's `slots`.
 
 The mandatory review that ends
 a multi-file change is a panel of skeptics dispatched in one turn - requirements, proof,
-adversary - each on `agent-review`, each owning no file, each allowed up to 3 read-only
-mappers of its own.
+adversary - each on `agent-review`, each owning no file, each running three read-only
+mappers of its own at minimum and as many more as the tree budget leaves free.
 
 ### The two role lanes
 
@@ -1281,11 +1281,13 @@ comes back narrower than both `slots` and the tasks ready at that level warns, b
 fleet idles there while ready work waits behind one coarse task. A wave that is small
 because few tasks are genuinely ready is the right shape and stays quiet: the check needs two
 candidates to compare, so a level left with one dispatchable task, and one whose forecast wave
-already fills `slots`, are both silent (plan_check.py:511, :520). The `review:`
+already fills `slots`, are both silent (`plan_check.py`'s `check_level_width`, which
+forecasts the wave through its `fill_wave`). The `review:`
 panel level is exempt - its task needs everything, so it is narrow by construction - and a
 plan that means to run narrow says so with `narrow waves ok:` in its `## Dispatch` block, which
 takes a reason rather than a switch, so a bare `- narrow waves ok:` with nothing after the
-colon waives nothing (plan_check.py:103, :520).
+colon waives nothing (`plan_check.py`'s `parse_dispatch` and its `check_level_width`, which
+reads a placeholder as no waiver).
 
 The payloads are `templates/common/ez-micro-plan.SKILL.md` and
 `templates/common/ez-micro-plan.plan_check.py`, the helper landing under `scripts/` in the

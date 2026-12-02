@@ -770,8 +770,9 @@ while the managed block is intact.
   it costs the
   fleet is one model stream, so a tree is budgeted by summing the in-flight `1 + spawns`
   over every task and keeping that total at or below the fleet's stream count (`fleet:` in
-  the plan, 15 by default, `templates/common/ez-micro-plan.plan_check.py:44`). That total
-  is a separate number from the session cap above, which counts one parent's own children.
+  the plan, 15 by default, `templates/common/ez-micro-plan.plan_check.py`'s
+  `FLEET_DEFAULT`). That total is a separate number from the session cap above, which counts
+  one parent's own children.
 
   `max_depth = 1` is the rollback to no nesting, and it restores the behaviour the fleet
   shipped with before a child could spawn.
@@ -1126,11 +1127,12 @@ rather than reading their reports. The default panel is three angles:
 - proof, which runs the `done:` commands and quotes what they printed
 - adversary, which looks for the regression, the edge state and the flag-off path
 
-Each may fan out up to three read-only mappers of its own under the depth above.
+Each may fan out three read-only mappers of its own at minimum, and as many more as the
+tree budget leaves free, under the depth above.
 
-`templates/common/ez-micro-plan.plan_check.py:244` accepts a `review:` key
-naming the whole panel, comma or space separated, and holds each reviewer to owning nothing
-while needing every task that ships a file.
+`templates/common/ez-micro-plan.plan_check.py`'s `check_review_task` accepts a `review:`
+key naming the whole panel, comma or space separated, and its `check_reviewer` holds each
+reviewer to owning nothing while needing every task that ships a file.
 
 A contributor home gets the same seam from the environment of the seed, so a laptop
 matches what a template `--var` renders:
@@ -1170,7 +1172,8 @@ Plan Mode preview, and dies with the session, while this one is repo-local at
 It carries `## Goal` with numbered acceptance checks, `## Dispatch` (lane, `slots:`, where the slot
 count came from, `parent keeps:` for the hotspots the parent merges itself, and the optional
 `narrow waves ok:` waiver whose value is a reason rather than a switch, so leaving it empty
-waives nothing (`templates/common/ez-micro-plan.plan_check.py:103`, `:520`)), `## Lanes`,
+waives nothing (`templates/common/ez-micro-plan.plan_check.py`'s `parse_dispatch` and its
+`check_level_width`, which reads a placeholder as no waiver)), `## Lanes`,
 `## Tasks`, `## Ledger`, and `## Not doing`. Beside it sit the context briefs and the
 child reports:
 
@@ -1273,7 +1276,8 @@ It also refuses:
   narrow by construction - and `narrow waves ok:` in `## Dispatch` waives the rule for a
   plan that means to run narrow. The check needs two candidates to compare at all: it stays
   silent below two dispatchable non-reviewer tasks at a level, and where the forecast wave
-  already fills `slots` (`templates/common/ez-micro-plan.plan_check.py:511`, `:520`).
+  already fills `slots` (`templates/common/ez-micro-plan.plan_check.py`'s `check_level_width`,
+  which forecasts the wave through its `fill_wave`).
 
 The flags:
 
