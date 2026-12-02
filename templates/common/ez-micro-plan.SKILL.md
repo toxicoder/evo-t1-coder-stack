@@ -254,9 +254,18 @@ once per session with `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, o
 `bazelisk run //scripts:subagent-check` for the verdict, and write down what it says. The
 stack's shipped default is the unpinned `agent-swarm`, but a workspace rendered with the
 rollback pins every writer to the parent's own session lane, and there one box's
-`PARALLEL` is your useful width however high `slots` sits. No plan-time check can see
-that, because it lives in a render and not in the plan: the key is where the run reports
-it, and where a lane you intended stops being the lane you got.
+`PARALLEL` is your useful width however high `slots` sits. The key is where the run
+reports that render, and where a lane you intended stops being the lane you got -- and
+it is no longer only a report: the checker reads those pins out of the same profile it
+takes the slot count from, and holds the plan to them. A value that contradicts the pins
+is an error -- with the writer roles it compared named for `<roles>` --
+`Dispatch declares writers lane: <X> but this session pins <roles> to <Y>`. Leaving the
+key out of a plan that has writer tasks is a warning beginning
+`Dispatch names no writers lane:`, and that warning names the parameter to turn: `--var
+grok_subagents_lane`. So write the key: an absent `slots:` is inherited in silence,
+because a width is something the check fills from `[subagents]`, while this key is the
+plan's own statement of the render it was written under, and the skeleton ships it filled
+for exactly that reason.
 
 #### Waiving a narrow wave
 
@@ -404,6 +413,11 @@ It errors on:
   `running`, `done`, `failed`, `blocked`, `skipped`, and a row that says otherwise is
   treated as unstarted while the run reads as healthy
 - a lane or context file that does not exist
+- a `writers lane:` that contradicts the session's `[subagents.models]` pins:
+  `Dispatch declares writers lane: <X> but this session pins <roles> to <Y>`. Leaving
+  the key out of a plan with writer tasks is warned, not refused, with
+  `Dispatch names no writers lane:` -- it is an optional key, and a missing one is a gap
+  in the record, not a wave that could never dispatch
 - a task with no `done` check
 - a `calls` budget over 25
 - a `spawns` that is not a number or that ships a file of its own
