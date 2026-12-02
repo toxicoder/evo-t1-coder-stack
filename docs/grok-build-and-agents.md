@@ -1049,7 +1049,8 @@ itself and get its evidence without a round trip through the parent.
 Each grandchild is its own session, so it is not charged to the slot count above; what it
 does cost is a model stream, which is why a tree is counted by summing the in-flight
 `1 + spawns` over every task and keeping that total at or below the fleet's stream count
-(`fleet:` in the plan, 15 by default).
+(`fleet:` in the plan, whose default is
+`templates/common/ez-micro-plan.plan_check.py`'s `FLEET_DEFAULT`).
 
 `max_depth = 1` is the rollback: no child spawns, and one parent's slot count again
 describes the whole tree.
@@ -1549,8 +1550,11 @@ re-running the producer's own command and returning a structured verdict of `kep
 or `mixed` with the evidence behind each finding. `{ goal, question, angles, limit }` are what
 parameterise it: `angles` is the list of survey questions the map wave splits over, and it
 defaults to the two questions `where it lives in the code` and `how it is tested and gated`;
-`limit` caps that wave and defaults to 15, the fleet's own stream count, so a run nobody
-parameterised fills the fleet rather than two of its seats. Its three model ids are
+`limit` caps that wave and defaults to 15, the workflow's own fallback in
+`templates/common/fleet-verify.workflow.js`, so a run nobody parameterised is a wide wave
+rather than two of its seats; whether that width is the fleet's whole count is the
+`# fleet-width:` question, answered under [The fan-out seam](#the-fan-out-seam). Its three
+model ids are
 aliases in `litellm/config.yaml`, so `grok inspect` is the check after an alias edit - a name
 the catalog no longer carries fails the run rather than degrading it.
 
@@ -1562,7 +1566,7 @@ id in them is a local alias:
   `agent-swarm`, the three-angle panel closed on `agent-review`, then one bounded fix round for
   the findings the panel marked `broken` and one more panel pass - capped at that one round.
   `angles` and `limit` mean here what they mean in `fleet-verify`, `limit` again defaulting to
-  the fleet's 15. Without `verify` the writer names the proof and the skeptics challenge that
+  that same 15. Without `verify` the writer names the proof and the skeptics challenge that
   choice.
 - `debug-fix` (`{ symptom, issue, bisect, hypotheses, limit }`) is the defect shape: evidence on
   `agent-explore` before any edit, because **Reproduce** quotes the failing command with the
@@ -1575,7 +1579,7 @@ id in them is a local alias:
   `agent-review` re-runs both runs.
 - `open-bugs` (`{ issue, label, labelInProgress, limit, openPr, scratchDir }`) is the queue
   shape, and its defaults carry the whole sweep: `label` is `bug`, `labelInProgress` is
-  `status:in-progress`, `limit` is 15 - the fleet's own stream count, applied oldest first -
+  `status:in-progress`, `limit` is 15 - applied oldest first -
   `openPr` is off, `scratchDir` is `/tmp/open-bugs`, and an absent `issue` works the whole
   queue rather than one number. **Discover** reads the open issues carrying `label` off the
   tracker with gh on `agent-explore` (an empty queue is a reported outcome, not a failure),
