@@ -163,10 +163,8 @@ resolve_repo_root() {
 #   always-approve), and the seven fan-out knobs GROK_SUBAGENTS_LANE, GROK_EXPLORE_LANE,
 #   GROK_PLAN_LANE, GROK_REVIEW_LANE, GROK_SUBAGENT_MAX_CONCURRENT, GROK_SWARM_WIDTH and
 #   GROK_SUBAGENT_MAX_DEPTH (1 off, 2 the default, 3 the ceiling). An unusable value
-#   falls back to its default and is noted on stderr. The fleet ceiling itself comes from
-#   resolve_repo_root and fleet_stream_count (scripts/lib/spark_recipe.sh), with
-#   DEFAULT_FLEET_WIDTH and DEFAULT_PARALLEL answering only a run that reaches no
-#   checkout.
+#   falls back to its default and is noted on stderr. DEFAULT_FLEET_WIDTH and
+#   DEFAULT_PARALLEL answer only a run whose checkout cannot be reached.
 # Arguments:
 #   $1 - the grok-config.toml.tftpl source
 #   $2 - the destination file to write
@@ -176,8 +174,7 @@ resolve_repo_root() {
 # Outputs:
 #   The rendered file at $2; one note per refusal
 # Returns:
-#   0 when the destination is ready; 1 when the source is missing or the
-#   render failed
+#   0 when the destination is ready; 1 when the source is missing or the render failed
 seed_render_grok_config() {
   local src="${1:-}" dest="${2:-}" rendered="" lbrace="" dollar='$' search=""
   local home="${3:-${HOME:-/home/coder}}" keep_ctx7="${4:-0}" keep7="0"
@@ -205,6 +202,8 @@ seed_render_grok_config() {
   # alias places, times the PARALLEL each box serves), then DEFAULT_FLEET_WIDTH for a run
   # that reaches no checkout at all -- and that last path says so on the report rather
   # than letting the constant read as a measurement.
+  # The ceiling is derived, never remembered: fleet_stream_count
+  # (scripts/lib/spark_recipe.sh) prices it off the reachable checkout.
   local fleet_derived=""
   REPO_ROOT_RESOLVED="$(resolve_repo_root 2>/dev/null || true)"
   fleet_derived="$(fleet_stream_count)"

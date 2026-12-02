@@ -491,6 +491,10 @@ _SCRIPT_PAYLOAD = {
         "//:compose_file",
         "//:githooks",
         "//:templates_payload",
+        # lib/spark_recipe.sh's fleet_stream_count counts the agent-swarm-spark-
+        # deployments in the proxy config to price the `# fleet-width:` echo it
+        # prints, so the seeder reads this group through the lib it sources.
+        "//litellm:config",
     ],
     # The compose file is declared because common.sh is sourced and resolve_checkout
     # probes for that marker by default - the same reason coder-sessions carries it. The
@@ -524,6 +528,11 @@ _SCRIPT_PAYLOAD = {
     "spark-verify": [
         "//:compose_file",
         "//docs:content",
+        # Reached the same way as seed-dev-env's: this CLI sources
+        # lib/spark_recipe.sh, and that lib counts the swarm deployments in the
+        # proxy config. The scan reads every sourced lib, so the group is
+        # declared here even though spark-verify names no litellm path itself.
+        "//litellm:config",
     ],
     # The compose file arrives with lib/common.sh, which names it while it looks for the
     # project root. The CLI itself opens no file in this repository: every answer comes
