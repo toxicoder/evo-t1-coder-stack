@@ -63,6 +63,7 @@ unset JSON_MODE
 # fleet total an operator should trust. tests/bats/grok-subagent-slots.bats holds both
 # numbers here against scripts/subagent-check.sh's own, so a retune that moves one
 # file and not the other is a failing test rather than two homes that disagree.
+# shellcheck disable=SC2034 # recipe_parallel reads both across the source line below
 DEFAULT_PARALLEL=5
 DEFAULT_FLEET_WIDTH=15
 
@@ -205,6 +206,7 @@ seed_render_grok_config() {
   # The ceiling is derived, never remembered: fleet_stream_count
   # (scripts/lib/spark_recipe.sh) prices it off the reachable checkout.
   local fleet_derived=""
+  # shellcheck disable=SC2034 # recipe_parallel reads it across the source line above
   REPO_ROOT_RESOLVED="$(resolve_repo_root 2>/dev/null || true)"
   fleet_derived="$(fleet_stream_count)"
   if [[ ! ${fleet_derived} =~ ^[1-9][0-9]*$ ]]; then
