@@ -4,12 +4,19 @@
 #
 # The contract pinned here: the two numbers the render writes next to each other
 # decide the verdict (equal is the shipped state, below is the persisted --var
-# this CLI exists to catch, above is commentary that costs nothing), every writer
+# this CLI exists to catch, and above queues the extra spawns in LiteLLM so it
+# counts as a finding in either direction), the cap that width is priced on is the
+# smaller of max_concurrent and sampling_limit (the second only defaults to the
+# first while the key is absent), a cap that is 0, negative, or not a number at all
+# is a finding rather than an ok, an unset HOME with no --config is a usage error
+# that opens no file, the fleet's own stream count is derived from the deployments
+# the swarm alias spreads over and the recipe's PARALLEL rather than from a literal
+# written down here, every writer
 # role's lane comes from its own key inside [subagents.models] (general-purpose,
 # implementer, documenter, tester - the keys var.grok_subagents_lane drives, with
 # general-purpose alone behind the writers_lane field), the exit code
 # answers the same question the printout does (a failure is 1, a warning is 1 only
-# under --strict, a usage error is its own code), and --json reports the twelve
+# under --strict, a usage error is its own code), and --json reports the thirteen
 # keys the prose just answered with. Nothing here reads anyone's real profile:
 # every run gets a fixture under BATS_TEST_TMPDIR and an explicit --config, and
 # HOME is pinned to the same scratch so the default path resolves to nothing.
@@ -35,6 +42,11 @@ setup() {
   # --config defaults to $HOME/.grok/config.toml, so HOME has to be the per-test
   # scratch or a run would judge the developer's own profile and print its width.
   export HOME="${BATS_TEST_TMPDIR}"
+  # The two fleet-derivation seams are unset rather than merely emptied: a test
+  # that never exports them must not have the fleet's stream count derived from
+  # whatever this shell happens to point at, and the file's own verdicts are priced
+  # against the `# fleet-width:` its fixtures write unless the test says otherwise.
+  unset LITELLM_CONFIG SPARK_RECIPE
 }
 
 # write_profile <path> [width] [fleet] [lane] [marker] [depth] - the [subagents]
@@ -131,7 +143,7 @@ load_cli_functions() {
   done
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
   JSON_MODE="" STRICT=0 PARALLEL=5
-  MARKER_JSON="" PINNED_JSON="" MAX_CONCURRENT="" FLEET_WIDTH=""
+  MARKER_JSON="" PINNED_JSON="" MAX_CONCURRENT="" SAMPLING_LIMIT="" FLEET_WIDTH=""
   WRITERS_LANE="" WRITERS_ROLES_JSON="" MAX_DEPTH=""
 }
 
@@ -201,18 +213,30 @@ load_cli_functions() {
   [ "${status}" -eq 0 ]
 }
 
-@test "subagent-check: a width above the fleet is commentary, not a fault" {
+@test "subagent-check: a width above the fleet is a finding, not a free note" {
+  # Above the fleet's streams is not free: past the streams the fleet holds the
+  # extra spawns queue in LiteLLM, the same silent cost the below-width warning
+  # exists to catch. It reads as a warning naming both numbers, and --strict
+  # promotes it to a failure the way it promotes every other finding.
   local cfg="${BATS_TEST_TMPDIR}/above.toml"
   write_profile "${cfg}" 20 15 agent-swarm 1 2
 
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
-  assert_match "the note says where the extra spawns go" \
-    'note: max_concurrent = 20 is above the fleet width 15 - past the fleet.s streams the extra spawns queue in LiteLLM' \
+  assert_match "the warning names both numbers and where the extra spawns go" \
+    'warning: max_concurrent = 20 is above the fleet width 15 \(the .# fleet-width:. line this render wrote\) - past the fleet.s streams the extra spawns queue in LiteLLM' \
     "${output}"
-  assert_match "nothing was counted as a warning or a failure" '2 ok, 0 warnings, 0 failed' "${output}"
-  assert_not_match "above the fleet is never a warning" \
-    'warning: max_concurrent = 20' "${output}"
+  assert_match "the width is counted as a warning, not as commentary" '2 ok, 1 warnings, 0 failed' "${output}"
+  assert_not_match "above the fleet is never the shipped state" \
+    "ok: max_concurrent = 20, the fleet's own width" "${output}"
+  assert_not_match "and it is no longer the note that cost nothing" \
+    'note: max_concurrent = 20 is above the fleet width 15' "${output}"
+
+  run_check "${cfg}" --strict
+  assert_eq "--strict makes the same finding a failure" "1" "${status}"
+  assert_match "printed as an error there" \
+    'error: max_concurrent = 20 is above the fleet width 15' "${output}"
+  assert_match "and counted as one failure, with no warning double-counted" '2 ok, 0 warnings, 1 failed' "${output}"
 }
 
 @test "subagent-check: a profile with no fleet-width line says it predates it" {
@@ -245,16 +269,388 @@ load_cli_functions() {
 @test "subagent-check: a width that is not an integer is no width at all" {
   # The render writes a bare integer. A stringified one is what a hand edit or a
   # CLI rewrite leaves behind, and reading it as 4 would report a width the
-  # session never gets.
+  # session never gets. It is also not the same finding as a table that never
+  # carried the line: the line sits there in plain sight, so the verdict has to
+  # quote it rather than order a restart for a render that already ran.
   local cfg="${BATS_TEST_TMPDIR}/stringified.toml"
   write_profile "${cfg}" 4 15 agent-swarm 1 2
   sed -i 's/^max_concurrent = 4$/max_concurrent = "4"/' "${cfg}"
 
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
-  assert_match "the quoted value does not read as a width" \
-    "the \[subagents\] table carries no 'max_concurrent' line" "${output}"
-  assert_not_match "and nothing claims a width of 4" 'max_concurrent = 4' "${output}"
+  assert_match "the quoted value is quoted back as the thing that is wrong" \
+    "the cap this session is given is not a width it can use: 'max_concurrent' = \"4\"" "${output}"
+  assert_match "and it says what a width has to be" \
+    'only a positive integer admits a subagent' "${output}"
+  assert_not_match "the quoted value does not read as a width of 4" 'max_concurrent = 4' "${output}"
+  assert_not_match "and a line that is present is not called a missing one" \
+    "carries no 'max_concurrent' line" "${output}"
+  assert_match "the finding is counted" '2 ok, 1 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: sampling_limit alone is the width when max_concurrent is absent" {
+  # docs/grok-build-and-agents.md: sampling_limit defaults to max_concurrent only
+  # while the key is absent, so a profile that carries it and not the other does
+  # have a width, and calling that profile widthless is how a session with a real
+  # cap got sent to restart its workspace over a render that already ran.
+  local cfg="${BATS_TEST_TMPDIR}/sampling-only.toml" proxy="${BATS_TEST_TMPDIR}/proxy-config.yaml"
+  write_profile "${cfg}" - 15 agent-swarm 1 2
+  sed -i 's/^# fleet-width: 15$/# fleet-width: 15\nsampling_limit = 15/' "${cfg}"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "a cap that is present is not called a missing line" \
+    "carries no 'max_concurrent' line" "${output}"
+  assert_not_match "and no restart is ordered for a hand edit that has a cap" \
+    "this profile has no \[subagents\] table" "${output}"
+  # The ceiling lives on max_concurrent's own line, so with that line gone the
+  # profile records no ceiling either and the phase says so rather than comparing
+  # the cap against nothing.
+  assert_match "the missing ceiling is still the finding" \
+    "no '# fleet-width:' line above max_concurrent" "${output}"
+
+  # With the fleet's own facts reachable the cap is judged against them, and the
+  # verdict names the key it came from: this session is capped by sampling_limit,
+  # not by a max_concurrent it never carried.
+  {
+    printf '  - model_name: agent-swarm\n    model: x\n'
+    printf '      id: agent-swarm-spark-1\n      id: agent-swarm-spark-2\n'
+  } >"${proxy}"
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${BATS_TEST_TMPDIR}/none.sh"
+  sed -i 's/^sampling_limit = 15$/sampling_limit = 20/' "${cfg}"
+  run_check "${cfg}"
+  assert_match "the cap is priced against the derived fleet width" \
+    'warning: sampling_limit = 20 is above the fleet width 10' "${output}"
+}
+
+@test "subagent-check: two caps price the verdict on the smaller and are never a failure" {
+  # A render that sets both is legitimate, so nothing here may error because the two
+  # disagree. The verdict is priced on the smaller, because that is the cap a spawn
+  # really queues behind, and the warning has to name both numbers and say which one
+  # it used - the drift the docs warn about is precisely one of them moving alone.
+  local cfg="${BATS_TEST_TMPDIR}/two-caps.toml"
+  write_profile "${cfg}" 20 15 agent-swarm 1 2
+  sed -i 's/^max_concurrent = 20$/max_concurrent = 20\nsampling_limit = 15/' "${cfg}"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "both numbers are named" \
+    "warning: the profile caps this session twice: max_concurrent = 20 and sampling_limit = 15" "${output}"
+  assert_match "and the one it used is named with them" \
+    'pricing the verdict on the smaller, sampling_limit = 15' "${output}"
+  assert_match "the smaller is what was compared to the fleet" \
+    "ok: sampling_limit = 15, the fleet's own width" "${output}"
+  assert_not_match "the wider cap is not compared, so it is not above the fleet" \
+    'is above the fleet width' "${output}"
+  assert_not_match "a pair that only differs is never an error" 'error: ' "${output}"
+  assert_match "one warning, and the run stays clean" '3 ok, 1 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: equal caps are the shipped state and say nothing twice" {
+  local cfg="${BATS_TEST_TMPDIR}/equal-caps.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^max_concurrent = 15$/max_concurrent = 15\nsampling_limit = 15/' "${cfg}"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "two caps that agree are not a finding" 'caps this session twice' "${output}"
+  assert_match "and the width is the shipped one" \
+    "ok: max_concurrent = 15, the fleet's own width" "${output}"
+}
+
+@test "subagent-check: zero, a negative, and a non-numeric cap are findings, never an ok" {
+  # --parallel refuses 0 with exit 2, so 0 cannot be a healthy width read out of the
+  # profile either. Each of the three shapes used to reach the arithmetic test: 0
+  # against a fleet-width of 0 printed the ok line for the shipped state outright,
+  # and a negative or a string read as a table that never carried the line.
+  local cfg="${BATS_TEST_TMPDIR}/bad-width.toml" shape
+  for shape in 0 -3 '"8"' wide; do
+    write_profile "${cfg}" "${shape}" 15 agent-swarm 1 2
+    run_check "${cfg}"
+    assert_match "the shape ${shape} is quoted back as the thing that is wrong" \
+      "the cap this session is given is not a width it can use: 'max_concurrent' = ${shape}" "${output}"
+    assert_match "and ${shape} is not called the fleet's own width" \
+      'only a positive integer admits a subagent' "${output}"
+    assert_not_match "no ok is printed for ${shape}" \
+      "ok: max_concurrent = ${shape}, the fleet's own width" "${output}"
+    assert_not_match "and ${shape} is not called a missing line either" \
+      "carries no 'max_concurrent' line" "${output}"
+    assert_match "the finding is counted for ${shape}" '2 ok, 1 warnings, 0 failed' "${output}"
+  done
+
+  # The pair that used to print the shipped-state ok outright: a zero on both sides
+  # of the comparison agreed with itself.
+  write_profile "${cfg}" 0 0 agent-swarm 1 2
+  run_check "${cfg}"
+  assert_not_match "0 against a fleet width of 0 is not the shipped state" \
+    "ok: max_concurrent = 0, the fleet's own width" "${output}"
+  assert_match "and it is still the finding" '1 warnings' "${output}"
+}
+
+@test "subagent-check: sampling_limit carries its own bad shape too" {
+  local cfg="${BATS_TEST_TMPDIR}/bad-sampling.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^max_concurrent = 15$/max_concurrent = 15\nsampling_limit = 0/' "${cfg}"
+
+  run_check "${cfg}"
+  assert_match "the second cap is judged by the same rule" \
+    "'sampling_limit' = 0 - only a positive integer admits a subagent" "${output}"
+  assert_not_match "and a zero there is not compared as a width" \
+    'is below the fleet width 15' "${output}"
+  assert_match "counted once, not per key" '2 ok, 1 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: any width above the fleet is questioned, whatever its digit count" {
+  # The old test questioned only a run of five digits, so 99 against a fleet of 15
+  # printed nothing at all. The ceiling is the fleet's stream count, not a literal
+  # 32 written down beside a comment.
+  local cfg="${BATS_TEST_TMPDIR}/wide.toml"
+  write_profile "${cfg}" 99 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "99 is named against 15" \
+    'warning: max_concurrent = 99 is above the fleet width 15' "${output}"
+  assert_match "and the finding is counted" '2 ok, 1 warnings, 0 failed' "${output}"
+  assert_not_match "it is not the free note any more" 'note: max_concurrent = 99' "${output}"
+
+  # A width past the parameter's own ceiling still gets that verdict, word for word,
+  # because a run that long is not comparable by arithmetic at all.
+  write_profile "${cfg}" 99999999999999999999 15 agent-swarm 1 2
+  run_check "${cfg}"
+  assert_match "the absurd run still reads as impossible" \
+    'is not a width this stack can mean' "${output}"
+  assert_not_match "and no bash integer error leaks out" 'integer expression expected' "${output}"
+}
+
+@test "subagent-check: the fleet width is derived from the deployments and the recipe" {
+  # No profile line claims the fleet's width here, so the ceiling has to come from
+  # the fleet's own facts: the deployments the pin-lifted swarm alias spreads a
+  # fan-out over, times the PARALLEL one box serves. The count is derived, so the
+  # number below is what the two fixtures multiply to and not a literal this file
+  # trusts - three deployments at the recipe's own PARALLEL.
+  local cfg="${BATS_TEST_TMPDIR}/derived.toml" proxy="${BATS_TEST_TMPDIR}/proxy-config.yaml"
+  write_profile "${cfg}" 20 - agent-swarm 1 2
+  {
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-1\n'
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-2\n'
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-3\n'
+    printf '  - model_name: agent-swarm-fast\n    model: x\n      id: agent-swarm-fast-spark-1\n'
+  } >"${proxy}"
+  export LITELLM_CONFIG="${proxy}"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the width is named against the derived count" \
+    'warning: max_concurrent = 20 is above the fleet width 15' "${output}"
+  assert_match "and the verdict says where the count came from" \
+    'the fleet.s streams: swarm deployments x PARALLEL' "${output}"
+  assert_not_match "the profile is not sent to a restart over a number it never wrote" \
+    "no '# fleet-width:' line" "${output}"
+
+  # The other factor comes from the recipe too: a box that serves seven streams
+  # carries three boxes at twenty-one, and 20 is under that. Nothing is hard-coded
+  # on either side of this assertion.
+  printf '%s\n' 'keys="PARALLEL=7 CONTEXT=262144 KV_DTYPE=int8 \' \
+    'TENSORFOLD_PREFILL_ROWS=2048"' >"${BATS_TEST_TMPDIR}/recipe.sh"
+  export SPARK_RECIPE="${BATS_TEST_TMPDIR}/recipe.sh"
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "seven streams a box makes 20 a legal width" \
+    'is above the fleet width' "${output}"
+  assert_match "and the profile still says its own fleet-width line is missing" \
+    "no '# fleet-width:' line" "${output}"
+}
+
+@test "subagent-check: the default PARALLEL is the recipe's, not the CLI's own literal" {
+  # Three copies of PARALLEL 5 exist in this repo and only the one in this CLI was
+  # ever read by a test, so a box-count or recipe change could move the fleet under
+  # the verdict. The default is read off the recipe now, and the literal that stays
+  # is only the fallback - which still has to agree with the recipe, or the fleet
+  # width the sibling gate multiplies by is a number no box runs with.
+  local recipe_parallel cli_parallel cfg="${BATS_TEST_TMPDIR}/derived.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy-config.yaml"
+  load_cli_functions fleet_stream_count recipe_parallel
+  recipe_parallel="$(sed -nE 's/^[[:space:]]*keys="PARALLEL=([1-9][0-9]*)[[:space:]]+.*/\1/p' \
+    "${REPO_ROOT}/scripts/spark-configure.sh" | head -n 1)"
+  assert_eq "the recipe states its own PARALLEL" "1" \
+    "$(printf '%s' "${recipe_parallel}" | grep -cE '^[1-9][0-9]*$')"
+  cli_parallel="$(sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}")"
+  assert_eq "the CLI's fallback is the recipe's own number, not a copy that drifted" \
+    "${recipe_parallel}" "${cli_parallel}"
+  assert_eq "and it is one line, which is what the fleet-width gate multiplies by" \
+    "1" "$(grep -c '^DEFAULT_PARALLEL=[1-9][0-9]*$' "${SCRIPT}")"
+
+  # With no recipe named, the run reads the checkout's own - the same file
+  # //scripts:spark-configure writes onto a box - so a recipe change moves this CLI's
+  # verdict with no edit here.
+  write_profile "${cfg}" 20 - agent-swarm 1 2
+  {
+    printf '  - model_name: agent-swarm\n    model: x\n'
+    printf '      id: agent-swarm-spark-1\n      id: agent-swarm-spark-2\n'
+  } >"${proxy}"
+  export LITELLM_CONFIG="${proxy}"
+  unset SPARK_RECIPE
+  REPO_ROOT_RESOLVED="${REPO_ROOT}"
+  DEFAULT_PARALLEL="${cli_parallel}"
+  assert_eq "two boxes at the PARALLEL the recipe states" \
+    "$((2 * recipe_parallel))" "$(fleet_stream_count)"
+
+  # An unreadable source is no answer at all: the caller then compares against the
+  # render's own line rather than against a width nobody chose.
+  LITELLM_CONFIG="${BATS_TEST_TMPDIR}/no-such-proxy-config.yaml"
+  assert_eq "no proxy config is no derived count" "" "$(fleet_stream_count)"
+  LITELLM_CONFIG="${proxy}"
+  SPARK_RECIPE="${BATS_TEST_TMPDIR}/no-such-recipe.sh"
+  assert_eq "and a missing recipe falls back to the literal rather than to nothing" \
+    "$((2 * cli_parallel))" "$(fleet_stream_count)"
+
+  # One source, not a copy that can drift: the figure is read in exactly one
+  # function, and both consumers - this product and the global PARALLEL the pinned
+  # lane warning prints - call it rather than naming the fallback themselves.
+  assert_eq "the CLI defines recipe_parallel once" "1" \
+    "$(grep -c '^recipe_parallel() {$' "${SCRIPT}")"
+  assert_eq "and documents it the way every other helper is documented" "1" \
+    "$(grep -c '^# @function recipe_parallel$' "${SCRIPT}")"
+  assert_eq "the product and main both call it" "2" \
+    "$(grep -cF '$(recipe_parallel)' "${SCRIPT}")"
+  assert_eq "the literal is named only by its own declaration and one fallback" "2" \
+    "$(grep -c '${DEFAULT_PARALLEL}' "${SCRIPT}")"
+  assert_eq "and recipe_parallel owns that fallback read" "1" \
+    "$(sed -n '/^recipe_parallel() {/,/^}/p' "${SCRIPT}" | grep -c 'DEFAULT_PARALLEL}')"
+  assert_eq "while the product asks the helper, never the literal" "1" \
+    "$(sed -n '/^fleet_stream_count() {/,/^}/p' "${SCRIPT}" |
+      grep -cF 'parallel="$(recipe_parallel)"')"
+
+  # Not vacuous: perturb the recipe's own figure in a scratch copy and the run
+  # follows it, both in the derived count and in the sentence an operator reads.
+  local recipe7="${BATS_TEST_TMPDIR}/recipe7.sh"
+  sed -E 's/^([[:space:]]*keys="PARALLEL=)[1-9][0-9]*/\17/' \
+    "${REPO_ROOT}/scripts/spark-configure.sh" >"${recipe7}"
+  assert_eq "the scratch recipe really states 7" "1" \
+    "$(grep -cE '^[[:space:]]*keys="PARALLEL=7 ' "${recipe7}")"
+  assert_eq "and 7 is not the fallback, so a verdict naming 7 came from the recipe" \
+    "0" "$(grep -c '^DEFAULT_PARALLEL=7$' "${SCRIPT}")"
+  export SPARK_RECIPE="${recipe7}"
+  assert_eq "the derived count follows the perturbed figure" "14" \
+    "$(fleet_stream_count)"
+}
+
+@test "subagent-check: recipe_parallel is the figure a pinned lane is measured against" {
+  # The per-box number inside the pinned-writer warning is provenance-bearing: it
+  # is the recipe's PARALLEL, read through recipe_parallel, not a literal that
+  # would keep saying 5 after a recipe retuned a box. --parallel still outranks the
+  # recipe, which is what the flag exists for.
+  local scratch="${BATS_TEST_TMPDIR}/recipe3.sh"
+  local cfg="${BATS_TEST_TMPDIR}/pinned.toml"
+  load_cli_functions recipe_parallel
+  local fallback
+  fallback="$(sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}")"
+  DEFAULT_PARALLEL="${fallback}"
+  printf '%s\n' 'keys="PARALLEL=3 CONTEXT=262144 KV_DTYPE=int8 \' 'PORT=8888"' \
+    >"${scratch}"
+
+  SPARK_RECIPE="${scratch}"
+  assert_eq "a named recipe states the figure" "3" "$(recipe_parallel)"
+  SPARK_RECIPE="${BATS_TEST_TMPDIR}/no-such-recipe.sh"
+  assert_eq "an unreachable recipe falls back to the CLI's own literal" \
+    "${fallback}" "$(recipe_parallel)"
+  SPARK_RECIPE="${BATS_TEST_TMPDIR}"
+  assert_eq "and a directory is no recipe either" "${fallback}" "$(recipe_parallel)"
+
+  # End to end: the same figure the recipe states is the number in the warning.
+  write_profile "${cfg}" 15 15 agent 1 2
+  export SPARK_RECIPE="${scratch}"
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the pinned warning prints the recipe's figure" \
+    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 3 is the useful width\)' \
+    "${output}"
+  assert_not_match "and never the literal the recipe replaced" 'PARALLEL 5' "${output}"
+  assert_match "the finding is still a warning, so the boot path stays clean" \
+    '2 ok, 1 warnings, 0 failed' "${output}"
+
+  # The flag is the operator's override and outranks the trusted source.
+  run_check "${cfg}" --parallel 9
+  assert_match "the flag wins over the recipe" \
+    'writers ride agent \(session-pinned: one box.s PARALLEL 9 is the useful width\)' \
+    "${output}"
+}
+
+@test "subagent-check: session_width picks the smaller cap and names its key" {
+  local pair
+  load_cli_functions session_width
+  pair="$(session_width 15 4)"
+  assert_eq "both caps, the smaller drives" "4	sampling_limit" "${pair}"
+  pair="$(session_width 4 15)"
+  assert_eq "and it does not matter which key is the smaller" "4	max_concurrent" "${pair}"
+  pair="$(session_width 15 15)"
+  assert_eq "equal caps answer with max_concurrent, the render's own key" "15	max_concurrent" "${pair}"
+  pair="$(session_width '' 8)"
+  assert_eq "one cap alone is that cap, whatever its key" "8	sampling_limit" "${pair}"
+  pair="$(session_width 8 '')"
+  assert_eq "including when it is max_concurrent" "8	max_concurrent" "${pair}"
+  pair="$(session_width '' '')"
+  assert_eq "no cap at all is no answer, not a zero" "" "${pair}"
+  pair="$(session_width 999999999999999999999 4)"
+  assert_eq "a run too long for arithmetic still loses to the small one" "4	sampling_limit" "${pair}"
+}
+
+@test "subagent-check: profile_raw_value keeps a bad line apart from no line" {
+  local cfg="${BATS_TEST_TMPDIR}/raw.toml"
+  load_cli_functions profile_table profile_raw_value
+
+  write_raw_profile "${cfg}" '[subagents]
+enabled = true
+max_concurrent = "4"
+sampling_limit = -3
+limit_behavior = "queue"
+'
+  CONFIG="${cfg}"
+  assert_eq "the quoted value survives to be quoted back" '"4"' "$(profile_raw_value max_concurrent)"
+  assert_eq "so does the sign" '-3' "$(profile_raw_value sampling_limit)"
+
+  write_raw_profile "${cfg}" '[subagents]
+max_concurrent = 4 # the operator narrowed it by hand
+'
+  CONFIG="${cfg}"
+  assert_eq "a trailing comment is not part of the value" "4" "$(profile_raw_value max_concurrent)"
+
+  write_raw_profile "${cfg}" '[subagents]
+enabled = true
+'
+  CONFIG="${cfg}"
+  assert_eq "a key that is not there answers with nothing, which is a different finding" \
+    "" "$(profile_raw_value max_concurrent)"
+  assert_eq "and a key outside the table is not this session's cap" "" "$(profile_raw_value max_concurrent)"
+}
+
+@test "subagent-check: an unset HOME is a usage error that opens no file" {
+  # The default path used to be ${HOME:-/home/coder}, so a shell with no HOME judged
+  # whoever's profile that path held - the developer's own, in a workspace - and
+  # printed a confident verdict about a file the session does not own.
+  local cfg="${BATS_TEST_TMPDIR}/.grok/config.toml"
+  mkdir -p "${BATS_TEST_TMPDIR}/.grok"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+
+  run env -u HOME bash "${SCRIPT}"
+  assert_eq "an unset HOME is the usage code, not a verdict" "2" "${status}"
+  assert_match "the complaint names HOME" 'error: HOME is unset' "${output}"
+  assert_match "and names the flag that answers it" -- '--config' "${output}"
+  assert_not_match "no profile was read, so no phase ran" '== subagent slots ==' "${output}"
+  assert_not_match "and the run did not claim a width for whoever lives there" \
+    'max_concurrent = 15' "${output}"
+
+  # --config names the file outright, so it needs no HOME at all - and the ordinary
+  # path, with HOME set, keeps honouring that profile.
+  run env -u HOME bash "${SCRIPT}" --config "${cfg}"
+  assert_eq "an explicit path still answers" "0" "${status}"
+  assert_match "the named profile is the one judged" \
+    "ok: max_concurrent = 15, the fleet's own width" "${output}"
+  run bash "${SCRIPT}"
+  assert_eq "and the default path under a set HOME still resolves" "0" "${status}"
+  assert_match "to the fixture under it" \
+    "ok: max_concurrent = 15, the fleet's own width" "${output}"
 }
 
 @test "subagent-check: writers on a pinned alias warn, with the fan-out remedy" {
@@ -512,18 +908,18 @@ import json, sys
 d = json.load(sys.stdin)
 print(",".join(sorted(d)))')"
   assert_eq "the key set is exactly the contract's, with nothing beside it" \
-    "config,failed,fleet_width,marker,max_concurrent,max_depth,ok,pinned,verdict,warnings,writers_lane,writers_roles" \
+    "config,failed,fleet_width,marker,max_concurrent,max_depth,ok,pinned,sampling_limit,verdict,warnings,writers_lane,writers_roles" \
     "${keys}"
 
   verdict="$(printf '%s\n' "${stdout}" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 flat = all(not isinstance(v, (dict, list)) for v in d.values())
-print("%s|%s|%s|%s|%s|%s|%s" % (
-    flat, d["marker"], d["max_concurrent"], d["fleet_width"],
+print("%s|%s|%s|%s|%s|%s|%s|%s" % (
+    flat, d["marker"], d["max_concurrent"], d["sampling_limit"], d["fleet_width"],
     d["writers_lane"], d["pinned"], d["verdict"]))')"
   assert_eq "flat object, the two booleans, the two integers, the lane, the verdict" \
-    "True|True|4|15|agent-swarm|False|warning" "${verdict}"
+    "True|True|4|None|15|agent-swarm|False|warning" "${verdict}"
 }
 
 @test "subagent-check: --json counts are the counts the prose printed" {
@@ -855,7 +1251,9 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 
 @test "subagent-check: check_width counts the pair it read" {
   local out="${BATS_TEST_TMPDIR}/width.out"
-  load_cli_functions profile_table profile_has_table phase ok warn note profile_line profile_int profile_fleet_width check_width
+  load_cli_functions profile_table profile_has_table phase ok warn note profile_line profile_int \
+    profile_fleet_width profile_raw_value session_width fleet_stream_count over_fleet_finding \
+    check_width
 
   CONFIG="${BATS_TEST_TMPDIR}/match.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
@@ -878,9 +1276,33 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   CONFIG="${BATS_TEST_TMPDIR}/above.toml"
   write_profile "${CONFIG}" 20 15 agent-swarm 1 2
   check_width >"${out}" 2>&1
-  assert_contains_file "above is a note, which counts for nothing" "${out}" \
-    'note: max_concurrent = 20 is above the fleet width 15'
-  assert_eq "no warning was counted" "0" "${SUMMARY_WARN}"
+  assert_contains_file "above counts as the warning it is" "${out}" \
+    'warning: max_concurrent = 20 is above the fleet width 15'
+  assert_eq "one warning, not the free note that counted nothing" "1" "${SUMMARY_WARN}"
+
+  # The same phase under --strict, with the counter the exit code answers to.
+  SUMMARY_WARN=0
+  STRICT=1
+  check_width >"${out}" 2>&1
+  assert_contains_file "strict prints it as the failure it is" "${out}" \
+    'error: max_concurrent = 20 is above the fleet width 15'
+  assert_eq "as one failure and no warning" "1" "${SUMMARY_FAIL}"
+  assert_eq "and nothing was double-counted" "0" "${SUMMARY_WARN}"
+  STRICT=0
+
+  # The second cap is what decides the width when both keys are there, and the ok
+  # line has to name the key it came from rather than claim max_concurrent.
+  SUMMARY_FAIL=0
+  CONFIG="${BATS_TEST_TMPDIR}/two-caps.toml"
+  write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  sed -i 's/^max_concurrent = 15$/max_concurrent = 15\nsampling_limit = 4/' "${CONFIG}"
+  check_width >"${out}" 2>&1
+  assert_contains_file "both caps are named, with the one it priced on" "${out}" \
+    "pricing the verdict on the smaller, sampling_limit = 4"
+  assert_contains_file "and the finding is about the smaller of the two" "${out}" \
+    'warning: sampling_limit = 4 is below the fleet width 15'
+  assert_eq "the object answers with both numbers" "15" "${MAX_CONCURRENT}"
+  assert_eq "the smaller one beside it" "4" "${SAMPLING_LIMIT}"
 }
 
 @test "subagent-check: check_lanes sets the pinned flag the object answers with" {
@@ -1890,7 +2312,11 @@ max_concurrent = 4
   assert_eq "its own count" 'summary: 0 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
 }
 
-@test "subagent-check: --all counts an above-fleet width with the oks" {
+@test "subagent-check: --all counts an above-fleet width as its warning" {
+  # The sweep and the single-profile run have to call one number the same thing,
+  # and the single-profile path counts an above-fleet width as a finding: it is
+  # where the extra spawns queue in LiteLLM. Counting it with the oks let a
+  # workspace wider than every stream the fleet holds close a sweep clean.
   local rows
   use_sweep_stubs
   sweep_home coder-alice-wide 20 15
@@ -1898,12 +2324,18 @@ max_concurrent = 4
 
   run_sweep "${rows}"
   [ "${status}" -eq 0 ]
-  assert_eq "above the fleet is commentary, and it says where the extra spawns go" \
-    "note: max_concurrent = 20 is above the fleet width 15 - past the fleet's streams the extra spawns queue in LiteLLM" \
-    "$(printf '%s\n' "${output}" | grep '^note: ')"
-  assert_eq "note() prints without counting, so the sweep counts it here" \
-    'summary: 1 ok, 0 warnings, 0 failed' "${output##*$'\n'}"
-  assert_not_match "and it is never a warning" 'warning: max_concurrent = 20' "${output}"
+  assert_eq "the finding names both numbers and says where the extra spawns go" \
+    "warning: max_concurrent = 20 is above the fleet width 15 (the '# fleet-width:' line this render wrote) - past the fleet's streams the extra spawns queue in LiteLLM" \
+    "$(printf '%s\n' "${output}" | grep '^warning: ')"
+  assert_eq "and it is counted as the warning it is" \
+    'summary: 0 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
+  assert_not_match "above the fleet is no longer the free note" \
+    'note: max_concurrent = 20' "${output}"
+
+  run_sweep "${rows}" --strict
+  assert_eq "--strict promotes it on the sweep too" "1" "${status}"
+  assert_eq "with the row's own verdict carrying that" \
+    'summary: 0 ok, 0 warnings, 1 failed' "$(printf '%s\n' "${output}" | grep '^summary: ')"
 }
 
 @test "subagent-check: --all says the daemon is unreachable when the listing fails" {
@@ -2682,7 +3114,8 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   local out rc=0 jsonf="${BATS_TEST_TMPDIR}/sweep.json" errf="${BATS_TEST_TMPDIR}/sweep.err"
   use_sweep_stubs
   load_cli_functions profile_table profile_has_table profile_line profile_int \
-    profile_fleet_width host_guard workspace_rows read_profile judge_width \
+    profile_fleet_width profile_raw_value session_width fleet_stream_count \
+    over_fleet_finding host_guard workspace_rows read_profile judge_width \
     sweep_workspaces sweep_finish
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/coder_api.sh"

@@ -17,6 +17,15 @@
 # reads that pair, the writers' lane in [subagents.models], and the depth, and
 # answers what the fan-out of a session started from this profile would get.
 #
+# Two numbers decide the session's own width, not one. sampling_limit is the cap
+# that would otherwise drift, and it defaults to max_concurrent only while the key
+# is absent (docs/grok-build-and-agents.md), so a profile carrying both is priced
+# on the smaller of the two - the cap a spawn actually queues behind - and the
+# verdict names both numbers and says which one it used. And a width the render
+# could never write is not a healthy fleet: 0, a negative, and a non-numeric value
+# admit no subagent at all, so each is a finding rather than the ok a comparison
+# against a fleet width of 0 used to print.
+#
 # Usage (Bazel is the entry point; every example is the whole command):
 #   bazelisk run //scripts:subagent-check -- [--config PATH] [--parallel N]
 #                                            [--json] [--strict] [-h|--help]
@@ -44,10 +53,26 @@
 #   --config <path>   the Grok config to read (default $HOME/.grok/config.toml)
 #   --parallel <n>    the LiteLLM PARALLEL each Spark box serves, which is the
 #                     useful width when the writers ride a pinned lane (default
-#                     5, the recipe default in scripts/spark-configure.sh)
+#                     read off the recipe in scripts/spark-configure.sh, which is
+#                     the recipe that decides what a box really runs with; 5 only
+#                     when that recipe is not reachable from this run)
 #   --strict          a warning is a failure (exit 1 on a warning too)
 #   --json            one machine-readable object on stdout, prose on stderr
 #   -h, --help        print the usage block and exit 0
+#
+# Environment:
+#   LITELLM_CONFIG    the proxy config that lists the deployments the pin-lifted
+#                     swarm alias spreads a fan-out over. The fleet's own stream
+#                     count is the product this names and the recipe's PARALLEL,
+#                     the same product
+#                     tests/bats/grok-subagent-slots.bats derives the ceiling
+#                     from. Unset, that count is not derivable and the width
+#                     phase compares against the `# fleet-width:` line the render
+#                     wrote and nothing else - it never compares against a
+#                     number nobody chose.
+#   SPARK_RECIPE      the file that sets PARALLEL, when this run reaches the
+#                     recipe under another path than the resolved root's own
+#                     scripts/spark-configure.sh.
 #
 # Output: the house vocabulary - "== subagent slots ==", "-> the profile",
 #   "-> the width", "-> the lanes", "-> the depth", and a closing
@@ -61,19 +86,30 @@
 # Exit codes: 0 with no failures (warnings allowed unless --strict), 1 with at
 #   least one failure (or a warning under --strict), 2 on a usage error. An
 #   empty daemon is not a failure: "no workspace containers on this daemon"
-#   closes with "summary: 0 ok, 0 warnings, 0 failed" and exits 0.
+#   closes with "summary: 0 ok, 0 warnings, 0 failed" and exits 0. An unset HOME
+#   with no --config is a usage error too: the default path would otherwise read
+#   whoever's profile /root or /home/coder happens to hold and print a confident
+#   verdict about a file this session does not own.
 #
 # A width below fleet-width is a warning, not a failure: the workspace works and
 # the fan-out is only narrower than the fleet can carry, which is also what an
-# operator who set the --var on purpose asked for. A profile carrying neither
+# operator who set the --var on purpose asked for. Above the fleet's streams is the
+# other direction and it is not free either: past the streams the fleet holds the
+# extra spawns queue in LiteLLM, so it is a warning naming both numbers, and an
+# error under --strict - the same promotion a below-width warning gets there. A
+# profile carrying neither
 # stack marker is a failure under --config, because the render that owns those
 # keys never reaches that file again and no restart fixes it; under --all the
 # same profile is a warning, because one odd workspace out of a fleet must not
 # decide the exit code of a report that is still reading the rest of them.
 #
 # Related: scripts/mcp-check.sh (the same profile-read shape and the same two
-#   stack markers), scripts/spark-configure.sh (the PARALLEL recipe default
-#   --parallel takes), templates/{workspace,devcontainer}/grok-config.toml.tftpl
+#   stack markers), scripts/spark-configure.sh (the PARALLEL recipe the --parallel
+#   default is read from), litellm/config.yaml (the deployments the swarm alias
+#   spreads over, the other factor of the fleet's stream count),
+#   tests/bats/grok-subagent-slots.bats (fleet_stream_count, the test-side twin of
+#   this CLI's own derivation, which is what keeps the two from drifting),
+#   templates/{workspace,devcontainer}/grok-config.toml.tftpl
 #   and scripts/seed-dev-env.sh (the two renders that write the fleet-width
 #   line), docs/troubleshooting.md#the-rendered-width-is-below-fleet-width (the
 #   runbook the below-width note answers).
@@ -158,10 +194,17 @@ source "${COMMON_LIB}"
 # single-profile path calls neither. A workspace boot reads one file, and it
 # should not be able to fail because a daemon-side helper went missing.
 
-# The LiteLLM PARALLEL a Spark box serves, from the recipe default in
-# scripts/spark-configure.sh. It is the useful width once the writers ride a
-# session-pinned lane, so the pinned warning names it instead of leaving the
-# operator to go look it up.
+# The LiteLLM PARALLEL a Spark box serves. It is the useful width once the writers
+# ride a session-pinned lane, so the pinned warning names it instead of leaving the
+# operator to go look it up. The number an actual run uses is read off the recipe
+# that decides it (recipe_parallel reads it from scripts/spark-configure.sh, the
+# one recipe an --apply there writes onto a box, and both the global PARALLEL the
+# pinned-lane warning prints and the fleet derivation multiply it), so a recipe
+# change moves this CLI's verdict with no edit here. This line is the fallback for a
+# run that cannot reach the recipe, and it is also the one line the fleet-width
+# agreement gate in
+# tests/bats/grok-subagent-slots.bats reads to multiply the box count by, so it
+# stays exactly one assignment of digits and no other line here may take that form.
 DEFAULT_PARALLEL=5
 # The aliases LiteLLM serves with the session pin lifted, so a fan-out on any one
 # of them is placed over the least-busy box and spreads over the fleet. Every
@@ -200,6 +243,11 @@ STRICT=0
 MARKER_JSON=""
 PINNED_JSON=""
 MAX_CONCURRENT=""
+# SAMPLING_LIMIT carries the second cap, the one that defaults to max_concurrent
+# only while the key is absent. It is reported beside max_concurrent instead of
+# over it, because a reader of the JSON channel has to be able to see that the two
+# disagree - that disagreement is the drift the width phase prices its verdict on.
+SAMPLING_LIMIT=""
 FLEET_WIDTH=""
 WRITERS_LANE=""
 # WRITERS_ROLES_JSON carries every writer role with the alias it rides, as
@@ -229,8 +277,8 @@ SWEEP_JSON=""
 # the exit code that answers the same question both printouts just answered.
 # Globals:
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
-#   MARKER_JSON, PINNED_JSON, MAX_CONCURRENT, FLEET_WIDTH, WRITERS_LANE,
-#   WRITERS_ROLES_JSON, MAX_DEPTH
+#   MARKER_JSON, PINNED_JSON, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH,
+#   WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH
 # Arguments:
 #   None
 # Outputs:
@@ -243,9 +291,10 @@ finish() {
     local verdict="ok"
     [ "${SUMMARY_WARN:-0}" -gt 0 ] && verdict="warning"
     [ "${SUMMARY_FAIL:-0}" -gt 0 ] && verdict="error"
-    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"max_depth":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
+    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"max_depth":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
       "$(json_escape "${CONFIG}")" "${MARKER_JSON:-null}" \
-      "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${FLEET_WIDTH}")" \
+      "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${SAMPLING_LIMIT}")" \
+      "$(json_value "${FLEET_WIDTH}")" \
       "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
       "$(json_value "${MAX_DEPTH}")" "${verdict}" \
       "${SUMMARY_OK:-0}" "${SUMMARY_WARN:-0}" "${SUMMARY_FAIL:-0}"
@@ -289,11 +338,19 @@ It starts nothing, stops nothing, rewrites nothing, and runs no coder command; t
 one thing it does to a running container is docker exec a read of the profile that
 workspace's own boot already rendered.
 
-Options: --config (default $HOME/.grok/config.toml), --parallel (the LiteLLM
-PARALLEL each Spark box serves, the useful width on a pinned lane; default 5),
---all (the host sweep; refused with --config), --strict (a warning fails the
-run), --json (one flat object on stdout, prose on stderr; under --all that is
-one object per workspace), -h/--help.
+Options: --config (default $HOME/.grok/config.toml; with HOME unset this run
+refuses rather than judge whoever's profile that path holds), --parallel (the
+LiteLLM PARALLEL each Spark box serves, the useful width on a pinned lane; its
+default is read from the recipe in scripts/spark-configure.sh), --all (the host
+sweep; refused with --config), --strict (a warning fails the run), --json (one
+flat object on stdout, prose on stderr; under --all that is one object per
+workspace), -h/--help.
+
+The width phase prices its verdict on the smaller of max_concurrent and
+sampling_limit, because sampling_limit only defaults to max_concurrent while the
+key is absent, and it questions a width above the fleet's streams in either
+direction: below is the persisted --var, above queues the extra spawns in LiteLLM,
+and a width that is 0, negative, or not a number admits no subagent at all.
 
 Exit: 0 clean or warned, 1 on any failure (or a warning under --strict),
 2 on a usage error.
@@ -442,6 +499,36 @@ profile_line() {
 #   0, always (see profile_line for why a reader here never fails)
 profile_int() {
   profile_line "${1:-}"
+}
+
+# @function profile_raw_value
+# Print what sits to the right of one key's `=` inside [subagents] before anything
+# judges it - digits, a sign, quotes, a word - with a trailing TOML comment and the
+# padding around it taken off. profile_line answers "absent" for every shape it
+# cannot read, which left a hand-edited max_concurrent = "4" and a width of 0
+# indistinguishable from a table that never carried the line, and those two states
+# want different orders: one is a value an operator edits, the other is a render
+# that has not run. Nothing here decides whether the text is a width; it only keeps
+# the difference between "no line" and "a line that is not a width" readable.
+# Globals:
+#   CONFIG
+# Arguments:
+#   $1 - the key to read; a bare word, since it is interpolated into the sed
+# Outputs:
+#   The raw text on stdout, nothing when the line is absent or carries nothing
+# Returns:
+#   0, always: a failing reader would reach the caller's assignment through
+#   pipefail and abort a strict-mode script over a file that has no such key
+profile_raw_value() {
+  local key="${1:-}" value=""
+  case "${key}" in
+    "" | *[!A-Za-z0-9_]*) return 0 ;;
+  esac
+  value="$(profile_table subagents |
+    sed -nE "s/^[[:space:]]*\"?${key}\"?[[:space:]]*=[[:space:]]*(.*)\$/\1/p" |
+    head -n 1 |
+    sed -E 's/[[:space:]]*#.*$//; s/[[:space:]]+$//')" || value=""
+  printf '%s' "${value}"
 }
 
 # @function profile_fleet_width
@@ -616,14 +703,143 @@ check_profile() {
   return 0
 }
 
-# @function check_width
-# The width phase: the rendered max_concurrent against the fleet width the same
-# render wrote above it. Equal is the shipped state. Below is the persisted
-# --var this CLI exists to catch, so the note names the two commands that clear
-# it. Above is not a fault - the extra spawns queue in LiteLLM - so it is a note
-# and costs nothing.
+# @function session_width
+# Print the width a session actually gets and the key it came from, tab-joined.
+# max_concurrent alone is the shipped state. sampling_limit alone is the width when
+# max_concurrent is absent, because that key defaults to max_concurrent only while
+# it is not there at all - so a profile that carries it and not the other is priced
+# on it, not reported as missing. A profile carrying both is priced on the smaller,
+# which is the cap a spawn really queues behind. The two are ordered on their digit
+# strings, length first and then order, because a run long enough to be a typo
+# reaches here too and bash errors on the arithmetic test instead of answering.
 # Globals:
-#   CONFIG, MAX_CONCURRENT, FLEET_WIDTH
+#   None
+# Arguments:
+#   $1 - max_concurrent as profile_int read it, possibly empty
+#   $2 - sampling_limit as profile_int read it, possibly empty
+# Outputs:
+#   "<width><TAB><key>" on stdout, nothing when neither key is there
+# Returns:
+#   0, always
+session_width() {
+  local maxc="${1:-}" sampling="${2:-}" width="" key=""
+  if [ -n "${maxc}" ] && [ -n "${sampling}" ]; then
+    if [ "${#sampling}" -lt "${#maxc}" ] ||
+      { [ "${#sampling}" -eq "${#maxc}" ] && [[ ${sampling} < ${maxc} ]]; }; then
+      width="${sampling}"
+      key="sampling_limit"
+    else
+      width="${maxc}"
+      key="max_concurrent"
+    fi
+  elif [ -n "${maxc}" ]; then
+    width="${maxc}"
+    key="max_concurrent"
+  elif [ -n "${sampling}" ]; then
+    width="${sampling}"
+    key="sampling_limit"
+  else
+    return 0
+  fi
+  printf '%s\t%s' "${width}" "${key}"
+}
+
+# @function recipe_parallel
+# Print the PARALLEL one Spark box serves, read off the recipe that decides it:
+# the `keys="PARALLEL=<n> ...` line scripts/spark-configure.sh both documents and
+# writes onto a box with --apply. This is the one source of the per-box figure, so
+# main seeds PARALLEL from it and fleet_stream_count multiplies it, which keeps the
+# pinned-lane warning and the derived fleet width moving together when a recipe
+# change retunes a box. The --parallel flag still outranks this, and
+# DEFAULT_PARALLEL answers only a run that cannot reach the recipe at all.
+# Globals:
+#   SPARK_RECIPE, REPO_ROOT_RESOLVED, DEFAULT_PARALLEL
+# Arguments:
+#   None
+# Outputs:
+#   The figure on stdout, the fallback when the recipe is unreachable
+# Returns:
+#   0, always
+recipe_parallel() {
+  local recipe="${SPARK_RECIPE:-${REPO_ROOT_RESOLVED}/scripts/spark-configure.sh}"
+  local parallel=""
+  parallel="$(sed -nE 's/^[[:space:]]*keys="PARALLEL=([1-9][0-9]*)[[:space:]]+.*/\1/p' \
+    "${recipe}" 2>/dev/null | head -n 1)" || parallel=""
+  [ -n "${parallel}" ] || parallel="${DEFAULT_PARALLEL}"
+  printf '%s' "${parallel}"
+}
+
+# @function fleet_stream_count
+# Print the fleet's own stream count: the deployments the pin-lifted swarm alias
+# places a fan-out over, times the PARALLEL one box serves (recipe_parallel). This is the number a
+# width should be priced against, and it is the same product
+# tests/bats/grok-subagent-slots.bats multiplies to prove the plan checker's
+# ceiling, both coder.tf twins' swarm width, and the seed's fallback still agree, so
+# the count is derived here rather than written down a third time beside a literal
+# that no box reads. Either factor that cannot be reached makes the answer empty
+# rather than approximate: a verdict priced on a guessed width is exactly the
+# confident wrong number this CLI exists to refuse, and the caller then compares
+# against the render's own number and says where it came from.
+# Globals:
+#   LITELLM_CONFIG, recipe_parallel
+# Arguments:
+#   None
+# Outputs:
+#   The product on stdout, nothing when the deployments cannot be counted
+# Returns:
+#   0, always
+fleet_stream_count() {
+  local boxes=""
+  local parallel
+  parallel="$(recipe_parallel)"
+  if [ -z "${LITELLM_CONFIG:-}" ] || [ ! -r "${LITELLM_CONFIG}" ]; then
+    return 0
+  fi
+  boxes="$(grep -c '^[[:space:]]*id: agent-swarm-spark-' "${LITELLM_CONFIG}" 2>/dev/null)" ||
+    boxes=""
+  [[ ${boxes} =~ ^[1-9][0-9]*$ ]] || return 0
+  printf '%s' "$((boxes * parallel))"
+}
+
+# @function over_fleet_finding
+# Count the one finding a width above the fleet's streams earns, in the words both
+# channels print, so the sweep and the single-profile run cannot disagree about what
+# the same number means - the reason they already share every reader. A warning
+# normally and an error under --strict, the same promotion the below-width finding
+# gets there and the one the past-the-parameter-ceiling pair above already answers
+# to. The width is passed as the label the phase prints with, because a session
+# capped by sampling_limit is not capped by max_concurrent and must not be told it
+# is.
+# Globals:
+#   STRICT, SUMMARY_WARN, SUMMARY_FAIL
+# Arguments:
+#   $1 - the "<key> = <width>" label to print
+#   $2 - the fleet's stream count it was compared against
+#   $3 - where that count came from, so the operator can go check it
+# Outputs:
+#   One "warning:" or "error:" line naming both numbers
+# Returns:
+#   0, always (the counters decide the exit code)
+over_fleet_finding() {
+  local label="${1:-}" ceiling="${2:-}" source="${3:-}" line=""
+  line="${label} is above the fleet width ${ceiling} (${source}) - past the fleet's streams the extra spawns queue in LiteLLM"
+  if [ "${STRICT}" = "1" ]; then
+    fail_item "${line}"
+  else
+    warn "${line}"
+  fi
+}
+
+# @function check_width
+# The width phase: the cap this session actually gets against the fleet width. The
+# cap is the smaller of max_concurrent and sampling_limit (the second only defaults
+# to the first while the key is absent), and a value that is present but is not a
+# positive integer is a finding rather than a comparison. Equal is the shipped
+# state. Below is the persisted --var this CLI exists to catch, so the note names
+# the two commands that clear it. Above queues the extra spawns in LiteLLM, so it
+# names both numbers as a finding - a warning here, an error under --strict.
+# Globals:
+#   CONFIG, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, STRICT
 # Arguments:
 #   None
 # Outputs:
@@ -632,9 +848,33 @@ check_profile() {
 #   0, always (the counters decide the exit code)
 check_width() {
   phase "the width"
+  local raw_max="" raw_sampling="" junk="" pair="" width="" key="" label=""
   MAX_CONCURRENT="$(profile_int max_concurrent)"
+  SAMPLING_LIMIT="$(profile_int sampling_limit)"
   FLEET_WIDTH="$(profile_fleet_width)"
-  if [ -z "${MAX_CONCURRENT}" ]; then
+  # A key that sits there and is not a positive integer is a different finding from
+  # a table that never carried the line. Zero, a negative, and a stringified value
+  # each admit no subagent at all, and each used to fall through into an arithmetic
+  # test that called one of them a width - zero even printed as the fleet's own width
+  # beside a fleet-width of 0, in the same CLI whose --parallel refuses 0 with exit
+  # 2. Leading zeros stay valid, because profile_line reads 04 as the 4 it means.
+  raw_max="$(profile_raw_value max_concurrent)"
+  raw_sampling="$(profile_raw_value sampling_limit)"
+  if [ -n "${raw_max}" ] && ! [[ ${raw_max} =~ ^0*[1-9][0-9]*$ ]]; then
+    junk="'max_concurrent' = ${raw_max}"
+  fi
+  if [ -n "${raw_sampling}" ] && ! [[ ${raw_sampling} =~ ^0*[1-9][0-9]*$ ]]; then
+    junk="${junk}${junk:+ and }'sampling_limit' = ${raw_sampling}"
+  fi
+  if [ -n "${junk}" ]; then
+    warn "the cap this session is given is not a width it can use: ${junk} - only a positive integer admits a subagent, and 0, a negative, and a quoted or otherwise non-numeric value all admit none"
+    return 0
+  fi
+  pair="$(session_width "${MAX_CONCURRENT}" "${SAMPLING_LIMIT}")"
+  width="${pair%%$'\t'*}"
+  key="${pair#*$'\t'}"
+  label="${key} = ${width}"
+  if [ -z "${pair}" ]; then
     # Two different states, two different remedies: a profile the render never
     # wrote wants a restart, and a profile whose table lost one line wants an edit.
     # Ordering a restart for the second is how an operator burns a session.
@@ -645,7 +885,26 @@ check_width() {
     fi
     return 0
   fi
+  # Two caps on one session is legitimate - a render may set both - so the pair is
+  # never a failure on its own. It is still the thing an operator has to be told,
+  # because the lower of the two is what a spawn queues behind and the higher is
+  # what they think they asked for.
+  if [ -n "${MAX_CONCURRENT}" ] && [ -n "${SAMPLING_LIMIT}" ] &&
+    [ "${MAX_CONCURRENT}" != "${SAMPLING_LIMIT}" ]; then
+    warn "the profile caps this session twice: max_concurrent = ${MAX_CONCURRENT} and sampling_limit = ${SAMPLING_LIMIT} - pricing the verdict on the smaller, ${label}"
+  fi
   if [ -z "${FLEET_WIDTH}" ]; then
+    # No render line means nothing in this file claims the fleet's width, but the
+    # fleet's own facts may still answer: a width above every stream the fleet holds
+    # is a finding whatever the profile forgot to record, and it is the one case the
+    # old digit-length test left unanswered (it only ever questioned a run of five
+    # digits, so 99 printed as healthy).
+    local derived=""
+    derived="$(fleet_stream_count)"
+    if [ -n "${derived}" ] && [ "${#width}" -le 4 ] && [ "${width}" -gt "${derived}" ]; then
+      over_fleet_finding "${label}" "${derived}" "the fleet's streams: swarm deployments x PARALLEL"
+      return 0
+    fi
     warn "no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize"
     return 0
   fi
@@ -653,12 +912,12 @@ check_width() {
   # parameter at 32, so digits this long are a typo or a corrupted file, and bash
   # would print an error and let both comparisons fall through to the ok branch -
   # reporting an absurd width as the state a fleet should ship with.
-  if [ "${#MAX_CONCURRENT}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
-    warn "max_concurrent = ${MAX_CONCURRENT} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
+  if [ "${#width}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
+    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
     return 0
   fi
-  if [ "${MAX_CONCURRENT}" -lt "${FLEET_WIDTH}" ]; then
-    warn "max_concurrent = ${MAX_CONCURRENT} is below the fleet width ${FLEET_WIDTH}"
+  if [ "${width}" -lt "${FLEET_WIDTH}" ]; then
+    warn "${label} is below the fleet width ${FLEET_WIDTH}"
     # <workspace> stays a placeholder: this CLI cannot know which workspace the
     # profile came from, and on the stack host one run addresses many. The width is
     # a Coder parameter, so the CLI flag is --parameter; --var belongs to
@@ -667,10 +926,10 @@ check_width() {
     # the container, so the note says where to look and makes the next run of this
     # check the proof, rather than promising an effect it cannot observe.
     note "a rendered width below fleet-width is a value that outlived its template - on the stack host: coder start <workspace> --parameter grok_subagent_max_concurrent=${FLEET_WIDTH} starts it wide once, and coder update <workspace> --parameter ... or the Variables tab keeps it there; if the number is the template version's own default, //scripts:push-template re-pushes it without one, since that script passes no fan-out width of its own. Re-run this check after the restart - the number moving is the proof."
-  elif [ "${MAX_CONCURRENT}" -gt "${FLEET_WIDTH}" ]; then
-    note "max_concurrent = ${MAX_CONCURRENT} is above the fleet width ${FLEET_WIDTH} - past the fleet's streams the extra spawns queue in LiteLLM"
+  elif [ "${width}" -gt "${FLEET_WIDTH}" ]; then
+    over_fleet_finding "${label}" "${FLEET_WIDTH}" "the '# fleet-width:' line this render wrote"
   else
-    ok "max_concurrent = ${MAX_CONCURRENT}, the fleet's own width"
+    ok "${label}, the fleet's own width"
   fi
   return 0
 }
@@ -897,8 +1156,8 @@ read_profile() {
 # clears it instead of pointing at a placeholder.
 # Globals:
 #   CONFIG, STACK_MARKER, STACK_MARKER_TOML, SWEEP_WORKSPACE, SWEEP_OWNER,
-#   SWEEP_CONTAINER, MAX_CONCURRENT, FLEET_WIDTH, SWEEP_VERDICT, SWEEP_REMEDY,
-#   SUMMARY_OK
+#   SWEEP_CONTAINER, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, SWEEP_VERDICT,
+#   SWEEP_REMEDY, STRICT
 # Arguments:
 #   $1 - the label for this container's verdict line, its container name
 # Outputs:
@@ -911,6 +1170,7 @@ judge_width() {
   SWEEP_VERDICT=""
   SWEEP_REMEDY=""
   MAX_CONCURRENT=""
+  SAMPLING_LIMIT=""
   FLEET_WIDTH=""
   if ! grep -qsF -e "${STACK_MARKER}" -e "${STACK_MARKER_TOML}" "${CONFIG}"; then
     warn "${label} carries neither stack marker"
@@ -918,7 +1178,29 @@ judge_width() {
     return 0
   fi
   MAX_CONCURRENT="$(profile_int max_concurrent)"
+  SAMPLING_LIMIT="$(profile_int sampling_limit)"
   FLEET_WIDTH="$(profile_fleet_width)"
+  # The same three shapes the single-profile phase refuses to call healthy, judged
+  # here with the same readers: a cap that is present but is not a positive integer,
+  # a session capped twice, and a width above every stream the fleet holds.
+  local raw_max="" raw_sampling="" junk="" pair="" width="" key="" wlabel=""
+  raw_max="$(profile_raw_value max_concurrent)"
+  raw_sampling="$(profile_raw_value sampling_limit)"
+  if [ -n "${raw_max}" ] && ! [[ ${raw_max} =~ ^0*[1-9][0-9]*$ ]]; then
+    junk="'max_concurrent' = ${raw_max}"
+  fi
+  if [ -n "${raw_sampling}" ] && ! [[ ${raw_sampling} =~ ^0*[1-9][0-9]*$ ]]; then
+    junk="${junk}${junk:+ and }'sampling_limit' = ${raw_sampling}"
+  fi
+  if [ -n "${junk}" ]; then
+    warn "the cap this session is given is not a width it can use: ${junk} - only a positive integer admits a subagent, and 0, a negative, and a quoted or otherwise non-numeric value all admit none"
+    SWEEP_VERDICT="warning"
+    return 0
+  fi
+  pair="$(session_width "${MAX_CONCURRENT}" "${SAMPLING_LIMIT}")"
+  width="${pair%%$'\t'*}"
+  key="${pair#*$'\t'}"
+  wlabel="${key} = ${width}"
   # An unreadably long digit run is not a width this stack can mean (the
   # parameter is capped at 32) and it is not comparable either: bash errors on
   # it and lets both tests fall through, which would report a corrupted file as
@@ -927,14 +1209,14 @@ judge_width() {
   # operator their max_concurrent is absent when it is present and correct - the
   # exact misdiagnosis this function exists to avoid, and the same words the
   # single-profile path prints at the check above.
-  if [ "${#MAX_CONCURRENT}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
-    warn "max_concurrent = ${MAX_CONCURRENT} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
+  if [ "${#width}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
+    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
     MAX_CONCURRENT=""
     FLEET_WIDTH=""
     SWEEP_VERDICT="warning"
     return 0
   fi
-  if [ -z "${MAX_CONCURRENT}" ]; then
+  if [ -z "${pair}" ]; then
     # Two states, two remedies, same rule as the single-profile path: a profile
     # the render never wrote wants a restart, a table that lost one line wants
     # an edit, and ordering a restart for the second burns a session.
@@ -946,13 +1228,24 @@ judge_width() {
     SWEEP_VERDICT="warning"
     return 0
   fi
+  if [ -n "${MAX_CONCURRENT}" ] && [ -n "${SAMPLING_LIMIT}" ] &&
+    [ "${MAX_CONCURRENT}" != "${SAMPLING_LIMIT}" ]; then
+    warn "the profile caps this session twice: max_concurrent = ${MAX_CONCURRENT} and sampling_limit = ${SAMPLING_LIMIT} - pricing the verdict on the smaller, ${wlabel}"
+  fi
   if [ -z "${FLEET_WIDTH}" ]; then
+    local derived=""
+    derived="$(fleet_stream_count)"
+    if [ -n "${derived}" ] && [ "${#width}" -le 4 ] && [ "${width}" -gt "${derived}" ]; then
+      over_fleet_finding "${wlabel}" "${derived}" "the fleet's streams: swarm deployments x PARALLEL"
+      SWEEP_VERDICT="warning"
+      return 0
+    fi
     warn "no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize"
     SWEEP_VERDICT="warning"
     return 0
   fi
-  if [ "${MAX_CONCURRENT}" -lt "${FLEET_WIDTH}" ]; then
-    warn "max_concurrent = ${MAX_CONCURRENT} is below the fleet width ${FLEET_WIDTH}"
+  if [ "${width}" -lt "${FLEET_WIDTH}" ]; then
+    warn "${wlabel} is below the fleet width ${FLEET_WIDTH}"
     # The width is a Coder parameter, so the flag is --parameter; --var belongs
     # to `coder templates push` alone. This prints the command and stops: like
     # scripts/branch-hygiene.sh, the report is the deliverable and nothing here
@@ -968,18 +1261,19 @@ judge_width() {
       note "no coder.owner label on ${SWEEP_CONTAINER} - run coder update <owner>/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${FLEET_WIDTH}"
     fi
     SWEEP_VERDICT="warning"
-  elif [ "${MAX_CONCURRENT}" -gt "${FLEET_WIDTH}" ]; then
-    note "max_concurrent = ${MAX_CONCURRENT} is above the fleet width ${FLEET_WIDTH} - past the fleet's streams the extra spawns queue in LiteLLM"
-    # Counted with the ok items: an above-width workspace is not a fault, it is
-    # commentary on a hand-set parameter. note() prints without counting, so the
-    # count is made here rather than by bending the wording into an ok: line the
-    # operator did not ask for. The single-profile path reaches the same verdict
-    # through its own phases, so the exit code agrees even though the line does
-    # not carry the ok prefix, and a Bats case pins this count on purpose.
-    SUMMARY_OK=$((${SUMMARY_OK:-0} + 1))
-    SWEEP_VERDICT="ok"
+  elif [ "${width}" -gt "${FLEET_WIDTH}" ]; then
+    # The same finding the single-profile phase counts, in the same words, so the
+    # two channels cannot call one number healthy and the other an offender. It was
+    # a note counted with the oks, which is how a workspace wider than every stream
+    # the fleet holds came to close a sweep clean.
+    over_fleet_finding "${wlabel}" "${FLEET_WIDTH}" "the '# fleet-width:' line this render wrote"
+    if [ "${STRICT}" = "1" ]; then
+      SWEEP_VERDICT="error"
+    else
+      SWEEP_VERDICT="warning"
+    fi
   else
-    ok "max_concurrent = ${MAX_CONCURRENT}, the fleet's own width"
+    ok "${wlabel}, the fleet's own width"
     SWEEP_VERDICT="ok"
   fi
   return 0
@@ -1062,6 +1356,7 @@ sweep_workspaces() {
     SWEEP_VERDICT=""
     SWEEP_REMEDY=""
     MAX_CONCURRENT=""
+    SAMPLING_LIMIT=""
     FLEET_WIDTH=""
     rc=0
     if [ "${state}" = "running" ]; then
@@ -1222,8 +1517,26 @@ main() {
     usage_error "--all judges every workspace, not one path"
   fi
 
-  CONFIG="${config:-${HOME:-/home/coder}/.grok/config.toml}"
-  PARALLEL="${parallel:-${DEFAULT_PARALLEL}}"
+  # An unset HOME used to fall through to a literal /home/coder, so a run from a
+  # shell with no HOME judged whoever's profile that path happened to hold and
+  # printed a confident verdict about a file this session does not own - the one
+  # answer this CLI must never give. Refusing it is a usage error, before any file
+  # is opened. --config names the file outright and so needs no HOME, and the sweep
+  # re-points CONFIG at each container's own read.
+  if [ -z "${config}" ] && [ "${all}" != "1" ] && [ -z "${HOME:-}" ]; then
+    usage_error "HOME is unset - set HOME or name the profile with --config, so this run cannot judge someone else's profile"
+  fi
+
+  if [ -n "${config}" ]; then
+    CONFIG="${config}"
+  elif [ "${all}" = "1" ]; then
+    # The sweep overwrites this with each container's own read before anything is
+    # opened, so it carries no path of its own and needs no HOME either.
+    CONFIG=""
+  else
+    CONFIG="${HOME}/.grok/config.toml"
+  fi
+  PARALLEL="${parallel:-$(recipe_parallel)}"
   STRICT="${strict}"
 
   # The sweep path never reaches the four phases or finish: its exact printout is
