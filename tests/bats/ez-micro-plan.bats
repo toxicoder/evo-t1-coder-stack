@@ -405,6 +405,32 @@ head_checker() {
   fi
 }
 
+# checker_prechange <dest> <needle> <awk-filter> - a scratch copy of the checker with
+# one finding's own lines taken back out of it: that file as it stood before the finding
+# existed, which is the copy each finding below is read against. The needle is a string
+# only that finding's code carries, so the strip has to remove it -- a copy that lost
+# nothing would let the pair pass by proving only that the fixture was never run -- and
+# the copy still has to parse, so a strip that gutched the file cannot answer the
+# question either. The caller then runs the same plan through both copies.
+checker_prechange() {
+  local dest="${1}" needle="${2}" filter="${3}"
+  awk "${filter}" "${CHECKER}" >"${dest}" || return 1
+  [[ -s ${dest} ]] || return 1
+  if cmp -s "${CHECKER}" "${dest}"; then
+    printf 'FAIL: the strip removed nothing from the checker copy\n' >&2
+    return 1
+  fi
+  if grep -qF -- "${needle}" "${dest}"; then
+    printf 'FAIL: the strip left the finding in the copy: %s\n' "${needle}" >&2
+    return 1
+  fi
+  if ! python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' \
+    "${dest}"; then
+    printf 'FAIL: the stripped copy no longer parses\n' >&2
+    return 1
+  fi
+}
+
 # check <args...> - run the checker over the fixture plan, keeping stderr apart so a
 # usage error can be told from a finding.
 check() {
@@ -574,6 +600,52 @@ print("|".join(str(d[k]) for k in
     "${lines[0]}"
 }
 
+@test "an owns: spelled as a window or as ./ is the same file its twin owns" {
+  # `reads:` loses its `:1-40` before anything asks what a task touches, and `owns:` did
+  # not, so a plan whose second block wrote `a.py:1-40` or `./a.py` beside a first
+  # block's `a.py` carried no collision at all and two children went out to write one
+  # file. Both spellings now collapse onto the entry the plainly written pair already
+  # produced, and the collision names both ids the way it always did.
+  local pre plain
+  pre="$(make_scratch)/plan_check_pre.py"
+  plain="$(task_get T02 5)"
+  task_set T04 5 "${plain}:1-40"
+  write_plan
+  checker_prechange "${pre}" 'os.path.normpath(strip_line_range(entry))' \
+    '{ gsub(/os\.path\.normpath\(strip_line_range\(entry\)\)/, "entry") } { print }' || return 1
+
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the checker before the fix saw two different files" \
+    'both own' "${output}"
+  task_set T04 5 "${plain}"
+  write_plan
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "while that same copy still caught the plainly spelled pair" \
+    'T02 and T04 both own scripts/lib/search-cache.sh and no dependency orders them' "${output}"
+
+  task_set T04 5 "${plain}:1-40"
+  write_plan
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "this checker names both ids and the one file behind both spellings" \
+    'T02 and T04 both own scripts/lib/search-cache.sh and no dependency orders them' "${output}"
+
+  task_set T04 5 "./${plain}"
+  write_plan
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "and the dot-relative spelling is that file too" \
+    'T02 and T04 both own scripts/lib/search-cache.sh and no dependency orders them' "${output}"
+
+  task_set T04 5 'tests/bats/search.bats'
+  write_plan
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "two paths that really differ are still no collision" 'both own' "${output}"
+}
+
 @test "a dependency cycle is refused" {
   task_set T02 7 T03
   task_set T03 7 T02
@@ -657,6 +729,43 @@ print("|".join(str(d[k]) for k in
     'T05 names lane docs, which ## Lanes does not list' "${output}"
 }
 
+@test "an empty ## Lanes roster is refused and still binds every task's lane:" {
+  # The lane rule read `if lane and lanes and lane not in lanes`, so a plan whose
+  # `## Lanes` table had lost every row compared nothing at all: every task went on
+  # naming a lane, the dispatcher went looking for a lane brief no roster names, and the
+  # report stayed silent about both. An empty roster is a finding in its own right now,
+  # and the comparison runs whether or not the roster holds anything.
+  local body pre
+  pre="$(make_scratch)/plan_check_pre.py"
+  task_set T05 3 docs
+  write_plan
+  body="$(awk '
+    /^## / { in_lanes = ($0 == "## Lanes") }
+    in_lanes && /^\|/ { next }
+    { print }
+  ' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+
+  checker_prechange "${pre}" '## Lanes lists no lane' \
+    '/^    if not lanes:$/,/## Lanes lists no lane/ { next }
+     { gsub(/if lane and lane not in lanes:/, "if lane and lanes and lane not in lanes:") }
+     { print }' || return 1
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the fixture left that checker no roster to read" '0 lanes' "${output}"
+  assert_not_match "and it let the task name a lane nothing lists" 'names lane docs' "${output}"
+  assert_not_match "while the empty roster itself raised no finding" '## Lanes' "${output}"
+
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "this checker refuses a roster with nothing in it" \
+    '## Lanes lists no lane' "${output}"
+  assert_match "and refuses the task that named a lane outside it" \
+    'T05 names lane docs, which ## Lanes does not list' "${output}"
+  assert_match "naming every other task against the same empty roster" \
+    'T01 names lane src, which ## Lanes does not list' "${output}"
+}
+
 @test "a lane brief missing from disk is refused, and --no-files lets it through" {
   rm "${PLAN_DIR}/ctx/L1-tests.md"
   check
@@ -705,6 +814,45 @@ print("|".join(str(d[k]) for k in
   assert_match "a finished-looking state is refused rather than dispatched again" \
     "ledger row T03 has state 'complete'; it accepts ready, running, done" "${output}"
   assert_match "the tally counted it as the error it is" '1 errors, 0 warnings' "${output}"
+}
+
+@test "a task the Ledger lists twice is refused and its first row keeps its word" {
+  # One row per id is what makes the Ledger the record of the run. A second row for the
+  # same task overwrote the first in silence, so `| T01 | done |` followed by
+  # `| T01 | ready |` read as an unplaced row: the landed child went back into the wave
+  # to be spawned again with its streams counted a second time, and the run printed
+  # nothing about the row it had just read twice. The refusal names the id and both
+  # states it was given, and the first row wins as a duplicated task block's first
+  # block wins.
+  local body pre
+  pre="$(make_scratch)/plan_check_pre.py"
+  LEDGER_DONE="T01"
+  write_plan
+  body="$(awk '
+    { print }
+    /^\| T01 \| done \|/ && !again {
+      print "| T01 | ready | - | - | - | no |"
+      again = 1
+    }
+  ' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+  assert_eq "the Ledger really does carry that task twice" "2" "$(grep -c '^| T01 |' "${PLAN}")"
+
+  checker_prechange "${pre}" 'is listed twice' \
+    '/if task_id in states:/,/continue$/ { next } { print }' || return 1
+  run --separate-stderr python3 "${pre}" "${PLAN}" --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the checker before the fix complained about neither row" \
+    'listed twice' "${output}"
+  assert_eq "and the task it had marked done went back out for another spawn" \
+    "T01,T02,T03,T04" "$(ready_csv)"
+
+  check --ready
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "this checker refuses the second row by its id and both states" \
+    "ledger row T01 is listed twice, as 'done' and then 'ready'" "${output}"
+  assert_match "the tally counted it as the error it is" '1 errors, 0 warnings' "${output}"
+  assert_not_match "and the landed task stayed landed" 'T01' "$(ready_csv)"
 }
 
 @test "a missing plan path is a usage error on stderr" {
@@ -1228,6 +1376,48 @@ print("|".join(str(d[k]) for k in
   [[ ${status} -eq 0 ]] || report_status
   assert_match "a parked producer holds its dependents by the same name" \
     'T03 is blocked and holds T08, T09' "${output}"
+}
+
+@test "a stalled wave names the tasks it strands and the ids they wait on" {
+  # The other half of that warning. With no `failed` or `blocked` row sitting on top of
+  # a need, the row-blaming sentence had no row to name and said only that "every task
+  # left waits on a need that can no longer be done" -- a dependency the plan never
+  # carried, and a parent goes looking for exactly that. A skeptic the parent parked
+  # itself waits on nothing at all, every need it has having landed; a pair of tasks
+  # that need each other wait on two ids the plan does carry. Both now read off the
+  # parsed `needs:` graph instead of being asserted in the abstract.
+  local pre
+  pre="$(make_scratch)/plan_check_pre.py"
+  checker_prechange "${pre}" '= stranded_needs(left, states)' \
+    '{ gsub(/= stranded_needs\(left, states\)/, "= \"; every task left waits on a need that can no longer be done\"") }
+     { print }' || return 1
+
+  LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07 T08"
+  LEDGER_STATE="T09=blocked"
+  write_plan
+  run --separate-stderr python3 "${pre}" "${PLAN}" --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the checker before the fix invented the thing it blamed" \
+    'every task left waits on a need that can no longer be done' "${output}"
+  assert_not_match "naming no stranded task and no need the plan holds" 'stranded T[0-9]+' "${output}"
+
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "this checker names the stranded task and its own Ledger state" \
+    'warning: 1 task left and nothing can be dispatched, ready or running; stranded T09 is blocked and waits on nothing' \
+    "${output}"
+  assert_match "and the tally kept it a warning, not a refusal" '0 errors, 1 warnings' "${output}"
+  assert_not_match "while the need nobody wrote down is gone from the report" \
+    'can no longer be done' "${output}"
+
+  task_set T03 7 T08
+  LEDGER_DONE="T01 T02 T04 T05 T06 T07"
+  LEDGER_STATE=""
+  write_plan
+  check --ready
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "and where the graph itself stalled, it names every id in it" \
+    'stranded T03 waits on T08; T08 waits on T03; T09 waits on T03, T08' "${output}"
 }
 
 @test "--ready prints the width mirror on stderr and keeps stdout a bare id list" {

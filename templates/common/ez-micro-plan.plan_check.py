@@ -206,6 +206,24 @@ def strip_line_range(path):
     return path
 
 
+def owns_paths(task):
+    """The files one `owns:` line names, each read the way `reads:` already reads one.
+
+    A collision is about the file a child opens, not the bytes that spelled it. A plan
+    that writes `a.py` in one block and `a.py:1-40` or `./a.py` in the next names one
+    file twice, and both children go out and write it. The window is the part a reader
+    edits rather than a second path, and `./` is the directory it already sits in, so
+    both spellings collapse onto the entry `strip_line_range` leaves behind. Duplicates
+    inside one task are that task saying one file twice, not a pair of claimants.
+    """
+    paths = []
+    for entry in split_list(task.get("owns")):
+        path = os.path.normpath(strip_line_range(entry))
+        if path not in paths:
+            paths.append(path)
+    return paths
+
+
 def read_subagents_widths(path):
     """The integer width keys of the profile's `[subagents]` table, first value per key.
 
@@ -345,7 +363,7 @@ def check_collisions(tasks, report):
     order = {task["id"]: ancestors(task["id"], needs) for task in tasks}
     owners = {}
     for task in tasks:
-        for path in split_list(task.get("owns")):
+        for path in owns_paths(task):
             owners.setdefault(path, []).append(task["id"])
     for path, claimants in sorted(owners.items()):
         if len(claimants) < 2:
@@ -473,6 +491,12 @@ def check_context_files(plan_dir, tasks, lanes, report, want_files):
 def check_tasks(tasks, lanes, report):
     if not tasks:
         report.error("no task blocks in ## Tasks")
+    if not lanes:
+        # An empty roster is not a plan with no lanes to check: every task still names
+        # one, and a rule that skipped the comparison whenever the table came up empty
+        # let any `lane:` through, so the roster the dispatcher reads the lane brief
+        # out of stopped meaning anything. A `## Lanes` nobody filled is the refusal.
+        report.error("## Lanes lists no lane for any task to name")
     for task in tasks:
         missing = [key for key in TASK_KEYS if key not in task]
         if missing:
@@ -483,7 +507,7 @@ def check_tasks(tasks, lanes, report):
         if role and role not in ROLES:
             report.error("%s role %r is not one of %s" % (task["id"], role, ", ".join(ROLES)))
         lane = task.get("lane", "")
-        if lane and lanes and lane not in lanes:
+        if lane and lane not in lanes:
             report.error("%s names lane %s, which ## Lanes does not list" % (task["id"], lane))
         owns = split_list(task.get("owns"))
         if role in READ_ONLY_ROLES and owns:
@@ -535,6 +559,16 @@ def check_ledger(tasks, rows, report, section_present):
             # and the ones that mean something here.
             report.error("ledger row %s has state %r; it accepts %s"
                          % (task_id, state, ", ".join(LEDGER_STATES)))
+        if task_id in states:
+            # One row per id is what makes the Ledger a record. A second row for the
+            # same task overwrote the first in silence, so `| T01 | done |` followed by
+            # `| T01 | ready |` read as an unplaced row: the finished child went back
+            # into the wave to be spawned again and nobody said a word about the row it
+            # had just read twice. The first row wins, as a duplicated task block's
+            # first block wins, and the id with both states is the refusal.
+            report.error("ledger row %s is listed twice, as %r and then %r"
+                         % (task_id, states[task_id], state))
+            continue
         states[task_id] = state
     known = {task["id"] for task in tasks}
     for task in tasks:
@@ -776,6 +810,27 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
                        counted(idle_streams, "stream")))
 
 
+def stranded_needs(left, states):
+    """Name the tasks a stalled wave leaves behind and the ids each one waits on.
+
+    Nothing in the Ledger reads `failed` or `blocked` by the time this is asked, so no
+    single row explains the stall. A sentence that only claims a need exists sends the
+    parent hunting for a dependency the plan never carried, so every id here comes off
+    the parsed `needs:` graph: the ids still outstanding for each stranded task, or the
+    task's own Ledger state when it waits on nothing and simply never went out.
+    """
+    parts = []
+    for task in left:
+        waiting = [need for need in task["_needs"]
+                   if states.get(need, "ready") not in ("done", "skipped")]
+        if waiting:
+            parts.append("%s waits on %s" % (task["id"], ", ".join(waiting)))
+        else:
+            parts.append("%s is %s and waits on nothing"
+                         % (task["id"], states.get(task["id"], "ready")))
+    return "; stranded " + "; ".join(parts)
+
+
 def check_stalled_wave(tasks, states, report):
     """Warn when the plan still holds work and the fleet has nothing it can send.
 
@@ -804,7 +859,7 @@ def check_stalled_wave(tasks, states, report):
             "%s is %s and holds %s" % (need, states[need], ", ".join(ids))
             for need, ids in sorted(held_by.items()))
     else:
-        why = "; every task left waits on a need that can no longer be done"
+        why = stranded_needs(left, states)
     report.warn("%s left and nothing can be dispatched, ready or running%s"
                 % (counted(len(left), "task"), why))
 
