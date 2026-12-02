@@ -89,7 +89,8 @@ the feature were broken: a test that passes with the change reverted proves noth
 
 ### Map the blast radius
 
-Map the blast radius with one read-only child on `agent-explore`, the lane for pure mapping:
+Map the blast radius with one read-only child dispatched with `subagent_type: "explorer"` so it
+rides `agent-explore`, the lane for pure mapping:
 
 - who calls what changed
 - which payloads and twins move with it
@@ -114,20 +115,26 @@ line you got. A run whose summary reports everything cached is a pass over uncha
 use that repo's own no-cache flag (`--nocache_test_results` for Bazel) before you accept a
 green you did not earn.
 
-A claim you did not run is a claim you did not check.
+A claim you did not run is a claim you did not check. A delegated result is a claim: the
+artifact is the file and the command's own output, and a review that trusts the producer's claim
+instead of the artifact is not a review.
 
 ## Step 3 -- dispatch the skeptic panel (1 call per skeptic, one turn)
 
 ### Send the skeptics out together
 
-The review is a wave, not a tail: send the skeptics out together in one turn, so the phase
-costs the slowest angle rather than the sum of them. The default panel is three angles, each
-its own child on `agent-review` -- the lane for the independent pass, where a writer wave
-would ride `agent-swarm` and a mapper `agent-explore` -- and each owning no file, since a
-skeptic that edited the diff cannot judge it:
+The review is a wave, not a tail: the three angles go out together in one turn, parallel by
+construction, so the phase costs the slowest angle rather than the sum of them. The run is not
+done while any of them is still running -- a verdict filed with an angle still in flight is a
+partial review reported as a whole one, and a panel is its three answers or it is nothing. The
+default panel is three angles, each its own child dispatched with `subagent_type: "reviewer"`
+so it rides `agent-review` -- the lane for the independent pass, where a writer wave would ride
+`agent-swarm` and a mapper `agent-explore` -- and each owning no file, since a skeptic that
+edited the diff cannot judge it:
 
 - **requirements** -- every acceptance check of the change, each reported kept or broken.
-- **proof** -- re-runs each producer's own `done:` command rather than reading its report.
+- **proof** -- re-runs each producer's exact `done:` commands in its own shell and quotes what
+  came back, rather than reading the report that claims they passed.
 - **adversary** -- tries to break it: regressions in surrounding flows, empty and error
   states, flag-off paths.
 
@@ -139,11 +146,17 @@ that shows it. A delegated result is still a claim: you re-run what a skeptic re
 
 ### How wide the panel may go
 
-Each skeptic runs read-only mappers of its own, three at minimum and as many more as the tree
-budget leaves free -- three is the floor, not the ceiling -- so an evidence request stops
-costing a round trip to you. Decide the panel's width at that point against the whole tree:
-sum the in-flight `1 + spawns` over every task and keep that total at or below the fleet's
-stream count (`fleet:` in the plan, 15 by default). Every depth-2 mapper holds one of the
+Each skeptic spawns read-only mappers of its own, named with `subagent_type: "explorer"` -- a
+value from the seven seeded definitions, never a role left to the prompt text, because
+`[subagents.models]` matches on that value and an unnamed spawn lands a `general-purpose` child
+on the parent's own lane -- and the skeptic that spawns them ships no file of its own. Three
+mappers is the floor, not the ceiling: send as many more as the tree budget leaves free, so an
+evidence request stops costing a round trip to you. Decide the panel's width at that point
+against the whole tree: sum the in-flight `1 + spawns` over every task and keep that total at or
+below the fleet's stream count. Do not remember that count: `fleet:` in the plan carries the
+figure the `# fleet-width:` line beside `[subagents]` in the rendered profile holds, whose
+per-box part `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe and whose
+whole `bazelisk run //scripts:subagent-check` derives. Every depth-2 mapper holds one of the
 fleet's streams, and the writers have all landed by review time, which is what makes the panel
 cheap.
 
