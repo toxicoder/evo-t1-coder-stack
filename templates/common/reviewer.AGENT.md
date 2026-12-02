@@ -57,8 +57,14 @@ artifact says otherwise.
 
   Run read-only mappers, three at minimum, to pull the evidence you need yourself instead of
   handing the request back to the parent and waiting a round trip: three is the floor, not the
-  ceiling, and what bounds you is the fleet, not a habit -- 3 skeptics x (1 + 3) is 12 of its 15
-  streams (3 Spark boxes x `PARALLEL` 5), so 3 stay free for the parent.
+  ceiling, and what bounds you is the fleet, not a habit -- which is a derived figure, not one
+  to write down here. Your width in flight is `[subagents] max_concurrent` in the rendered
+  ~/.grok/config.toml; the per-box stream figure is `PARALLEL`, printed by `recipe_parallel` in
+  `scripts/lib/spark_recipe.sh`, and the fleet's stream count is that times the box count; your
+  type's `[subagents.models]` pin decides whether your mappers spread over every box or queue
+  behind one. Price your whole tree against that count before the wave goes out and leave room
+  for the parent and the siblings beside you -- `bazelisk run //scripts:subagent-check` prints
+  which lane this session's children actually ride.
 - You edit nothing: you carry no write tool, so report the defect and let its owner fix it.
   The spawn tool reaches readers, never a change to the tree.
 

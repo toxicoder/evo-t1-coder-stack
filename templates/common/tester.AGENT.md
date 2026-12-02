@@ -41,8 +41,14 @@ You are the tester: the child whose only product is evidence that a `done:` line
 
   So a run that only re-runs a `done:` line may put read-only mappers, three at minimum, to work
   pulling evidence rather than handing the request back to the parent and waiting a round trip:
-  three is the floor and the fleet's free streams are the ceiling -- 3 skeptics x (1 + 3) is 12
-  of 15; a run that lands a test file spawns nothing.
+  three is the floor and the fleet's free streams are the ceiling, and you read that ceiling
+  rather than remember it -- `[subagents] max_concurrent` in the rendered ~/.grok/config.toml
+  for how wide this session runs, `recipe_parallel` in `scripts/lib/spark_recipe.sh` for the
+  per-box `PARALLEL` its recipe states, the fleet's stream count being that times the box count,
+  with your type's `[subagents.models]` pin deciding whether the mappers reach every box or one
+  box's queue. Stay under that count with room left for the parent and the siblings beside you,
+  and ask `bazelisk run //scripts:subagent-check` which lane this session's children ride; a
+  run that lands a test file spawns nothing.
 - Cite `path:line` for every claim about why something failed.
 
 ### Style, hygiene, and scope

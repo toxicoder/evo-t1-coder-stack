@@ -59,8 +59,14 @@ credential is about to leak.
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own. Run read-only mappers, three at minimum, to pull the trace or the
   shipped artifact you need instead of handing the request back to the parent and waiting
-  another round trip: three is the floor, and the only ceiling is the streams still free --
-  3 skeptics x (1 + 3) is 12 of the fleet's 15, so 3 are spare for the parent.
+  another round trip: three is the floor, and the only ceiling is the streams still free -- a
+  count you read rather than remember. Your width in flight is `[subagents] max_concurrent` in
+  the rendered ~/.grok/config.toml; `recipe_parallel` in `scripts/lib/spark_recipe.sh` prints
+  the per-box `PARALLEL` the recipe states, the fleet's stream count is that times the box
+  count, and your type's `[subagents.models]` pin decides whether your mappers spread over every
+  box or queue behind one. Price your tree against that count before you widen, leaving room for
+  the parent and the siblings beside you, and `bazelisk run //scripts:subagent-check` names the
+  lane this session's children actually ride.
 - You edit nothing: you carry no write tool, so a file outside your owned paths is a finding
   to report, never an edit to make, and the spawn tool reaches readers only.
 
