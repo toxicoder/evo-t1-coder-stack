@@ -95,8 +95,28 @@ Collect as much real signal as possible before proposing changes:
     - one `note: reading store <path>` line opens every run, on the table stream and on
       stderr under `--json`, so a `--repo` that resolved to a different repository's key is
       visible in the output rather than inferred from which friction looked odd
+    - one `note: spawn calls:` line goes out on every run, ahead of the fan-out, and states as
+      unmeasured the half these two files cannot answer (`SPAWN_CALLS_NOTE`):
+      `note: spawn calls: not measured; summary.json and signals.json record the tool set
+      de-duplicated and hold no per-call record, so how many spawn_subagent calls a session made,
+      how many named a type, and the count per type stay unknown; subagents on a row is a flag,
+      not a width`. Read it as the run refusing to invent a width: neither file it opens holds a
+      per-call record, and a printed zero is how a store that was never asked gets read as a
+      machine whose parents never fan out.
+    - one `note: child types:` line goes out beside it, and rolls up the children this store
+      holds -- the rows whose own `summary.json` calls their `session_kind` a subagent:
+      `note: child types: N named a type, M named none (of K subagent sessions read); children in
+      a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep`. This is the fleet
+      question those same two files do answer: a child's own summary names what it was spawned as,
+      so the ratio needs no per-call record and no transcript. Both halves are counts and no type
+      name reaches the line; unnamed is a child whose `agent_name` is empty or the
+      `general-purpose` (`UNNAMED_AGENT`) the store writes when the spawn named nothing, and K is
+      every child the window kept, not the `--limit` slice the table printed. The tail rides only a
+      per-repo run, because a child the CLI keyed by its own worktree sits in a directory this
+      sweep never opens -- so the ratio is of the children this store holds, never of every child
+      this repository spawned, and a store holding no child prints zeros rather than going silent.
     - one `note: fan-out:` line closes every run, whether or not anything else printed:
-      `note: fan-out: N of M sessions spawned a subagent; lanes: <alias> x<count>, ...`,
+      `note: fan-out: N of M sessions read spawned a subagent; lanes: <alias> x<count>, ...`,
       counted from the exact `spawn_subagent` verb in each session's stored tool list --
       counted off the uncut names, so a namespaced tool past the printed row's cap is still
       a fan-out (the sibling tools whose names merely contain "subagent" do not count) --

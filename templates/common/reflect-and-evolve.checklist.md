@@ -31,7 +31,24 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   the sweep exits 0.
   Every run opens with one `note: reading store <path>` line, which is how you confirm the
   `--repo` you passed swept the repository you meant.
-  Every run closes with one `note: fan-out: N of M sessions spawned a subagent; lanes: ...` line
+  Before it closes, the run prints the two fleet lines in the order it prints them: the one the
+  store cannot answer, then the one it can.
+  `note: spawn calls: not measured; summary.json and signals.json record the tool set
+  de-duplicated and hold no per-call record, so how many spawn_subagent calls a session made, how
+  many named a type, and the count per type stay unknown; subagents on a row is a flag, not a
+  width` is that first line, and it is the run refusing to invent a width: neither file it opens
+  holds a per-call record, and a printed zero is how a store that was never asked gets read as a
+  repository whose parents never fan out. The roll-up those same two files do answer rides next,
+  off each child's own `summary.json`:
+  `note: child types: N named a type, M named none (of K subagent sessions read); children in a
+  worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep`. A child is a row whose own
+  summary calls its `session_kind` a subagent; unnamed is an `agent_name` that is empty or the
+  `general-purpose` (`UNNAMED_AGENT`) a spawn leaves behind when it names nothing, and K is every
+  child the window kept, not the `--limit` slice the table printed. The tail rides only a
+  per-repo sweep, which never opens a worktree-keyed child store, so the ratio is of the children
+  this store holds and never of every child this repository spawned; a store with no child prints
+  zeros rather than going silent.
+  Every run closes with one `note: fan-out: N of M sessions read spawned a subagent; lanes: ...` line
   (at most 5 lanes named, the rest folded) plus a per-row `"subagents"` flag in `--json` output.
   It counts the exact `spawn_subagent` verb, so the tools that merely name a subagent do not
   inflate it, and it is a flag: `toolsUsed` arrives de-duplicated, so the store says a session
