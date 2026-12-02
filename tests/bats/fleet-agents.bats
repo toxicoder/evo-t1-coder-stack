@@ -55,6 +55,10 @@ PUSH=""
 CONFIG_SEED=""
 LITELLM=""
 SIZE_AWK=""
+# The two grok-config twins: the same block rendered into both a workspace's and a
+# contributor's ~/.grok/config.toml, so a pin that exists in one and not the other is
+# a role that routes in one tree and rides the parent's model in the other.
+CONFIG_TWINS=()
 
 # The six definitions, in the order the rulebook lists them, with the map key and
 # the here-doc tag each one travels under in the fleet body.
@@ -85,6 +89,31 @@ SKILL_KEYS=(feature_implementation_skill skeptical_review_skill
 LOCAL_ROSTER=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast
   agent-swarm agent-swarm-fast agent-explore agent-review coder coder-fast
   chat)
+
+# The four families the rendered [subagents.models] block is built from, each with
+# the one --var its lane comes from and the profile keys that ride it. Every family
+# pairs a built-in type with the seeded definitions that share its knob, so a writer
+# and general-purpose can never end up on two lanes and one wave on two boxes:
+# general-purpose with the writers (it is what an unrouted spawn lands on), explore
+# with the mapper, plan with the planner, and the two skeptics together.
+FAMILIES=(writers mappers planners skeptics)
+FAMILY_VARS=('${grok_subagents_lane}' '${grok_explore_lane}' '${grok_plan_lane}'
+  '${grok_review_lane}')
+FAMILY_KEYS=("general-purpose implementer documenter tester" "explore explorer"
+  "plan architect" "reviewer security-auditor")
+
+# The definitions that carry no write tool, per the contract in the run brief. tools:
+# is the enforcement of "read-only" -- the body only claims it -- so the four are read
+# from the frontmatter, and the two tool names that change the tree are the claim.
+# run_terminal_command stays off this list on purpose: a mapper runs git diff and a
+# tester runs its done: through it, while neither can land a change.
+NO_WRITE_ROLES=(explorer architect reviewer security-auditor)
+WRITE_TOOLS=(write search_replace)
+
+# The three definitions that bound a wave in their own body -- the spawners. They are
+# the ones that carry a width sentence, so they are what the derived-source assertion
+# below has to bite on: a scan that only forbids a number passes while saying nothing.
+SPAWNER_ROLES=(tester reviewer security-auditor)
 
 # The definition parser: structure only. Reads the payload on stdin, its stem in
 # argv[1]. The six frontmatter keys are pinned as the exact set inside the parser:
@@ -206,6 +235,35 @@ if want and not have:
              "out read-only mappers" % path)
 '
 
+# The write parser: which side of the read-only split a definition sits on, read
+# from the same tools list as the spawn claim above because tools: is what the CLI
+# enforces. The list is passed in rather than hard-coded here so the two sides of
+# the split are stated once, at the top of the file, beside the role lists.
+AGENT_WRITE_PROG='
+import sys, yaml
+stem = sys.argv[1]
+path = "%s.AGENT.md" % stem
+want = sys.argv[2] == "yes"
+write_tools = set(sys.argv[3].split(","))
+lines = sys.stdin.read().splitlines()
+close = 0
+for i in range(1, len(lines)):
+    if lines[i].strip() == "---":
+        close = i
+        break
+if close == 0:
+    sys.exit("FAIL: %s has no closing frontmatter fence" % path)
+data = yaml.safe_load("\n".join(lines[1:close]))
+tools = [t.strip() for t in str(data.get("tools")).split(",") if t.strip()]
+named = sorted(t for t in tools if t in write_tools)
+if named and not want:
+    sys.exit("FAIL: %s: tools names %s, so this read-only role could change the tree "
+             "its report only describes" % (path, ", ".join(named)))
+if want and not named:
+    sys.exit("FAIL: %s: tools names none of %s, so this writer role could not land the "
+             "slice it exists for" % (path, ", ".join(sorted(write_tools))))
+'
+
 # The model parser: the definition's model: has to be both a local alias and a
 # group the proxy actually serves. A typo here is not a boot failure -- the child
 # simply never spawns, with the error surfacing in whoever tried to fan out.
@@ -233,6 +291,73 @@ served = {e.get("model_name") for e in yaml.safe_load(open(sys.argv[3]))["model_
 if model not in served:
     sys.exit("FAIL: %s: model %r is not a model_name: the proxy serves (%s)"
              % (path, model, ", ".join(sorted(str(s) for s in served))))
+'
+
+# The lane parser: both halves of the routing seam, read from one payload. model: is
+# the fallback the CLI uses when no pin matches the type; the [subagents.models] key
+# named by the subagent_type value is what actually routes the spawn, so a definition
+# whose own key is absent rides the parent's model and a wide wave queues behind the
+# box that spawned it -- quiet, and paid for in wall clock. Both twins are asked: the
+# block is the same bytes in each, and a key added to one and not the other is the
+# drift the twin rule exists to refuse.
+AGENT_LANE_PROG='
+import sys, yaml
+stem = sys.argv[1]
+path = "%s.AGENT.md" % stem
+roster = set(sys.argv[2].split(","))
+family = sys.argv[3]
+litellm = sys.argv[4]
+want = sys.argv[5]
+twins = sys.argv[6:]
+lines = sys.stdin.read().splitlines()
+close = 0
+for i in range(1, len(lines)):
+    if lines[i].strip() == "---":
+        close = i
+        break
+if close == 0:
+    sys.exit("FAIL: %s has no closing frontmatter fence" % path)
+data = yaml.safe_load("\n".join(lines[1:close]))
+model = data.get("model")
+if not isinstance(model, str) or not model.strip():
+    sys.exit("FAIL: %s: model must be a non-empty string, got %r" % (path, model))
+if model not in roster:
+    sys.exit("FAIL: %s: model %r is not one of the local aliases %s"
+             % (path, model, ", ".join(sorted(roster))))
+served = {e.get("model_name") for e in yaml.safe_load(open(litellm))["model_list"]}
+if model not in served:
+    sys.exit("FAIL: %s: model %r is not a model_name the proxy serves (%s)"
+             % (path, model, ", ".join(sorted(str(s) for s in served))))
+
+def pins(text):
+    # The [subagents.models] entries of a grok-config twin as key -> value. Read as
+    # text, not parsed as TOML: the values are Terraform interpolations the boot
+    # substitutes later, so the "${...}" form IS the shipping byte.
+    rows, on = {}, False
+    for line in text.splitlines():
+        if line.strip() == "[subagents.models]":
+            on = True
+            continue
+        if not on:
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("[") or "=" not in stripped:
+            break
+        key, _, value = stripped.partition("=")
+        rows[key.strip()] = value.strip().strip("\"")
+    return rows
+
+for twin in twins:
+    got = pins(open(twin).read())
+    if stem not in got:
+        sys.exit("FAIL: %s: %s carries no [subagents.models] key for the %s role, so it "
+                 "rides the parent'"'"'s own model instead of its %s lane"
+                 % (path, twin, stem, family))
+    if got[stem] != want:
+        sys.exit("FAIL: %s: %s pins %s to %r, but the %s family rides %r"
+                 % (path, twin, stem, got[stem], family, want))
 '
 
 # The overlay parser. A persona file that does not parse is not a boot error --
@@ -282,6 +407,8 @@ setup() {
   CONFIG_SEED="${REPO_ROOT}/scripts/lib/config_seed.sh"
   LITELLM="${REPO_ROOT}/litellm/config.yaml"
   SIZE_AWK="${REPO_ROOT}/scripts/lib/startup_size.awk"
+  CONFIG_TWINS=("${REPO_ROOT}/templates/devcontainer/grok-config.toml.tftpl"
+    "${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl")
 }
 
 # definition_path <stem> -- the payload for one agent definition.
@@ -308,6 +435,16 @@ roster_csv() {
   printf '%s' "${out}"
 }
 
+# write_tools_csv -- the tool names that change the tree, as one comma string, for
+# the write parser.
+write_tools_csv() {
+  local out="" name
+  for name in "${WRITE_TOOLS[@]}"; do
+    out="${out:+${out},}${name}"
+  done
+  printf '%s' "${out}"
+}
+
 # hdoc_open -- the two characters that open a here-document, built from halves:
 # bats' preprocessor reads that digraph in a needle as the opener of a real
 # here-document and swallows every line below it.
@@ -322,6 +459,18 @@ main_block() {
     $0 ~ "^resource \"" type "\" \"" name "\" \\{" { on = 1 }
     on { print }
     on && /^\}/ { exit }
+  ' "${1}"
+}
+
+# subagents_models_block <grok-config twin> -- the [subagents.models] table's own
+# key = "value" lines, comments and blanks folded away, ending at the next table. The
+# two lines above the block are prose, and a rewording of them must not move an
+# assertion, so the prose is dropped and the entries are what the assertions read.
+subagents_models_block() {
+  awk '
+    /^[[:space:]]*\[subagents\.models\][[:space:]]*$/ { on = 1; next }
+    on && /^[a-z][a-z0-9_-]*[[:space:]]*=/ { print }
+    on && /^[[:space:]]*\[/ { exit }
   ' "${1}"
 }
 
@@ -503,6 +652,184 @@ count_suffix() {
   for i in "${!AGENTS[@]}"; do
     python3 -c "${AGENT_MODEL_PROG}" "${AGENTS[i]}" "$(roster_csv)" "${LITELLM}" \
       <"$(definition_path "${AGENTS[i]}")"
+  done
+}
+
+@test "definitions: every role key rides its family lane in both config twins" {
+  # The block is what routes a spawn: subagent_type is matched against these keys, so
+  # a role whose key is absent rides the parent's own model and a wave of it queues
+  # behind one box, silently -- the measured cost of that is a fan-out that took ~330 s
+  # a tool call and never finished. Each family is one --var, and each family pairs the
+  # built-in type with the definitions beside it, because a writer pinned away from
+  # general-purpose splits one wave over two lanes. The config side of this seam -- that
+  # both twins carry these entries byte for byte -- belongs to the test in
+  # tests/bats/grok-subagent-slots.bats that puts every subagent type on its own lane;
+  # what belongs here is that the entries are exactly the ten the contract names, so a
+  # key left behind by a renamed role stops reading like coverage.
+  local i key var family twin expected got
+  local -a keys all_keys=()
+  for i in "${!FAMILIES[@]}"; do
+    family="${FAMILIES[i]}"
+    var="${FAMILY_VARS[i]}"
+    read -r -a keys <<<"${FAMILY_KEYS[i]}"
+    for key in "${keys[@]}"; do
+      all_keys+=("${key}")
+      for twin in "${CONFIG_TWINS[@]}"; do
+        [[ -f "${twin}" ]] || {
+          printf 'FAIL: %s is not in this suite runfiles - the runfiles lost //:templates_payload\n' \
+            "${twin}" >&2
+          return 1; }
+        subagents_models_block "${twin}" | grep -qxF -- "${key} = \"${var}\"" || {
+          printf 'FAIL: %s leaves %s off %s, so a %s spawn rides some other lane\n' \
+            "${twin}" "${key}" "${var}" "${family}" >&2
+          return 1; }
+      done
+    done
+  done
+
+  expected="$(printf '%s\n' "${all_keys[@]}" | sort)"
+  for twin in "${CONFIG_TWINS[@]}"; do
+    got="$(subagents_models_block "${twin}" | sed -nE 's/^([^ =]+)[[:space:]]*=.*$/\1/p' |
+      sort)"
+    assert_eq "$(basename "${twin}") pins exactly the ten [subagents.models] keys" \
+      "${expected}" "${got}"
+  done
+}
+
+@test "definitions: every definition carries a served model and its own family pin" {
+  # Both halves from one payload, for every definition the tree holds rather than the
+  # fleet's six: model: is the alias the CLI falls back to and the [subagents.models]
+  # key named by the type is what routes the child, so a definition that satisfies only
+  # one of the two still fails someone's wave. The alias half repeats the loop above for
+  # the six on purpose -- this test is the pair, not either half -- and it is the whole
+  # claim for the seventh: tests/bats/stack-advisors.bats:412 checks the documenter's
+  # model against the roster and :440 against the literal agent-swarm, and neither asks
+  # litellm/config.yaml whether the proxy still serves it. A definition no family claims
+  # is the other silent failure: an eighth role that ships unpinned.
+  python3 -c 'import yaml' >/dev/null 2>&1 || skip "PyYAML is not installed"
+  [[ -f "${LITELLM}" ]] || {
+    printf 'FAIL: %s is not in this suite runfiles - the runfiles lost //litellm:config\n' \
+      "${LITELLM}" >&2
+    return 1; }
+  local i f stem family var scanned=0
+  local -a keys
+  for f in "${COMMON}"/*.AGENT.md; do
+    [[ -e "${f}" ]] || continue
+    stem="$(basename "${f}" .AGENT.md)"
+    scanned=$((scanned + 1))
+    family=""
+    var=""
+    for i in "${!FAMILIES[@]}"; do
+      read -r -a keys <<<"${FAMILY_KEYS[i]}"
+      if [[ " ${keys[*]} " == *" ${stem} "* ]]; then
+        family="${FAMILIES[i]}"
+        var="${FAMILY_VARS[i]}"
+      fi
+    done
+    [[ -n "${family}" ]] || {
+      printf 'FAIL: %s is a definition no family claims, so nothing pins the lane it rides\n' \
+        "${f}" >&2
+      return 1; }
+    python3 -c "${AGENT_LANE_PROG}" "${stem}" "$(roster_csv)" "${family}" "${LITELLM}" \
+      "${var}" "${CONFIG_TWINS[@]}" <"${f}"
+  done
+  (( scanned > 0 )) || {
+    printf 'FAIL: %s held no *.AGENT.md, so this scan proved nothing\n' "${COMMON}" >&2
+    return 1; }
+}
+
+@test "definitions: the four no-write roles name no write tool and every other one names one" {
+  # tools: is the enforcement of the read-only claim -- the body only says it -- so the
+  # four are read from the frontmatter, and a mapper or skeptic that grew write could
+  # land the change its report is supposed to describe. The spawners and leaves are
+  # already pinned over these same seven payloads by the test above that names
+  # spawn_subagent, so only the write half is added here. The other side of the split
+  # is checked with the same parser: a definition outside the four that lost its write
+  # tool would make the four pass vacuously.
+  python3 -c 'import yaml' >/dev/null 2>&1 || skip "PyYAML is not installed"
+  local i f name want
+  for i in "${!NO_WRITE_ROLES[@]}"; do
+    name="${NO_WRITE_ROLES[i]}"
+    [[ -e "$(definition_path "${name}")" ]] || {
+      printf 'FAIL: %s is one of the four read-only roles and its payload is gone\n' \
+        "${name}" >&2
+      return 1; }
+    python3 -c "${AGENT_WRITE_PROG}" "${name}" no "$(write_tools_csv)" \
+      <"$(definition_path "${name}")"
+  done
+  for f in "${COMMON}"/*.AGENT.md; do
+    [[ -e "${f}" ]] || continue
+    name="$(basename "${f}" .AGENT.md)"
+    want="yes"
+    for i in "${!NO_WRITE_ROLES[@]}"; do
+      [[ "${NO_WRITE_ROLES[i]}" == "${name}" ]] && want="no"
+    done
+    [[ "${want}" == "yes" ]] || continue
+    python3 -c "${AGENT_WRITE_PROG}" "${name}" yes "$(write_tools_csv)" <"${f}"
+  done
+}
+
+@test "definitions: no body states a bare stream cap; it names the derived source instead" {
+  # Both fleet figures are derived: the per-box count is the PARALLEL the host recipe
+  # writes, read back through recipe_parallel in scripts/lib/spark_recipe.sh, and the
+  # fleet total is that times the box count, echoed as the `# fleet-width:` line in the
+  # rendered profile and weighed by bazelisk run //scripts:subagent-check. A body that
+  # types 5, 15, or a width of 4 keeps a second copy of a number the fleet changes under
+  # it -- which is how a rulebook ends up asserting a cap its own recipe denies -- so the
+  # figure is refused unless the same line points at the authority instead. A figure that
+  # survives in a body is the finding this test exists to print with its path:line.
+  local f hits scanned=0
+  for f in "${COMMON}"/*.AGENT.md; do
+    [[ -e "${f}" ]] || continue
+    scanned=$((scanned + 1))
+    hits="$(awk -v file="${f}" '
+      NR > 1 && /^---[[:space:]]*$/ && !body { body = 1; next }
+      body &&
+        (($0 ~ /(`PARALLEL`|PARALLEL)[[:space:]]*[:=]?[[:space:]]*[0-9]+/) ||
+         (($0 ~ /(^|[^A-Za-z0-9])(4|5|15)([^A-Za-z0-9]|$)/) &&
+          ($0 ~ /[Ss]tream|[Ww]idth|[Pp]arallel|[Bb]ox|[Qq]ueue|[Cc]ap|[Cc]eiling|[Ff]leet|[Cc]oncurrent/))) {
+        if ($0 !~ /spark_recipe\.sh|subagent-check|fleet-width/) {
+          printf "%s:%d: %s\n", file, NR, $0
+        }
+      }
+    ' "${f}")"
+    if [[ -n "${hits}" ]]; then
+      printf 'FAIL: a definition body restates a derived stream figure instead of naming its source:\n%s\n' \
+        "${hits}" >&2
+      return 1
+    fi
+  done
+  (( scanned > 0 )) || {
+    printf 'FAIL: %s held no *.AGENT.md, so this scan proved nothing\n' "${COMMON}" >&2
+    return 1; }
+}
+
+@test "definitions: each spawner body points at the authority for the width it bounds" {
+  # The other half of the claim above, and the half that keeps it honest. A scan that
+  # only forbids a number passes while the body says nothing about the fleet at all, so
+  # the three bodies that bound a wave -- the spawners, the only ones with a width
+  # sentence -- have to name where the figure comes from: recipe_parallel in
+  # scripts/lib/spark_recipe.sh, the `# fleet-width:` echo in the rendered profile, or
+  # bazelisk run //scripts:subagent-check. The roles with no width sentence are not
+  # asked, and a spawner that dropped its sentence is the failure this catches.
+  local i name f body n
+  for i in "${!SPAWNER_ROLES[@]}"; do
+    name="${SPAWNER_ROLES[i]}"
+    f="$(definition_path "${name}")"
+    [[ -e "${f}" ]] || {
+      printf 'FAIL: %s is a spawner and its payload is gone\n' "${name}" >&2
+      return 1; }
+    body="$(awk 'NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next } b' "${f}")"
+    n="$(printf '%s' "${body}" | grep -Eic -- 'spark_recipe\.sh|subagent-check|fleet-width' || true)"
+    [ "${n}" -ge 1 ] || {
+      printf 'FAIL: %s bounds a wave and names none of scripts/lib/spark_recipe.sh, the # fleet-width: line, or bazelisk run //scripts:subagent-check\n' \
+        "${f}" >&2
+      return 1; }
+    n="$(printf '%s' "${body}" | grep -Eic -- 'stream|width|fleet' || true)"
+    [ "${n}" -ge 1 ] || {
+      printf 'FAIL: %s names a width source but never speaks of the fleet width, so the pair above proves nothing\n' \
+        "${f}" >&2
+      return 1; }
   done
 }
 
