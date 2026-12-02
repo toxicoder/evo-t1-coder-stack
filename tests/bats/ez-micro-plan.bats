@@ -27,7 +27,9 @@
 # claim about where its writers ride: `writers lane:` is copied out of the rendered
 # profile's [subagents.models] by hand, so a copy that argues with that block is refused
 # and a plan that left the key out is warned about, both read off the same file the
-# width rule already reads. Each of those gets an asserting
+# width rule already reads. That block also decides what a task's `role:` may say: the
+# value is the subagent_type the spawn carries, so every key it pins is a legal role and
+# any name outside it is refused. Each of those gets an asserting
 # test below, driven
 # over one nine-task, four-lane fixture that a helper writes into the test's own
 # scratch directory, so the fixture lives in exactly one place and a variant
@@ -2385,5 +2387,114 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "no writer rides anywhere, so nothing was asked for" 'writers lane' \
     "${output}"
+}
+
+@test "every seeded subagent definition is a legal task role" {
+  # `role:` is the subagent_type the spawn hands over, so a plan that cannot name a
+  # definition cannot place a child on the lane its [subagents.models] key pins it to.
+  # Each name goes on the task that already fits it: a writer on a file-owning task, a
+  # read-only definition on the mapper, which owns nothing.
+  local role
+  local clean="summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings"
+  for role in general-purpose implementer documenter tester; do
+    reset_fixture
+    task_set T01 4 "${role}"
+    write_plan
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_eq "the ${role} writer plan is clean" "${clean}" "${lines[0]}"
+  done
+  for role in explore explorer plan architect reviewer security-auditor; do
+    reset_fixture
+    task_set T06 4 "${role}"
+    write_plan
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_eq "the ${role} read-only plan is clean" "${clean}" "${lines[0]}"
+  done
+}
+
+@test "the routed definitions are accepted where the three-name list refused them" {
+  # The list this checker carried refused precisely the vocabulary that routes a child:
+  # a plan could say only general-purpose, explore, or plan, so a wave written in the
+  # seeded names was refused and the parent fell back to the one role that rides no lane
+  # of its own. The strip puts those three names back; the same plan is a refusal there
+  # and clean here.
+  local pre
+  pre="$(make_scratch)/plan_check_pre.py"
+  task_set T01 4 implementer
+  task_set T06 4 explorer
+  task_set T09 4 reviewer
+  write_plan
+  checker_prechange "${pre}" '"security-auditor")' \
+    '/^ROLES = \(/,/"security-auditor"\)/ {
+       if (!seen++) print "ROLES = (\"general-purpose\", \"explore\", \"plan\")"
+       next }
+     /^READ_ONLY_ROLES = \(/,/"security-auditor"\)/ {
+       if (seen2++) print "READ_ONLY_ROLES = (\"explore\", \"plan\")"
+       next }
+     { print }' || return 1
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the old list refused the writer definition by name" \
+    "T01 role 'implementer' is not one of general-purpose, explore, plan" "${output}"
+  assert_match "and the mapper definition with it" \
+    "T06 role 'explorer' is not one of general-purpose, explore, plan" "${output}"
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "this checker finds no fault with any of the three" \
+    'is not one of' "${output}"
+}
+
+@test "a role outside the keys the profile pins is still refused" {
+  task_set T01 4 deep-thinker
+  write_plan
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the unknown role was named" \
+    "T01 role 'deep-thinker' is not one of" "${output}"
+  assert_match "and the list it is held to carries the routed names" \
+    'explore, explorer, plan, architect, reviewer, security-auditor' "${output}"
+}
+
+@test "a read-only definition that owns a file is refused, as explore already was" {
+  # Widening the read-only set is worth nothing unless the rule that keeps a mapper off
+  # the tree still fires for the four definitions it did not use to know.
+  task_set T06 4 explorer
+  task_set T06 5 scripts/lib/search-map.sh
+  write_plan
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the mapper definition and its file were named" \
+    'T06 is explorer but owns scripts/lib/search-map.sh' "${output}"
+
+  reset_fixture
+  task_set T06 4 reviewer
+  task_set T06 5 docs/review-findings.md
+  write_plan
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the skeptic definition was refused the same way" \
+    'T06 is reviewer but owns docs/review-findings.md' "${output}"
+}
+
+@test "a plan whose tasks name the definitions still dispatches the same wave" {
+  # The dispatch question has to answer out of the routed vocabulary, not merely accept
+  # it: the same nine tasks over the same four lanes, every role a seeded key, still
+  # hands back the wave the dispatcher fills the slots with.
+  task_set T01 4 implementer
+  task_set T02 4 implementer
+  task_set T03 4 tester
+  task_set T04 4 tester
+  task_set T05 4 documenter
+  task_set T06 4 explorer
+  task_set T07 4 documenter
+  task_set T08 4 tester
+  task_set T09 4 reviewer
+  write_plan
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the wave is still the first four ready tasks" \
+    "T01,T02,T03,T04" "$(ready_csv)"
 }
 

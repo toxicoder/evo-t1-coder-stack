@@ -19,6 +19,16 @@ skeptic panel and the optional `narrow waves ok:` waiver, a `## Lanes` table,
 lane/role/owns/reads/needs/calls/done/report and the optional `spawns:`, and a
 `## Ledger` table with one row per task.
 
+The task `role:` is the `subagent_type` handed to spawn_subagent, not a prose label for
+the work: each accepted value is a key of the profile's `[subagents.models]` block, so
+that one field is what decides the lane the child rides. The accepted names are the ten
+keys the seed pins -- writers `general-purpose`, `implementer`, `documenter`, `tester`;
+mappers `explore`, `explorer`; planners `plan`, `architect`; skeptics `reviewer`,
+`security-auditor` -- and a name outside them is an error, because a role the block never
+names rides the parent's own model. `general-purpose` is valid and means the spawn
+carries no `subagent_type` at all; a wave whose roles lived only in its prompt text came
+back general-purpose on all fifteen children, each waiting on one session-pinned queue.
+
 Usage:
     ez-micro-plan.plan_check.py PLAN [--slots N] [--ready] [--json]
                                       [--no-files] [--strict] [--config PATH]
@@ -57,8 +67,19 @@ import sys
 MARKER = "ez-micro-plan v1"
 SECTIONS = ("Goal", "Dispatch", "Lanes", "Tasks", "Ledger")
 TASK_KEYS = ("lane", "role", "owns", "reads", "needs", "calls", "done", "report")
-ROLES = ("general-purpose", "explore", "plan")
-READ_ONLY_ROLES = ("explore", "plan")
+# The task `role:` value is the `subagent_type` the spawn passes, which is the key
+# `[subagents.models]` is matched on -- so this field, not the prompt text, decides the
+# lane. The ten names are exactly the keys the seed pins in
+# templates/{devcontainer,workspace}/grok-config.toml.tftpl, grouped by the family each
+# one shares a `--var` with; `general-purpose` is what a spawn carries when it names no
+# subagent_type, so it stays legal and rides the parent's own model.
+ROLES = ("general-purpose", "implementer", "documenter", "tester",
+         "explore", "explorer",
+         "plan", "architect",
+         "reviewer", "security-auditor")
+# The roles whose seeded tools list carries no write, so a task naming one owns nothing.
+READ_ONLY_ROLES = ("explore", "explorer", "plan", "architect",
+                   "reviewer", "security-auditor")
 LEDGER_STATES = ("ready", "running", "done", "failed", "blocked", "skipped")
 CALLS_HARD_MAX = 25
 CALLS_SOFT_MAX = 15
