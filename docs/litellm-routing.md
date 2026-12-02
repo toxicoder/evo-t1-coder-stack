@@ -208,17 +208,21 @@ The two levers that actually move load off a shedding box:
    override file those settings belong in, and `//scripts:spark-verify` already fails a
    box whose `streams.max` drifts from the fleet's `PARALLEL`. Asserting the
    admit-reclaim setting itself is still open work: neither script names that key today.
-2. Keep what one workspace puts on one box at or under that box's `PARALLEL` (5). A pinned
-   lane sends the whole fan-out to the box its session key resolves to, so the width worth
-   asking for there is 4: one box's streams, minus the parent's own request.
+2. Keep what one workspace puts on one box at or under that box's `PARALLEL` - the figure
+   `recipe_parallel` (`scripts/lib/spark_recipe.sh`) reads off the recipe line
+   `scripts/spark-configure.sh` writes. A pinned lane sends the whole fan-out to the box its
+   session key resolves to, so the width worth asking for there is that figure less one: one
+   box's streams, minus the parent's own request.
    - The unpinned `agent-swarm` lane is what the writers ride by default, and the one that
-     can afford a wider wave - 15 subagents spread by `least-busy` over three boxes fill
-     each box's `PARALLEL` exactly, which is the difference between buying wall-clock and
-     buying queue depth.
+     can afford a wider wave: a wave at the fleet's stream count - the swarm's
+     `agent-swarm-spark-` deployments in `litellm/config.yaml` times the `PARALLEL` above,
+     the product `bazelisk run //scripts:subagent-check` prints - spread by `least-busy` over
+     those boxes fills each box's `PARALLEL` exactly, which is the difference between buying
+     wall-clock and buying queue depth.
    - That default asks every box for all of its streams, and it reserves nothing for the
-     parent's own request the way the one-box width of 4 does. That is a deliberate trade
+     parent's own request the way the one-box width above does. That is a deliberate trade
      rather than an oversight: the parent's conversation, the reader waves and the review
-     pass all arrive on the same three boxes and share those `PARALLEL` streams, so at 15 a
+     pass all arrive on the same boxes and share those `PARALLEL` streams, so at 15 a
      single busy workspace can have the fleet fully subscribed and the last arrivals wait.
    - What makes that survivable is `limit_behavior = "queue"` holding the overflow instead
      of failing the spawn, so the cost of overshoot is a subagent's latency.
@@ -233,8 +237,9 @@ The two levers that actually move load off a shedding box:
      `NoRoom`.
    - The two reader lanes spread the same way, and each group counts its own in-flight
      requests, but the box's `PARALLEL` streams are one pool that every alias arriving on it
-     shares. Past 15 across the fleet the boxes have no streams left to give, whatever the
-     lane.
+     shares. Past the fleet's stream count the boxes have no streams left to give, whatever
+     the lane - `bazelisk run //scripts:subagent-check` prints that count beside the width's
+     verdict.
    - The same 15 is the budget of a whole tree, because `max_depth` (rendered from
      `grok_subagent_max_depth`, default 2, validated 1..3) lets a child spawn.
      - `reviewer`, `security-auditor` and `tester` name `spawn_subagent` in their `tools`,
@@ -298,9 +303,10 @@ Two knobs that look right and do nothing here:
   `agent`. They are separate model groups on the same hardware, not eight more boxes:
   routing state is per group, so least-busy's counters and the session pin are computed
   inside a group and two chats on different aliases can land on the same box at once.
-- What does not change is the box - 5 full 262144-token streams in total, whichever aliases
-  arrive on it. This is not the "two deployments on one box" mistake below, which is about a
-  single group counting two URLs on one machine as two machines.
+- What does not change is the box - one box's `PARALLEL` of full 262144-token streams in
+  total, whichever aliases arrive on it (`recipe_parallel`,
+  `scripts/lib/spark_recipe.sh`). This is not the "two deployments on one box" mistake
+  below, which is about a single group counting two URLs on one machine as two machines.
 - The three rows after `agent-xhigh` differ from the four above them in routing state
   only: same model, same three boxes, the thinking level each row names, and no session
   pin. See
@@ -327,7 +333,7 @@ Two knobs that look right and do nothing here:
   count. On any of the five kept aliases all 12 carry that workspace's one
   `x-litellm-session-id` and resolve to the single box that key reached, so the useful width
   there is one box's `PARALLEL` - the figure `recipe_parallel` reads
-  (`scripts/lib/spark_recipe.sh:50`) off the recipe line `scripts/spark-configure.sh` writes
+  (`scripts/lib/spark_recipe.sh`) off the recipe line `scripts/spark-configure.sh` writes
   - and everything past it waits on that box while the other two stay reachable and idle. The
   four Arc rows are pinned the same way and it decides nothing there, because each is a
   single deployment.
@@ -386,8 +392,9 @@ Two knobs that look right and do nothing here:
 
 - Three deployments, one per Spark box, and no `order:` tier. A tier would make the
   lower boxes unreachable while any tier-1 box stayed healthy.
-- Spreading across every reachable box is the point of running three of them, five full
-  262144-token streams each. Pinning only narrows the candidate list first.
+- Spreading across every reachable box is the point of running three of them, each serving
+  its `PARALLEL` full 262144-token streams (`recipe_parallel`,
+  `scripts/lib/spark_recipe.sh`). Pinning only narrows the candidate list first.
 - One endpoint per box, one box per endpoint. Never point two deployments, or two
   aliases, at the same physical machine: the proxy counts deployments, not machines.
 
@@ -493,7 +500,7 @@ That is what the lane exists for: an unpinned wave reaches the stream count of t
 fleet, where a pinned workspace only ever reaches the streams of the one box its key
 resolves to. Neither figure is written down here - the box count is the `agent-swarm-spark-`
 deployments in `litellm/config.yaml`, the per-box figure is `recipe_parallel`
-(`scripts/lib/spark_recipe.sh:50`) reading the recipe line `scripts/spark-configure.sh`
+(`scripts/lib/spark_recipe.sh`) reading the recipe line `scripts/spark-configure.sh`
 writes, and `bazelisk run //scripts:subagent-check` prints that product beside the width's
 verdict.
 
@@ -520,11 +527,13 @@ each riding `agent-review`, each owning no file, and each running three read-onl
 of its own at minimum under `max_depth` 2, with more going out while the tree budget still
 has free streams.
 
-Three spawners with the floor's three mappers each is twelve of
-the fifteen streams the fleet owns, which fits beside a parent still holding its own
-conversation, and the panel is cheap precisely because the writers have all landed by the
-time it runs: the fleet is then idle, and both the skeptics and the mappers they spawn are
-unpinned traffic that `least-busy` can place on all three boxes at once.
+Three spawners with the floor's three mappers each is a 12-stream what-if this page does the
+arithmetic for, priced against the fleet's stream count rather than a figure written down
+here - `bazelisk run //scripts:subagent-check` prints that count - and it fits beside a
+parent still holding its own conversation. The panel is cheap precisely because the writers
+have all landed by the time it runs: the fleet is then idle, and both the skeptics and the
+mappers they spawn are unpinned traffic that `least-busy` can place on every box of the swarm
+at once.
 
 The baked level is the only thing that separates them. An explore child is a lookup, so it
 takes `low` and answers fast; a review child is the check that a landed claim is actually
@@ -569,7 +578,9 @@ on purpose - the quote is the opt-in, not the source of the width.
 - `grok_swarm_width` (default 15) is the fleet's own ceiling, rendered as the
   `# fleet-width:` line beside `max_concurrent`.
 - The lane decides placement, not width - what a pinned lane changes is where those 15
-  land, and one box only ever admits `PARALLEL` (5) of them.
+  land, and one box only ever admits its `PARALLEL` of them, the figure `recipe_parallel`
+  (`scripts/lib/spark_recipe.sh`) reads off the recipe line `scripts/spark-configure.sh`
+  writes.
 - The workspace side of that seam is
   [grok-build-and-agents.md](grok-build-and-agents.md#the-fan-out-seam).
 - A contributor home names the same three lanes with `GROK_EXPLORE_LANE`, `GROK_PLAN_LANE`
