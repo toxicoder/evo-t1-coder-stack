@@ -787,3 +787,124 @@ require_fleet_width() {
     return 1
   fi
 }
+
+# The session's own width, which is a different number from the fleet's: the ceiling one
+# parent may hold children against. Two hand-maintained copies decide it -- the
+# contributor seeder's GROK_SUBAGENT_MAX_CONCURRENT fallback, which is what a contributor
+# home and a stack-rendered workspace both boot with, and the plan checker's SLOTS_DEFAULT,
+# which is what the checker measures a plan against when no rendered profile answers.
+# Neither reads the other. FLEET_DEFAULT has a test that drags it back to its source and
+# SLOTS_DEFAULT had none, so the one width a plan is actually dispatched against was a
+# remembered literal: a checker still billing waves to the width it recalls contradicts
+# nothing, and an operator who narrowed the seeder's shipped width gets a plan waved
+# through at a width no session there can fill. The seeder is the witness because it is
+# the copy that really renders into [subagents] max_concurrent, and the checker is the
+# copy that only ever compares against it.
+
+# checker_slots_default <file> - the width the checker falls back to when the rendered
+# profile named neither [subagents] key. Anchored to the column like checker_fleet_default,
+# so the comment above the constant that quotes the same number cannot read as the
+# assignment itself.
+checker_slots_default() {
+  sed -n 's/^SLOTS_DEFAULT[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p' "${1}"
+}
+
+# seed_slots_default <file> - the seeder's shipped width, read off the assignment rather
+# than off the note beside it: the note is prose and the assignment is what reaches the
+# rendered config. The ${...} form is what separates this line from the fallback
+# re-assignment below it, which carries the bare number.
+seed_slots_default() {
+  sed -n 's/^[[:space:]]*slots="\${GROK_SUBAGENT_MAX_CONCURRENT:-\([1-9][0-9]*\)}"$/\1/p' "${1}"
+}
+
+# require_session_width <what> <file> <value> <shipped> - one copy of the session's width
+# against the figure the seeder ships. Same rule as require_fleet_width: a copy that
+# parsed to nothing fails rather than agreeing, because a grep that matched nothing reads
+# exactly like a match.
+require_session_width() {
+  local what="${1}" file="${2}" value="${3}" shipped="${4}"
+  [[ "${value}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "${file}: no ${what} line to read" >&2
+    return 1
+  }
+  [[ "${value}" == "${shipped}" ]] || {
+    echo "${file}: ${what} is ${value}, not the seed's shipped width ${shipped}" >&2
+    return 1
+  }
+}
+
+@test "subagent width: the checker's slots fallback is the seed's shipped width" {
+  # Two sides, both read out of the files that hold them. The figure is never written
+  # down here: the seeder's own fallback is the witness and the checker's constant is
+  # held to it, so a third 15 in this suite would itself be the drift this gate exists
+  # to catch. Where the seeder's line cannot be read the test refuses instead of passing
+  # -- agreeing with nothing is not agreement.
+  local seed checker shipped
+  seed="${REPO_ROOT}/scripts/seed-dev-env.sh"
+  checker="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
+  fleet_source_ready "${seed}" || return 1
+  fleet_source_ready "${checker}" || return 1
+  shipped="$(seed_slots_default "${seed}")"
+  [[ "${shipped}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "cannot derive the shipped session width from ${seed}" >&2
+    return 1
+  }
+  require_session_width 'SLOTS_DEFAULT' "${checker}" \
+    "$(checker_slots_default "${checker}")" "${shipped}" || return 1
+}
+
+@test "subagent width: a perturbed slots copy turns the agreement red" {
+  # The test above is as happy on a grep that matched nothing as on a real agreement, so
+  # the readers show their teeth here on scratch copies of the very same two files,
+  # through the very same readers. Each copy has to read green before it is moved, or the
+  # red would only prove the fixture was broken; and the moved value is derived plus one,
+  # so no copy of the number is written down here to break.
+  local scratch seed checker shipped off
+  scratch="$(make_scratch)"
+  seed="${scratch}/seed-dev-env.sh"
+  checker="${scratch}/plan_check.py"
+  fleet_source_ready "${REPO_ROOT}/scripts/seed-dev-env.sh" || return 1
+  fleet_source_ready "${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py" || return 1
+  cp "${REPO_ROOT}/scripts/seed-dev-env.sh" "${seed}" || return 1
+  cp "${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py" "${checker}" || return 1
+  shipped="$(seed_slots_default "${seed}")"
+  [[ "${shipped}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "cannot derive the shipped session width from ${seed}" >&2
+    return 1
+  }
+  off=$((shipped + 1))
+
+  require_session_width 'SLOTS_DEFAULT' "${checker}" \
+    "$(checker_slots_default "${checker}")" "${shipped}" || return 1
+
+  # Each move is confirmed through the reader before it is trusted to bite: a sed that
+  # matched nothing would leave the copy green and the comparison green, which the test
+  # would read as the reader having no teeth.
+  sed -i 's/GROK_SUBAGENT_MAX_CONCURRENT:-[1-9][0-9]*/GROK_SUBAGENT_MAX_CONCURRENT:-'"${off}"'/' "${seed}"
+  [[ "$(seed_slots_default "${seed}")" == "${off}" ]] || {
+    echo "the seed copy still reads its shipped width as something other than ${off}" >&2
+    return 1
+  }
+  if require_session_width 'SLOTS_DEFAULT' "${checker}" \
+    "$(checker_slots_default "${checker}")" "$(seed_slots_default "${seed}")"; then
+    echo "moving the seed's shipped width to ${off} still read as agreement" >&2
+    return 1
+  fi
+
+  # Moved back to the seed's figure and the checker moved instead: the same comparison
+  # has to fail from either side, or one of the two readers is reading nothing.
+  cp "${REPO_ROOT}/scripts/seed-dev-env.sh" "${seed}" || return 1
+  require_session_width 'SLOTS_DEFAULT' "${checker}" \
+    "$(checker_slots_default "${checker}")" "$(seed_slots_default "${seed}")" || return 1
+
+  sed -i 's/^SLOTS_DEFAULT[[:space:]]*=[[:space:]]*[1-9][0-9]*$/SLOTS_DEFAULT = '"${off}"'/' "${checker}"
+  [[ "$(checker_slots_default "${checker}")" == "${off}" ]] || {
+    echo "the checker copy still reads SLOTS_DEFAULT as something other than ${off}" >&2
+    return 1
+  }
+  if require_session_width 'SLOTS_DEFAULT' "${checker}" \
+    "$(checker_slots_default "${checker}")" "$(seed_slots_default "${seed}")"; then
+    echo "moving SLOTS_DEFAULT to ${off} still read as agreement" >&2
+    return 1
+  fi
+}
