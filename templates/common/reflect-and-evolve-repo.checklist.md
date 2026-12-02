@@ -31,8 +31,9 @@ For the agent system that wraps it, use `skills/reflect-and-evolve/references/ch
         [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
 
   Defaults: `--home` is `$GROK_HOME` else `~/.grok`, `--repo` the cwd, `--limit` 20, `--since` 90.
-  That path is the canonical source this page ships with; `coder_script.stack_skills` lays the
-  managed copy of the same program at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`
+  That path is the canonical source this page ships with; `coder_script "reflect_and_evolve"`,
+  rendered from `templates/common/reflect-seed.sh.tftpl`, lays the managed copy of the same program
+  at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`
   for a session that is reading it out of its home instead of out of a clone. It is one program
   shared with `/reflect-and-evolve`, never a second copy under this skill's own name.
   It reads the store's summary documents and prints counts and titles; nothing in this page authorizes reading a transcript.

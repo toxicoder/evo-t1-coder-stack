@@ -68,8 +68,12 @@ Collect as much real signal as possible before proposing changes:
     (`python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --limit 20`) to rank
     sessions by friction. Its contract, so the run's own output reads right:
 
-    - exit 0 when it read the store or found none, exit 2 on a usage error, and each refusal is
-      one `error:` line, never a traceback
+    - exit 0 when it read the store or found none, exit 1 when it refused anything, exit 2 on a
+      usage error, and each refusal is one `error:` line, never a traceback. Nothing the run
+      reports as a `warning:` moves it off 0, so a run that skipped a symlinked session
+      directory closes 0. A missing or empty store is not a refusal either: it prints
+      `note: no sessions for <repo>`, closes with `summary: 0 ok, 0 warnings, 0 failed`, and
+      exits 0 on purpose, because there was nothing there to read and nothing it declined
     - `--since` accepts 0 through 999999999 days; past that bound it refuses with
       `error: --since must be 999999999 days or fewer` (the `timedelta` ceiling), and the
       maximum itself is legal and sweeps the whole store
@@ -77,7 +81,8 @@ Collect as much real signal as possible before proposing changes:
       `error: --repo needs a path` - rather than falling back to `$GROK_HOME`/`~/.grok` or the
       cwd and sweeping the wrong store; omit the flag to get those defaults
     - a `signals.json` that is not a regular file (a FIFO, a device node) costs one
-      `error: <sid8> could not be read:` line, its neighbours still print, and the run exits 0
+      `error: <sid8> could not be read:` line, its neighbours still print, and the run closes
+      with exit 1: a row it could not read is a failed run, not a clean one
     - a `signals.json` or `summary.json` that is a symlink costs that same one line naming it -
       `error: <sid8> could not be read: signals.json is a symlink` - and a session directory that
       is itself a symlink is skipped with one `warning: <sid8> is a symlink, skipped`; the store
@@ -87,7 +92,8 @@ Collect as much real signal as possible before proposing changes:
     - an oversized `signals.json` is refused by size before anything is read -
       `error: <sid8> could not be read: signals.json is N bytes, over the 33554432 byte read cap`
       (`MAX_SIGNAL_BYTES`, 32 MiB) - so a planted huge file costs the run one failure line and
-      nothing else; treat it as a bad row and keep reading the table
+      nothing else (that line is a refusal, so the run closes 1); treat it as a bad row and keep
+      reading the table
     - the two line floods fold: at most 20 `warning:` and 20 `error:` lines print
       (`MAX_PRINTED_LINES`), each kind then closes with one `note: N more warnings folded` or
       `note: N more errors folded`, and the closing `summary: N ok, W warnings, F failed` still
@@ -120,11 +126,17 @@ Collect as much real signal as possible before proposing changes:
       counted from the exact `spawn_subagent` verb in each session's stored tool list --
       counted off the uncut names, so a namespaced tool past the printed row's cap is still
       a fan-out (the sibling tools whose names merely contain "subagent" do not count) --
-      with at most 5 lanes named
-      (`MAX_PRINTED_LANES`) and the rest folded into `N more lane folded`. Read it before
-      you write a friction row about the fleet: it is the one number in this output that
-      says whether parents used the fan-out at all and which lane they rode. `agent-swarm`
-      sitting far below `agent` means the writers are queued behind one box's
+      with at most 5 lanes named (`MAX_PRINTED_LANES`) and the rest folded into
+      `N more lanes folded` -- the program pluralises that tail, so one folded lane prints
+      `N more lane folded` and any larger count prints the plural. Read it before you write a
+      friction row about the fleet: it is the one number in this output that says whether
+      parents used the fan-out at all and which lane they rode. Divide inside this one line: N
+      counts the sessions this run read that spawned a subagent, and M is the population this
+      same line calls read, so take the share as N over the M printed here and never over the
+      rows the table kept or the `ok` on the closing summary, which count populations of their
+      own. Where this line's M and the summary's `of M sessions read` name different numbers,
+      the N and M on one line still belong together: read a share off one line, not across two.
+      `agent-swarm` sitting far below `agent` means the writers are queued behind one box's
       `PARALLEL`, which is a lane placement you fix with `--var grok_subagents_lane`, not a
       behaviour you fix with prose. A per-row flag also rides the JSON as `"subagents"`,
       and it is a flag: `signals.json` stores `toolsUsed` already de-duplicated, so it says
@@ -143,7 +155,8 @@ Collect as much real signal as possible before proposing changes:
   - Manual steps that were repeated across sessions
   - Missing knowledge that caused delays
   - Fleet capacity that went unbought: a `note: fan-out:` share low against the sessions
-    that had multi-file work in them, an opening dispatch wave narrower than the session's
+    that had multi-file work in them -- the share being N over the M that one line prints, not
+    over the rows the table kept -- an opening dispatch wave narrower than the session's
     slots, or writer children dying on a proxy stream error in numbers. Each of those is a
     lane-placement or plan-width finding with a mechanism behind it
     (`//scripts:subagent-check`, `/ez-micro-plan`'s `--ready` width rule), so it earns a

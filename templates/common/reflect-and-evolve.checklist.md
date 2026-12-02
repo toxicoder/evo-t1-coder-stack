@@ -8,27 +8,35 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   `ls -l ~/.grok/AGENTS.md AGENTS.md .grok/rules/*.md docs/*.md`
 - Skill roster, one purpose each, so a rule does not restate a body that already owns it:
   `grep -m1 -H '^description:' ~/.agents/skills/*/SKILL.md | cut -c1-160 | head -30`
-- The ranked session table, the only sanctioned way into `~/.grok/sessions/`:
+- The ranked session table, the only sanctioned way into `~/.grok/sessions/`. The path below is a
+  checkout path: `templates/common/` exists only inside a clone of this repository, so run it from
+  a checkout, or from the managed home named below when you are in a workspace that holds none:
 
       python3 templates/common/reflect-and-evolve.session_signals.py \
         [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
 
   Defaults: `--home` is `$GROK_HOME` else `~/.grok`, `--repo` the cwd, `--limit` 20, `--since` 90.
-  Exit codes: 0 for a run that read the store or found none, 2 for a usage error, and a refusal is
-  one `error:` line, never a traceback. `--since` accepts 0 through 999999999 days; past that
-  bound (`MAX_SINCE_DAYS`, the `datetime.timedelta` ceiling) it refuses with
-  `error: --since must be 999999999 days or fewer`, and that maximum is legal and still sweeps.
+  Exit codes: 0 for a run that read the store or found none, 1 for a run that refused anything,
+  2 for a usage error, and a refusal is one `error:` line, never a traceback. A missing or empty
+  store is not a refusal: it prints `note: no sessions for <repo>`, closes with
+  `summary: 0 ok, 0 warnings, 0 failed`, and exits 0 on purpose, because there was nothing there to
+  read and nothing it declined; only an `error:` line moves the run to 1, so a run whose only oddity
+  is a `warning:` (a session directory skipped for being a symlink) still closes 0.
+  `--since` accepts 0 through 999999999 days; past that bound (`MAX_SINCE_DAYS`, the
+  `datetime.timedelta` ceiling) it refuses with `error: --since must be 999999999 days or fewer`,
+  and that maximum is legal and still sweeps.
   An explicitly empty `--home` or `--repo` is refused the same way (`error: --home needs a
   directory`, `error: --repo needs a path`) so a mistyped shell variable cannot fall back to
   `$GROK_HOME`/`~/.grok` or the cwd and sweep the wrong store; omit the flag for those defaults.
   A `--repo` value holding `%` is refused outright (`error: --repo needs a path, not a %-escaped
   store name`): the store key is that path with every slash spelled `%2F`, so a value already
-  escaped selects a different repository's store and presents its friction as yours, and nothing
-  in the output names the store it read. Pass the working-tree path; the `%2F` form belongs to
+  escaped selects a different repository's store and presents its friction as yours. The
+  `note: reading store <path>` line every run opens with is what lets you catch that, so read
+  it before you believe a row. Pass the working-tree path; the `%2F` form belongs to
   `ls ~/.grok/sessions/`, never to `--repo`.
   And a non-regular file where a `signals.json` belongs (a FIFO, a device node) no longer blocks
   the run: it becomes one `error: <sid8> could not be read:` line, the neighbours still print, and
-  the sweep exits 0.
+  the sweep exits 1, because a row it could not read is a failed run, not a clean one.
   Every run opens with one `note: reading store <path>` line, which is how you confirm the
   `--repo` you passed swept the repository you meant.
   Before it closes, the run prints the two fleet lines in the order it prints them: the one the
@@ -49,7 +57,13 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   this store holds and never of every child this repository spawned; a store with no child prints
   zeros rather than going silent.
   Every run closes with one `note: fan-out: N of M sessions read spawned a subagent; lanes: ...` line
-  (at most 5 lanes named, the rest folded) plus a per-row `"subagents"` flag in `--json` output.
+  (at most 5 lanes named, the rest folded into `N more lanes folded`, the program printing the
+  singular `N more lane folded` for exactly one) plus a per-row `"subagents"` flag in `--json` output.
+  Divide inside that one line: N counts the sessions this run read that spawned a subagent, and M
+  is the population this same line calls read, so take the share as N over the M printed there,
+  never over the rows the table kept or the `ok` on the closing summary, which count populations of
+  their own; where this line's M and the summary's `of M sessions read` name different numbers, the
+  N and M on one line still belong together, so read a share off one line rather than across two.
   It counts the exact `spawn_subagent` verb, so the tools that merely name a subagent do not
   inflate it, and it is a flag: `toolsUsed` arrives de-duplicated, so the store says a session
   fanned out and never how wide its widest wave was. A wave's width is `ez-micro-plan`'s
@@ -59,9 +73,10 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   `agent` lane is a template variable to move, not a behaviour to lecture about.
   Outside a checkout, run the same program from its managed home,
   `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`, in both commands below.
-  That path is the canonical source; `coder_script "reflect_and_evolve"`, rendered from
-  `templates/common/reflect-seed.sh.tftpl`, lays a managed, absent-only copy
-  at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`. One seeded before a field
+  That home is a managed copy, laid absent-only by `coder_script "reflect_and_evolve"`, rendered
+  from `templates/common/reflect-seed.sh.tftpl`, and never the thing you edit; the canonical source
+  is the tracked file the command above runs, in this repository,
+  `templates/common/reflect-and-evolve.session_signals.py`. One seeded before a field
   existed keeps the old behaviour: empty `model` and `toolset` on a store that used tools is
   staleness, the program says so (`note: no session recorded a lane or a tool set`), and the
   repair is `bazelisk run //scripts:refresh-configs -- --force --home "$HOME"`, never an edit to
@@ -111,7 +126,8 @@ The top row is a candidate, not a verdict.
   that used them (the store holds one per-session total, so each tool is charged its sessions'
   whole call count: a pointer at a tool, a guard or a lane, not a measurement of the tool):
   `python3 templates/common/reflect-and-evolve.session_signals.py --repo . --json --limit 30 >
-  /tmp/reflect-and-evolve/signals.json` then
+  /tmp/reflect-and-evolve/signals.json` (the checkout path again -- outside a clone substitute the
+  managed home named above) then
   `python3 -c 'import json,collections,sys;a=collections.defaultdict(lambda:[0,0]);[(a[t].__setitem__(0,a[t][0]+r["toolfail"]),a[t].__setitem__(1,a[t][1]+r["tools"])) for r in map(json.loads,open(sys.argv[1])) for t in r.get("toolset",[]) if r["tools"]>0];print(sorted(((t,round(100*f/max(c,1),1)) for t,(f,c) in a.items()),key=lambda x:(-x[1],x[0]))[:8])' /tmp/reflect-and-evolve/signals.json`.
   A row with no recorded calls is dropped: nothing bounds its rate, and an unbounded one sorts
   first. To rank the lanes instead, swap the inner loop `for t in r.get("toolset",[])` for
