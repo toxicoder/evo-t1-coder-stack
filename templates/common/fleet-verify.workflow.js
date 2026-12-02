@@ -3,7 +3,7 @@
  * name: fleet-verify
  * description: Map a change with parallel read-only explorers, implement it on the swarm lane, then have a panel of three independent skeptics on agent-review try to disprove the result
  * when_to_use: When one request needs a survey of the code, an edit, and an independent check that the edit actually holds - and you want the three phases placed on the local Spark lanes the stack pins rather than left on the session model.
- * phase: Map -- Two read-only explorers answer one question each, on agent-explore
+ * phase: Map -- One read-only explorer per survey angle on agent-explore, the wave capped by args.limit (15 by default)
  * phase: Implement -- One writer lands the change on the swarm lane
  * phase: Verify -- A panel of three skeptics (requirements, proof, adversary) is dispatched together on agent-review and reports each claim kept or broken
  * ---
@@ -19,7 +19,16 @@
 export default async function fleetVerify(args) {
   const goal = args?.query ?? args?.goal ?? "the change described in the current session";
   const question = args?.question ?? "where this is implemented, and what tests or gates cover it";
-  const angles = ["where it lives in the code", "how it is tested and gated"];
+  // The map wave is as wide as the angles this run carries, capped by the caller's `limit`.
+  // That cap defaults to the fleet's stream count (3 Spark boxes x PARALLEL 5), so a run
+  // nobody parameterised fills the fleet rather than two of its seats.
+  const limit = Number.isFinite(Number(args?.limit))
+    ? Math.max(1, Math.floor(Number(args?.limit)))
+    : 15;
+  const angles = (Array.isArray(args?.angles) && args.angles.length
+    ? args.angles.map((angle) => String(angle))
+    : ["where it lives in the code", "how it is tested and gated"]
+  ).slice(0, limit);
 
   const notes = await Promise.all(
     angles.map((angle, i) =>

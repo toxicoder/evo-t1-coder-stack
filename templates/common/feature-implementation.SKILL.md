@@ -132,6 +132,11 @@ defect unless the checker's own `ready:` / `cost:` figures show the ready set or
 fleet's stream count bound it -- which never means padding the wave with work nobody
 asked for.
 
+That width is a standing rule, not a first-wave rule: when a child lands, verify it, record
+it, and dispatch the next ready task into the slot it left in that same turn, so the fleet
+never sits half empty while a ready task waits for a wave you meant to send later. Keep
+your own merges and hotspot edits for the gaps, and only while every slot is already full.
+
 Read the pins before that wave goes out, which is this step's first action and is done
 once per session: `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or
 `bazelisk run //scripts:subagent-check`, whose lanes phase reads the writers' alias in

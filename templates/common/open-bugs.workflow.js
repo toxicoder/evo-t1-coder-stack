@@ -22,9 +22,12 @@ export default async function openBugs(args) {
   const onlyIssue = args?.issue;
   const label = args?.label ?? "bug";
   const workingLabel = args?.labelInProgress ?? "status:in-progress";
+  // The sweep is the wave, so its width is the fleet's: the default cap is the stream count
+  // (3 Spark boxes x PARALLEL 5), which fills every seat on an unparameterised run instead
+  // of the five this used to take on and leaves the rest of the boxes idle.
   const limit = Number.isFinite(Number(args?.limit))
     ? Math.max(1, Math.floor(Number(args?.limit)))
-    : 5;
+    : 15;
 
   // The push and the pull request stay an operator action: this is off unless the caller passes
   // it, and a run that skips it says so in its report instead of staying quiet about the step.

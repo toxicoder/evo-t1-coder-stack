@@ -147,6 +147,12 @@ stream count (`fleet:` in the plan, 15 by default). Every depth-2 mapper holds o
 fleet's streams, and the writers have all landed by review time, which is what makes the panel
 cheap.
 
+Keep those streams filled across the whole phase, not just at the dispatch: when a skeptic
+lands, verify what it ran, record its verdict, and dispatch the next ready task into the slot
+it left in that same turn -- the next angle of a panel wider than the wave you sent, or the
+mapper an open finding still needs. Keep your own re-runs and the report for the gaps, and
+only while every slot is already full; the fix itself is not yours to spend a slot on.
+
 ### When one reviewer is enough
 
 One reviewer is enough, and cheaper, when the change is a single-file fix or small enough for
