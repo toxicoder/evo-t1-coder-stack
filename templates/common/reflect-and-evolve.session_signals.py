@@ -19,7 +19,10 @@ names, the last two so the skill's ranking step (failures concentrated in one to
 needs no hand-read `signals.json`. Each row also carries `subagents` -- a flag saying whether
 any of its tool names denotes spawning a subagent, never how wide its wave was -- and the run
 closes with one `note:` line giving the fan-out count and the lane mix among the rows that
-spawned, which is the fleet-usage question the retrospective asks. Every run also names the store
+spawned, which is the fleet-usage question the retrospective asks. Ahead of that line the run
+states that the per-call spawn detail stays unmeasured: the two files this sweep opens record the
+tool set de-duplicated and hold no per-call record, so a call count or a per-type count here
+would be invented rather than read. Every run also names the store
 directory it swept, resolved and on the same stream as its prose, so a reader can tell whose
 sessions the table is before it ranks them. Every label goes through a sanitizer and every
 reported path through the reversible one, so both streams stay control-free and ASCII, and no
@@ -90,6 +93,19 @@ SPAWN_NAMESPACE_SEP = "__"
 # One whole-segment occurrence of the verb. `_` stays a word character, so it cannot glue an
 # extra syllable onto the verb the way no_spawn_subagent_helper does.
 SPAWN_SEGMENT = re.compile(r"(?<!\w)%s(?!\w)" % re.escape(SPAWN_TOOL))
+# The per-call half of that question -- how many spawn_subagent calls a session made, how many of
+# them carried a subagent type, and the count per type -- is stated as unmeasured rather than
+# printed as a number. The store cannot answer it from what this sweep opens: `toolsUsed` arrives
+# de-duplicated, so the one spawn and the ten-spawn wave carry the same set, and neither of the two
+# files this program reads holds a per-call record. Reaching past them would mean opening a file
+# this program is not the sanctioned reader of, and printing a zero where no measurement ran is how
+# "this machine never fans out" gets read out of a store that was never asked.
+SPAWN_CALLS_NOTE = (
+    "spawn calls: not measured; %s and %s record the tool set de-duplicated and hold no"
+    " per-call record, so how many spawn_subagent calls a session made, how many named a type,"
+    " and the count per type stay unknown; subagents on a row is a flag, not a width"
+    % (SUMMARY_NAME, SIGNALS_NAME)
+)
 
 # One width per column, so the numbers line up under the header tokens
 # sid8 title turns tools toolfail errors regen compaction ctx% age
@@ -909,6 +925,9 @@ def run(
             % (limit, len(rows))
         )
 
+    # The unmeasured per-call half goes out first, so the fan-out line stays the last word the run
+    # says about the fleet; SPAWN_CALLS_NOTE carries why the width cannot come from these files.
+    report.note(SPAWN_CALLS_NOTE)
     # How much of this store actually fanned out, which is the fleet-usage question the
     # retrospective asks and the one the counters above cannot answer. It counts every row the
     # window kept rather than the --limit slice the table printed, for the same reason the

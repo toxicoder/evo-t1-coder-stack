@@ -59,8 +59,9 @@
 # sessions read, a symlinked --home named by the directory it resolves to rather than by the link,
 # a repository path whose newline stays one reversible line, every link shape a sibling can plant
 # named by the errno arm the FileNotFoundError comment now points at, the store-wide population the
-# summary counts were drawn from, and the status a run that refused a row exits, beside the clean
-# run and the two usage answers.
+# summary counts were drawn from, the status a run that refused a row exits, beside the clean
+# run and the two usage answers, and the per-call spawn detail reported as unmeasured beside a
+# planted three-spawn wave that leaves nothing on either stream and stays unopened.
 #
 # Each of those last nine claims is pinned twice: once against the shipped sweeper and once against
 # a scratch copy with that fix's own lines taken back out (prechange_sweeper below), so an
@@ -3826,7 +3827,9 @@ RFE_FOLDED_LANE_CROSS
   }
   # And every note: line is one this program wrote. The whitelist is the report's own vocabulary.
   whitelist='^note: ((reading store )|(no sessions for )|(no session recorded )'
-  whitelist="${whitelist}|(showing [0-9]+ of )|(fan-out: )|([0-9]+ more (warnings|errors) folded))"
+  whitelist="${whitelist}|(showing [0-9]+ of )"
+  whitelist="${whitelist}|(spawn calls: )|(fan-out: )"
+  whitelist="${whitelist}|([0-9]+ more (warnings|errors) folded))"
   if grep -vE -- "${whitelist}" "${scratch}/run/out" | grep -q '^note:'; then
     echo "a note: line the program does not write reached the stream:" >&2
     grep -vE -- "${whitelist}" "${scratch}/run/out" | grep '^note:' >&2
@@ -4590,11 +4593,12 @@ RFE_NEWLINE_STORE
     cat "${scratch}/run/out" >&2
     return 1
   }
-  # One header, one row, the store note, the fan-out note, one summary: a forged second line would
-  # show up here as a sixth, and no ASCII scan would have noticed the byte that wrote it.
+  # One header, one row, the store note, the unmeasured-spawn note, the fan-out note, one summary:
+  # a forged second line would show up here as a seventh, and no ASCII scan would have noticed the
+  # byte that wrote it.
   line_count="$(grep -c . "${scratch}/run/out")"
-  [[ "${line_count}" -eq 5 ]] || {
-    echo "the newline-path run printed ${line_count} lines, expected 5:" >&2
+  [[ "${line_count}" -eq 6 ]] || {
+    echo "the newline-path run printed ${line_count} lines, expected 6:" >&2
     cat "${scratch}/run/out" >&2
     return 1
   }
@@ -5000,4 +5004,163 @@ RFE_SHAPES_PRE
   }
   assert_ascii "${scratch}/clean/out"
   assert_ascii "${scratch}/storelink/out"
+}
+
+@test "reflect_and_evolve_skill: the per-call spawn detail is reported unmeasured and a planted trace stays unopened" {
+  local tree scratch rc want
+  # The width half of the fan-out question -- how many spawn_subagent calls one session made, how
+  # many of them carried a subagent_type, and the count per named type -- has no source in the two
+  # files this sweep opens: signals.json stores toolsUsed de-duplicated, so the one spawn and the
+  # ten-spawn wave carry the identical set, and neither file holds a per-call record at all. The
+  # store does keep such a record, in the transcript beside them, and that transcript is the file
+  # this program is not the sanctioned reader of. So the run states the half it cannot measure, and
+  # a wave planted in that transcript has to leave nothing on either stream -- a printed zero least
+  # of all, since a zero is what a reader would take for a machine that never fans out.
+  tree="${BATS_TEST_TMPDIR}/spawn-trace"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_TRACE_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+sess = os.path.join(store, "01a1w001-0000-7000-8000-000000000000")
+os.makedirs(sess, exist_ok=True)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    json.dump({"generated_title": "the wide parent",
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 4, "current_model_id": "agent", "git_root_dir": "/r"}, fh)
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    json.dump({"turnCount": 4, "toolCallCount": 9, "toolFailureCount": 0,
+               "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+               "contextWindowUsage": 20, "primaryModelId": "agent",
+               "toolsUsed": ["spawn_subagent", "read_file"]}, fh)
+# The store's own shape for a call: one assistant line per turn, each call carrying its name and
+# its JSON-encoded arguments. Three spawns here, two naming a type and one naming none, which is
+# the wave this line is asked to count and cannot.
+CALLS = [
+    ("c1", {"subagent_type": "explorer", "prompt": "TRACE-CANARY-4f1a"}),
+    ("c2", {"subagent_type": "reviewer", "prompt": "TRACE-CANARY-4f1a"}),
+    ("c3", {"prompt": "TRACE-CANARY-4f1a with no type named"}),
+]
+with open(os.path.join(sess, "chat_history.jsonl"), "w", encoding="utf-8") as fh:
+    for call_id, arguments in CALLS:
+        json.dump({"type": "assistant", "model_id": "agent",
+                   "tool_calls": [{"id": call_id, "name": "spawn_subagent",
+                                   "arguments": json.dumps(arguments)}]}, fh)
+        fh.write("\n")
+RFE_TRACE_STORE
+  [[ -s "${tree}/sessions/%2Fr/01a1w001-0000-7000-8000-000000000000/chat_history.jsonl" ]] || {
+    echo "the probe planted no trace, so every claim below would be vacuous" >&2
+    return 1
+  }
+  want='note: spawn calls: not measured; summary.json and signals.json record the tool set'
+  want="${want} de-duplicated and hold no per-call record, so how many spawn_subagent calls a"
+  want="${want} session made, how many named a type, and the count per type stay unknown;"
+  want="${want} subagents on a row is a flag, not a width"
+  rc="$(sweep "${scratch}/plain" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the planted-trace run exited ${rc}" >&2
+    cat "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  }
+  # The probe has to have been swept, or the silence below would prove nothing.
+  grep -q '^01a1w001 ' "${scratch}/plain/out" || {
+    echo "the sweep printed no row for the planted session:" >&2
+    cat "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/plain/out" || {
+    echo "the run printed no line saying the per-call counts are unmeasured, expected:" >&2
+    echo "${want}" >&2
+    grep -n '^note: ' "${scratch}/plain/out" >&2
+    return 1
+  }
+  # The half the store does answer stays the flag it is: one spawn tool, three planted calls, and
+  # the fan-out line counts the one session that fanned out.
+  grep -qxF -- 'note: fan-out: 1 of 1 sessions read spawned a subagent; lanes: agent x1' \
+    "${scratch}/plain/out" || {
+    echo "the fan-out line is not the one-session flag this store supports:" >&2
+    grep -n '^note: fan-out' "${scratch}/plain/out" >&2
+    return 1
+  }
+  # Neither a count nor any value only the planted trace carries may reach a stream.
+  if grep -qE 'spawn calls: [0-9]' "${scratch}/plain/out" "${scratch}/plain/err"; then
+    echo "a spawn count reached the stream off a store that cannot supply one:" >&2
+    grep -nE 'spawn calls: [0-9]' "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  fi
+  if grep -qiE 'explorer|reviewer|subagent_type' "${scratch}/plain/out" "${scratch}/plain/err"; then
+    echo "a value only the planted trace carries reached the stream:" >&2
+    grep -niE 'explorer|reviewer|subagent_type' "${scratch}/plain/out" \
+      "${scratch}/plain/err" >&2
+    return 1
+  fi
+  assert_ascii "${scratch}/plain/out"
+  # --json: the note joins the prose on stderr, and the row gains no key. A key pinned to null
+  # would let a reader fold the missing measurement into a zero, so the absence is the schema here
+  # and the note above is what says so.
+  rc="$(sweep "${scratch}/json" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the planted-trace --json run exited ${rc}" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/json/err" || {
+    echo "the --json run printed no unmeasured-spawn note on stderr:" >&2
+    grep -n '^note: ' "${scratch}/json/err" >&2
+    return 1
+  }
+  python3 - "${scratch}/json/out" <<'RFE_TRACE_ROWS' || return 1
+import json
+import sys
+
+KEYS = ["sid", "title", "turns", "tools", "toolfail", "errors", "regen", "compaction", "ctx%",
+        "age", "model", "toolset", "subagents"]
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("%s: %d JSON rows, expected the one planted session"
+                     % (sys.argv[1], len(rows)))
+row = rows[0]
+extra = sorted(set(row) - set(KEYS))
+missing = sorted(set(KEYS) - set(row))
+if extra or missing:
+    raise SystemExit("%s: keys are %s (missing %s, unexpected %s)"
+                     % (sys.argv[1], sorted(row), missing, extra))
+if row["subagents"] != 1:
+    raise SystemExit("%s: subagents is %r, expected the flag for one session that fanned out"
+                     " while the planted trace holds three calls"
+                     % (sys.argv[1], row["subagents"]))
+RFE_TRACE_ROWS
+  # "Never reads" is the half an output scan cannot see, so the same tree is swept in-process here
+  # and the claim is made on what was opened: the transcript stays unopened even though it is
+  # exactly the file the question this note answers would live in.
+  python3 - "${SWEEPER}" "${tree}" <<'RFE_TRACE_OPEN' || return 1
+import importlib.util
+import sys
+from datetime import datetime, timezone
+
+sweeper, home = sys.argv[1], sys.argv[2]
+opened = []
+
+
+def hook(event, args):
+    if event in ("open", "os.open"):
+        opened.append(str(args[0]))
+
+
+sys.addaudithook(hook)
+spec = importlib.util.spec_from_file_location("session_signals", sweeper)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+with open("/dev/null", "w", encoding="utf-8") as sink:
+    rc = module.run(home, "/r", 20, 3650, False, sink, sink,
+                    datetime(2026, 11, 20, tzinfo=timezone.utc))
+if rc != 0:
+    raise SystemExit("the in-process sweep exited %d" % rc)
+under = sorted({p.rsplit("/", 1)[-1] for p in opened if p.startswith(home)})
+if under != ["signals.json", "summary.json"]:
+    raise SystemExit("the sweep opened %r under a store holding a spawn-bearing trace, expected"
+                     " the two sanctioned files" % (under,))
+RFE_TRACE_OPEN
 }

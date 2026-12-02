@@ -26,10 +26,11 @@
 # the body against the contract's pinned frontmatter, H1, ten ordered and non-empty headings,
 # verbatim spans, and exactly seven ordered categories; the link's target; the checklist page
 # and its run-report skeleton; the sweeper command the body itself prints, run off a session
-# tree built at runtime, against the defaults the page and the program both state; and the
-# docs citation.
+# tree built at runtime, against the defaults the page and the program both state, and the same
+# sweep run off a tree carrying a planted spawn-bearing trace, where it must state the per-call
+# counts as unmeasured and read nothing but its two files; and the docs citation.
 #
-# There is no fixture and there must not be: the one case that runs the sweeper builds its
+# There is no fixture and there must not be: the cases that run the sweeper each build their own
 # session tree under BATS_TEST_TMPDIR, because a store written to be provably unopened is not
 # something to commit into the repo.
 #
@@ -916,4 +917,129 @@ tracked_source_for() {
     grep -n 'DEFAULT_SINCE_DAYS' "${SWEEPER}" >&2
     return 1
   }
+}
+
+@test "reflect_and_evolve_repo_skill: the sweep states the per-call spawn counts as unmeasured rather than printing zero" {
+  local tree session rc out err last want
+  # The reader types the sweep command off this body and closes with one fan-out line, which is a
+  # per-session flag: the store keeps its tool set de-duplicated, so how many spawn_subagent calls
+  # a session made, how many of them named a type, and the count per type are not in either file
+  # the sweep opens. A zero on that line would read as a repository whose parents never fan out,
+  # which is the wrong finding to take into a plan, so the run says unmeasured instead -- and a wave
+  # planted in the transcript beside those two files, which this program is not the sanctioned
+  # reader of, leaves nothing behind.
+  tree="${BATS_TEST_TMPDIR}/spawn-trace"
+  session="$(make_session "${tree}" 01a1w002 "the wide parent" 6 14 1 0 1 0 22 \
+    2026-11-19T09:00:00.000000Z)"
+  [[ -s "${session}/summary.json" && -s "${session}/signals.json" ]] || {
+    echo "the probe built no session files under ${session}, so the sweep would be vacuous" >&2
+    return 1
+  }
+  python3 - "${session}" <<'RFE_REPO_TRACE' || return 1
+import json
+import os
+import sys
+
+session = sys.argv[1]
+# The sanctioned answer first, so the fan-out line has a session to count: this one fanned out.
+# The width it cannot name is three calls, two of them typing the child.
+path = os.path.join(session, "signals.json")
+with open(path, encoding="utf-8") as handle:
+    signals = json.load(handle)
+signals["toolsUsed"] = ["spawn_subagent", "read_file"]
+signals["primaryModelId"] = "agent-swarm"
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(signals, handle)
+CALLS = [
+    ("c1", {"subagent_type": "explorer", "prompt": "TRACE-CANARY-6b3c"}),
+    ("c2", {"subagent_type": "reviewer", "prompt": "TRACE-CANARY-6b3c"}),
+    ("c3", {"prompt": "TRACE-CANARY-6b3c with no type named"}),
+]
+with open(os.path.join(session, "chat_history.jsonl"), "w", encoding="utf-8") as handle:
+    for call_id, arguments in CALLS:
+        json.dump({"type": "assistant", "model_id": "agent-swarm",
+                   "tool_calls": [{"id": call_id, "name": "spawn_subagent",
+                                   "arguments": json.dumps(arguments)}]}, handle)
+        handle.write("\n")
+RFE_REPO_TRACE
+  want='note: spawn calls: not measured; summary.json and signals.json record the tool set'
+  want="${want} de-duplicated and hold no per-call record, so how many spawn_subagent calls a"
+  want="${want} session made, how many named a type, and the count per type stay unknown;"
+  want="${want} subagents on a row is a flag, not a width"
+  out="${BATS_TEST_TMPDIR}/plain/out"
+  err="${BATS_TEST_TMPDIR}/plain/err"
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/plain" "${tree}" "${SWEEPER}")" || {
+    echo "run_sweeper refused to sweep ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper exited ${rc} on the planted-trace tree" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  grep -q '^01a1w002 ' "${out}" || {
+    echo "the sweep printed no row for the planted session, so the silence below proves nothing:" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${out}" || {
+    echo "the run printed no line saying the per-call counts are unmeasured, expected:" >&2
+    echo "${want}" >&2
+    grep -n '^note: ' "${out}" >&2
+    return 1
+  }
+  grep -qxF -- 'note: fan-out: 1 of 1 sessions read spawned a subagent; lanes: agent-swarm x1' \
+    "${out}" || {
+    echo "the fan-out line is not the one-session flag this store supports:" >&2
+    grep -n '^note: fan-out' "${out}" >&2
+    return 1
+  }
+  # No count, and no value only the planted trace carries: either would mean the transcript was
+  # read, and the reader's own command is the one that would have read it.
+  if grep -qE 'spawn calls: [0-9]|explorer|reviewer|subagent_type' "${out}" "${err}"; then
+    echo "the planted trace left a value on the reader's streams:" >&2
+    grep -nE 'spawn calls: [0-9]|explorer|reviewer|subagent_type' "${out}" "${err}" >&2
+    return 1
+  fi
+  assert_ascii "${out}"
+  assert_ascii "${err}"
+  last="$(tail -n 1 "${out}")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 sessions read)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed" \
+      "(of 1 sessions read)'" >&2
+    return 1
+  }
+  # Under --json the note joins the prose on stderr and the row grows no key for the half that was
+  # never measured.
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/json" "${tree}" "${SWEEPER}" --json)" || {
+    echo "run_sweeper refused the --json sweep of ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper --json exited ${rc} on the planted-trace tree" >&2
+    cat "${BATS_TEST_TMPDIR}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${BATS_TEST_TMPDIR}/json/err" || {
+    echo "the --json run printed no unmeasured-spawn note on stderr:" >&2
+    grep -n '^note: ' "${BATS_TEST_TMPDIR}/json/err" >&2
+    return 1
+  }
+  python3 - "${BATS_TEST_TMPDIR}/json/out" <<'RFE_REPO_ROWS' || return 1
+import json
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("%s: %d JSON rows, expected the one planted session"
+                     % (sys.argv[1], len(rows)))
+keys = sorted(rows[0])
+spawned = [key for key in keys if "spawn" in key.lower() and key != "subagents"]
+if spawned:
+    raise SystemExit("%s: the row carries %r for a width no file this sweep opens can measure"
+                     % (sys.argv[1], spawned))
+if rows[0].get("subagents") != 1:
+    raise SystemExit("%s: subagents is %r, expected the flag for the one session that fanned out"
+                     % (sys.argv[1], rows[0].get("subagents")))
+RFE_REPO_ROWS
 }
