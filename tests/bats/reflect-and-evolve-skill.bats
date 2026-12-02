@@ -61,7 +61,10 @@
 # named by the errno arm the FileNotFoundError comment now points at, the store-wide population the
 # summary counts were drawn from, the status a run that refused a row exits, beside the clean
 # run and the two usage answers, and the per-call spawn detail reported as unmeasured beside a
-# planted three-spawn wave that leaves nothing on either stream and stays unopened.
+# planted three-spawn wave that leaves nothing on either stream and stays unopened, and the children
+# the sweep opened rolled up by the type each of their own summaries names them as - in the store
+# that holds a mix of them, in the one that holds none, and in a worktree-keyed store where the
+# edge the note states does not apply.
 #
 # Each of those last nine claims is pinned twice: once against the shipped sweeper and once against
 # a scratch copy with that fix's own lines taken back out (prechange_sweeper below), so an
@@ -3828,7 +3831,7 @@ RFE_FOLDED_LANE_CROSS
   # And every note: line is one this program wrote. The whitelist is the report's own vocabulary.
   whitelist='^note: ((reading store )|(no sessions for )|(no session recorded )'
   whitelist="${whitelist}|(showing [0-9]+ of )"
-  whitelist="${whitelist}|(spawn calls: )|(fan-out: )"
+  whitelist="${whitelist}|(spawn calls: )|(child types: )|(fan-out: )"
   whitelist="${whitelist}|([0-9]+ more (warnings|errors) folded))"
   if grep -vE -- "${whitelist}" "${scratch}/run/out" | grep -q '^note:'; then
     echo "a note: line the program does not write reached the stream:" >&2
@@ -4593,12 +4596,13 @@ RFE_NEWLINE_STORE
     cat "${scratch}/run/out" >&2
     return 1
   }
-  # One header, one row, the store note, the unmeasured-spawn note, the fan-out note, one summary:
-  # a forged second line would show up here as a seventh, and no ASCII scan would have noticed the
-  # byte that wrote it.
+  # One header, one row, the store note, the unmeasured-spawn note, the child roll-up, the fan-out
+  # note, one summary: a forged second line would show up here as an eighth, and no ASCII scan would
+  # have noticed the byte that wrote it. The count moved with the roll-up, which every run now owes
+  # its reader.
   line_count="$(grep -c . "${scratch}/run/out")"
-  [[ "${line_count}" -eq 6 ]] || {
-    echo "the newline-path run printed ${line_count} lines, expected 6:" >&2
+  [[ "${line_count}" -eq 7 ]] || {
+    echo "the newline-path run printed ${line_count} lines, expected 7:" >&2
     cat "${scratch}/run/out" >&2
     return 1
   }
@@ -5163,4 +5167,258 @@ if under != ["signals.json", "summary.json"]:
     raise SystemExit("the sweep opened %r under a store holding a spawn-bearing trace, expected"
                      " the two sanctioned files" % (under,))
 RFE_TRACE_OPEN
+}
+
+@test "reflect_and_evolve_skill: the run rolls up the children it opened by the type each names itself" {
+  local tree scratch rc last prev want
+  # The per-call width stays unmeasured, but the store answers the other half of the fleet question
+  # out of the two files this sweep already opens: a spawned session writes its own summary.json,
+  # and that document names the definition the spawn rode. How many children carry a definition and
+  # how many carry the store's own default is the ratio a reflection arrives asking for, so the run
+  # counts them -- and prints counts, never the names, which is what keeps a run that read no
+  # transcript indistinguishable, on either stream, from one that could not. Two store fields decide
+  # the count and neither is the name alone: the kind admits a row, because a parent names itself in
+  # this field as well and a headless run is nobody's child, and the store's default name counts as
+  # unnamed, because that is what it writes when the spawn named nothing.
+  tree="${BATS_TEST_TMPDIR}/children"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_CHILD_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+# sid, title, session_kind, agent_name, toolsUsed, lane. The parent is the only row that spawned;
+# the rest are what its wave wrote into this same store key.
+SPEC = [
+    ("01a1h001", "the parent that spawned", None, None, ["spawn_subagent"], "agent-swarm"),
+    ("01a1h002", "child on a named definition", "subagent", "implementer", ["read_file"],
+     "agent-swarm"),
+    ("01a1h003", "child on another definition", "subagent", "tester", ["read_file"], "agent-review"),
+    ("01a1h004", "child on the store default", "subagent", "general-purpose", ["read_file"],
+     "agent-swarm"),
+    ("01a1h005", "child naming nothing", "subagent", None, ["read_file"], "agent"),
+    ("01a1h006", "resumed child naming a definition", "subagent_resume", "documenter",
+     ["read_file"], "agent-swarm"),
+    ("01a1h007", "a headless run naming itself", "headless", "grok-build-plan", ["read_file"],
+     "agent"),
+]
+for sid, title, kind, name, tools, lane in SPEC:
+    sess = os.path.join(store, "%s-0000-7000-8000-000000000000" % sid)
+    os.makedirs(sess, exist_ok=True)
+    summary = {"generated_title": title,
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 4, "current_model_id": lane, "git_root_dir": "/r"}
+    if kind is not None:
+        summary["session_kind"] = kind
+    if name is not None:
+        summary["agent_name"] = name
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump(summary, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        json.dump({"turnCount": 4, "toolCallCount": 9, "toolFailureCount": 0,
+                   "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+                   "contextWindowUsage": 20, "primaryModelId": lane,
+                   "toolsUsed": tools}, fh)
+RFE_CHILD_STORE
+  want='note: child types: 3 named a type, 2 named none (of 5 subagent sessions read);'
+  want="${want} children in a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep"
+  rc="$(sweep "${scratch}/plain" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the child sweep exited ${rc}" >&2
+    cat "${scratch}/plain/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/plain/out" || {
+    echo "the run printed no roll-up of the children it opened, expected:" >&2
+    echo "${want}" >&2
+    grep -n '^note: ' "${scratch}/plain/out" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: child types' "${scratch}/plain/out")" -eq 1 ]] || {
+    echo "the child roll-up came out as more than one line:" >&2
+    grep -n '^note: child types' "${scratch}/plain/out" >&2
+    return 1
+  }
+  # The measured half and the unmeasured half stay two lines, and the fan-out stays the run's last
+  # word about the fleet with the summary last of all -- each still the bytes its own test pins.
+  last="$(tail -n 1 "${scratch}/plain/out")"
+  [[ "${last}" == "summary: 7 ok, 0 warnings, 0 failed (of 7 sessions read)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 7 ok, 0 warnings, 0 failed (of 7 sessions read)'" >&2
+    return 1
+  }
+  prev="$(tail -n 2 "${scratch}/plain/out" | head -n 1)"
+  [[ "${prev}" == 'note: fan-out: 1 of 7 sessions read spawned a subagent; lanes: agent-swarm x1' ]] || {
+    echo "the line before the summary is '${prev}', expected the fan-out note" >&2
+    return 1
+  }
+  prev="$(tail -n 3 "${scratch}/plain/out" | head -n 1)"
+  [[ "${prev}" == "${want}" ]] || {
+    echo "the line before the fan-out note is '${prev}', expected the child roll-up" >&2
+    return 1
+  }
+  # Counts only: a stored definition name on either stream would mean the run prints what it was
+  # asked to count, and this store wrote every one of them into a file the sweep is allowed to open.
+  if grep -qE 'implementer|tester|documenter|general-purpose|grok-build-plan' \
+    "${scratch}/plain/out" "${scratch}/plain/err"; then
+    echo "the roll-up put a stored name on a stream:" >&2
+    grep -nE 'implementer|tester|documenter|general-purpose|grok-build-plan' \
+      "${scratch}/plain/out" "${scratch}/plain/err" >&2
+    return 1
+  fi
+  assert_ascii "${scratch}/plain/out"
+  assert_ascii "${scratch}/plain/err"
+  # Under --json the line joins the prose on stderr and the rows grow no key for it: a field every
+  # parent row would carry empty is the always-null key the note above says this run will not print.
+  rc="$(sweep "${scratch}/json" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the --json child sweep exited ${rc}" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/json/err" || {
+    echo "the --json run printed no child roll-up on the prose stream:" >&2
+    grep -n '^note: ' "${scratch}/json/err" >&2
+    return 1
+  }
+  python3 - "${scratch}/json/out" <<'RFE_CHILD_ROWS' || return 1
+import json
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 7:
+    raise SystemExit("%s: %d JSON rows, expected the seven planted sessions"
+                     % (sys.argv[1], len(rows)))
+# The row keys the suite pins elsewhere, unchanged. A child's kind or name added here would sit
+# empty on every row that is not somebody's child, which is the always-null key the note above
+# says this run does not print; the roll-up rides the prose stream instead.
+KEYS = sorted(["sid", "title", "turns", "tools", "toolfail", "errors", "regen", "compaction",
+               "ctx%", "age", "model", "toolset", "subagents"])
+for row in rows:
+    if sorted(row) != KEYS:
+        raise SystemExit("%s: %s carries keys %r, expected exactly %r"
+                         % (sys.argv[1], row["sid"], sorted(row), KEYS))
+RFE_CHILD_ROWS
+  # The tail is a claim about this run's reach, so it has to go when the run is the one case it does
+  # not describe: pointed at a worktree-keyed child store, those children are the population rather
+  # than the gap, and a note still calling them invisible would be the dishonest one.
+  local wtree
+  wtree="${BATS_TEST_TMPDIR}/worktree"
+  python3 - "${wtree}" <<'RFE_CHILDT_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions",
+                     "%2Fhome%2Fcoder%2F.grok%2Fworktrees%2Fez%2Fsubagent-01a1c001")
+sess = os.path.join(store, "01a1c001-0000-7000-8000-000000000000")
+os.makedirs(sess)
+with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+    json.dump({"generated_title": "the child in its own worktree",
+               "session_kind": "subagent", "agent_name": "tester",
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 4, "current_model_id": "agent-swarm",
+               "git_root_dir": "/home/coder/.grok/worktrees/ez/subagent-01a1c001"}, fh)
+with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+    json.dump({"turnCount": 3, "toolCallCount": 5, "toolFailureCount": 0, "errorCount": 0,
+               "regenerationCount": 0, "compactionCount": 0, "contextWindowUsage": 12,
+               "primaryModelId": "agent-swarm", "toolsUsed": ["read_file"]}, fh)
+RFE_CHILDT_STORE
+  rc="$(sweep "${scratch}/wt" "${wtree}" --repo '/home/coder/.grok/worktrees/ez/subagent-01a1c001')"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the worktree-child sweep exited ${rc}" >&2
+    cat "${scratch}/wt/err" >&2
+    return 1
+  }
+  grep -qxF -- 'note: child types: 1 named a type, 0 named none (of 1 subagent sessions read)' \
+    "${scratch}/wt/out" || {
+    echo "the run over a worktree-keyed child store did not print the roll-up on its own:" >&2
+    grep -n '^note: child types' "${scratch}/wt/out" >&2
+    return 1
+  }
+  if grep -qF -- 'sit outside this sweep' "${scratch}/wt/out"; then
+    echo "the run over a worktree-keyed child store still called those children invisible:" >&2
+    grep -n '^note: child types' "${scratch}/wt/out" >&2
+    return 1
+  fi
+}
+
+@test "reflect_and_evolve_skill: a store holding no child prints the roll-up as zero with its denominator" {
+  local tree scratch rc last prev want
+  # A count that goes silent at zero is the failure the fan-out note already closes against, and the
+  # same reason holds here: a sweep over a store of nothing but parents has to read as a measurement
+  # that found no child, not as a run that never asked. The zero case keeps the denominator and the
+  # edge, because a store this run counted as holding no child is exactly where a wave parked in
+  # worktree-keyed stores would explain the nothing.
+  tree="${BATS_TEST_TMPDIR}/no-children"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_CHILDZERO_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+for sid, lane in (("01a1i001", "agent"), ("01a1i002", "agent-xhigh")):
+    sess = os.path.join(store, "%s-0000-7000-8000-000000000000" % sid)
+    os.makedirs(sess, exist_ok=True)
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump({"generated_title": "a parent alone",
+                   "last_active_at": "2026-11-18T09:00:00.000000Z",
+                   "num_messages": 4, "current_model_id": lane, "git_root_dir": "/r"}, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        json.dump({"turnCount": 4, "toolCallCount": 9, "toolFailureCount": 0,
+                   "errorCount": 0, "regenerationCount": 0, "compactionCount": 0,
+                   "contextWindowUsage": 20, "primaryModelId": lane,
+                   "toolsUsed": ["read_file"]}, fh)
+RFE_CHILDZERO_STORE
+  want='note: child types: 0 named a type, 0 named none (of 0 subagent sessions read);'
+  want="${want} children in a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep"
+  rc="$(sweep "${scratch}/plain" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the childless sweep exited ${rc}, expected 0 from a store that read clean" >&2
+    cat "${scratch}/plain/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/plain/out" || {
+    echo "the childless run printed no zero roll-up, expected:" >&2
+    echo "${want}" >&2
+    grep -n '^note: ' "${scratch}/plain/out" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: child types' "${scratch}/plain/out")" -eq 1 ]] || {
+    echo "the childless run printed the roll-up more than once:" >&2
+    grep -n '^note: child types' "${scratch}/plain/out" >&2
+    return 1
+  }
+  # Its own zero, and the fan-out's, on two lines that do not contradict each other.
+  last="$(tail -n 1 "${scratch}/plain/out")"
+  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 sessions read)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed (of 2 sessions read)'" >&2
+    return 1
+  }
+  prev="$(tail -n 2 "${scratch}/plain/out" | head -n 1)"
+  [[ "${prev}" == 'note: fan-out: 0 of 2 sessions read spawned a subagent' ]] || {
+    echo "the line before the summary is '${prev}', expected the zero fan-out note" >&2
+    return 1
+  }
+  prev="$(tail -n 3 "${scratch}/plain/out" | head -n 1)"
+  [[ "${prev}" == "${want}" ]] || {
+    echo "the line before the fan-out note is '${prev}', expected the zero child roll-up" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/plain/out"
+  assert_ascii "${scratch}/plain/err"
+  # The zero rides the prose stream under --json too, so a machine reader cannot tell a store with
+  # no child in it from a run that printed nothing at all.
+  rc="$(sweep "${scratch}/json" "${tree}" --repo /r --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the --json childless sweep exited ${rc}" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${scratch}/json/err" || {
+    echo "the --json childless run printed no zero roll-up on the prose stream:" >&2
+    grep -n '^note: ' "${scratch}/json/err" >&2
+    return 1
+  }
 }

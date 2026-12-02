@@ -22,7 +22,11 @@ closes with one `note:` line giving the fan-out count and the lane mix among the
 spawned, which is the fleet-usage question the retrospective asks. Ahead of that line the run
 states that the per-call spawn detail stays unmeasured: the two files this sweep opens record the
 tool set de-duplicated and hold no per-call record, so a call count or a per-type count here
-would be invented rather than read. Every run also names the store
+would be invented rather than read. What the same two files do answer goes on one line beside it,
+ahead of the fan-out: a child session's own `summary.json` names the definition it was spawned as,
+so the run counts the subagent-kind rows by that name and prints how many named one and how many
+named none, naming no value, and says plainly that a child the CLI stored under a worktree key sits
+outside a per-repo sweep. Every run also names the store
 directory it swept, resolved and on the same stream as its prose, so a reader can tell whose
 sessions the table is before it ranks them. Every label goes through a sanitizer and every
 reported path through the reversible one, so both streams stay control-free and ASCII, and no
@@ -106,6 +110,26 @@ SPAWN_CALLS_NOTE = (
     " and the count per type stay unknown; subagents on a row is a flag, not a width"
     % (SUMMARY_NAME, SIGNALS_NAME)
 )
+# The per-call question the store cannot answer has a sibling it can: the child's own side of the
+# same two files. A spawned session writes its `summary.json` too, and that document names what it
+# was spawned as, so the named-versus-unnamed ratio -- the fleet-usage question the retrospective
+# keeps asking -- is read off files this sweep already opens, with no per-call record needed and
+# nothing from the transcript touched.
+# `session_kind` values that denote a spawned session: measured on the live store these are the two
+# a spawn leaves behind, where a parent session carries no `session_kind` at all and `headless` is
+# a run of its own rather than somebody's child. The prefix is the test rather than one literal so
+# the resumed half counts with the fresh one.
+SUBAGENT_KIND_PREFIX = "subagent"
+# The name the store writes for a child whose spawn named no type. Measured across the live store
+# it is by far the commonest agent_name, which is exactly the ratio the roll-up below exists to
+# show, so it is not a value a reader is shown -- it is the one value the count folds away.
+UNNAMED_AGENT = "general-purpose"
+# The last segment of a store key the CLI gives a child whose cwd was its own worktree: measured
+# on the live store, `...%2Fsubagent-<uuid>`. A per-repo sweep opens one key and no other, so a
+# child stored under such a key is never in its population, and the roll-up says so rather than
+# letting its denominator read as the whole fleet.
+SUBAGENT_STORE_SEP = "%2F"
+SUBAGENT_STORE_PREFIX = "subagent-"
 
 # One width per column, so the numbers line up under the header tokens
 # sid8 title turns tools toolfail errors regen compaction ctx% age
@@ -156,6 +180,17 @@ class Row(NamedTuple):
     # Derived, carried rather than recomputed, and counted off the uncapped set rather than the
     # printed one. Printed by --json only -- the table's pinned columns are untouched.
     subagents: int = 0
+    # The other side of that flag: 1 when this session IS somebody's spawned child rather than the
+    # parent that spawned it, read off its own `session_kind`. Both directions ride one row of a
+    # store that mixes parents and children, so the two are counted apart. Carried for the roll-up
+    # and printed by neither stream: a key here would sit empty on every parent row, which is the
+    # always-null --json key the note above says the run will not print.
+    child: int = 0
+    # The definition this child says it rode, sanitized and capped like every other store label,
+    # "" when the store named none. Never printed and never keyed into --json: the roll-up counts
+    # these and puts no role name on a stream, which is what keeps a run that read no transcript
+    # indistinguishable, on both streams, from one that could not.
+    child_name: str = ""
 
 
 class Report:
@@ -491,6 +526,27 @@ def as_model(doc: Dict[str, JsonValue], key: str = "primaryModelId") -> str:
     return clean_label(raw, MODEL_MAX) if isinstance(raw, str) else ""
 
 
+def as_agent_name(doc: Dict[str, JsonValue], key: str = "agent_name") -> str:
+    """The definition one child's own summary names, capped, or empty when it names none.
+
+    Same shape as `as_model` and the same bound: a definition name is a short store-written
+    identifier beside the lane identifier in the same document, and the roll-up counts these
+    rather than printing them, so the cap only bounds what a planted value can reach.
+    """
+    raw = doc.get(key)
+    return clean_label(raw, MODEL_MAX) if isinstance(raw, str) else ""
+
+
+def is_child_kind(doc: Dict[str, JsonValue], key: str = "session_kind") -> bool:
+    """Whether one summary says its session is a spawned child; see SUBAGENT_KIND_PREFIX.
+
+    Read off the document rather than off `child_name`: a parent session carries `agent_name` too
+    -- a planning session names itself here -- so the kind is what admits a row to the roll-up and
+    the name only says which definition it rode.
+    """
+    return as_str(doc, key).startswith(SUBAGENT_KIND_PREFIX)
+
+
 def stored_tool_names(
     doc: Dict[str, JsonValue], key: str = "toolsUsed"
 ) -> Tuple[str, ...]:
@@ -606,6 +662,35 @@ def fanout_note(fanout: Sequence["Row"], swept: int) -> str:
     return "; ".join(parts)
 
 
+def child_type_note(children: Sequence["Row"], per_repo_store: bool) -> str:
+    """The roll-up these two files do answer: how many children named a type, and what was unseen.
+
+    `children` is the rows whose own `summary.json` says they are a spawned session, so the
+    sentence reads "N named a type, M named none (of K subagent sessions read)". The denominator
+    names the population this line counted and is spelled like the closing summary's for the reason
+    `fanout_note` gives its own: it is every child the window kept, not the `--limit` slice the
+    table printed, and a reader who divided by the row count would divide by the wrong number.
+    "Named a type" is a child the store names a definition for other than the one it writes when
+    the spawn named nothing, so both halves are counted and no value of `child_name` reaches the
+    line -- counts only. The zero case prints zeros rather than going silent, so a store holding no
+    child reads as a measurement that found none. The tail states the population's edge: a child
+    the CLI stored under its own worktree key lives in a directory a per-repo sweep never opens, so
+    the ratio is of the children this store holds, never of every child this repository spawned.
+    """
+    named = sum(
+        1 for row in children if row.child_name and row.child_name != UNNAMED_AGENT
+    )
+    parts = [
+        "child types: %d named a type, %d named none (of %d subagent sessions read)"
+        % (named, len(children) - named, len(children))
+    ]
+    if per_repo_store:
+        parts.append(
+            "children in a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep"
+        )
+    return "; ".join(parts)
+
+
 def parse_time(raw: str) -> Optional[datetime]:
     """Parse an ISO-ish timestamp to an aware UTC datetime; None when it is unusable.
 
@@ -664,6 +749,19 @@ def sessions_dir(home: str, repo: str) -> str:
     return os.path.join(home, "sessions", repo.replace("/", "%2F"))
 
 
+def is_worktree_child_store(store: str) -> bool:
+    """Whether the key this run swept is one the CLI gives a child its own worktree.
+
+    Such a child is stored under its cwd, which ends `subagent-<uuid>` rather than a repository
+    path, so it lands in a directory this sweep never opens. A run pointed at one such key by hand
+    is the case that does not need saying: there the children are the population, not the gap. The
+    key is one path component -- `sessions_dir` folded every slash -- so its last %2F-separated
+    segment is the last path element of the cwd the CLI keyed it by.
+    """
+    tail = os.path.basename(store).rsplit(SUBAGENT_STORE_SEP, 1)[-1]
+    return tail.startswith(SUBAGENT_STORE_PREFIX)
+
+
 def row_for(
     sid: str,
     summary: Dict[str, JsonValue],
@@ -682,6 +780,13 @@ def row_for(
     # drop the spawn tool out of the row entirely. Either cut is a print bound, and a session
     # that fanned out behind one still fanned out.
     spawns = spawn_count(stored_tool_names(signals))
+    # The child's own side of the same two documents: a spawned session writes this summary too and
+    # names the definition it rode. The kind decides membership and the name is read only off a row
+    # the kind admits, because a parent names itself here as well. A child the store left unnamed
+    # keeps the empty name as_agent_name returns, which the roll-up counts as unnamed rather than
+    # as a name this program invented.
+    child = 1 if is_child_kind(summary) else 0
+    child_name = as_agent_name(summary) if child else ""
     return Row(
         sid=short_id(sid),
         title=clean_title(as_str(summary, "generated_title")),
@@ -698,6 +803,8 @@ def row_for(
         model=as_model(signals),
         toolset=toolset,
         subagents=spawns,
+        child=child,
+        child_name=child_name,
     )
 
 
@@ -928,6 +1035,14 @@ def run(
     # The unmeasured per-call half goes out first, so the fan-out line stays the last word the run
     # says about the fleet; SPAWN_CALLS_NOTE carries why the width cannot come from these files.
     report.note(SPAWN_CALLS_NOTE)
+    # What the same two files do answer about the fleet rides beside that, ahead of the fan-out for
+    # the same reason: the fan-out stays the run's last word. Counted off every child the window
+    # kept rather than the --limit slice, exactly as fanout_note counts, and its tail is decided by
+    # the key this run opened, not by its rows: a per-repo sweep cannot see a child the CLI keyed by
+    # its own worktree, and the note says so instead of letting the denominator imply more than it
+    # covers.
+    children = [row for row in rows if row.child]
+    report.note(child_type_note(children, not is_worktree_child_store(store)))
     # How much of this store actually fanned out, which is the fleet-usage question the
     # retrospective asks and the one the counters above cannot answer. It counts every row the
     # window kept rather than the --limit slice the table printed, for the same reason the
