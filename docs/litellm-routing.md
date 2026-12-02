@@ -312,6 +312,25 @@ Two knobs that look right and do nothing here:
   proxy callback re-serves from `compaction-fast` on the Arc when the summary fits that
   window, and from a Spark group at thinking `low` when it does not. See
   [the fast-compaction lanes](#the-fast-compaction-lanes-agent-xhigh-fast-and-agent-swarm-fast).
+- Read down that pin column and the nine Spark rows split four and five. `agent-swarm`,
+  `agent-explore`, `agent-review` and `agent-swarm-fast` are the four that carry an empty
+  entry in `model_group_affinity_config` (`litellm/config.yaml:848-856`), which replaces the
+  affinity flags for that group alone, so no pin resolves and `least-busy` places every
+  request. `agent`, `agent-low`, `agent-medium`, `agent-xhigh` and `agent-xhigh-fast` are the
+  five absent from that map, so each keeps falling back to the global
+  `optional_pre_call_checks: ["session_affinity"]` (`litellm/config.yaml:826`) and one
+  session id resolves to one box for the life of the conversation.
+- What that split costs a 12-wide wave. On any of the four lifted aliases `least-busy`
+  spreads the 12 across the group's three boxes (`id: agent-swarm-spark-1/2/3`, the same
+  triple `fleet_stream_count` counts in `scripts/subagent-check.sh`), so each box is
+  asked for a quarter of the wave and the ceiling that wave meets is the fleet's stream
+  count. On any of the five kept aliases all 12 carry that workspace's one
+  `x-litellm-session-id` and resolve to the single box that key reached, so the useful width
+  there is one box's `PARALLEL` - the figure `recipe_parallel` reads
+  (`scripts/lib/spark_recipe.sh:50`) off the recipe line `scripts/spark-configure.sh` writes
+  - and everything past it waits on that box while the other two stay reachable and idle. The
+  four Arc rows are pinned the same way and it decides nothing there, because each is a
+  single deployment.
 
 #### The Arc summary row
 
@@ -680,7 +699,7 @@ Every one of them errs toward the larger number, and the larger number means the
 
 Where the guard sits against the client: the shipped `[session]` block sets
 `auto_compact_threshold_percent = 70` and both fast aliases declare a `context_window` of
-262144 (`templates/workspace/grok-config.toml.tftpl:387`, and `:284` and `:301` for the two
+262144 (`templates/workspace/grok-config.toml.tftpl:417`, and `:314` and `:331` for the two
 aliases), so a session on either one reaches its auto-compaction at about 183,500 tokens -
 over seven times the guard.
 
@@ -698,7 +717,7 @@ the writers want, at a thinking level turned down from the one the lane exists t
 
 The known limit on that tier is its fallback, and it is the stack's standing one: every
 Spark group's last resort is the Arc, so `agent-low: ["coder"]`
-(`litellm/config.yaml:862`, and the same shape under `agent-xhigh-fast: ["agent-xhigh",
+(`litellm/config.yaml:1032`, and the same shape under `agent-xhigh-fast: ["agent-xhigh",
 "coder"]` and `agent-swarm-fast: ["agent-swarm", "coder"]`) means that when all three Sparks
 are cooled an oversized summary lands on `coder` - a 32768-token group - and is answered
 from a truncated reading, which is the outcome the fork exists to prevent.
@@ -984,7 +1003,7 @@ stopped passing would hold the host assistant down with the proxy.
 - The two fan-out lanes degrade the way the swarm lane does, one step further than the
   pinned lanes, and each hops through the lane that bakes its own level:
   - `agent-explore: ["agent-low", "coder"]` and `agent-review: ["agent-xhigh", "coder"]`
-    (`litellm/config.yaml:882-883`).
+    (`litellm/config.yaml:1052-1053`).
   - The extra step is worth taking for the same reason - these groups' own three
     deployments can all be cooling while the same boxes are healthy under the pinned alias,
     since health state and cooldowns are kept per group - and the hop is chosen so a parent
@@ -996,13 +1015,13 @@ stopped passing would hold the host assistant down with the proxy.
 - Each fast lane hops to the lane it is the twin of:
   `- agent-xhigh-fast: ["agent-xhigh", "coder"]` and
   `- agent-swarm-fast: ["agent-swarm", "coder"]`
-  (`litellm/config.yaml:887-888`). Same boxes, same baked level, same pin behaviour, so a
+  (`litellm/config.yaml:1057-1058`). Same boxes, same baked level, same pin behaviour, so a
   session that lost its own group keeps everything except that group's routing state. Both
   chains are acyclic and end at `coder` like every other here: agent-xhigh-fast ->
   agent-xhigh -> coder, agent-swarm-fast -> agent-swarm -> coder.
 - `compaction-fast` degrades to a Spark rather than to another Arc alias -
   `- compaction-fast: ["agent-low", "coder"]`
-  (`litellm/config.yaml:893`) - and that direction is the point.
+  (`litellm/config.yaml:1063`) - and that direction is the point.
   - `coder`, `coder-fast` and `compaction-fast` all answer from the one Ollama container
     on the Arc, so a hop between them is a hop to whatever is already down. `agent-low` is
     the quickest answer the fleet has, which is what a summary was after on this lane in
