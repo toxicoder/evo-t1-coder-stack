@@ -12,7 +12,8 @@ ready tasks that share a file collide the moment both are spawned, so both are
 refused here rather than discovered at wave 3.
 
 Parsed shape (see the skill body for the format): a `## Dispatch` block with
-`slots:`, the optional `fleet:` stream ceiling, `lane:`, the optional `writers lane:`
+`slots:` and the optional `cap source:` naming where that figure came from, the
+optional `fleet:` stream ceiling, `lane:`, the optional `writers lane:`
 record of the alias the session pins the writer roles to, the optional `review:`
 skeptic panel -- three angles at least, since one skeptic re-reads its own report --
 and the optional `narrow waves ok:` waiver, which speaks for every narrow-wave rule
@@ -135,6 +136,10 @@ SUBAGENT_INT_RE = re.compile(
 WRITER_ROLES = ("general-purpose", "implementer", "documenter", "tester")
 # The optional `## Dispatch` key that records which alias that pin actually gave.
 WRITERS_LANE_KEY = "writers lane"
+# The optional `## Dispatch` key that records where the `slots:` figure came from. The
+# skeleton in ez-micro-plan.SKILL.md asks for it beside `slots:`, because a width with
+# no authority named behind it is one the parent remembered rather than one it read.
+CAP_SOURCE_KEY = "cap source"
 # The `review:` panel is three angles by construction -- the rulebook's requirements,
 # proof, and adversary -- because one skeptic re-reads its own report where three argue
 # with each other. Which three is the plan's choice; the floor is not.
@@ -527,6 +532,31 @@ def check_writers_lane(dispatch, tasks, pins, config_path, report):
     where = "([subagents.models] in %s)" % config_path
     check_writers_lane_declared(declared, pins, where, report)
     check_writers_lane_absent(declared, pins, where, report)
+
+
+def check_cap_source(dispatch, tasks, config_path, report):
+    """Warn the plan that sent writers out on a width nobody can trace.
+
+    `slots:` is the figure every width rule turns on, and the skill body asks the parent
+    to record beside it where that number came from. A plan that typed it from memory is
+    the remembered cap again: the fleet is sized for a ceiling nothing prints, and the
+    run reads clean because every rule below compares the plan's own number with itself.
+    Where the rendered profile answered, the session-agreement check above already
+    contradicts such a plan from `[subagents] max_concurrent`; where it did not, the page
+    is the only witness left, so this asks for the authority instead of refusing. Two
+    shapes answer nothing, and both stay silent: a plan that recorded the line, whatever
+    it names, and a plan with no writer task, which pays no fleet width to place anywhere.
+    """
+    if not writer_tasks(tasks):
+        return
+    if (dispatch.get(CAP_SOURCE_KEY) or "").strip():
+        return
+    report.warn(
+        "Dispatch records no %s: a width no reader prints is the remembered "
+        "cap again, so name where this wave's slots came from -- "
+        "[subagents] max_concurrent in ~/.grok/config.toml (%s) is the answer a "
+        "reader can go and check" % (CAP_SOURCE_KEY, config_path)
+    )
 
 
 def check_duplicate_ids(tasks, report):
@@ -1337,6 +1367,7 @@ def main():
     check_collisions(tasks, report)
     check_review_task(dispatch, tasks, report)
     check_writers_lane(dispatch, tasks, writer_pins, config_path, report)
+    check_cap_source(dispatch, tasks, config_path, report)
     states = check_ledger(
         tasks, parse_table(sections.get("Ledger", [])), report, "Ledger" in sections
     )

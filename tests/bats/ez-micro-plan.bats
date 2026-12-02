@@ -29,7 +29,10 @@
 # claim about where its writers ride: `writers lane:` is copied out of the rendered
 # profile's [subagents.models] by hand, so a copy that argues with that block is refused
 # and a plan that left the key out is warned about, both read off the same file the
-# width rule already reads. That block also decides what a task's `role:` may say: the
+# width rule already reads. The `cap source:` the same skeleton asks for beside
+# `slots:` is asked for in the same breath: a writer plan that names no authority for
+# its width gets a warning, because a width no reader prints is the remembered cap
+# again. That block also decides what a task's `role:` may say: the
 # value is the subagent_type the spawn carries, so every key it pins is a legal role and
 # any name outside it is refused -- and a task under one of the four writer keys that
 # ships no file is warned about, because that key's pin is what places a wave of writers
@@ -398,6 +401,15 @@ drop_slots() {
 set_writers_lane() {
   local body
   body="$(awk -v val="$1" '{ print } /^- cap source: / { print "- writers lane: " val }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# drop_cap_source - lose the optional Dispatch `cap source:` key: the plan that typed a
+# width and recorded no authority for it. It removes the very line set_writers_lane
+# anchors on, so a test that wants both shapes has to add the lane before dropping this.
+drop_cap_source() {
+  local body
+  body="$(awk '/^- cap source: / { next } { print }' "${PLAN}")"
   printf '%s\n' "${body}" >"${PLAN}"
 }
 
@@ -2491,6 +2503,79 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   check --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "no writer rides anywhere, so nothing was asked for" 'writers lane' \
+    "${output}"
+}
+
+@test "a writer wave whose slots name no source warns and still dispatches" {
+  # The skill body (templates/common/ez-micro-plan.SKILL.md:185) tells the parent to
+  # write `cap source:` beside `slots:` and nothing ever read the line, so a plan could
+  # size a whole fleet off the width somebody remembered and check clean: past that line
+  # every width rule compares the plan's own number with itself. Where the profile
+  # answers, check_slot_agreement contradicts a plan arguing with [subagents]
+  # max_concurrent; where the page says nothing the only witness is the page, so this
+  # asks for the authority and keeps walking. Absent is a warning by contract, never a
+  # refusal: the key is optional and plans other suites built never carried it.
+  write_grok_config '[subagents]' 'max_concurrent = 4'
+  drop_cap_source
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "this checker says the plan recorded nothing" 'cap source' "${output}"
+  assert_match "and names the key it wants as the answer" \
+    '[[]subagents[]] max_concurrent in ~/\.grok/config\.toml' "${output}"
+  assert_match "naming the very profile it would go and read" "${GROK_CONFIG}" \
+    "${output}"
+  assert_match "and kept it a warning over a wave that still goes out" \
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' \
+    "${output}"
+  check --strict
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "which is the class --strict fails on" '0 errors, 1 warnings' "${output}"
+
+  # The two shapes that owe no answer: the plan that recorded the line, whatever it
+  # names, and the plan with no writer to place, which pays no fleet width at all.
+  write_plan
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "a plan that named its source is not asked to justify it" 'cap source' \
+    "${output}"
+  make_plan_read_only
+  drop_cap_source
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "and a wave of readers is not asked for a width it never spent" \
+    'cap source' "${output}"
+}
+
+@test "the cap source warning is this checker's code, not the fixture's" {
+  # The pair every finding here is read against: the same plan with the one function
+  # stripped out of a copy has to read clean, which is what proves the warning below is
+  # this code's doing rather than something the document always drew. The range is
+  # anchored on `^def` lines alone, because a formatted report.warn(...) is not a
+  # landmark -- a range anchored on one of those is how two tests here died the last
+  # time this checker was run through the formatter.
+  local pre
+  pre="$(make_scratch)/plan_check_pre.py"
+  checker_prechange "${pre}" 'a width no reader prints is the remembered' \
+    '/^def check_cap_source\(/ { skip = 1 }
+     skip && /^def / && !/^def check_cap_source\(/ { skip = 0 }
+     !skip && $0 !~ /check_cap_source\(/ { print }' || return 1
+  write_grok_config '[subagents]' 'max_concurrent = 4'
+  drop_cap_source
+
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the checker before the finding took an untraced width as written" \
+    'cap source' "${output}"
+  assert_match "and called that same plan a clean dispatch" \
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' \
+    "${output}"
+
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "and this checker is the one that asks where the width came from" \
+    'Dispatch records no cap source' "${output}"
+  assert_match "with the tally counting it as the warning it is" \
+    'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' \
     "${output}"
 }
 
