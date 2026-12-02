@@ -930,9 +930,13 @@ Both are prefix globs, so they narrow that door rather than seal it, and the
 #### Why the recursive-delete deny catches benign cleanups
 
 - `Bash(rm -rf *)` is a prefix glob, so it catches a benign per-path scratch cleanup
-  along with the destruction it is there to prevent. Agents run into that constantly:
-  across 271 workspace sessions, 86 recorded at least one denied tool call and 56
-  attempted an `rm -rf`, and 55 sessions did both.
+  along with the destruction it is there to prevent. Agents run into it constantly, and how
+  often is a store question rather than a fact this page can carry: the two tallies that
+  answer it - sessions holding at least one denied tool call, and sessions attempting an
+  `rm -rf` - are independent, because no event field carries the command text, so an attempt
+  is not a denial. The denominator is however many sessions are readable at the moment you
+  ask, so quote a sweep you actually ran into a note instead of copying an integer out of a
+  page somebody reads months later.
 
   The shapes that are never denied are per-path deletions - `find <dir> -type f -delete`, or
   `rm -f` naming each path - so clean scratch that way.
@@ -1227,8 +1231,26 @@ The bare ids after the summary are the wave to spawn - `--ready` prints the task
 `needs:` are all satisfied, capped at `slots`, and the parent takes that set rather than
 the plan's order and spawns the whole wave in one turn. Beside those ids `--ready` writes
 its wave accounting to stderr, so the stdout list stays bare enough to pipe: the stream
-price `cost: <n> streams of <fleet>`, and beside it the width figures `ready: <n> |
-wave: <w> | slots: <s>`, the line that says how much of the fleet the wave left empty.
+price `cost: <n> streams of <fleet>`, and beside it the width mirror `ready: <n> |
+wave: <w> | slots: <s> | slots source: <src> | session slots: <c> (<path>)` - the two lines
+that say how much of the fleet the wave left empty. Both come off the `--ready` block of
+`main()` in `templates/common/ez-micro-plan.plan_check.py`, and both belong quoted into that
+wave's dispatch note before the first child spawns.
+
+The mirror carries its own provenance, because `limit_behavior = "queue"` makes an under-wide
+wave silent and a bare `slots:` cannot tell an honestly small plan from a timid one.
+`slots source:` names which arm of `main()` chose that ceiling: `cli` for the caller's
+`--slots`, `config` for the `[subagents]` width this session inherited, `plan` for a `slots:`
+the plan typed itself where the profile answered nothing, `plan+config` for that same claim
+beside a profile that did answer, and `default` for the shipped count. `session slots:` is the
+number that profile gave - whichever of `max_concurrent` or `sampling_limit` answered first
+under `resolve_session_slots` - or the shipped default followed by `no width read` after the
+path where it named neither key. A profile the machine never rendered therefore contradicts
+nobody, and a plan still has to check clean on a laptop with no session behind it. Once any
+`running` Ledger row holds streams the cost line splits them out, as
+`cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`, because a wave
+dispatched beside a live depth-2 spawner has to be priced at the load it really puts on the
+boxes.
 
 Width is what that check exists for, and it is what this machine does not do on its own: a
 session-pinned alias queues every child behind that one box's `PARALLEL` 5
@@ -1281,9 +1303,14 @@ It also refuses:
 
 The flags:
 
-- `--slots N` overrides the plan's number
-- `--json` prints the same findings as an object with `plan`, `slots`, `tasks`, `lanes`,
-  `ready`, `errors` and `warnings` for a script to read
+- `--slots N` overrides the plan's number, and the mirror then reports that ceiling as `cli`
+- `--config PATH` names the rendered profile whose `[subagents]` table is the session's real
+  width; absent, the checker takes `$EVO_T1_GROK_CONFIG` and then `~/.grok/config.toml`
+- `--json` prints the same findings as an object for a script to read, carrying `plan`,
+  `slots`, `slots_source`, `slots_configured`, `tasks`, `lanes`, `ready`, `ready_count`,
+  `wave`, `cost`, `wave_streams`, `in_flight`, `fleet`, `errors` and `warnings`; under
+  `--ready` the object prints first and the bare ids follow it, so a caller that wants only
+  one of the two asks for one flag
 - `--no-files` skips the on-disk existence check for the briefs
 - `--strict` makes warnings fail
 
@@ -1489,31 +1516,46 @@ trusting a `path:line` the map hands you; a stale map is a fresh `rg`.
 ### The saved workflows
 
 `.grok/workflows/fleet-verify.js` is the same three phases as a saved workflow rather than a
-procedure an agent follows by hand: **Map** puts two read-only explorers on `agent-explore`,
-**Implement** puts one writer on `agent-swarm`, and **Verify** puts an independent skeptic on
-`agent-review` that re-runs the producer's own command and returns a structured verdict of
-`kept`, `broken` or `mixed` with the evidence behind each finding. Its three model ids are
+procedure an agent follows by hand: **Map** puts one read-only explorer per survey angle on
+`agent-explore`, **Implement** puts one writer on `agent-swarm`, and **Verify** is the panel -
+three skeptics (requirements, proof, adversary) dispatched together on `agent-review`, each
+re-running the producer's own command and returning a structured verdict of `kept`, `broken`
+or `mixed` with the evidence behind each finding. `{ goal, question, angles, limit }` are what
+parameterise it: `angles` is the list of survey questions the map wave splits over, and it
+defaults to the two questions `where it lives in the code` and `how it is tested and gated`;
+`limit` caps that wave and defaults to 15, the fleet's own stream count, so a run nobody
+parameterised fills the fleet rather than two of its seats. Its three model ids are
 aliases in `litellm/config.yaml`, so `grok inspect` is the check after an alias edit - a name
 the catalog no longer carries fails the run rather than degrading it.
 
 Three more sit beside it in the same directory, invocable by name under the same rule that every
 id in them is a local alias:
 
-- `implement-reviewed` (`{ goal, question, verify }`) is `fleet-verify` with the repair round
-  added: map on `agent-explore`, fan the change out on `agent-swarm`, close on `agent-review`,
-  then one bounded fix round for the findings the skeptic marked `broken` and one more skeptic
-  pass. Without `verify` the writer names the proof and the skeptic challenges that choice.
-- `debug-fix` (`{ symptom, issue, bisect }`) is the defect shape: evidence on `agent-explore`
-  before any edit, because **Reproduce** quotes the failing command with the output it really
-  produced and no reproduction means no fix; two read-only explorers then localise on disjoint
-  hypotheses (one bisecting when a known-good ref is given), one writer on `agent-swarm` lands
-  the fix with the test that is red before the change and green after, and a skeptic on
+- `implement-reviewed` (`{ goal, question, verify, angles, limit }`) is `fleet-verify` with the
+  repair round added: the same per-angle map wave on `agent-explore`, the change fanned out on
+  `agent-swarm`, the three-angle panel closed on `agent-review`, then one bounded fix round for
+  the findings the panel marked `broken` and one more panel pass - capped at that one round.
+  `angles` and `limit` mean here what they mean in `fleet-verify`, `limit` again defaulting to
+  the fleet's 15. Without `verify` the writer names the proof and the skeptics challenge that
+  choice.
+- `debug-fix` (`{ symptom, issue, bisect, hypotheses, limit }`) is the defect shape: evidence on
+  `agent-explore` before any edit, because **Reproduce** quotes the failing command with the
+  output it really produced and no reproduction means no fix; **Localise** then puts one
+  read-only explorer on each hypothesis and works them together - the code path behind the
+  failure, plus the callers, inputs and fixtures around it, or a real bisect against whatever
+  known-good ref `bisect` names, plus each entry the caller brings in `hypotheses`. That wave
+  is capped by `limit` on the same 15 default. One writer on `agent-swarm` lands the fix with
+  the test that is red before the change and green after, and the three-angle panel on
   `agent-review` re-runs both runs.
 - `open-bugs` (`{ issue, label, labelInProgress, limit, openPr, scratchDir }`) is the queue
-  shape: **Discover** reads the open `bug`-labelled issues off the tracker with gh on
-  `agent-explore` (an empty queue is a reported outcome, not a failure), **Triage** puts one
-  read-only explorer per candidate on that lane to reproduce the report or say what it saw
-  instead, **Fix** puts one writer per reproducible issue on `agent-swarm` with the test red
+  shape, and its defaults carry the whole sweep: `label` is `bug`, `labelInProgress` is
+  `status:in-progress`, `limit` is 15 - the fleet's own stream count, applied oldest first -
+  `openPr` is off, `scratchDir` is `/tmp/open-bugs`, and an absent `issue` works the whole
+  queue rather than one number. **Discover** reads the open issues carrying `label` off the
+  tracker with gh on `agent-explore` (an empty queue is a reported outcome, not a failure),
+  **Triage** puts one read-only explorer per candidate on that lane to reproduce the report or
+  say what it saw instead, **Fix** puts one writer per reproducible issue on `agent-swarm`
+  with the test red
   before the change and green after, and **Review** puts a skeptic per fix on `agent-review`
   that re-runs the producer's own command. The issues go out as one wave and each runs its
   phases in order. **Write back** posts every outcome through one seam that keeps both tracker
