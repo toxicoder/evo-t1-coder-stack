@@ -23,8 +23,10 @@ export default async function debugFix(args) {
   const knownGood = args?.bisect;
   // The localise wave is as wide as the hypotheses this run carries -- the ones it builds
   // below, plus any the caller brings -- capped by the caller's `limit`, whose default is the
-  // fleet's stream count (3 Spark boxes x PARALLEL 5) so the wave fills the fleet rather
-  // than two of its seats.
+  // fleet's stream count: the Spark box count times the per-box PARALLEL that recipe_parallel
+  // in scripts/lib/spark_recipe.sh reads off the recipe. A workflow cannot read the repo, so
+  // the figure ships as the literal below -- the shipped default the gate proves -- and the
+  // wave fills the fleet rather than two of its seats.
   const limit = Number.isFinite(Number(args?.limit))
     ? Math.max(1, Math.floor(Number(args?.limit)))
     : 15;

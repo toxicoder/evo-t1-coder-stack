@@ -22,8 +22,10 @@ export default async function implementReviewed(args) {
   const question = args?.question ?? "where this is implemented, and what tests or gates cover it";
   const proof = args?.verify ?? "";
   // The map wave is as wide as the angles this run carries, capped by the caller's `limit`.
-  // That cap defaults to the fleet's stream count (3 Spark boxes x PARALLEL 5), so a run
-  // nobody parameterised fills the fleet rather than two of its seats.
+  // That cap defaults to the fleet's stream count: the Spark box count times the per-box
+  // PARALLEL that recipe_parallel in scripts/lib/spark_recipe.sh reads off the recipe. A
+  // workflow cannot read the repo, so the figure ships as the literal below -- the shipped
+  // default the gate proves -- so a run nobody parameterised fills the fleet, not two seats.
   const limit = Number.isFinite(Number(args?.limit))
     ? Math.max(1, Math.floor(Number(args?.limit)))
     : 15;

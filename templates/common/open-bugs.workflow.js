@@ -22,9 +22,11 @@ export default async function openBugs(args) {
   const onlyIssue = args?.issue;
   const label = args?.label ?? "bug";
   const workingLabel = args?.labelInProgress ?? "status:in-progress";
-  // The sweep is the wave, so its width is the fleet's: the default cap is the stream count
-  // (3 Spark boxes x PARALLEL 5), which fills every seat on an unparameterised run instead
-  // of the five this used to take on and leaves the rest of the boxes idle.
+  // The sweep is the wave, so its width is the fleet's: the default cap is the stream count,
+  // the Spark box count times the per-box PARALLEL that recipe_parallel in
+  // scripts/lib/spark_recipe.sh reads off the recipe. A workflow cannot read the repo, so the
+  // figure ships as the literal below -- the shipped default the gate proves -- which fills
+  // every seat on an unparameterised run instead of the five this used to take on.
   const limit = Number.isFinite(Number(args?.limit))
     ? Math.max(1, Math.floor(Number(args?.limit)))
     : 15;
