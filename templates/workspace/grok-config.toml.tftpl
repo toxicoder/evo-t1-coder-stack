@@ -458,6 +458,18 @@ limit_behavior = "queue"
 # seeds; a key no session selects is inert, and naming them pins the skeptics on
 # agent-review, the one seam that sets how hard the review phase thinks.
 [subagents.models]
+# The pins and their placement meaning live together here: each key is one
+# subagent type, each value the lane that type rides, each lane from its own
+# --var. The writer types all read grok_subagents_lane. On the unpinned
+# fan-out alias (agent-swarm, defined above) the proxy places every request
+# on the least-busy box and a wave spreads over the whole fleet; on a
+# session-pinned alias the parent and every child carry one session id, one
+# box serves the whole wave, and one box's streams are the useful width. The
+# fleet's width is the box count times PARALLEL, both named by
+# scripts/spark-configure.sh -- not written down here, so it cannot go stale;
+# //scripts:subagent-check and the boot advisory weigh the rendered width
+# against the fleet-width echo in the table above. Prose:
+# docs/litellm-routing.md.
 general-purpose = "${grok_subagents_lane}"
 explore = "${grok_explore_lane}"
 plan = "${grok_plan_lane}"
