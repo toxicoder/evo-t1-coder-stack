@@ -389,8 +389,9 @@ empty query is not proof that nothing depends on a file) see
       (`templates/common/reflect-seed.sh.tftpl:33`) and the checklist into `references/`
       (`:42`)
     - `trunk-refactor-seed.sh.tftpl` (the `coder_script "trunk_refactor_command"` body,
-      `templates/workspace/main.tf:976`) -- `/trunk-refactor`, the repository-conversion
-      procedure, on its own for the one-argument ceiling its header gives
+      declared by that resource name in `templates/workspace/main.tf`) -- `/trunk-refactor`,
+      the repository-conversion procedure, on its own for the one-argument ceiling its
+      header gives
     - not a body: `grok-build-delegation.SKILL.md`, which the `config_seed` manifest in
       `scripts/lib/config_seed.sh` writes into both skill homes beside the other config
       seeds
