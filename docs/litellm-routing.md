@@ -9,7 +9,7 @@ tags: [litellm, models, routing, spark]
 **What's on this page**
 
 - The one front door every client dials, and why nothing else is published
-- The alias table, and which backend each alias resolves to
+- The alias table, which backend each alias resolves to, and which aliases keep the session pin
 - Tool calls: the measured limitation and the path that supports them
 - Thinking levels: what `agent` bakes, and what the baked aliases change
 - Routing inside the `agent` group, the four unpinned lanes (`agent-swarm`,
@@ -260,21 +260,21 @@ Two knobs that look right and do nothing here:
 
 ## The alias table
 
-| Alias | Model | Backend | Structured tool calls |
-|---|---|---|---|
-| `agent` | `Qwen3.8-Flash-Next` | `SPARK1/2/3_OPENAI_URL` (TensorFold on :8888 - one deployment per Spark box, optional) | yes (measured) |
-| `agent-low` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `low` | yes (same model and boxes as `agent`) |
-| `agent-medium` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `medium` | yes (same model and boxes as `agent`) |
-| `agent-xhigh` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `xhigh` | yes (same model and boxes as `agent`) |
-| `agent-swarm` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `xhigh`, and the first group with no session pin, so each request is placed on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out here | yes (same model and boxes as `agent`) |
-| `agent-explore` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `low`, and no pin here either, so a wave of one-shot read-only children is placed across the fleet rather than queueing behind one box; the default `grok_explore_lane` | yes (same model and boxes as `agent`) |
-| `agent-review` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `xhigh` like `agent`, and the same pin lift as `agent-explore`, so a wave of reviewers spreads the same way; the default `grok_review_lane` | yes (same model and boxes as `agent`) |
-| `agent-xhigh-fast` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent-xhigh`, as its own group; the same deployments, the same baked `xhigh`, the same session pin - this lane differs from its parent in one call of the conversation, which the proxy callback moves to `compaction-fast` | yes (same model and boxes as `agent`) |
-| `agent-swarm-fast` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent-swarm`, as its own group; baked `xhigh`, the same pin lift as `agent-swarm`, and the same summary hop to `compaction-fast` | yes (same model and boxes as `agent`) |
-| `coder` | `qwen2.5-coder:32b` | local IPEX-LLM Ollama (Arc 140T) | no (measured) |
-| `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | no (measured) |
-| `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the one deployment the two fast lanes' summary call hops to, and not a client choice - no `[model.*]` block and no `local.model_choices` entry names it | no (measured on these weights, as on `coder-fast`) |
-| `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | yes (measured) |
+| Alias | Model | Backend | Session pin, and what that placement buys | Structured tool calls |
+|---|---|---|---|---|
+| `agent` | `Qwen3.8-Flash-Next` | `SPARK1/2/3_OPENAI_URL` (TensorFold on :8888 - one deployment per Spark box, optional) | kept - no entry in `model_group_affinity_config` (`litellm/config.yaml:848-856`), so the global `optional_pre_call_checks: ["session_affinity"]` (`:826`) resolves one conversation to one box; that buys that box's warm prefix cache, and it costs every subagent the session spawns that same one box; the default `grok_plan_lane` in both `templates/*/coder.tf` twins, which `[subagents.models]` in both `templates/*/grok-config.toml.tftpl` twins gives `plan` and `architect` | yes (measured) |
+| `agent-low` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `low` | kept - no entry in that map either, so the conversation holds the box its session id first reached, at `low` | yes (same model and boxes as `agent`) |
+| `agent-medium` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `medium` | kept - no entry in that map either, so the conversation holds one box, at `medium` | yes (same model and boxes as `agent`) |
+| `agent-xhigh` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `xhigh` | kept - no entry in that map, so the conversation holds one box at `xhigh`; `agent-review` is this lane with that one key removed | yes (same model and boxes as `agent`) |
+| `agent-swarm` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `xhigh` | lifted - `agent-swarm: []` in that map (`litellm/config.yaml:849`) replaces the affinity flags for this group alone, so no pin resolves and `least-busy` places each request on the healthy box with the fewest requests in flight; that is what lets a fan-out fill every box instead of one box's streams; the default `grok_subagents_lane` in both `templates/*/coder.tf` twins, which `[subagents.models]` in both `templates/*/grok-config.toml.tftpl` twins gives `general-purpose`, `implementer`, `documenter` and `tester` | yes (same model and boxes as `agent`) |
+| `agent-explore` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `low` | lifted - `agent-explore: []` in that map (`litellm/config.yaml:850`), so a wave of one-shot read-only children is placed across the fleet rather than queueing behind one box; the default `grok_explore_lane` in both twins, which `[subagents.models]` gives `explore` and `explorer` | yes (same model and boxes as `agent`) |
+| `agent-review` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent`, as its own group; thinking baked to `xhigh` like `agent` | lifted - `agent-review: []` in that map (`litellm/config.yaml:851`), the same spread as `agent-swarm` at `xhigh`, so the skeptics dispatched in one turn land on every box at once; the default `grok_review_lane` in both twins, which `[subagents.models]` gives `reviewer` and `security-auditor` | yes (same model and boxes as `agent`) |
+| `agent-xhigh-fast` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent-xhigh`, as its own group; the same deployments, the same baked `xhigh`, and one call of the conversation the proxy callback moves to `compaction-fast` | kept - no entry in that map, on purpose, as the comment beside the four lifted entries says (`litellm/config.yaml:852-855`), so it pins exactly like `agent-xhigh` and keeps its warm box between turns; only the summary call leaves | yes (same model and boxes as `agent`) |
+| `agent-swarm-fast` | `Qwen3.8-Flash-Next` | the same three Spark boxes as `agent-swarm`, as its own group; baked `xhigh`, and the same summary hop to `compaction-fast` | lifted - `agent-swarm-fast: []` in that map (`litellm/config.yaml:856`), the same spread as `agent-swarm`, with the summary hop on top | yes (same model and boxes as `agent`) |
+| `coder` | `qwen2.5-coder:32b` | local IPEX-LLM Ollama (Arc 140T) | kept the same way - no entry in that map - but it is one deployment on the one Arc box (`model_name: coder` in `litellm/config.yaml`), so the pin has no second box to choose between | no (measured) |
+| `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | kept the same way, and likewise a single Arc deployment (`model_name: coder-fast`), so placement is fixed either way | no (measured) |
+| `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the one deployment the two fast lanes' summary call hops to, and not a client choice - no `[model.*]` block and no `local.model_choices` entry names it | kept the same way, and one Arc deployment named `compaction-fast-arc` in `litellm/config.yaml`, so there is nothing for a pin to decide | no (measured on these weights, as on `coder-fast`) |
+| `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | kept the same way, and one Arc deployment (`model_name: chat`), so the pin decides nothing here either | yes (measured) |
 
 ### Reading the table
 
@@ -506,7 +506,7 @@ unpinned traffic that `least-busy` can place on all three boxes at once.
 The baked level is the only thing that separates them. An explore child is a lookup, so it
 takes `low` and answers fast; a review child is the check that a landed claim is actually
 true, so it takes the `xhigh` `agent` itself carries. Each names itself with an empty flag
-list beside the swarm lane's (`litellm/config.yaml:721-729`) and declares its own six-key
+list beside the swarm lane's (`litellm/config.yaml:848-856`) and declares its own six-key
 `model_group_retry_policy` block, because a group inherits nothing from its siblings.
 
 #### What the lift costs
