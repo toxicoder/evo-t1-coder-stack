@@ -134,7 +134,13 @@ would otherwise force into signatures.
 
 ### Brief each writer
 
-At most four writers, launched in one turn, each with:
+Launch the ready set the `/ez-micro-plan` checker returns --
+`python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- in one
+turn, capped by the session's real slot count rather than a remembered number. A wave that
+comes back narrower than the free slots is a split too coarse to dispatch: split it again
+before you send anything. The count is not what keeps a type-baseline edit from colliding,
+the set is: one writer per file, a disjoint OWN list each, everything shared held by you
+below. Each writer gets:
 
 - its OWN list and a MUST-NOT-TOUCH list naming its siblings;
 - the pinned contract line: which config file to read first and the exact strictness

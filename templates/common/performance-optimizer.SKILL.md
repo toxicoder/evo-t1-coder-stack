@@ -68,12 +68,17 @@ If no baseline can be taken -- no runnable input, nothing to time, a box too noi
 percent from jitter -- stop and say so in those words: an optimisation with no before number is a
 guess.
 
-## Step 2 -- hunt with two mappers on disjoint suspicions (2 children, `agent-explore`)
+## Step 2 -- hunt with one mapper per suspicion, all in one turn (`agent-explore`)
 
-### Pick two suspicions that do not price the same line
+### Pick suspicions that do not price the same line
 
-Spawn two read-only children in one turn on `agent-explore`, the cheap mapping lane, over disjoint
-suspicions so the pair does not price the same line twice:
+Spawn one read-only child per suspicion in one turn on `agent-explore`, the cheap mapping lane. The
+width is the ready set the `/ez-micro-plan` checker prints --
+`python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- capped by the
+session's real slot count rather than a remembered two; a wave that comes back narrower than the free
+slots is a split too coarse to dispatch: split the suspicions again before you send anything. What
+has to hold is the disjointness, not the count -- no two children may price the same line. Start from
+the two families below and add one per suspicion the baseline names:
 
 - algorithmic shape: nested loops over one collection, linear scans that want a keyed lookup, a sort
   where one pass or a heap suffices, strings built by concatenation;
@@ -89,7 +94,7 @@ Each finding carries:
 - how it got that cost: the loop bound, the subprocess count, bytes from `/proc/self/io`, seconds
   from a timed sub-run
 
-A mapper that cites no line did not read the file; one that names no cost is guessing. Neither child
+A mapper that cites no line did not read the file; one that names no cost is guessing. No child
 edits.
 
 ## Step 3 -- rank by measured cost and falsify each proposal (on `agent`, 2 to 3 calls)
