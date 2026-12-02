@@ -51,7 +51,8 @@
 # templates/common/reflect-seed.sh.tftpl,
 # both main.tf twins, both startup.sh.tftpl twins, scripts/lib/config_seed.sh,
 # scripts/lib/startup_size.awk, the root BUILD file, README.md/AGENTS.md and the
-# docs tree. Writes nothing.
+# docs tree. The reflect seed tests also render that one body and run it against a
+# scratch HOME; everything they write lands under BATS_TEST_TMPDIR and nothing outside it.
 
 bats_require_minimum_version 1.5.0
 
@@ -907,6 +908,89 @@ main_block() {
 # REFLECT_SEED, because a payload nobody seeds is a slash command that is simply
 # gone and a home copy that never appears on a fresh workspace.
 # ---------------------------------------------------------------------------
+
+# reflect_run_seed <home> -- render the reflection body the way templatefile() does and
+# run it as the boot runs it, with HOME at <home>. The three payloads arrive as markers
+# rather than as their bytes: what these tests drive is the CLAIM the body prints, and a
+# payload that rendered empty would make an ok: false for a reason this body does not
+# own. bats_render_tftpl splices in the real templates/common/boot-log.lib.sh and refuses
+# a caller that passes its own, so the assertions below read the narration the operator
+# reads rather than a stubbed word.
+reflect_run_seed() {
+  local home="${1}" rendered="${BATS_TEST_TMPDIR}/reflect-seed.sh"
+  bats_render_tftpl "${REFLECT_SEED}" "${rendered}" \
+    reflect_and_evolve_skill="SEEDED reflect_and_evolve_skill" \
+    reflect_and_evolve_checklist="SEEDED reflect_and_evolve_checklist" \
+    reflect_and_evolve_session_signals="SEEDED reflect_and_evolve_session_signals" ||
+    return 1
+  run env HOME="${home}" sh "${rendered}"
+}
+
+@test "reflect seed: a home it cannot write closes at zero ok, not at the files it skipped" {
+  # The lie this pins. mkdir and cat both run with their errors quieted, so a home this
+  # boot cannot write leaves all six files absent while the body still counted the three
+  # coder writes and closed its log at 'summary: 3 ok' -- a start log that reports three
+  # files it never wrote is what an operator trusts and what costs a day later. HOME is a
+  # regular file here so every write fails the same way for any uid: the redirect has no
+  # directory to create the file in, and chmod-based fixtures would not bite for root.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home last n_ok n_warn
+  home="${BATS_TEST_TMPDIR}/not-a-home"
+  printf 'not a directory\n' >"${home}"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "an unwritable home took the boot down (status ${status}): ${output}"
+  n_ok="$(printf '%s\n' "${output}" | grep -c '^ok: ' || true)"
+  assert_eq "a boot that landed nothing claims no write" "0" "${n_ok}"
+  n_warn="$(printf '%s\n' "${output}" | grep -c '^warning: ' || true)"
+  assert_eq "each of the six writes that landed nothing is a warning" "6" "${n_warn}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts no ok and the six warnings it owes" \
+    '^summary: 0 ok, 6 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+  assert_not_match "the summary never counts a write it did not make" \
+    '^summary: [1-9][0-9]* ok' "${output}"
+}
+
+@test "reflect seed: each ok names bytes that are really there, and a second run claims none" {
+  # The other half of the same claim: the read-back may not turn a healthy boot into a
+  # run that says nothing. The first pass owes six ok:, each backed by a file that exists
+  # and holds bytes, and an agents twin that cmp matches against the managed copy it came
+  # from. The second pass owes silence: the absent-only guard turns every write into a
+  # note, so re-running the body must neither claim a write nor complain.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home i coder agents last
+  home="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${home}"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a writable home took the boot down (status ${status}): ${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "a first install claims all six writes" \
+    '^summary: 6 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+  for i in "${!REFLECT_TARGETS[@]}"; do
+    coder="${home}/.coder/skills/${REFLECT_TARGETS[i]}"
+    agents="${home}/.agents/skills/${REFLECT_TARGETS[i]}"
+    assert_file_exists "the coder copy of ${REFLECT_TARGETS[i]} is on disk" "${coder}"
+    [[ -s "${coder}" ]] || fail "the body claimed ok: for an empty ${REFLECT_TARGETS[i]}"
+    assert_file_exists "the agents twin of ${REFLECT_TARGETS[i]} is on disk" "${agents}"
+    cmp -s "${coder}" "${agents}" ||
+      fail "the body claimed the twin of ${REFLECT_TARGETS[i]} without its bytes"
+  done
+  reflect_run_seed "${home}" || fail "the second render failed"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a second run on a seeded home took the boot down (status ${status}): ${output}"
+  assert_eq "a second run claims no write" "0" \
+    "$(printf '%s\n' "${output}" | grep -c '^ok: ' || true)"
+  assert_eq "a second run has nothing to complain about" "0" \
+    "$(printf '%s\n' "${output}" | grep -c '^warning: ' || true)"
+  assert_eq "a second run notes each copy it left alone" "6" \
+    "$(printf '%s\n' "${output}" | grep -c '^note: ' || true)"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "a second run closes at zero of everything" \
+    '^summary: 0 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
 
 @test "reflect seed: the body seeds all three payloads into the coder home only while absent" {
   # The same takeover contract as the shared body: a file that exists belongs to the
