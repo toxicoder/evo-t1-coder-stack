@@ -106,6 +106,14 @@
 # same profile is a warning, because one odd workspace out of a fleet must not
 # decide the exit code of a report that is still reading the rest of them.
 #
+# A subagent type the [subagents.models] block never names rides the parent's own
+# model, which on a session-pinned lane is one box's queue - so a missing writer
+# or skeptic key is a failure naming the --var that owns it (grok_subagents_lane,
+# grok_review_lane) and a missing mapper or planner key is a warning, since some
+# profiles let those ride the parent on purpose. Only the single-profile report
+# says this: the sweep prints exactly one verdict line per workspace, so its own
+# contract stays the width it was handed.
+#
 # Related: scripts/mcp-check.sh (the same profile-read shape and the same two
 #   stack markers), scripts/spark-configure.sh (the PARALLEL recipe the --parallel
 #   default is read from), litellm/config.yaml (the deployments the swarm alias
@@ -242,6 +250,19 @@ WRITER_ROLES="general-purpose implementer documenter tester"
 # the same placement as a pinned alias. It is also what the writers_roles JSON
 # value carries for such a role.
 UNKEYED_LABEL="none"
+# The other three families of [subagents.models], each from its own --var, read
+# off the same two twins and in the order they render them: mappers on
+# var.grok_explore_lane, planners on var.grok_plan_lane, skeptics on
+# var.grok_review_lane. Together with WRITER_ROLES these ten are every subagent
+# type the stack routes, so a type absent from the block is not routed at all -
+# it rides the parent's own session-pinned model, which no other phase prints.
+# The four are split from WRITER_ROLES because they are judged differently there
+# and differently here: a writer or a skeptic left unkeyed is a failure, while a
+# mapper or a planner riding the parent's model is a profile some operators write
+# on purpose.
+MAPPER_ROLES="explore explorer"
+PLANNER_ROLES="plan architect"
+SKEPTIC_ROLES="reviewer security-auditor"
 # The two spellings of stack ownership, kept in step with STACK_MARKER_TEXT and
 # STACK_MARKER_TOML in scripts/lib/config_seed.sh. The comment form is what the
 # render writes; the plain key is what survives the CLI rewriting this file.
@@ -1011,6 +1032,72 @@ check_lanes() {
   return 0
 }
 
+# @function check_pins
+# The key half of the lanes phase: does [subagents.models] name every subagent
+# type the stack routes at all. A type with no key never appears in the block, so
+# it never reaches writers_lane_groups: it rides the parent's own session-pinned
+# model, one box's PARALLEL, reported as nothing. A key whose value is not a
+# quoted alias is unkeyed here as well, which is what profile_role_lane already
+# answers for a line that pins nothing usable. The ten names are WRITER_ROLES
+# plus MAPPER_ROLES, PLANNER_ROLES and SKEPTIC_ROLES, exactly the set both
+# grok-config.toml.tftpl twins render, so a profile missing one drifted from the
+# render.
+# Severity follows what the gap costs: writers are the fan-out and skeptics the
+# review that checks it, so either missing is a failure; a mapper or planner
+# riding the parent's model is a state some profiles ship on purpose, so it is a
+# warning. Each finding names the --var that owns that family. The block only has
+# to exist for this to speak: a block holding a key of the operator's own and none
+# of the ten is the widest gap there is, and the lanes verdict above prices the
+# writers half of it as a warning when the contract calls it a failure and says
+# nothing about the skeptics. Each family answers in one line however many of its
+# roles are missing, so the fully unkeyed state costs four verdicts. With no block
+# at all this stays quiet for profile_lanes to price. Keys outside the ten earn no
+# finding either way.
+# Globals:
+#   CONFIG, PARALLEL, WRITER_ROLES, MAPPER_ROLES, PLANNER_ROLES, SKEPTIC_ROLES
+# Arguments:
+#   None
+# Outputs:
+#   One verdict per family left unkeyed, naming those roles and the PARALLEL an
+#   unkeyed type is bounded by, then a note giving the --var that pins them.
+# Returns:
+#   0, always (the counters decide the exit code)
+check_pins() {
+  # The docstring above sits at the far edge of doc_coverage.sh's 30-line marker
+  # window: one more prose line there and the gate calls this function
+  # undocumented, so a lengthening belongs below the brace.
+  local -a fam_roles=("${WRITER_ROLES}" "${MAPPER_ROLES}" "${PLANNER_ROLES}" "${SKEPTIC_ROLES}")
+  local -a fam_vars=(grok_subagents_lane grok_explore_lane grok_plan_lane grok_review_lane)
+  local -a fam_kind=(error warn warn error)
+  local i role lane missing observed allroles
+  profile_has_table subagents.models || return 0
+  for i in "${!fam_roles[@]}"; do
+    missing=""
+    observed=""
+    for role in ${fam_roles[i]}; do
+      lane="$(profile_role_lane "${role}")"
+      if [ -z "${lane}" ]; then
+        missing="${missing}${missing:+, }${role}"
+      elif [ -z "${observed}" ]; then
+        observed="${lane}"
+      fi
+    done
+    [ -n "${missing}" ] || continue
+    allroles="${fam_roles[i]// /, }"
+    if [ "${fam_kind[i]}" = "error" ]; then
+      fail_item "[subagents.models] never pins ${missing} - an unkeyed type rides the parent's own model, so one box's PARALLEL ${PARALLEL} is its width"
+    else
+      warn "[subagents.models] never pins ${missing} - an unkeyed type rides the parent's own model, so one box's PARALLEL ${PARALLEL} is its width"
+    fi
+    if [ -n "${observed}" ]; then
+      note "--var ${fam_vars[i]}=${observed} pins ${allroles}"
+    else
+      note "--var ${fam_vars[i]} pins ${allroles}"
+    fi
+  done
+  return 0
+}
+
 # @function check_depth
 # The depth phase: how deep a spawn tree may go. Reported, never judged - a
 # depth-2 child is read-only by policy but holds a fleet stream like any other
@@ -1555,6 +1642,7 @@ main() {
   fi
   check_width
   check_lanes
+  check_pins
   check_depth
   finish
 }

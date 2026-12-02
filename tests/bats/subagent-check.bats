@@ -14,7 +14,9 @@
 # written down here, every writer
 # role's lane comes from its own key inside [subagents.models] (general-purpose,
 # implementer, documenter, tester - the keys var.grok_subagents_lane drives, with
-# general-purpose alone behind the writers_lane field), the exit code
+# general-purpose alone behind the writers_lane field), every one of the ten types
+# both twins route carries a key there (writers and skeptics, so a gap in either is
+# a failure naming its --var; mappers, so a gap there warns), the exit code
 # answers the same question the printout does (a failure is 1, a warning is 1 only
 # under --strict, a usage error is its own code), and --json reports the thirteen
 # keys the prose just answered with. The proxy config that count is derived from
@@ -66,6 +68,40 @@ setup() {
   unset SPARK_RECIPE
 }
 
+# The four families of subagent type [subagents.models] routes, in the order both
+# twins render them (templates/workspace/grok-config.toml.tftpl:474-483 and its
+# devcontainer twin): the writers on var.grok_subagents_lane, the mappers on
+# var.grok_explore_lane, the planners on var.grok_plan_lane, the skeptics on
+# var.grok_review_lane. Together these ten are every type the stack routes, so the
+# fixtures write all ten - a key a fixture left out is a profile that drifted from
+# the render, and the pin findings for it bury the verdict that test is about. The
+# test that pins these four lists against the CLI's own constants is below, so the
+# names sit here once and cannot quietly drift from what the CLI judges.
+WRITER_KEYS="general-purpose implementer documenter tester"
+MAPPER_KEYS="explore explorer"
+PLANNER_KEYS="plan architect"
+SKEPTIC_KEYS="reviewer security-auditor"
+
+# models_lines <lane> [eol] - the ten routed keys as [subagents.models] renders
+# them, one per line: the four writers from <lane>, the mappers on agent-explore,
+# the planners on agent (pinned on purpose), the skeptics on agent-review. <eol> is
+# the extra line ending a fixture needs, which only the CRLF profile passes.
+models_lines() {
+  local lane="$1" eol="${2:-}" role
+  for role in ${WRITER_KEYS}; do
+    printf '%s = "%s"%s\n' "${role}" "${lane}" "${eol}"
+  done
+  for role in ${MAPPER_KEYS}; do
+    printf '%s = "agent-explore"%s\n' "${role}" "${eol}"
+  done
+  for role in ${PLANNER_KEYS}; do
+    printf '%s = "agent"%s\n' "${role}" "${eol}"
+  done
+  for role in ${SKEPTIC_KEYS}; do
+    printf '%s = "agent-review"%s\n' "${role}" "${eol}"
+  done
+}
+
 # write_profile <path> [width] [fleet] [lane] [marker] [depth] - the [subagents]
 # block as templates/*/grok-config.toml.tftpl renders it, which is the pair this
 # CLI reads: the `# fleet-width:` comment directly above max_concurrent. The width
@@ -75,7 +111,8 @@ setup() {
 # file never got that line", which is how the missing-key branches get a fixture
 # without a second helper per shape. marker takes 1 (the comment the render
 # writes), key (only the plain TOML key, which is what survives the CLI rewriting
-# the file) or 0 (no ownership marker at all).
+# the file) or 0 (no ownership marker at all). The models block is the ten routed
+# keys at their shipped aliases, which is the state that earns no pin finding.
 write_profile() {
   local path="$1" width="${2:-15}" fleet="${3:-15}" lane="${4:-agent-swarm}"
   local marker="${5:-1}" depth="${6:-2}"
@@ -92,21 +129,16 @@ write_profile() {
     printf 'limit_behavior = "queue"\n'
     if [ "${lane}" != "-" ]; then
       printf '\n[subagents.models]\n'
-      printf 'general-purpose = "%s"\n' "${lane}"
-      printf 'implementer = "%s"\n' "${lane}"
-      printf 'documenter = "%s"\n' "${lane}"
-      printf 'tester = "%s"\n' "${lane}"
-      printf 'explore = "agent-explore"\n'
-      printf 'reviewer = "agent-review"\n'
+      models_lines "${lane}"
     fi
   } >"${path}"
 }
 
-# pin_role <path> <role> <lane> - move one writer role off the lane write_profile
-# gave the whole writer set. That split is the render this CLI has to see: the
-# writers do not all follow general-purpose, so moving one of them is the
-# half-spread state a real workspace ships. `-` drops the key whole, which is the
-# state where that role inherits the parent's own session-pinned model.
+# pin_role <path> <role> <lane> - move one routed key of [subagents.models] off the
+# lane write_profile gave its family. For a writer that split is the render this CLI
+# has to see: the writers do not all follow general-purpose, so moving one of them is
+# the half-spread state a real workspace ships. `-` drops the key whole, which is the
+# state where that type inherits the parent's own session-pinned model.
 pin_role() {
   local path="$1" role="$2" lane="$3"
   if [ "${lane}" = "-" ]; then
@@ -114,6 +146,13 @@ pin_role() {
   else
     sed -i -E "s|^[[:space:]]*\"?${role}\"?[[:space:]]*=.*|${role} = \"${lane}\"|" "${path}"
   fi
+}
+
+# read_cli_constant <NAME> - print one top-level string constant of the CLI, read
+# off the script itself the way load_cli_functions reads its functions, so a fixture
+# list that has to name the keys it writes cannot drift from the list the CLI judges.
+read_cli_constant() {
+  sed -n 's/^\('"${1}"'\)="\([^"]*\)"$/\2/p' "${SCRIPT}" | head -n 1
 }
 
 # run_check <config> [args...] - run the CLI the way an operator does, with HOME
@@ -892,7 +931,9 @@ enabled = true
   pin_role "${cfg}" documenter -
 
   run_check "${cfg}"
-  [ "${status}" -eq 0 ]
+  # The split is a warning and the missing key is a failure, so the run exits 1
+  # while both lines still print: the grouping verdict is unchanged by the pin.
+  [ "${status}" -eq 1 ]
   assert_match "the role with no key is grouped as none" \
     'warning: writers split across lanes: agent-swarm \(general-purpose implementer tester\), none \(documenter\)' \
     "${output}"
@@ -937,7 +978,9 @@ enabled = true
   pin_role "${cfg}" implementer agent
   pin_role "${cfg}" tester -
 
-  json="$(check_stdout_only "${cfg}" --json)"
+  # The dropped key is a failure, so the run exits 1; the object still prints and
+  # this test is about the mapping it carries, so its status is not the claim.
+  json="$(check_stdout_only "${cfg}" --json)" || true
   printf '%s\n' "${json}" | python3 -m json.tool >/dev/null
   roles="$(printf '%s\n' "${json}" | python3 -c '
 import json, sys
@@ -963,6 +1006,179 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
   assert_match "and the split it leaves behind is still the mapping" \
     '"writers_roles":"general-purpose=agent-swarm,implementer=agent,documenter=agent,tester=agent"' \
     "${json}"
+}
+
+# -- every routed type carries a key ----------------------------------------------
+#
+# Both twins render ten keys into [subagents.models]
+# (templates/workspace/grok-config.toml.tftpl:474-483), one per subagent type the
+# stack routes, four --vars between them. A type the block never names is not
+# routed at all: it rides the parent's own session-pinned model, so one box's
+# PARALLEL is its width, and the lanes phase above cannot see it because a key that
+# is absent never reaches the group listing. Severity follows what the gap costs -
+# the writers are the fan-out and the skeptics are the review that checks it, so
+# either missing is a failure; a mapper or a planner riding the parent on purpose is
+# a profile some operators write, so it warns. Each finding names the --var that is
+# that family's lever.
+
+@test "subagent-check: a writer key the block omits is a failure naming its --var" {
+  # One fixture per writer key: dropping the whole set at once would let one
+  # family-level line answer for four keys.
+  local cfg role
+  for role in ${WRITER_KEYS}; do
+    cfg="${BATS_TEST_TMPDIR}/unkeyed-writer-${role}.toml"
+    write_profile "${cfg}" 15 15 agent-swarm 1 2
+    pin_role "${cfg}" "${role}" -
+
+    run_check "${cfg}"
+    assert_eq "${role} with no key fails the run" "1" "${status}"
+    assert_match "${role} with no key is an error, not a note" \
+      '^error: \[subagents.models\] never pins '"${role}" "${output}"
+    # The --var may ride the finding line or the remedy note beside it; either way
+    # the report has to name the lever that puts the key back.
+    assert_match "and the finding names the --var that sets it" \
+      "(^error: .*never pins ${role}.*grok_subagents_lane|--var grok_subagents_lane.*${role})" \
+      "${output}"
+  done
+}
+
+@test "subagent-check: a skeptic key the block omits is a failure naming its --var" {
+  # The reviewer that checks a wave is routed by the same block, so a skeptic left
+  # unkeyed costs the change its independent pass on one box's streams: a failure
+  # on the writers' own terms, with the writers' verdict untouched beside it.
+  local cfg role
+  for role in ${SKEPTIC_KEYS}; do
+    cfg="${BATS_TEST_TMPDIR}/unkeyed-skeptic-${role}.toml"
+    write_profile "${cfg}" 15 15 agent-swarm 1 2
+    pin_role "${cfg}" "${role}" -
+
+    run_check "${cfg}"
+    assert_eq "${role} with no key fails the run" "1" "${status}"
+    assert_match "${role} with no key is an error, not a note" \
+      '^error: \[subagents.models\] never pins '"${role}" "${output}"
+    assert_match "and the finding names the --var that sets it" \
+      "--var grok_review_lane.*${role}" "${output}"
+    assert_match "the writers' own verdict is still the ok it was" \
+      'ok: writers ride agent-swarm \(unpinned' "${output}"
+    assert_match "one failure, and nothing else counted" '3 ok, 0 warnings, 1 failed' "${output}"
+  done
+}
+
+@test "subagent-check: a mapper key the block omits warns, and is no failure" {
+  # The mapper families ride a lane of their own and a profile may leave one to the
+  # parent on purpose, so the gap is said and not failed - which is the whole
+  # difference between this test and the two above, and the reason it is not a note.
+  local cfg role
+  for role in ${MAPPER_KEYS}; do
+    cfg="${BATS_TEST_TMPDIR}/unkeyed-mapper-${role}.toml"
+    write_profile "${cfg}" 15 15 agent-swarm 1 2
+    pin_role "${cfg}" "${role}" -
+
+    run_check "${cfg}"
+    assert_eq "${role} with no key still exits clean" "0" "${status}"
+    assert_match "${role} with no key is a warning" \
+      '^warning: \[subagents.models\] never pins '"${role}" "${output}"
+    assert_not_match "and never the error a writer or a skeptic gap is" \
+      '^error: \[subagents.models\] never pins '"${role}" "${output}"
+    assert_match "and the finding names the --var that sets it" \
+      "--var grok_explore_lane.*${role}" "${output}"
+    assert_match "counted as the warning it is, with nothing failed" \
+      '3 ok, 1 warnings, 0 failed' "${output}"
+
+    # A counted warning is what --strict promotes, so the severity is the counter's
+    # and not just the prefix's. The line keeps its shape there: this CLI promotes
+    # the exit code, never the word on the line.
+    run_check "${cfg}" --strict
+    assert_eq "${role} with no key fails under --strict" "1" "${status}"
+    assert_match "still printed as a warning, with the same counts" \
+      '^warning: \[subagents.models\] never pins '"${role}" "${output}"
+    assert_match "and the same one warning, no failures" '3 ok, 1 warnings, 0 failed' "${output}"
+  done
+}
+
+@test "subagent-check: a block that pins all ten routed keys prints no pin finding" {
+  local cfg key
+  # The shipped render: the writers on the swarm lane, the mappers on the explore
+  # lane, the planners on the pinned agent (on purpose), the skeptics on the review
+  # lane. This is the profile both twins write, so it is the state that has to read
+  # clean or every workspace in the fleet reports a fault it does not have.
+  cfg="${BATS_TEST_TMPDIR}/all-ten-shipped.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the shipped block is clean" '3 ok, 0 warnings, 0 failed' "${output}"
+  assert_not_match "no finding names a routed key" \
+    '^(error|warning): .*(general-purpose|implementer|documenter|tester|explore|explorer|plan|architect|reviewer|security-auditor)' \
+    "${output}"
+  assert_not_match "and no --var remedy prints for a key the block already pins" \
+    "--var grok_(subagents|explore|plan|review)_lane" "${output}"
+
+  # The same ten keys with every family on a pin-lifted alias: what the phase asks
+  # is whether each type carries a key at all, so an alias choice no family shares
+  # still earns nothing.
+  cfg="${BATS_TEST_TMPDIR}/all-ten-unpinned.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  for key in ${WRITER_KEYS} ${MAPPER_KEYS} ${PLANNER_KEYS} ${SKEPTIC_KEYS}; do
+    pin_role "${cfg}" "${key}" agent-swarm
+  done
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "ten keys named, ten keys pinned" '3 ok, 0 warnings, 0 failed' "${output}"
+  assert_not_match "no unkeyed-type finding for a block that names all ten" \
+    'never pins' "${output}"
+}
+
+@test "subagent-check: a block that names none of the ten still omits its skeptics" {
+  # check_pins speaks as soon as the block exists. The block here carries a key of
+  # the operator's own and none of the ten, so every routed type is unkeyed -- the
+  # widest gap there is. The lanes verdict above prices only the writers half, as a
+  # warning, and no line of it mentions the reviewers, so a profile whose skeptics
+  # are all unkeyed used to finish green. An unkeyed reviewer is a failure by the
+  # contract, not silence.
+  local cfg="${BATS_TEST_TMPDIR}/foreign-keys-only.toml" role key
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  for key in ${WRITER_KEYS} ${MAPPER_KEYS} ${PLANNER_KEYS} ${SKEPTIC_KEYS}; do
+    pin_role "${cfg}" "${key}" -
+  done
+  printf 'my_own_type = "agent"\n' >>"${cfg}"
+
+  run_check "${cfg}"
+  for role in ${SKEPTIC_KEYS}; do
+    assert_match "${role} with no key is still an error beside a foreign key" \
+      '^error: \[subagents.models\] never pins .*'"${role}" "${output}"
+  done
+  for role in ${WRITER_KEYS}; do
+    assert_match "${role} with no key is an error here too, not the lanes warning" \
+      '^error: \[subagents.models\] never pins .*'"${role}" "${output}"
+  done
+  assert_match "and the render's lever is still handed over" \
+    '--var grok_review_lane' "${output}"
+}
+
+@test "subagent-check: check_pins keeps exactly one early return, the missing table" {
+  # The behavior above is worth pinning at the body too. The bail that silenced a
+  # fully unkeyed block was a counted guard, and a counted guard reads like a
+  # legitimate quiet case, so it came back once already. Only the absent table may
+  # return early: with no [subagents.models] at all the render never wrote this
+  # profile's lanes, and profile_lanes prices that state instead.
+  local body
+  body="$(sed -n '/^check_pins() {/,/^}/p' "${SCRIPT}")"
+  [ -n "${body}" ] || fail "check_pins is not in the CLI"
+  assert_eq "one early return, and it is the table guard" \
+    "  profile_has_table subagents.models || return 0" \
+    "$(grep -F '|| return 0' <<<"${body}")"
+  assert_not_match "no counted guard silences the phase" 'declared' "${body}"
+}
+
+@test "subagent-check: the fixture's four families are the CLI's own role lists" {
+  # The fixtures name the ten keys to write them, so the names are checked against
+  # the constants the CLI judges with rather than being kept in step by hand.
+  assert_eq "the writers" "$(read_cli_constant WRITER_ROLES)" "${WRITER_KEYS}"
+  assert_eq "the mappers" "$(read_cli_constant MAPPER_ROLES)" "${MAPPER_KEYS}"
+  assert_eq "the planners" "$(read_cli_constant PLANNER_ROLES)" "${PLANNER_KEYS}"
+  assert_eq "the skeptics" "$(read_cli_constant SKEPTIC_ROLES)" "${SKEPTIC_KEYS}"
 }
 
 
@@ -1576,8 +1792,13 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 
 @test "subagent-check: a CRLF profile is judged on its width, not called a missing table" {
   local cfg="${BATS_TEST_TMPDIR}/crlf.toml"
-  printf '# managed-by: evo-t1-coder-stack\r\n[subagents]\r\nenabled = true\r\n# fleet-width: 15\r\nmax_concurrent = 4\r\nmax_depth = 2\r\n\r\n[subagents.models]\r\ngeneral-purpose = "agent-swarm"\r\n' \
-    >"${cfg}"
+  # Every line carries its carriage return, including the ten routed keys: a
+  # profile that skipped keys would be priced on the pin findings as well and this
+  # test is about the reader surviving the \r, not about the block being thin.
+  {
+    printf '# managed-by: evo-t1-coder-stack\r\n[subagents]\r\nenabled = true\r\n# fleet-width: 15\r\nmax_concurrent = 4\r\nmax_depth = 2\r\n\r\n[subagents.models]\r\n'
+    models_lines agent-swarm $'\r'
+  } >"${cfg}"
 
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
@@ -1596,7 +1817,8 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
     printf '[litellm_extra]\nmax_concurrent = 999\n'
     printf '# fleet-width: 100\n'
     printf '[subagents]\nenabled = true\n# fleet-width: 15\nmax_concurrent = 15\nmax_depth = 2\n'
-    printf '\n[subagents.models]\ngeneral-purpose = "agent-swarm"\n'
+    printf '\n[subagents.models]\n'
+    models_lines agent-swarm
   } >"${cfg}"
 
   run_check "${cfg}"
