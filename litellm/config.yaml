@@ -9,7 +9,9 @@
 # thinking level baked in. `agent` itself already thinks at xhigh. The fifth
 # Spark alias, "agent-swarm", is the same lane with the session pin dropped for
 # that group alone, so a parallel fan-out is placed across every reachable box
-# instead of sharing the five streams of the one box its workspace is pinned to.
+# instead of the one box its workspace is pinned to, whose admission slots are the
+# PARALLEL full-length streams that recipe_parallel (scripts/lib/spark_recipe.sh)
+# reads off the recipe scripts/spark-configure.sh writes onto each box.
 # Routing inside that group is session-scoped and best-effort: one conversation
 # — or one workspace sharing one affinity key — rides the same healthy box
 # while that pin stays warm, and a fresh conversation or a request with no
