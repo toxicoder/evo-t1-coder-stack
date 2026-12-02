@@ -13,8 +13,10 @@ tags: [grok, agents, workspace, mcp]
 - The Grok Build CLI in the golden image, and how it is pinned
 - The rendered `~/.grok/config.toml`: model aliases and role fallbacks
 - How a subagent fan-out is sized, laned, and dispatched from a micro-plan
-- The seeded fleet suite: six definitions, three personas, four skills, the five advisor
-  commands, the seeded guard hooks, and the skeptic that closes every multi-file change
+- The seeded fleet suite: seven definitions - six from `coder_script "stack_fleet"`,
+  `documenter` from `coder_script "stack_advisors"` - three personas, four skills, the five
+  advisor commands, the seeded guard hooks, and the skeptic that closes every multi-file
+  change
 - The per-user state volumes, the per-workspace `config.toml`, and what each boot rewrites
 - The search lane and the MCP servers behind it
 - Coder Agents on the control plane and the model config it needs
@@ -785,22 +787,26 @@ while the managed block is intact.
   mappers, `grok_plan_lane` (default `agent`) for the planner, and `grok_review_lane`
   (default `agent-review`) for the skeptics.
 
-  - Concretely the block renders `general-purpose`, `implementer` and `tester` from the
-  writers' lane, `explore` and
+  - Concretely the block renders ten keys over those four `--var`s: `general-purpose`,
+  `implementer`, `documenter` and `tester` from the writers' lane, `explore` and
   `explorer` from the reader's, `plan` and `architect` from the planner's, and `reviewer`
-  and `security-auditor` from the skeptic's - the last six keys are the seeded role
-  definitions named in [the seeded fleet suite](#the-seeded-fleet-suite), and a key no
-  session selects is inert.
+  and `security-auditor` from the skeptic's - the last seven keys are the seeded role
+  definitions named in [the seeded fleet suite](#the-seeded-fleet-suite) and the first
+  three are the built-in task types, so a key no session selects is inert.
 
   - Splitting the block that way is what lets one role go back on the parent's lane without
   moving the others: a wave of mappers can spread over the whole
   fleet while the planner that steers the next wave stays pinned to one box.
 
   - Pinning only the two read-only types was the defect
-    this block fixes: a spawn that names no type gets
-  `general-purpose`, and that is the type every writer in a fan-out runs as, so those
-  children inherited the parent's model and queued behind the one box a pinned parent
-  resolves to while the swarm-named readers spread over three.
+    this block fixes: the key it matches on is the
+  spawn's `subagent_type`, so a spawn that names no type gets `general-purpose`, and that
+  is the type every writer in a fan-out runs as, so those children inherited the parent's
+  model and queued behind the one box a pinned parent resolves to. What the block does
+  instead is place four groups of keys over four `--var`s - the writers on
+  `grok_subagents_lane`, the readers, the planners and the skeptics each on a lane of
+  their own - so the wave still riding the parent's lane is the one that named no
+  `subagent_type` at all.
 
   - What those four variables decide is placement only:
     the in-flight width comes from `grok_subagent_max_concurrent`
@@ -1253,11 +1259,14 @@ dispatched beside a live depth-2 spawner has to be priced at the load it really 
 boxes.
 
 Width is what that check exists for, and it is what this machine does not do on its own: a
-session-pinned alias queues every child behind that one box's `PARALLEL` 5
-(`scripts/spark-configure.sh:92`), so useful width caps near 4 whatever `max_concurrent`
-says, and only the unpinned `agent-swarm` lane places a wave over all three boxes.
+session-pinned alias queues every child behind one box, so the useful width there is that
+box's `PARALLEL` minus the parent's own stream, whatever `max_concurrent` renders, and only
+a pin-lifted lane such as `agent-swarm` places a wave over every box the fleet holds. The
+figure is not this page's to keep: `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads
+it off the recipe `scripts/spark-configure.sh` writes, the `# fleet-width:` line the render
+puts beside `[subagents]` carries the fleet total, and
 `bazelisk run //scripts:subagent-check` prints which lane this session's own pins put your
-children on, with the remedy in the line below it.
+children on against that total, with the remedy in the line below it.
 
 How often this machine fans out at all, and on which lanes, is a store question, and it is
 one that should never be answered by a number sitting in this file. The sanctioned reader is
@@ -1336,6 +1345,9 @@ from `templates/common/`, and `//scripts:seed-dev-env` seeds the same thirteen i
 contributor home through the `~/.grok/agents`, `~/.grok/personas` and fleet-skill rows of
 `seed_seed_targets` (`scripts/lib/config_seed.sh:130-147`, seventeen of them; the
 `documenter.md` row at 136 sitting in the middle belongs to the advisor family below).
+Seven definitions ship in all: the six `coder_script "stack_fleet"` writes, and the
+seventh, `documenter`, which `coder_script "stack_advisors"` seeds beside the
+`/documenter` skill that dispatches it.
 
 The body that writes them is
 `templates/common/stack-fleet.sh.tftpl`, its own body for the same one-argument reason the
@@ -1396,15 +1408,20 @@ knob:
   unless the client names one (`~/.grok/docs/user-guide/15-agent-mode.md:69`).
 - A child's type names its definition: `spawn_subagent` offers project and user agents in
   its `subagent_type` enum, which is how a parent asks for `reviewer` by name
-  (`~/.grok/docs/user-guide/16-subagents.md:69-71`). A depth-1 child that spawns resolves
-  its own children through these same layers, so a grandchild reaches the reader lane
-  through the one `grok_explore_lane` pin and needs nothing set on the spawner.
+  (`~/.grok/docs/user-guide/16-subagents.md:69-71`). That same value is the key
+  `[subagents.models]` matches on, so it is also what places the child: a role named only
+  in the prompt text leaves the spawn a `general-purpose` child on that one key, and a
+  wave that names none is a wave of them, queued behind the parent's own lane however
+  wide it was made (`templates/common/GROK_BUILD_AGENTS.md`, "Sub-agent Roles"). A
+  depth-1 child that spawns resolves its own children through these same layers, so a
+  grandchild reaches the reader lane through the one `grok_explore_lane` pin and needs
+  nothing set on the spawner.
 - `[subagents.models]` pins the lane for that type, and it is what the workspace renders -
   see [The fan-out seam](#the-fan-out-seam).
 
 The four layers can name different lanes: the guide ranks the per-type pin as applying "for
 any parent" without ranking it against a definition's own `model:`
-(`~/.grok/docs/user-guide/16-subagents.md:287`). All six bake the same alias their
+(`~/.grok/docs/user-guide/16-subagents.md:287`). All seven bake the same alias their
 pin defaults to, `implementer` and `tester` among them, so a workspace that wants its
 writers somewhere specific should set the variable rather than rely on the file.
 `/config-agents` (alias `/agents`) is where a person sees and toggles the set.
