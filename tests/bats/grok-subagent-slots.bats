@@ -226,10 +226,24 @@ subagents_block() {
       echo "${file} lost the == null validation arm, so an explicit null cannot take the fleet ceiling" >&2
       return 1
     }
-    # The lane variable has to name all three types, or the description is the
-    # only place a reader learns the writers ride it too.
-    run grep -F 'general-purpose, explore, plan' "${file}"
-    [ "${status}" -eq 0 ]
+    # The writer lane has to name the types it routes, or the description is the only
+    # place a reader learns which four keys it moves. Asserted by key name rather than
+    # by a quoted sentence: the prose is the template's to reword and the four keys are
+    # the contract. The set is filtered out of the same L0 list the rendered block is
+    # held to below, so the writers are named once in this file.
+    local lane_block writer
+    lane_block="$(awk '/^variable "grok_subagents_lane" \{/,/^\}/' "${file}")"
+    [[ -n "${lane_block}" ]] || {
+      echo "${file} has no grok_subagents_lane variable, so no writer has a lane" >&2
+      return 1
+    }
+    while IFS= read -r writer; do
+      [[ "${lane_block}" == *"${writer}"* ]] || {
+        echo "${file} describes grok_subagents_lane without naming ${writer}, a type it routes" >&2
+        return 1
+      }
+    done < <(printf '%s\n' "$(l0_pinned_pairs)" \
+      | awk -v lane='${grok_subagents_lane}' '$2 == lane {print $1}')
     # Each role lane is a declared variable with its own default and its own
     # validator: the default is what makes the routing the shipped behaviour, and
     # the regex is what keeps a typo out of a rendered model id.
@@ -907,4 +921,313 @@ require_session_width() {
     echo "moving SLOTS_DEFAULT to ${off} still read as agreement" >&2
     return 1
   fi
+}
+
+# The two figures the rendered [subagents] table carries, and the two vocabularies that
+# name the same definitions on both sides of the seam. Nothing below writes a per-box or
+# fleet-wide number down: the per-box figure and the box count are read out of
+# scripts/spark-configure.sh, the file that both writes the recipe onto a box with
+# --apply and names the hosts a fan-out spreads over, which is the authority L0 pins and
+# the one scripts/lib/spark_recipe.sh's recipe_parallel reads. The role list is read out
+# of the rendered block, so a definition added to the template has to show up in the plan
+# checker too rather than ride the parent's model unnoticed.
+
+# spark_recipe_parallel <repo-root> - the PARALLEL one box serves, answered by
+# recipe_parallel itself, sourced out of scripts/lib/spark_recipe.sh: the one reader of
+# that figure, which scripts/subagent-check.sh and scripts/spark-verify.sh both call, so
+# this suite prices a wave off the bytes the operator CLIs price it off rather than off a
+# second copy of its sed. DEFAULT_PARALLEL stays empty on purpose: that fallback is a
+# caller's answer for a recipe it cannot reach, and a suite reading a remembered figure
+# would be agreeing with itself.
+spark_recipe_parallel() {
+  SPARK_RECIPE="${1}/scripts/spark-configure.sh"
+  REPO_ROOT_RESOLVED="${1}"
+  DEFAULT_PARALLEL=""
+  # shellcheck source=/dev/null
+  source "${1}/scripts/lib/spark_recipe.sh"
+  recipe_parallel
+}
+
+# spark_box_count <spark-configure> - how many boxes the fleet check names when the
+# operator gives it no host and .env names none: the shipped host list, so the count is
+# the fleet's size rather than however many addresses one operator's .env fills in.
+spark_box_count() {
+  sed -n 's/^[[:space:]]*hosts=(\([^)]*\))$/\1/p' "${1}" \
+    | awk '{ n = gsub(/"[^"]*"/, "&"); if (n > max) max = n } END { print max + 0 }'
+}
+
+# spark_fleet_count <repo-root> - the fleet's own stream count: the boxes it checks
+# times the streams one box serves. Non-zero when either factor is missing, so a product
+# that multiplied by nothing cannot report agreement.
+spark_fleet_count() {
+  local boxes parallel
+  boxes="$(spark_box_count "${1}/scripts/spark-configure.sh" || true)"
+  parallel="$(spark_recipe_parallel "${1}" || true)"
+  [[ "${boxes}" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "${parallel}" =~ ^[1-9][0-9]*$ ]] || return 1
+  printf '%s' "$((boxes * parallel))"
+}
+
+# tf_variable_block <coder.tf> <variable> - the variable's own declaration, braces
+# included. Every default below is read inside it: the twins carry several identical
+# default lines in neighbouring variables and a file-wide grep cannot tell them apart.
+tf_variable_block() {
+  awk -v name="${2}" '
+    index($0, "variable \"" name "\" {") == 1 { f = 1 }
+    f { print }
+    f && /^\}/ { f = 0 }
+  ' "${1}"
+}
+
+# tf_variable_int_default <coder.tf> <variable> - the bare integer that block ships.
+tf_variable_int_default() {
+  tf_variable_block "${1}" "${2}" \
+    | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p'
+}
+
+# tf_variable_alias_default <coder.tf> <variable> - the quoted default a lane variable
+# ships, which is the alias the lane renders to when the operator passes no --var.
+tf_variable_alias_default() {
+  tf_variable_block "${1}" "${2}" \
+    | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p'
+}
+
+# config_fleet_width_token <twin> - the token the "# fleet-width:" echo renders, read off
+# that comment line itself: the ceiling is legible from inside a workspace only because
+# that line sits beside max_concurrent, so the token it carries is the one main.tf has to
+# feed from the fleet's own variable.
+config_fleet_width_token() {
+  sed -n 's/^# fleet-width: \${\([a-z_]*\)}$/\1/p' "${1}" | head -n 1
+}
+
+# subagents_token <twin> <key> - the token a [subagents] key renders from, and nothing
+# when the key ships a literal: a width that stopped reading a template variable has no
+# token to trace, and the caller fails rather than comparing an empty string.
+subagents_token() {
+  awk -v key="${2}" '
+    /^\[subagents\]/ { f = 1; next }
+    /^\[/ { f = 0 }
+    f && index($0, key " = ${") == 1 {
+      line = $0
+      sub(/^.*\$\{/, "", line)
+      sub(/\}.*$/, "", line)
+      print line
+    }
+  ' "${1}"
+}
+
+# main_feed_var <main.tf> <token> - the variable that token is fed from, read inside the
+# grok_config vars map so a same-named key aimed at another templatefile() call cannot
+# answer for the render.
+main_feed_var() {
+  sed -n '/grok_config = templatefile(/,/^[[:space:]]*})/p' "${1}" \
+    | sed -n "s/^[[:space:]]*${2}[[:space:]]*=[[:space:]]*var\.\([a-z0-9_]*\)/\1/p" | head -n 1
+}
+
+# models_pairs <twin> - the [subagents.models] pins as sorted "key ${variable}" pairs:
+# every key the block actually routes, and the lane variable it shares with its family.
+# A key aimed at anything but a lane token drops out, so one pinned to a literal alias
+# shows up as a missing pair rather than as a pin.
+models_pairs() {
+  awk '/^\[subagents\.models\]/{f=1;next} /^\[/{f=0} f' "${1}" \
+    | sed -nE 's/^([A-Za-z0-9._-]+)[[:space:]]*=[[:space:]]*"\$\{(grok_[a-z_]*lane)\}"[[:space:]]*$/\1 ${\2}/p' \
+    | LC_ALL=C sort
+}
+
+# l0_pinned_pairs - the pins L0 states, one key and its family's lane variable per line.
+# The block is held to this set whole, so a key parked on another family's lane, or a key
+# no L0 family claims, is red rather than merely unlisted.
+l0_pinned_pairs() {
+  printf '%s\n' \
+    'general-purpose ${grok_subagents_lane}' \
+    'implementer ${grok_subagents_lane}' \
+    'documenter ${grok_subagents_lane}' \
+    'tester ${grok_subagents_lane}' \
+    'explore ${grok_explore_lane}' \
+    'explorer ${grok_explore_lane}' \
+    'plan ${grok_plan_lane}' \
+    'architect ${grok_plan_lane}' \
+    'reviewer ${grok_review_lane}' \
+    'security-auditor ${grok_review_lane}' \
+    | LC_ALL=C sort
+}
+
+# models_keys <twin> - the keys of that block alone, sorted: the vocabulary the rendered
+# config can actually route.
+models_keys() {
+  models_pairs "${1}" | awk '{print $1}' | LC_ALL=C sort -u
+}
+
+# litellm_aliases <config> - every model_name the proxy defines, so a lane default is
+# checked against the set rather than against a remembered alias.
+litellm_aliases() {
+  sed -n 's/^[[:space:]]*-[[:space:]]*model_name:[[:space:]]*\([^[:space:]]*\)[[:space:]]*$/\1/p' "${1}" \
+    | LC_ALL=C sort -u
+}
+
+# checker_roles <plan_check.py> - the ROLES tuple as a sorted list, read by name so the
+# checker may regroup it or rewrap it across lines. Anchored at column 0, so neither
+# READ_ONLY_ROLES nor WRITER_ROLES answers in its place.
+checker_roles() {
+  awk '/^ROLES[[:space:]]*=[[:space:]]*\(/{f=1} f{print} f&&/\)/{exit}' "${1}" \
+    | { grep -o '"[^"]*"' || true; } \
+    | tr -d '"' \
+    | LC_ALL=C sort
+}
+
+@test "subagents config: the width and the fleet-width echo both trace to the Spark recipe" {
+  # Both numbers the table renders are terraform defaults an operator can retune alone,
+  # so neither is the fleet's figure unless something drags it back to the files that
+  # decide it. L0 names those: scripts/spark-configure.sh, whose recipe line the box
+  # config carries -- read through recipe_parallel, which this suite sources rather than
+  # copies -- and whose host list says how many boxes a fan-out spreads over. The
+  # echo is traced one step further than the width, because its whole diagnostic value is
+  # that it renders the fleet's ceiling while max_concurrent renders the session's: it
+  # has to arrive from the variable the render treats as the fleet's own.
+  local i cfg tf main spark lib token feed derived
+  spark="${REPO_ROOT}/scripts/spark-configure.sh"
+  lib="${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  fleet_source_ready "${spark}" || return 1
+  fleet_source_ready "${lib}" || return 1
+  derived="$(spark_fleet_count "${REPO_ROOT}" || true)"
+  [[ "${derived}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "cannot derive the fleet count from ${spark}'s host list and ${lib}'s recipe PARALLEL" >&2
+    return 1
+  }
+  for i in "${!CONFIG_TWINS[@]}"; do
+    cfg="${CONFIG_TWINS[i]}"
+    tf="${CODER_TWINS[i]}"
+    main="${MAIN_TWINS[i]}"
+    token="$(config_fleet_width_token "${cfg}" || true)"
+    [[ -n "${token}" ]] || {
+      echo "${cfg} renders no token on its # fleet-width: line" >&2
+      return 1
+    }
+    feed="$(main_feed_var "${main}" "${token}" || true)"
+    [[ -n "${feed}" ]] || {
+      echo "${main} feeds the fleet-width token \${${token}} from no variable" >&2
+      return 1
+    }
+    # The chain has to end at the variable that means the fleet. Fed from anything else
+    # -- the operator's override, or a second copy of the same number -- the echo agrees
+    # with the width forever and the pair diagnoses nothing.
+    [[ "${feed}" == "grok_swarm_width" ]] || {
+      echo "${main} feeds the fleet-width echo from ${feed}, not from the fleet's own grok_swarm_width" >&2
+      return 1
+    }
+    require_fleet_width "${feed} default, behind the fleet-width echo" "${tf}" \
+      "$(tf_variable_int_default "${tf}" "${feed}" || true)" "${derived}" || return 1
+    # The width beside it is the number a wave is actually capped at, so a config
+    # narrower than the fleet silently clips a swarm the session can still name on any
+    # spawn -- and this reads the token out of the table rather than trusting the key.
+    token="$(subagents_token "${cfg}" max_concurrent || true)"
+    [[ -n "${token}" ]] || {
+      echo "${cfg} ships max_concurrent as a literal instead of a token" >&2
+      return 1
+    }
+    require_fleet_width "${token} default" "${tf}" \
+      "$(tf_variable_int_default "${tf}" "${token}" || true)" "${derived}" || return 1
+  done
+}
+
+@test "subagent width: the checker and the seed are priced at what the twins ship" {
+  # Two files that never render a config still bill a fleet against this width: the plan
+  # checker measures a wave against SLOTS_DEFAULT when no rendered profile answers, and
+  # the contributor seeder substitutes its own fallback into the very same table. Both
+  # are held here to the figure the twin's own token resolves to, which is the one that
+  # reaches a session. A checker that recalls a width nothing ships contradicts nothing
+  # on its own, and a seed that drifted only shows up as a home that cannot fill its slots.
+  local i cfg tf token shipped seed checker
+  seed="${REPO_ROOT}/scripts/seed-dev-env.sh"
+  checker="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
+  fleet_source_ready "${seed}" || return 1
+  fleet_source_ready "${checker}" || return 1
+  for i in "${!CONFIG_TWINS[@]}"; do
+    cfg="${CONFIG_TWINS[i]}"
+    tf="${CODER_TWINS[i]}"
+    token="$(subagents_token "${cfg}" max_concurrent || true)"
+    [[ -n "${token}" ]] || {
+      echo "${cfg} ships max_concurrent as a literal, so the twin prices nothing" >&2
+      return 1
+    }
+    shipped="$(tf_variable_int_default "${tf}" "${token}" || true)"
+    [[ "${shipped}" =~ ^[1-9][0-9]*$ ]] || {
+      echo "${tf} ships no default for ${token}, so the twin prices nothing" >&2
+      return 1
+    }
+    require_session_width 'GROK_SUBAGENT_MAX_CONCURRENT fallback' "${seed}" \
+      "$(seed_slots_default "${seed}" || true)" "${shipped}" || return 1
+    require_session_width 'SLOTS_DEFAULT' "${checker}" \
+      "$(checker_slots_default "${checker}" || true)" "${shipped}" || return 1
+  done
+}
+
+@test "subagents models: both twins name every L0 key and every lane default is an alias" {
+  # The keys are the subagent_type values a spawn can pass and the block is matched on, so
+  # the set is the routing: a key missing here inherits the parent's model, and a key
+  # parked on the wrong family's lane quietly moves a whole class of work onto one box.
+  # Comparing the whole sorted set rather than grepping each pair means an eleventh key no
+  # family claims is red too. And a lane default that names no alias in the proxy's own
+  # model_list is a workspace that fails its first spawn on an unknown model id.
+  local i cfg tf litellm aliases pairs vars lane n var
+  litellm="${REPO_ROOT}/litellm/config.yaml"
+  fleet_source_ready "${litellm}" || return 1
+  aliases="$(litellm_aliases "${litellm}" || true)"
+  [[ -n "${aliases}" ]] || {
+    echo "${litellm} defines no model_name to match a lane default against" >&2
+    return 1
+  }
+  for i in "${!CONFIG_TWINS[@]}"; do
+    cfg="${CONFIG_TWINS[i]}"
+    tf="${CODER_TWINS[i]}"
+    pairs="$(models_pairs "${cfg}" || true)"
+    assert_eq "${cfg} [subagents.models] pins" "$(l0_pinned_pairs)" "${pairs}"
+    # The four lanes are what make the four families roll back alone; a fifth variable in
+    # the block is a knob with no --var behind it, and a third is two families fused.
+    # The pairs carry the token as the render spells it; the coder.tf lookup wants the
+    # bare variable name.
+    vars="$(printf '%s\n' "${pairs}" | awk '{gsub(/[${}]/, "", $2); print $2}' | LC_ALL=C sort -u)"
+    n="$(printf '%s\n' "${vars}" | grep -c . || true)"
+    [ "${n}" -eq 4 ] || {
+      echo "${cfg} routes its pins over ${n} lane variables, not the four L0 names" >&2
+      return 1
+    }
+    while IFS= read -r var; do
+      [ -n "${var}" ] || continue
+      lane="$(tf_variable_alias_default "${tf}" "${var}" || true)"
+      [[ -n "${lane}" ]] || {
+        echo "${tf} ships no default for ${var}, so the lane renders empty" >&2
+        return 1
+      }
+      printf '%s\n' "${aliases}" | grep -qxF -- "${lane}" || {
+        echo "${tf} defaults ${var} to ${lane}, which ${litellm} defines no model_name for" >&2
+        return 1
+      }
+    done <<<"${vars}"
+  done
+}
+
+@test "micro-plan skill: the checker accepts exactly the roles the twins pin" {
+  # The task role is the subagent_type the spawn passes, which is the key the block above
+  # is matched on, so the two lists are one list. A definition added to the render and not
+  # to the checker lets a plan name a role the checker waves through and the router never
+  # placed; one added to the checker and not the render names a role whose spawns inherit
+  # the parent's model. Read out of the twin rather than listed again here, so the render
+  # stays the authority on how many definitions there are.
+  local checker cfg keys roles
+  checker="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
+  fleet_source_ready "${checker}" || return 1
+  roles="$(checker_roles "${checker}" || true)"
+  [[ -n "${roles}" ]] || {
+    echo "${checker} names no ROLES tuple, so it accepts nothing and agrees with nothing" >&2
+    return 1
+  }
+  for cfg in "${CONFIG_TWINS[@]}"; do
+    keys="$(models_keys "${cfg}" || true)"
+    [[ -n "${keys}" ]] || {
+      echo "${cfg} pins no [subagents.models] key to compare against" >&2
+      return 1
+    }
+    assert_eq "${cfg} and the checker accept the same roles" "${keys}" "${roles}"
+  done
 }
