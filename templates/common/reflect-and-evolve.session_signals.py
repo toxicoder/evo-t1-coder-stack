@@ -28,7 +28,10 @@ so the run counts the subagent-kind rows by that name and prints how many named 
 named none, naming no value, and says plainly that a child the CLI stored under a worktree key sits
 outside a per-repo sweep. Every run also names the store
 directory it swept, resolved and on the same stream as its prose, so a reader can tell whose
-sessions the table is before it ranks them. Every label goes through a sanitizer and every
+sessions the table is before it ranks them. A run whose own file sits in one of the two seeded skill
+homes warns beside it, because the seed lays a copy there only when absent and an old copy otherwise
+answers with the rules of the boot that wrote it, under the same closing summary the tracked source
+prints. Every label goes through a sanitizer and every
 reported path through the reversible one, so both streams stay control-free and ASCII, and no
 table line passes 120 characters.
 
@@ -131,6 +134,16 @@ UNNAMED_AGENT = "general-purpose"
 SUBAGENT_STORE_SEP = "%2F"
 SUBAGENT_STORE_PREFIX = "subagent-"
 
+# The two skill homes the seed lays this helper into, each written only when absent, so the copy a
+# workspace booted with never updates itself: it keeps answering with whatever rules the boot that
+# wrote it shipped, under the same closing `summary:` the tracked source prints. Which file is
+# running is therefore the thing the run can check for that, and no remembered size or session
+# count belongs here either -- SPAWN_TOOL's note says why.
+SEEDED_SKILL_SUBDIRS = ((".agents", "skills"), (".coder", "skills"))
+# The tracked source, spelled the way the two runbooks spell the command they hand the reader:
+# relative to an evo-t1-coder-stack checkout, which is where that command gets typed.
+TRACKED_SOURCE = "templates/common/reflect-and-evolve.session_signals.py"
+
 # One width per column, so the numbers line up under the header tokens
 # sid8 title turns tools toolfail errors regen compaction ctx% age
 WIDTHS: Tuple[int, ...] = (8, TITLE_MAX, 5, 6, 8, 6, 5, 10, 5, 4)
@@ -223,6 +236,16 @@ class Report:
             self.lines.append(("warning: %s" % line, False))
         else:
             self.warn_folded += 1
+
+    def warn_always(self, line: str) -> None:
+        """Append a warning the flood cap may not fold away; still counted like any other.
+
+        `MAX_PRINTED_LINES` bounds the per-session lines, of which a broken store can produce
+        twenty thousand. A line about the run itself is not one of those, and a reader who meets
+        it only on a quiet store meets it never.
+        """
+        self.warnings += 1
+        self.lines.append(("warning: %s" % line, False))
 
     def fail(self, line: str) -> None:
         self.failed += 1
@@ -374,10 +397,11 @@ def as_number(value: JsonValue) -> Optional[float]:
 def as_pct(doc: Dict[str, JsonValue], key: str) -> Optional[int]:
     """Read the context window usage as a whole percent, or None when it is unusable.
 
-    The store writes `contextWindowUsage` as a percent (measured on 848 live sessions: integers
-    0 to 75), so it prints unmultiplied. Only when that key is absent does the percent come from
-    the token pair, and then only when both sides are positive; anything else is a gap and prints
-    as one.
+    The store writes `contextWindowUsage` as a percent, so it prints unmultiplied. No count of
+    the live store belongs in that sentence, for the reason SPAWN_TOOL's note gives: the store
+    grows under any number copied out of it, and what one run's directories held says nothing
+    about the next. Only when that key is absent does the percent come from the token pair, and
+    then only when both sides are positive; anything else is a gap and prints as one.
     """
     if key in doc:
         number = as_number(doc[key])
@@ -635,7 +659,10 @@ def fanout_note(fanout: Sequence["Row"], swept: int) -> str:
     "N of M sessions read". The denominator names the population this line measured and is spelled
     that way on purpose: it is every session the store yielded to the window, not the rows the
     table printed, which --limit cuts, and a reader who took M for the row count would divide the
-    fan-out by the wrong number. The lane mix counts only the fan-out rows, highest first, with
+    fan-out by the wrong number. "sessions read" is that window and nothing else in this program's
+    output: the closing summary counts every directory the sweep opened and says so as "session
+    directories opened store-wide", so the two denominators never share a phrase. The lane mix
+    counts only the fan-out rows, highest first, with
     the lane name as the tie-break so two stores of the same counts print the same line. Every
     lane label is a folded `clean_label` output (control-free ASCII, capped) and nothing else here
     is store text, so the caller emits the line through `Report.note_screened`: screen over a
@@ -667,9 +694,10 @@ def child_type_note(children: Sequence["Row"], per_repo_store: bool) -> str:
 
     `children` is the rows whose own `summary.json` says they are a spawned session, so the
     sentence reads "N named a type, M named none (of K subagent sessions read)". The denominator
-    names the population this line counted and is spelled like the closing summary's for the reason
-    `fanout_note` gives its own: it is every child the window kept, not the `--limit` slice the
-    table printed, and a reader who divided by the row count would divide by the wrong number.
+    names the population this line counted and is spelled like `fanout_note`'s for the reason that
+    note gives its own: it is every child the window kept, not the `--limit` slice the table
+    printed, and a reader who divided by the row count would divide by the wrong number. The
+    closing summary's wider population is spelled apart from this one for the same reason.
     "Named a type" is a child the store names a definition for other than the one it writes when
     the spawn named nothing, so both halves are counted and no value of `child_name` reaches the
     line -- counts only. The zero case prints zeros rather than going silent, so a store holding no
@@ -749,6 +777,34 @@ def sessions_dir(home: str, repo: str) -> str:
     return os.path.join(home, "sessions", repo.replace("/", "%2F"))
 
 
+def first_linked_component(path: str) -> Optional[str]:
+    """The shallowest component of path that is a symlink, or None when no component is one.
+
+    The store guard cannot stop at the last element. `sessions` and the store key are both written
+    under a home this program was handed, and both ride the per-owner volume every one of this
+    owner's workspaces mounts, so a sibling that cannot touch the checkout can still point
+    `<home>/sessions` at its own tree: lstat'ing only the leaf walked straight through that link,
+    ranked another tree's sessions as this repository's, and closed at exit 0 while the store note
+    named the link rather than the directory opened. So every component is lstat'd from the
+    shallowest down and the first link is named, because the operator has one component to repair.
+    `--home` arrives realpath'd, so the components above the store key are resolved already and
+    only what this program was handed can answer here. An absent component is not a link: it
+    answers None and the store read below reports it the way it reports a store never written.
+    """
+    head = os.sep if os.path.isabs(path) else ""
+    for part in path.split(os.sep):
+        if not part:
+            continue
+        head = os.path.join(head, part)
+        try:
+            info = os.lstat(head)
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode):
+            return head
+    return None
+
+
 def is_worktree_child_store(store: str) -> bool:
     """Whether the key this run swept is one the CLI gives a child its own worktree.
 
@@ -760,6 +816,36 @@ def is_worktree_child_store(store: str) -> bool:
     """
     tail = os.path.basename(store).rsplit(SUBAGENT_STORE_SEP, 1)[-1]
     return tail.startswith(SUBAGENT_STORE_PREFIX)
+
+
+def seeded_copy_warning(this_file: str) -> Optional[str]:
+    """The warning for a run whose own file sits in a seeded skill home, or None.
+
+    Both homes under `SEEDED_SKILL_SUBDIRS` hold a copy the seed writes only when absent, so the
+    one a workspace booted with keeps whatever rules that boot shipped and prints its own
+    confident `summary:` while knowing nothing of the notes the tracked source has grown since.
+    Nothing in the store tells those two apart, so the question goes to the file that is actually
+    executing: `this_file` is `__file__`, tested as given and as it resolves, so a skills home
+    reached through a link is named as plainly as an ordinary one. The warning is a warning and not
+    a failure -- it says this copy may sit behind the tracked source, not that a row could not be
+    read -- and it names both files so the reader can go compare them.
+    """
+    profile_home = os.path.expanduser("~")
+    if not profile_home:
+        return None
+    given = os.path.abspath(this_file)
+    candidates = [given, os.path.realpath(given)]
+    for parts in SEEDED_SKILL_SUBDIRS:
+        root = os.path.join(profile_home, *parts)
+        for candidate in candidates:
+            if candidate == root or candidate.startswith(root + os.sep):
+                return (
+                    "this run is a seeded copy at %s: the seed lays that file only when absent,"
+                    " so it keeps the rules of the boot that wrote it and can sit behind the"
+                    " tracked source; run the checkout's own copy instead -- python3 %s from an"
+                    " evo-t1-coder-stack checkout" % (candidate, TRACKED_SOURCE)
+                )
+    return None
 
 
 def row_for(
@@ -842,18 +928,25 @@ def collect(
 ) -> Sweep:
     """Read every session directory under store; count each skip into the report."""
     try:
-        # lstat the store itself before listdir follows it. The refusal below closes the symlink
-        # route and nothing wider: this directory sits on the per-owner volume every one of this
-        # owner's workspaces mounts, so a sibling can point sessions/%2F<owner>%2F<repo> at its
-        # own tree and have this run rank another tree's sessions as this repository's. The
-        # session directory one level down refuses that same link; the store must not either. An
-        # ordinary planted directory under the store key is the case the shared volume leaves
-        # open, and it stays open: an mkdir plus two regular JSON files is the shape the CLI
-        # writes, and the volume hands this run no owner, uid, or write time it could
-        # authenticate such a directory by, so its row prints and ranks beside the real ones.
-        store_entry = os.lstat(store)
-        if stat.S_ISLNK(store_entry.st_mode):
-            report.fail("cannot read %s: the store directory is a symlink" % store)
+        # lstat every component of the store path before listdir follows any of them. The refusal
+        # below closes the symlink route and nothing wider: this directory sits on the per-owner
+        # volume every one of this owner's workspaces mounts, so a sibling can point sessions, or
+        # the key under it, at its own tree and have this run rank another tree's sessions as this
+        # repository's. The session directory one level down refuses that same link; no component
+        # of the store path may either, and the component named is the one to repair. An ordinary
+        # planted directory under the store key is the case the shared volume leaves open, and it
+        # stays open: an mkdir plus two regular JSON files is the shape the CLI writes, and the
+        # volume hands this run no owner, uid, or write time it could authenticate such a directory
+        # by, so its row prints and ranks beside the real ones.
+        linked = first_linked_component(store)
+        if linked is not None:
+            if linked == store:
+                report.fail("cannot read %s: the store directory is a symlink" % store)
+            else:
+                report.fail(
+                    "cannot read %s: the store path component %s is a symlink"
+                    % (store, linked)
+                )
             return Sweep([], False, 0)
         names = sorted(os.listdir(store))
     except FileNotFoundError:
@@ -982,6 +1075,15 @@ def run(
 ) -> int:
     """Sweep one repository's store and print the table or the JSON lines."""
     report = Report(out if not as_json else err)
+    # Which file is answering has to be as checkable as which store it read. The seed lays this
+    # helper into both skill homes absent-only, so the copy a workspace booted with is the copy it
+    # keeps, and it closes with the same confident `summary:` the tracked source does while ranking
+    # the store under rules this file has since changed. The line leads the report because it is a
+    # fact about the thing just executed rather than about the store, and it is a warning rather
+    # than a refusal: a stale copy is not a row this run could not read.
+    seeded = seeded_copy_warning(__file__)
+    if seeded is not None:
+        report.warn_always(seeded)
     since = timedelta(days=since_days) if since_days >= 0 else None
     store = sessions_dir(home, repo)
     # Which store this run swept has to be checkable from the run itself. --repo is a path a
@@ -1059,16 +1161,19 @@ def run(
     # object before the prose and the summary.
     out.flush()
     report.emit()
-    # The line names the population every one of its three counts was drawn from, because the
-    # three do not share one: `ok` is the slice --limit kept, while the warnings and failures
-    # were counted against every directory the sweep opened, store-wide. A bare
-    # "summary: 20 ok, 52 warnings, 0 failed" off a store of thirteen hundred sessions read as
-    # twenty rows that were nearly clean, and the parenthetical is what stops a reader adding
-    # the two halves together. Scoping the warnings down to the kept slice was the other choice
-    # and is the wrong one: a skipped session never becomes a row, so its warning would vanish
-    # from the total the body tells a reader to trust over the folded tail.
+    # Three populations, three windows, and one phrase cannot cover them: `ok` is the slice --limit
+    # kept, the two fleet notes count every row the --since window kept, and this parenthetical
+    # counts every session directory the sweep opened, whatever its age or the limit. The runbook
+    # tells a reader to divide the fan-out's N by its M, so the two denominators are spelled apart
+    # rather than made to agree: "sessions read" is the window the notes above counted and is their
+    # words alone, and this line says "session directories opened store-wide" for the wider one, so
+    # no reader takes K for M. A bare "summary: 20 ok, 52 warnings, 0 failed" off a store of
+    # thirteen hundred sessions read as twenty rows that were nearly clean, and the parenthetical
+    # is what stops a reader adding the two halves together. Scoping the warnings down to the kept
+    # slice was the other choice and is the wrong one: a skipped session never becomes a row, so
+    # its warning would vanish from the total the body tells a reader to trust over the folded tail.
     (err if as_json else out).write(
-        "summary: %d ok, %d warnings, %d failed (of %d sessions read)\n"
+        "summary: %d ok, %d warnings, %d failed (of %d session directories opened store-wide)\n"
         % (report.ok, report.warnings, report.failed, swept.read)
     )
     # A run that refused a row did not succeed, whatever it printed: every caller of this

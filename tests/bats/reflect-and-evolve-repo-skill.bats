@@ -832,8 +832,8 @@ tracked_source_for() {
     return 1
   }
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 sessions read)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 sessions read)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)'" >&2
     cat "${out}" >&2
     return 1
   }
@@ -1007,9 +1007,9 @@ RFE_REPO_TRACE
   assert_ascii "${out}"
   assert_ascii "${err}"
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 sessions read)" ]] || {
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed" \
-      "(of 1 sessions read)'" >&2
+      "(of 1 session directories opened store-wide)'" >&2
     return 1
   }
   # Under --json the note joins the prose on stderr and the row grows no key for the half that was
@@ -1134,9 +1134,9 @@ RFE_REPO_CHILD_STORE
   # It sits above the fan-out line, which keeps its own bytes and its place as the run's last word
   # about the fleet, above the summary, which keeps its own.
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 sessions read)" ]] || {
+  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 session directories opened store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 5 ok, 0 warnings, 0 failed" \
-      "(of 5 sessions read)'" >&2
+      "(of 5 session directories opened store-wide)'" >&2
     return 1
   }
   prev="$(tail -n 2 "${out}" | head -n 1)"
@@ -1253,9 +1253,9 @@ RFE_REPO_CHILDZERO_STORE
     return 1
   }
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 sessions read)" ]] || {
+  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories opened store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed" \
-      "(of 2 sessions read)'" >&2
+      "(of 2 session directories opened store-wide)'" >&2
     return 1
   }
   prev="$(tail -n 2 "${out}" | head -n 1)"
