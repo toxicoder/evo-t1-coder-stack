@@ -438,34 +438,14 @@ max_concurrent = ${grok_subagent_max_concurrent}
 max_depth = ${grok_subagent_max_depth}
 limit_behavior = "queue"
 
-# Pin every subagent type the CLI can route on. Each key below is one value a spawn can
-# pass as subagent_type: the seven role definitions under .grok/agents/ -- the six
-# coder_script.stack_fleet seeds plus the documenter coder_script.stack_advisors seeds
-# -- and the three built-ins a session names with no definition file: general-purpose
-# (the type a spawn gets when it names none) and the read-only explore and plan. A key
-# absent here rides the parent's own model, which on a pinned Spark lane queues a whole
-# wave behind one box's streams -- the mistake this block exists to prevent.
-#
-# The ten split into four groups, each from its own --var so any one rolls back alone:
-# the writers (general-purpose, implementer, documenter, tester) read grok_subagents_lane;
-# the mappers (explore, explorer) read grok_explore_lane, low effort and no pin, the
-# traffic that gains most from spreading; the planners (plan, architect) read
-# grok_plan_lane and stay pinned, because one planner is a conversation that steers
-# every wave after it; the skeptics (reviewer, security-auditor) read grok_review_lane,
-# the one seam that sets how hard the review phase thinks.
+# Each key is one value a spawn can pass as subagent_type: the seven definitions under
+# .grok/agents/ plus the built-ins general-purpose (what a spawn gets when it names
+# none), explore and plan. A key absent here rides the parent's own model, which on a
+# pinned lane queues a whole wave behind one box's streams -- the mistake this block was
+# added to prevent. Each value is the lane that type rides, from its own --var; no fleet
+# figure is typed here, because //scripts:subagent-check weighs the width above against
+# the fleet and docs/litellm-routing.md holds the prose.
 [subagents.models]
-# The pins and their placement meaning live together here: each key is one
-# subagent type, each value the lane that type rides, each lane from its own
-# --var. The writer types all read grok_subagents_lane. On the unpinned
-# fan-out alias (agent-swarm, defined above) the proxy places every request
-# on the least-busy box and a wave spreads over the whole fleet; on a
-# session-pinned alias the parent and every child carry one session id, one
-# box serves the whole wave, and one box's streams are the useful width. The
-# fleet's width is the box count times PARALLEL, both named by
-# scripts/spark-configure.sh -- not written down here, so it cannot go stale;
-# //scripts:subagent-check and the boot advisory weigh the rendered width
-# against the fleet-width echo in the table above. Prose:
-# docs/litellm-routing.md.
 general-purpose = "${grok_subagents_lane}"
 explore = "${grok_explore_lane}"
 plan = "${grok_plan_lane}"
