@@ -582,9 +582,9 @@ load_cli_functions() {
   # One source, not a copy that can drift: the figure is read in exactly one
   # function, and that function sits in scripts/lib/spark_recipe.sh beside the
   # scripts/spark-verify.sh read of the same figure, so a recipe change cannot move
-  # one consumer and leave the other behind. Both consumers here - this product and
-  # the global PARALLEL the pinned lane warning prints - still call it rather than
-  # naming the fallback themselves.
+  # one consumer and leave the other behind. Both callers - the lib's own fleet
+  # product and this CLI's global PARALLEL, which the pinned-lane warning prints -
+  # go through it rather than naming the fallback themselves.
   assert_eq "the lib defines recipe_parallel once" "1" \
     "$(grep -c '^recipe_parallel() {$' "${RECIPE_LIB}")"
   assert_eq "and documents it the way every other helper is documented" "1" \
@@ -593,15 +593,23 @@ load_cli_functions() {
     "$(grep -c '^recipe_parallel() {$' "${SCRIPT}")"
   assert_eq "and sources the one copy instead" "1" \
     "$(grep -c 'find_lib spark_recipe.sh' "${SCRIPT}")"
-  assert_eq "the product and main both call it" "2" \
+  assert_eq "the product and the lib together are the two callers" "2" \
+    "$(cat "${SCRIPT}" "${RECIPE_LIB}" | grep -cF '$(recipe_parallel)')"
+  assert_eq "and this CLI's own main is one of them" "1" \
     "$(grep -cF '$(recipe_parallel)' "${SCRIPT}")"
   assert_eq "the CLI's own literal is named once, as the global's seed" "1" \
     "$(grep -c '${DEFAULT_PARALLEL}' "${SCRIPT}")"
   assert_eq "and recipe_parallel owns the fallback read" "1" \
     "$(sed -n '/^recipe_parallel() {/,/^}/p' "${RECIPE_LIB}" | grep -c 'DEFAULT_PARALLEL}')"
   assert_eq "while the product asks the helper, never the literal" "1" \
-    "$(sed -n '/^fleet_stream_count() {/,/^}/p' "${SCRIPT}" |
+    "$(sed -n '/^fleet_stream_count() {/,/^}/p' "${RECIPE_LIB}" |
       grep -cF 'parallel="$(recipe_parallel)"')"
+  assert_eq "the lib defines the fleet product once" "1" \
+    "$(grep -c '^fleet_stream_count() {$' "${RECIPE_LIB}")"
+  assert_eq "documents it like every other helper" "1" \
+    "$(grep -c '^# @function fleet_stream_count$' "${RECIPE_LIB}")"
+  assert_eq "and the CLI carries no second copy of it" "0" \
+    "$(grep -c '^fleet_stream_count() {$' "${SCRIPT}")"
 
   # Not vacuous: perturb the recipe's own figure in a scratch copy and the run
   # follows it, both in the derived count and in the sentence an operator reads.
@@ -702,10 +710,11 @@ load_cli_functions() {
   assert_eq "and an unresolved root derives nothing either" "" "$(fleet_stream_count)"
 
   # The read seam holds the default, which is also what bills //litellm:config in
-  # scripts/BUILD.bazel: the payload is a path the CLI names and opens, not a group a
-  # run happened to want.
+  # scripts/BUILD.bazel: the payload is a path the reader names and opens, not a group
+  # a run happened to want. The reader sits in the lib now, so that is where the path
+  # has to be written down.
   assert_eq "the default is named inside fleet_stream_count itself" "1" \
-    "$(sed -n '/^fleet_stream_count() {/,/^}/p' "${SCRIPT}" |
+    "$(sed -n '/^fleet_stream_count() {/,/^}/p' "${RECIPE_LIB}" |
       grep -c 'LITELLM_CONFIG:-\${REPO_ROOT_RESOLVED}/litellm/config\.yaml}')"
 }
 

@@ -65,6 +65,16 @@ load_seed_api() {
   source "${REPO_ROOT}/scripts/lib/common.sh"
   # shellcheck source=/dev/null
   source "${REPO_ROOT}/scripts/lib/config_seed.sh"
+  # The seeder prices its `# fleet-width:` echo through the recipe lib, so the
+  # function under test reaches fleet_stream_count by the same source the CLI uses.
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  # The two last-resort constants are the CLI's own, read off the script rather than
+  # restated here, so a retune lands in the test in the same commit it lands in the CLI.
+  DEFAULT_PARALLEL="$(sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" |
+    head -n 1)"
+  DEFAULT_FLEET_WIDTH="$(sed -n 's/^DEFAULT_FLEET_WIDTH=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" |
+    head -n 1)"
   # seed_render_grok_config looks up tftpl_strip_gates.awk next to SELF_DIR.
   SELF_DIR="${REPO_ROOT}/scripts"
   local name
@@ -677,6 +687,53 @@ EVO_RENDER_REPO_BODY
     seed_render_grok_config "${tpl}" "${out}" 2>&1)"
   assert_match "width clamped" 'past the fleet' "${notes}"
   assert_fixed "clamped width" "${out}" 'max_concurrent = 32'
+}
+
+@test "seed-dev-env: the fleet-width echo is derived when a fleet is reachable" {
+  # The seeder used to type the ceiling into the render. It now asks
+  # fleet_stream_count -- the deployments the pin-lifted alias places, times each
+  # box's PARALLEL -- so a fleet that grows moves a contributor home's echo with it.
+  # Two boxes at PARALLEL 3 is 6, a number no copy of this file ships, which is what
+  # makes the assertion prove derivation rather than agreement with a remembered 15.
+  load_seed_api
+  local real scratch root out recipe notes
+  real="${REPO_ROOT}"
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  root="${scratch}/fleet"
+  mkdir -p "${root}/litellm" "${root}/scripts"
+  : >"${root}/docker-compose.yml"
+  printf 'model_list:\n' >"${root}/litellm/config.yaml"
+  printf '  - model_name: x\n    litellm_params:\n      id: agent-swarm-spark-a\n' \
+    >>"${root}/litellm/config.yaml"
+  printf '  - model_name: y\n    litellm_params:\n      id: agent-swarm-spark-b\n' \
+    >>"${root}/litellm/config.yaml"
+  printf 'keys="PARALLEL=3 CONTEXT=262144"\n' >"${scratch}/recipe.sh"
+
+  REPO_ROOT="${root}" LITELLM_CONFIG="${root}/litellm/config.yaml" \
+    SPARK_RECIPE="${scratch}/recipe.sh" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
+  assert_fixed_pair "the echo is the derived product" "${out}" \
+    '# fleet-width: 6' 'max_concurrent = 15'
+
+  # The operator's own knob still outranks the derivation, which is the whole point
+  # of a rank: a shared fleet is narrowed by the person who shares it.
+  REPO_ROOT="${root}" LITELLM_CONFIG="${root}/litellm/config.yaml" \
+    SPARK_RECIPE="${scratch}/recipe.sh" GROK_SWARM_WIDTH='7' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
+  assert_fixed_pair "the named width wins over the derived one" "${out}" \
+    '# fleet-width: 7' 'max_concurrent = 15'
+
+  # And a fleet that cannot be read says so instead of silently printing the
+  # constant: the note is what tells an operator the number on the file's face is a
+  # shape, not a measurement.
+  notes="$(REPO_ROOT="${scratch}/nowhere" LITELLM_CONFIG="${scratch}/nowhere/config.yaml" \
+    SPARK_RECIPE="${scratch}/nowhere/recipe.sh" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_match "an unreachable fleet is named out loud" \
+    'no reachable checkout to price the fleet on' "${notes}"
+  assert_fixed "and the echo still lands, on the documented constant" "${out}" \
+    "# fleet-width: ${DEFAULT_FLEET_WIDTH}"
 }
 
 @test "seed-dev-env: the nesting depth takes the env unless the env says otherwise" {

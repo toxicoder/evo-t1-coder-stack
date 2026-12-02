@@ -681,9 +681,18 @@ tf_swarm_width_default() {
     | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p'
 }
 
-# seed_fleet_default <file> - the seed's own fallback for the `# fleet-width:` echo.
+# seed_fleet_default <file> - the seed's last resort for the `# fleet-width:` echo: the
+# constant it prints once no checkout is reachable to derive the fleet from. The echo
+# itself now comes from fleet_stream_count, so this is the one remembered figure left.
 seed_fleet_default() {
-  sed -n 's/^[[:space:]]*fleet_width="\${GROK_SWARM_WIDTH:-\([1-9][0-9]*\)}"$/\1/p' "${1}"
+  sed -n 's/^DEFAULT_FLEET_WIDTH=\([1-9][0-9]*\)$/\1/p' "${1}"
+}
+
+# seed_parallel_default <file> / cli_parallel_default <file> - the per-box figure each
+# reader answers with when the recipe is unreachable. Two CLIs name it, and a home and a
+# verdict that price a pinned lane on different per-box figures disagree in silence.
+seed_parallel_default() {
+  sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${1}" | head -n 1
 }
 
 # require_fleet_width <what> <file> <value> <derived> - one copy against the fleet's
@@ -726,9 +735,11 @@ require_fleet_width() {
 }
 
 @test "fleet width: the contributor seed's fleet default is that same ceiling" {
-  # The seed renders the same config a coder.tf render does, so its fallback is a
-  # fifth place the ceiling can quietly move: a contributor home whose echo says 15
-  # while the template moved on diagnoses nothing.
+  # The seed no longer remembers the ceiling: it asks fleet_stream_count, the same
+  # product //scripts:subagent-check prices a width against. What is left remembered is
+  # the last resort -- the constant a run that reaches no checkout prints, and the
+  # per-box figure behind it -- and each has to be the fleet's own number or the
+  # fallback reads to a contributor as a measurement of a fleet that is not there.
   local seed litellm subagent_check derived
   seed="${REPO_ROOT}/scripts/seed-dev-env.sh"
   litellm="${REPO_ROOT}/litellm/config.yaml"
@@ -742,6 +753,15 @@ require_fleet_width() {
   }
   require_fleet_width 'GROK_SWARM_WIDTH fallback' "${seed}" \
     "$(seed_fleet_default "${seed}")" "${derived}" || return 1
+  local seed_parallel cli_parallel
+  seed_parallel="$(seed_parallel_default "${seed}")"
+  cli_parallel="$(seed_parallel_default "${subagent_check}")"
+  [[ "${seed_parallel}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "${seed}: no DEFAULT_PARALLEL line to read" >&2
+    return 1
+  }
+  assert_eq "the seeder and the checker price a box on the same figure" \
+    "${cli_parallel}" "${seed_parallel}"
 }
 
 @test "fleet width: a perturbed copy turns the agreement red" {
@@ -794,7 +814,7 @@ require_fleet_width() {
     return 1
   fi
 
-  sed -i 's/GROK_SWARM_WIDTH:-[1-9][0-9]*/GROK_SWARM_WIDTH:-'"${off}"'/' "${seed}"
+  sed -i 's/^DEFAULT_FLEET_WIDTH=[1-9][0-9]*$/DEFAULT_FLEET_WIDTH='"${off}"'/' "${seed}"
   if require_fleet_width 'GROK_SWARM_WIDTH fallback' "${seed}" \
     "$(seed_fleet_default "${seed}")" "${derived}"; then
     echo "moving the seed's fleet fallback to ${off} still read as agreement" >&2

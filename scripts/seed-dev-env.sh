@@ -50,8 +50,21 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SELF_DIR}/lib/common.sh"
 # shellcheck source=lib/config_seed.sh disable=SC1091
 source "${SELF_DIR}/lib/config_seed.sh"
+# recipe_parallel and fleet_stream_count price the `# fleet-width:` echo: the same
+# two readers scripts/subagent-check.sh uses, so a home and a workspace are measured
+# against one arithmetic rather than two remembered numbers.
+# shellcheck source=lib/spark_recipe.sh disable=SC1091
+source "${SELF_DIR}/lib/spark_recipe.sh"
 # This CLI has no --json mode: a leftover JSON_MODE would send the report to stderr.
 unset JSON_MODE
+
+# The last resort for the two factors fleet_stream_count multiplies, used only when
+# this run reaches no checkout to read them from -- the shape of the echo, never a
+# fleet total an operator should trust. tests/bats/grok-subagent-slots.bats holds both
+# numbers here against scripts/subagent-check.sh's own, so a retune that moves one
+# file and not the other is a failing test rather than two homes that disagree.
+DEFAULT_PARALLEL=5
+DEFAULT_FLEET_WIDTH=15
 
 # @function usage
 # Print the flag list on stdout, so a typo prints something readable.
@@ -150,7 +163,10 @@ resolve_repo_root() {
 #   always-approve), and the seven fan-out knobs GROK_SUBAGENTS_LANE, GROK_EXPLORE_LANE,
 #   GROK_PLAN_LANE, GROK_REVIEW_LANE, GROK_SUBAGENT_MAX_CONCURRENT, GROK_SWARM_WIDTH and
 #   GROK_SUBAGENT_MAX_DEPTH (1 off, 2 the default, 3 the ceiling). An unusable value
-#   falls back to its default and is noted on stderr.
+#   falls back to its default and is noted on stderr. The fleet ceiling itself comes from
+#   resolve_repo_root and fleet_stream_count (scripts/lib/spark_recipe.sh), with
+#   DEFAULT_FLEET_WIDTH and DEFAULT_PARALLEL answering only a run that reaches no
+#   checkout.
 # Arguments:
 #   $1 - the grok-config.toml.tftpl source
 #   $2 - the destination file to write
@@ -168,13 +184,13 @@ seed_render_grok_config() {
   local proxy_lit="" proxy_path="" lane="" slots="" depth="" fleet_width=""
   local explore_lane="" plan_lane="" review_lane="" theme="" mode=""
   local -a theme_sed=()
-  # The fan-out knobs. The width is this seeder's own shipped 15 - what coder.tf defaults
-  # grok_subagent_max_concurrent to - and the fleet ceiling (3 boxes x PARALLEL 5 = 15) it
-  # matches on every lane, because agent-swarm is ungated in the rendered config and a
-  # session whose default lane is pinned can still name it on any spawn. An operator who
-  # pins every lane to one box lowers it here; GROK_SWARM_WIDTH feeds the `# fleet-width:`
-  # echo alone, so a home narrowed there keeps the width. The depth is how far below the
-  # parent a child may spawn, and a depth-2 child holds one of those 15 streams too, so a
+  # The fan-out knobs. The width is this seeder's own shipped default - what coder.tf
+  # defaults grok_subagent_max_concurrent to - and the fleet ceiling it matches on every
+  # lane, because agent-swarm is ungated in the rendered config and a session whose
+  # default lane is pinned can still name it on any spawn. An operator who pins every
+  # lane to one box lowers it here; GROK_SWARM_WIDTH feeds the `# fleet-width:` echo
+  # alone, so a home narrowed there keeps the width. The depth is how far below the
+  # parent a child may spawn, and a depth-2 child holds one of those streams too, so a
   # spawner is not free and the knob stops at 3. A value the sed could not take safely (a
   # model id is a bare token, the width and the depth are counts) falls back.
   lane="${GROK_SUBAGENTS_LANE:-agent-swarm}"
@@ -183,11 +199,23 @@ seed_render_grok_config() {
     lane="agent-swarm"
   fi
   # The fleet's own width, rendered beside the session's width as `# fleet-width:` so a
-  # home whose width came down from an older setting says so on its own face.
-  fleet_width="${GROK_SWARM_WIDTH:-15}"
+  # home whose width came down from an older setting says so on its own face. Ranked, so
+  # the number is never a remembered one: the operator's GROK_SWARM_WIDTH, then the
+  # product fleet_stream_count derives from this checkout (the deployments the pin-lifted
+  # alias places, times the PARALLEL each box serves), then DEFAULT_FLEET_WIDTH for a run
+  # that reaches no checkout at all -- and that last path says so on the report rather
+  # than letting the constant read as a measurement.
+  local fleet_derived=""
+  REPO_ROOT_RESOLVED="$(resolve_repo_root 2>/dev/null || true)"
+  fleet_derived="$(fleet_stream_count)"
+  if [[ ! ${fleet_derived} =~ ^[1-9][0-9]*$ ]]; then
+    note "no reachable checkout to price the fleet on - the fleet-width echo uses ${DEFAULT_FLEET_WIDTH}"
+    fleet_derived="${DEFAULT_FLEET_WIDTH}"
+  fi
+  fleet_width="${GROK_SWARM_WIDTH:-${fleet_derived}}"
   if [[ ! ${fleet_width} =~ ^[1-9][0-9]*$ ]]; then
-    note "GROK_SWARM_WIDTH='${fleet_width}' is not a count - using the fleet width 15"
-    fleet_width="15"
+    note "GROK_SWARM_WIDTH='${fleet_width}' is not a count - using the fleet's own ${fleet_derived}"
+    fleet_width="${fleet_derived}"
   elif ((fleet_width > 32)); then
     note "GROK_SWARM_WIDTH='${fleet_width}' is past the fleet's ceiling - using 32"
     fleet_width="32"

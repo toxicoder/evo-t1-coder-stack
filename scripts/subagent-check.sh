@@ -119,7 +119,7 @@
 #   default is read from), litellm/config.yaml (the deployments the swarm alias
 #   spreads over, the other factor of the fleet's stream count),
 #   tests/bats/grok-subagent-slots.bats (fleet_stream_count, the test-side twin of
-#   this CLI's own derivation, which is what keeps the two from drifting),
+#   the lib's derivation, which is what keeps the two from drifting),
 #   templates/{workspace,devcontainer}/grok-config.toml.tftpl
 #   and scripts/seed-dev-env.sh (the two renders that write the fleet-width
 #   line), docs/troubleshooting.md#the-rendered-width-is-below-fleet-width (the
@@ -777,45 +777,6 @@ session_width() {
     return 0
   fi
   printf '%s\t%s' "${width}" "${key}"
-}
-
-# @function fleet_stream_count
-# Print the fleet's own stream count: the deployments the pin-lifted swarm alias
-# places a fan-out over, times the PARALLEL one box serves (recipe_parallel). This is the number a
-# width should be priced against, and it is the same product
-# tests/bats/grok-subagent-slots.bats multiplies to prove the plan checker's
-# ceiling, both coder.tf twins' swarm width, and the seed's fallback still agree, so
-# the count is derived here rather than written down a third time beside a literal
-# that no box reads. Either factor that cannot be reached makes the answer empty
-# rather than approximate: a verdict priced on a guessed width is exactly the
-# confident wrong number this CLI exists to refuse, and the caller then compares
-# against the render's own number and says where it came from.
-#
-# The proxy config is named rather than only inherited: an exported LITELLM_CONFIG
-# outranks the checkout's own litellm/config.yaml, which is what lets a bare
-# `bazelisk run //scripts:subagent-check` count the deployments at all instead of
-# answering empty because nobody exported the variable. A default is a path, never a
-# figure: a config that is not there or not readable still answers empty.
-# Globals:
-#   LITELLM_CONFIG, REPO_ROOT_RESOLVED, recipe_parallel
-# Arguments:
-#   None
-# Outputs:
-#   The product on stdout, nothing when the deployments cannot be counted
-# Returns:
-#   0, always
-fleet_stream_count() {
-  local boxes=""
-  local parallel
-  local config="${LITELLM_CONFIG:-${REPO_ROOT_RESOLVED}/litellm/config.yaml}"
-  parallel="$(recipe_parallel)"
-  if [ ! -r "${config}" ]; then
-    return 0
-  fi
-  boxes="$(grep -c '^[[:space:]]*id: agent-swarm-spark-' "${config}" 2>/dev/null)" ||
-    boxes=""
-  [[ ${boxes} =~ ^[1-9][0-9]*$ ]] || return 0
-  printf '%s' "$((boxes * parallel))"
 }
 
 # @function over_fleet_finding

@@ -269,6 +269,7 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
         "lib/config_seed.sh",
         "lib/json_copy_key.py",
+        "lib/spark_recipe.sh",
         "lib/tftpl_strip_gates.awk",
         ":seed_probes",
     ],
