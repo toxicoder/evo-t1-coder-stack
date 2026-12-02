@@ -23,7 +23,11 @@
 # which it now refuses instead of reading as "not placed"; a plan whose open work
 # nothing can dispatch any more, which is a run that ended with its review panel still
 # at home; and the `cost:` figures the skill body quotes, which a person keeps by hand
-# and are therefore the first thing in the file to go stale. Each of those gets an asserting
+# and are therefore the first thing in the file to go stale. Past those sit the plan's
+# claim about where its writers ride: `writers lane:` is copied out of the rendered
+# profile's [subagents.models] by hand, so a copy that argues with that block is refused
+# and a plan that left the key out is warned about, both read off the same file the
+# width rule already reads. Each of those gets an asserting
 # test below, driven
 # over one nine-task, four-lane fixture that a helper writes into the test's own
 # scratch directory, so the fixture lives in exactly one place and a variant
@@ -364,6 +368,27 @@ drop_slots() {
   local body
   body="$(awk '/^- slots: / { next } { print }' "${PLAN}")"
   printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# set_writers_lane <alias> - add the optional Dispatch `writers lane:` key the skeleton
+# carries and the fixture leaves out. It is anchored on `cap source:` because that line
+# is Dispatch-only: a task block spells its own `- lane:` the same way, and a key landed
+# in a task block is a key the checker never sees.
+set_writers_lane() {
+  local body
+  body="$(awk -v val="$1" '{ print } /^- cap source: / { print "- writers lane: " val }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# make_plan_read_only - turn every writer in the fixture into a mapper: the one plan
+# shape with no writers lane to record, since nothing it dispatches rides the pin.
+make_plan_read_only() {
+  local id
+  for id in T01 T02 T03 T04 T05 T07 T08; do
+    task_set "${id}" 4 explore
+    task_set "${id}" 5 '-'
+  done
+  write_plan
 }
 
 # write_grok_config <line...> - put a fixture Grok Build profile at the path setup
@@ -2185,5 +2210,180 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   [[ ${status} -eq 0 ]] || report_status
   assert_match "while this checker warns on that very same pair" \
     'Dispatch declares slots: 4, but this session has 15 slots' "${output}"
+}
+
+@test "a writers lane the session does not pin is refused, naming the roles and the alias" {
+  # The hole this closes: the skill body tells the parent to copy the writers' alias out
+  # of [subagents.models] into `writers lane:`, and nothing ever checked the copy. A plan
+  # carrying the rollback alias while the render gave the fleet alias (or the other way
+  # round) sized its wave for every box while every writer queued behind one session-
+  # pinned model, and read clean. The block alone is the witness: the checker asks no
+  # LiteLLM where an alias is deployed, and a role the table never names is not this
+  # session's placement either -- hence the read-only role pinned below, which must stay
+  # out of the finding.
+  local pre
+  pre="$(make_scratch)/plan_check_pre.py"
+  checker_prechange "${pre}" 'Dispatch declares writers lane:' \
+    '/^def check_writers_lane_declared\(/ { skip = 1 }
+     skip && /^def / && !/^def check_writers_lane_declared\(/ { skip = 0 }
+     !skip && $0 !~ /check_writers_lane_declared\(/ { print }' || return 1
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    'general-purpose = "agent"' 'implementer = "agent"' 'documenter = "agent"' \
+    'tester = "agent"' 'explorer = "agent-explore"'
+  set_writers_lane agent-swarm
+
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the checker before the finding took the plan's word for the lane" \
+    'writers lane' "${output}"
+  assert_match "and read that same plan as a clean dispatch" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "this checker names the lane the plan wrote and the one the session pins" \
+    'Dispatch declares writers lane: agent-swarm but this session pins general-purpose, implementer, documenter, tester to agent' \
+    "${output}"
+  assert_match "and says which table in which file answered" \
+    '[[]subagents.models[]] in '"${GROK_CONFIG}" "${output}"
+  assert_match "one refusal over a plan otherwise fit to dispatch" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 1 errors, 0 warnings' "${output}"
+  assert_not_match "the read-only role's own pin never entered the finding" \
+    'agent-explore' "${output}"
+}
+
+@test "the writers lane the render actually gave is recorded without a finding" {
+  # The clean half of the same rule: a plan that wrote down what the profile says is not
+  # asked to justify it, and records it silently.
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    'general-purpose = "agent"' 'implementer = "agent"' 'documenter = "agent"' \
+    'tester = "agent"'
+  set_writers_lane agent
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "a lane that matches the pin is no finding" 'writers lane' "${output}"
+  assert_match "and the plan still reads as a clean wave" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+}
+
+@test "a split pin names only the role that rides elsewhere" {
+  # One alias for the whole writer family is what one render writes. A profile that pins
+  # one writer type somewhere else is a state a single `writers lane:` cannot honestly
+  # record, and the finding has to point at the roles that argue with the plan rather
+  # than at every role the checker could have asked about.
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    'general-purpose = "agent-swarm"' 'implementer = "agent-swarm"' \
+    'documenter = "agent-swarm"' 'tester = "agent"'
+  set_writers_lane agent-swarm
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "only the role that disagrees is named, against the alias it rides" \
+    'Dispatch declares writers lane: agent-swarm but this session pins tester to agent' \
+    "${output}"
+  assert_not_match "and the three that agree are not dragged into it" 'general-purpose' \
+    "${output}"
+}
+
+@test "a plan with writers and no writers lane warns and still dispatches" {
+  # Absent is a warning by contract, never a refusal: the key is optional, other suites
+  # build plans that never carried it, and a plan that recorded no fact is a run that
+  # told the parent nothing rather than one that cannot go out.
+  local pre
+  pre="$(make_scratch)/plan_check_pre.py"
+  checker_prechange "${pre}" 'Dispatch names no writers lane:' \
+    '/^def check_writers_lane_absent\(/ { skip = 1 }
+     skip && /^def / && !/^def check_writers_lane_absent\(/ { skip = 0 }
+     !skip && $0 !~ /check_writers_lane_absent\(/ { print }' || return 1
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    'general-purpose = "agent-swarm"' 'implementer = "agent-swarm"' \
+    'documenter = "agent-swarm"' 'tester = "agent-swarm"'
+
+  run --separate-stderr python3 "${pre}" "${PLAN}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the checker before the finding never asked where the writers rode" \
+    'writers lane' "${output}"
+  assert_match "and called that plan clean" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "this checker says the plan recorded nothing, and says what it left out" \
+    'Dispatch names no writers lane: this session pins general-purpose, implementer, documenter, tester to agent-swarm' \
+    "${output}"
+  assert_match "naming the profile it read the pins from" "${GROK_CONFIG}" "${output}"
+  assert_match "and kept it a warning over a wave that still goes out" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' "${output}"
+  check --strict
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "which is the class --strict fails on" '0 errors, 1 warnings' "${output}"
+}
+
+@test "a profile that pins no writer role contradicts nobody" {
+  # Three shapes of "the block said nothing about the writers": a block naming only the
+  # read-only roles, a file holding no such table, and no file at all. A plan has to
+  # check clean on the laptop that never rendered a profile, so neither the missing key
+  # nor a lane the block never pinned may be held against a session this file cannot
+  # describe -- the same silence the width rule keeps when no width was read.
+  local shape
+  for shape in "read-only pins only" "no table" "no file"; do
+    write_plan
+    case ${shape} in
+      "read-only pins only")
+        write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+          'explorer = "agent-explore"' 'reviewer = "agent-review"' ;;
+      "no table") write_grok_config '[subagents]' 'max_concurrent = 4' ;;
+      "no file") rm -f "${GROK_CONFIG}" ;;
+    esac
+    check
+    assert_eq "${shape}: the plan without the key still checks clean" "0" "${status}"
+    assert_not_match "${shape}: no absent-lane warning was made" \
+      'Dispatch names no writers lane' "${output}"
+    set_writers_lane agent-swarm
+    check
+    assert_eq "${shape}: and a lane the block never pinned is contradicted by nobody" \
+      "0" "${status}"
+    assert_not_match "${shape}: no contradiction finding was made" \
+      'Dispatch declares writers lane' "${output}"
+  done
+}
+
+@test "the pin is read from [subagents.models] alone, and a quoted key is that key" {
+  # Two shapes a line-grep gets wrong, and both answer for the whole finding. A table
+  # whose name merely ends in these two words is not this session's placement, and a
+  # table nested below the real one pins nothing either; while a hand-edited profile that
+  # quoted its keys means exactly what the unquoted one does.
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[mcp_servers.subagents.models]' \
+    'general-purpose = "agent"' 'implementer = "agent"' 'documenter = "agent"' \
+    'tester = "agent"'
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "a table that only ends in the name pinned nothing" 'writers lane' \
+    "${output}"
+
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    '"general-purpose" = "agent"' '"tester" = "agent"' 'pinned_comment = "yes"' \
+    '[subagents.models.extra]' 'documenter = "agent-xhigh"'
+  set_writers_lane agent-swarm
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "quoted keys are the same keys, and a nested table below is not" \
+    'Dispatch declares writers lane: agent-swarm but this session pins general-purpose, tester to agent' \
+    "${output}"
+  assert_not_match "the role pinned under the nested table stayed out of it" 'documenter' \
+    "${output}"
+}
+
+@test "a plan of mappers alone records no lane and is not asked for one" {
+  # `writers lane:` is about the fleet that ships files. A wave of read-only mappers
+  # rides its own roles' lanes, so the key is a fact no such plan could record, and a
+  # profile that pinned the writers must not go looking for it here.
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    'general-purpose = "agent-swarm"' 'implementer = "agent-swarm"' \
+    'documenter = "agent-swarm"' 'tester = "agent-swarm"'
+  make_plan_read_only
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "no writer rides anywhere, so nothing was asked for" 'writers lane' \
+    "${output}"
 }
 

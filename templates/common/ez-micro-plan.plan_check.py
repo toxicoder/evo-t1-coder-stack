@@ -12,7 +12,8 @@ ready tasks that share a file collide the moment both are spawned, so both are
 refused here rather than discovered at wave 3.
 
 Parsed shape (see the skill body for the format): a `## Dispatch` block with
-`slots:`, the optional `fleet:` stream ceiling, `lane:`, the optional `review:`
+`slots:`, the optional `fleet:` stream ceiling, `lane:`, the optional `writers lane:`
+record of the alias the session pins the writer roles to, the optional `review:`
 skeptic panel and the optional `narrow waves ok:` waiver, a `## Lanes` table,
 `### T<nn> -- <summary>` task blocks each carrying
 lane/role/owns/reads/needs/calls/done/report and the optional `spawns:`, and a
@@ -30,7 +31,10 @@ lets the Bats suite drive the resolution without opening this machine's own home
 config that is missing, unreadable, or carries neither key is not an error: the default
 answers and the plan still checks clean, which is the laptop case. Precedence is
 `--slots`, then the plan's `slots:`, then the resolved count, and a plan that declares
-no `slots:` inherits that count silently.
+no `slots:` inherits that count silently. That same file's `[subagents.models]` block
+is what decides where the writer roles ride, so it is the witness for the plan's
+`writers lane:`; a block that pins no writer role contradicts nobody, exactly as a
+profile naming no width does.
 
 Exit codes: 0 clean, 1 violations found, 2 usage/environment error.
 
@@ -81,6 +85,20 @@ SUBAGENT_TABLE_RE = re.compile(r"^\[\s*subagents\s*\]\s*(?:#.*)?$")
 # Digits only: a quoted or commented-out width is not a width, which is the same rule
 # scripts/subagent-check.sh's reader holds to.
 SUBAGENT_INT_RE = re.compile(r'^"?(?P<key>[a-z_]+)"?\s*=\s*\+?(?P<value>\d+)(?:\s+#.*)?$')
+# The writer family, which is what scripts/subagent-check.sh's WRITER_ROLES names and
+# what one render moves together: the roles whose pin decides whether a wave of writers
+# spreads over every box or queues behind one parent's session-pinned model. The read-
+# only roles ride their own lanes and say nothing about where a fan-out lands.
+WRITER_ROLES = ("general-purpose", "implementer", "documenter", "tester")
+# The optional `## Dispatch` key that records which alias that pin actually gave.
+WRITERS_LANE_KEY = "writers lane"
+# The table the pin lives in -- `[subagents.models]`, not `[subagents]` above it and not
+# any other table whose name happens to end in those two words.
+SUBAGENT_MODELS_TABLE_RE = re.compile(r"^\[\s*subagents\.models\s*\]\s*(?:#.*)?$")
+# `role = "alias"`, the value quoted: scripts/subagent-check.sh's profile_role_lane reads
+# the same shape and a bare word there is not an alias anyone rendered. The key tolerates
+# the quotes a hand-edited profile may carry around it.
+SUBAGENT_ROLE_RE = re.compile(r'^"?(?P<key>[a-z_-]+)"?\s*=\s*"(?P<value>[^"]+)"')
 
 TASK_RE = re.compile(r"^###\s+(T\d+)\s+(?:--|-{1,2})\s+(.*)$")
 KEY_RE = re.compile(r"^-\s+([a-z]+)\s*:\s*(.*)$")
@@ -264,6 +282,46 @@ def read_subagents_widths(path):
     return widths
 
 
+def read_subagents_model_pins(path):
+    """The aliases the profile's `[subagents.models]` table pins the writer roles to.
+
+    The same hand-rolled table slice `read_subagents_widths` uses two functions up: the
+    question is a handful of keys inside one named table, not a document, and this checker
+    carries no dependency. Only the writer family is kept -- where a mapper or a skeptic
+    rides says nothing about whether a fan-out spreads -- and only a role the block really
+    names comes back, because a role with no key rides the parent's own session-pinned
+    model, which is no alias this file can read. Nothing read is the honest answer for a
+    missing or unreadable profile: a plan has to check clean on a machine that never
+    rendered one.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return {}
+    pins = {}
+    in_table = False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("["):
+            # `[subagents.models]` and nothing else: `[subagents]` above it holds the
+            # widths, and a table that merely ends in these two words is not this
+            # session's placement either -- a pin read from there is a confident lie.
+            in_table = SUBAGENT_MODELS_TABLE_RE.match(stripped) is not None
+            continue
+        if not in_table:
+            continue
+        entry = SUBAGENT_ROLE_RE.match(stripped)
+        if not entry:
+            continue
+        role = entry.group("key")
+        if role in WRITER_ROLES and role not in pins:
+            pins[role] = entry.group("value")
+    return pins
+
+
 def resolve_session_slots(config_path):
     """Return (count, key, read): the width this session actually gets.
 
@@ -305,6 +363,96 @@ def check_slot_agreement(declared, session, session_key, config_path, report):
                     "sit idle against the session's real ceiling, so widen the split "
                     "rather than the number"
                     % (declared, session, where, counted(session - declared, "slot")))
+
+
+def writer_tasks(tasks):
+    """The tasks that ship a file, which is what the writer pins place.
+
+    Read-only tasks ride their own roles' lanes, so an all-mapper plan records no
+    writers lane and is not asked for one. A task that named no role counts here: the
+    missing key is already on the page, and a wave that spawned it spawned a writer.
+    """
+    return [task for task in tasks if task.get("role") not in READ_ONLY_ROLES]
+
+
+def writer_lane_groups(pins, want=None):
+    """Pair the pinned writer roles with the aliases they ride, in WRITER_ROLES order.
+
+    Returns (roles, aliases), the aliases distinct and in the order they were first
+    seen, so the one alias the render gives the whole family reads as one name. `want`
+    keeps only the roles pinned somewhere else, which is how the contradiction names
+    the roles that argue with the plan rather than every role it could have asked
+    about. A role the block never names is in neither list: it rides the parent's own
+    model, and no value in the plan can agree or argue with that.
+    """
+    roles = []
+    aliases = []
+    for role in WRITER_ROLES:
+        alias = pins.get(role)
+        if alias is None or (want is not None and alias == want):
+            continue
+        roles.append(role)
+        if alias not in aliases:
+            aliases.append(alias)
+    return roles, aliases
+
+
+def check_writers_lane_declared(declared, pins, where, report):
+    """Refuse the plan that recorded a lane this session does not give its writers.
+
+    The key is a fact copied off the render, so the one thing worth refusing is the plan
+    that copied it wrong or left it stale: it sizes a wave for every box in the fleet
+    while every writer queues behind one session-pinned model, and the parent finds that
+    out from a queue, not from the checker. The block alone is the witness -- no LiteLLM
+    is asked where an alias is deployed, and an alias that table does not name is not
+    this session's placement either.
+    """
+    if not declared:
+        return
+    roles, aliases = writer_lane_groups(pins, want=declared)
+    if not roles:
+        return
+    report.error("Dispatch declares writers lane: %s but this session pins %s to %s %s; "
+                 "the key records the lane the render gave, not the one the plan wanted"
+                 % (declared, ", ".join(roles), ", ".join(aliases), where))
+
+
+def check_writers_lane_absent(declared, pins, where, report):
+    """Warn the plan that sent writers out without recording the lane they ride.
+
+    A warning and never a refusal: the key is optional, plans written before it existed
+    and plans built by other suites carry no such line, and an unrecorded fact is a run
+    that reported nothing rather than a run that cannot be dispatched.
+    """
+    if declared:
+        return
+    roles, aliases = writer_lane_groups(pins)
+    if not roles:
+        return
+    report.warn("Dispatch names no writers lane: this session pins %s to %s %s, so "
+                "nothing in the plan says whether the fan-out spreads over every box or "
+                "queues behind one"
+                % (", ".join(roles), ", ".join(aliases), where))
+
+
+def check_writers_lane(dispatch, tasks, pins, config_path, report):
+    """The lane the plan says its writers ride against the one this session pinned.
+
+    `writers lane:` records what the render decided rather than what the plan wanted, and
+    nothing at plan time can see it: the same document fills a fleet on the unpinned
+    lane and queues behind one box's PARALLEL on the rollback pin, at the same `slots:`.
+    Two shapes are asked about -- a declaration that argues with the pins, and none at
+    all where the plan has writers. Two shapes answer nothing: a profile whose block
+    pinned no writer role, which is the laptop case and the case of every plan this
+    suite wrote before the key existed, and a plan with no writer task, which has no
+    writers lane to record.
+    """
+    if not pins or not writer_tasks(tasks):
+        return
+    declared = (dispatch.get(WRITERS_LANE_KEY) or "").strip()
+    where = "([subagents.models] in %s)" % config_path
+    check_writers_lane_declared(declared, pins, where, report)
+    check_writers_lane_absent(declared, pins, where, report)
 
 
 def check_duplicate_ids(tasks, report):
@@ -917,6 +1065,10 @@ def main():
     config_path = (args.config or os.environ.get(GROK_CONFIG_ENV) or "").strip()
     config_path = os.path.expanduser(config_path or GROK_CONFIG_DEFAULT)
     session, session_key, session_read = resolve_session_slots(config_path)
+    # The same profile's other fleet-width fact: which alias the writer roles ride. The
+    # plan records it under `writers lane:` and the checker reads it off the render, so
+    # one file answers both and no second path moves under a caller's feet.
+    writer_pins = read_subagents_model_pins(config_path)
     # `--slots` is the caller taking the blame for the number and wins outright. A plan
     # that named none inherits the session's count silently, which is the point: the
     # ceiling is no longer the plan's to declare. A `slots:` the checker cannot read
@@ -973,6 +1125,7 @@ def main():
     check_spawns(tasks, fleet, report)
     check_collisions(tasks, report)
     check_review_task(dispatch, tasks, report)
+    check_writers_lane(dispatch, tasks, writer_pins, config_path, report)
     states = check_ledger(tasks, parse_table(sections.get("Ledger", [])), report,
                           "Ledger" in sections)
     check_context_files(os.path.dirname(os.path.abspath(args.plan)), tasks, lanes, report,
