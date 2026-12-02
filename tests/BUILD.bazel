@@ -627,8 +627,13 @@ _SUITE_PAYLOAD = {
     # shipped text rather than by a copy of it. That note names a docs anchor, so
     # the page it points at rides in too and the assertion reads the real target.
     "subagent-check.bats": [
+        # The proxy config rides in because fleet_stream_count counts the swarm
+        # deployments through LITELLM_CONFIG: the suite's width assertions have to price
+        # against the shipped deployment list, not against the fallback the CLI prints
+        # when the config is unreachable.
         "//:templates_payload",
         "//docs:content",
+        "//litellm:config",
     ],
     "storage-clean.bats": [
         # The six reseed rows scripts/lib/config_seed.sh lists for the reflection

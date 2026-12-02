@@ -17,13 +17,17 @@
 # general-purpose alone behind the writers_lane field), the exit code
 # answers the same question the printout does (a failure is 1, a warning is 1 only
 # under --strict, a usage error is its own code), and --json reports the thirteen
-# keys the prose just answered with. Nothing here reads anyone's real profile:
+# keys the prose just answered with. The proxy config that count is derived from
+# defaults to the resolved root's own file, so that default is pinned too - with the
+# variable unset, with it exported, and with nothing readable under the root. Nothing
+# here reads anyone's real profile:
 # every run gets a fixture under BATS_TEST_TMPDIR and an explicit --config, and
 # HOME is pinned to the same scratch so the default path resolves to nothing.
 #
 # Usage: bazelisk test //tests:bats_subagent_check_test   (from any cwd)
-# Safety: reads the script and scripts/lib/common.sh; writes only under the
-# per-test scratch tree.
+# Safety: reads the script, scripts/lib/common.sh, and the
+# scripts/lib/spark_recipe.sh the script sources; writes only under the per-test
+# scratch tree.
 
 bats_require_minimum_version 1.5.0
 
@@ -32,6 +36,9 @@ load 'test_helper'
 
 REPO_ROOT=""
 SCRIPT=""
+# The lib the CLI sources for the one per-box PARALLEL read, so the tests can name
+# the file that defines recipe_parallel rather than the script that only calls it.
+RECIPE_LIB=""
 
 setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
@@ -39,14 +46,24 @@ setup() {
   if [ ! -f "${SCRIPT}" ]; then
     skip "subagent-check is not in the tree"
   fi
+  RECIPE_LIB="${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  if [ ! -f "${RECIPE_LIB}" ]; then
+    skip "scripts/lib/spark_recipe.sh is not in the tree"
+  fi
   # --config defaults to $HOME/.grok/config.toml, so HOME has to be the per-test
   # scratch or a run would judge the developer's own profile and print its width.
   export HOME="${BATS_TEST_TMPDIR}"
-  # The two fleet-derivation seams are unset rather than merely emptied: a test
+  # The two fleet-derivation seams are pinned rather than merely emptied: a test
   # that never exports them must not have the fleet's stream count derived from
   # whatever this shell happens to point at, and the file's own verdicts are priced
   # against the `# fleet-width:` its fixtures write unless the test says otherwise.
-  unset LITELLM_CONFIG SPARK_RECIPE
+  # LITELLM_CONFIG names a file that is not there instead of being left unset,
+  # because an unset one now falls through to the checkout's own litellm/config.yaml
+  # (fleet_stream_count's default) and would price every verdict in this file
+  # against that one shipped deployment list. The tests that cover that default
+  # name a scratch root of their own instead.
+  export LITELLM_CONFIG="${BATS_TEST_TMPDIR}/no-such-proxy-config.yaml"
+  unset SPARK_RECIPE
 }
 
 # write_profile <path> [width] [fleet] [lane] [marker] [depth] - the [subagents]
@@ -116,6 +133,18 @@ check_stdout_only() {
   env HOME="${BATS_TEST_TMPDIR}" bash "${SCRIPT}" --config "${config}" "$@" 2>/dev/null
 }
 
+# run_check_in <root> <config> [args...] - run the CLI with no LITELLM_CONFIG in
+# its environment at all, against the checkout named by REPO_ROOT.
+# resolve_checkout trusts that variable outright, so a scratch root carrying its own
+# docker-compose.yml and litellm/config.yaml stands in for a checkout, which is how
+# the proxy config's repo-relative default gets a fixture instead of the shipped file.
+run_check_in() {
+  local root="$1" config="$2"
+  shift 2
+  run env -u LITELLM_CONFIG HOME="${BATS_TEST_TMPDIR}" REPO_ROOT="${root}" \
+    bash "${SCRIPT}" --config "${config}" "$@"
+}
+
 # load_cli_functions <name...> - source the house vocabulary the phases call into
 # and eval the named production functions into this test shell, with the CLI's
 # own globals at the state main() would have left them in. A test that calls a
@@ -126,6 +155,11 @@ load_cli_functions() {
   local name assign
   # shellcheck source=/dev/null
   source "${REPO_ROOT}/scripts/lib/common.sh"
+  # recipe_parallel lives in scripts/lib/spark_recipe.sh so the CLI and
+  # scripts/spark-verify.sh share one read, so this sources the same file the CLI
+  # sources and the name arrives from there rather than being extracted below.
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
   # The CLI's top-level string constants are what its helpers compare against, and
   # the extractor carries functions only, so each is read off the script itself
   # rather than restated here: a lane or a marker added in the CLI has to reach
@@ -135,8 +169,9 @@ load_cli_functions() {
   done < <(sed -n 's/^\([A-Z_][A-Z0-9_]*\)="\(.*\)"$/\1=\2/p' "${SCRIPT}")
   for name in "$@"; do
     # The report vocabulary (phase/ok/warn/note/fail_item/summary) arrives with
-    # common.sh above; only the CLI's own functions have to be pulled out of the
-    # script, and asking for a name neither place defines stays a hard failure.
+    # common.sh and recipe_parallel with the recipe lib above; only the CLI's own
+    # functions have to be pulled out of the script, and asking for a name none of
+    # the three defines stays a hard failure.
     if ! declare -F "${name}" >/dev/null; then
       load_shell_function "${SCRIPT}" "${name}"
     fi
@@ -506,18 +541,25 @@ load_cli_functions() {
     "$((2 * cli_parallel))" "$(fleet_stream_count)"
 
   # One source, not a copy that can drift: the figure is read in exactly one
-  # function, and both consumers - this product and the global PARALLEL the pinned
-  # lane warning prints - call it rather than naming the fallback themselves.
-  assert_eq "the CLI defines recipe_parallel once" "1" \
-    "$(grep -c '^recipe_parallel() {$' "${SCRIPT}")"
+  # function, and that function sits in scripts/lib/spark_recipe.sh beside the
+  # scripts/spark-verify.sh read of the same figure, so a recipe change cannot move
+  # one consumer and leave the other behind. Both consumers here - this product and
+  # the global PARALLEL the pinned lane warning prints - still call it rather than
+  # naming the fallback themselves.
+  assert_eq "the lib defines recipe_parallel once" "1" \
+    "$(grep -c '^recipe_parallel() {$' "${RECIPE_LIB}")"
   assert_eq "and documents it the way every other helper is documented" "1" \
-    "$(grep -c '^# @function recipe_parallel$' "${SCRIPT}")"
+    "$(grep -c '^# @function recipe_parallel$' "${RECIPE_LIB}")"
+  assert_eq "the CLI carries no second copy of the reader" "0" \
+    "$(grep -c '^recipe_parallel() {$' "${SCRIPT}")"
+  assert_eq "and sources the one copy instead" "1" \
+    "$(grep -c 'find_lib spark_recipe.sh' "${SCRIPT}")"
   assert_eq "the product and main both call it" "2" \
     "$(grep -cF '$(recipe_parallel)' "${SCRIPT}")"
-  assert_eq "the literal is named only by its own declaration and one fallback" "2" \
+  assert_eq "the CLI's own literal is named once, as the global's seed" "1" \
     "$(grep -c '${DEFAULT_PARALLEL}' "${SCRIPT}")"
-  assert_eq "and recipe_parallel owns that fallback read" "1" \
-    "$(sed -n '/^recipe_parallel() {/,/^}/p' "${SCRIPT}" | grep -c 'DEFAULT_PARALLEL}')"
+  assert_eq "and recipe_parallel owns the fallback read" "1" \
+    "$(sed -n '/^recipe_parallel() {/,/^}/p' "${RECIPE_LIB}" | grep -c 'DEFAULT_PARALLEL}')"
   assert_eq "while the product asks the helper, never the literal" "1" \
     "$(sed -n '/^fleet_stream_count() {/,/^}/p' "${SCRIPT}" |
       grep -cF 'parallel="$(recipe_parallel)"')"
@@ -575,6 +617,99 @@ load_cli_functions() {
   assert_match "the flag wins over the recipe" \
     'writers ride agent \(session-pinned: one box.s PARALLEL 9 is the useful width\)' \
     "${output}"
+}
+
+@test "subagent-check: the proxy config defaults to the resolved root's own, not to nothing" {
+  # An unset LITELLM_CONFIG used to mean no derived count at all, so a bare
+  # `bazelisk run //scripts:subagent-check` priced a wave against no figure and
+  # nobody could tell that from a fleet of one box. The default now names the
+  # resolved root's own litellm/config.yaml the way recipe_parallel names the root's
+  # own recipe - and it stays a path rather than a figure: an exported value still
+  # outranks it, and a root with nothing readable there is still the empty answer.
+  local root="${BATS_TEST_TMPDIR}/fleet-root"
+  local exported="${BATS_TEST_TMPDIR}/exported-config.yaml"
+  local want=""
+  load_cli_functions fleet_stream_count recipe_parallel
+  export SPARK_RECIPE="${REPO_ROOT}/scripts/spark-configure.sh"
+  want="$(recipe_parallel)"
+  assert_eq "the recipe states a usable per-box figure" "1" \
+    "$(printf '%s' "${want}" | grep -cE '^[1-9][0-9]*$')"
+  mkdir -p "${root}/litellm"
+  {
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-1\n'
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-2\n'
+  } >"${root}/litellm/config.yaml"
+  {
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-1\n'
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-2\n'
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-3\n'
+  } >"${exported}"
+
+  REPO_ROOT_RESOLVED="${root}"
+  unset LITELLM_CONFIG
+  assert_eq "the unset variable takes the root's own config" \
+    "$((2 * want))" "$(fleet_stream_count)"
+  LITELLM_CONFIG="${exported}"
+  assert_eq "and an exported path still outranks that default" \
+    "$((3 * want))" "$(fleet_stream_count)"
+
+  # The empty branch survives the default: with nothing readable under the resolved
+  # root the answer is still nothing, so the width phase compares against the line the
+  # render wrote and never against a number this run made up.
+  unset LITELLM_CONFIG
+  REPO_ROOT_RESOLVED="${BATS_TEST_TMPDIR}/no-such-root"
+  assert_eq "a root with no config under it derives nothing" "" "$(fleet_stream_count)"
+  REPO_ROOT_RESOLVED=""
+  assert_eq "and an unresolved root derives nothing either" "" "$(fleet_stream_count)"
+
+  # The read seam holds the default, which is also what bills //litellm:config in
+  # scripts/BUILD.bazel: the payload is a path the CLI names and opens, not a group a
+  # run happened to want.
+  assert_eq "the default is named inside fleet_stream_count itself" "1" \
+    "$(sed -n '/^fleet_stream_count() {/,/^}/p' "${SCRIPT}" |
+      grep -c 'LITELLM_CONFIG:-\${REPO_ROOT_RESOLVED}/litellm/config\.yaml}')"
+}
+
+@test "subagent-check: a run with no LITELLM_CONFIG still prices the width on the fleet" {
+  # The end-to-end half of the same branch, which used to answer empty: the profile
+  # writes no `# fleet-width:` line, so the ceiling has to come from the fleet's own
+  # facts, and with the variable never set that now means the resolved root's own
+  # proxy config. Two deployments at the pinned recipe's three streams each is 6, so
+  # a render of 20 is above the fleet and the verdict has to say where it got 6.
+  local root="${BATS_TEST_TMPDIR}/e2e-root"
+  local cfg="${BATS_TEST_TMPDIR}/derived-default.toml"
+  local recipe="${BATS_TEST_TMPDIR}/e2e-recipe.sh"
+  load_cli_functions recipe_parallel
+  printf '%s\n' 'keys="PARALLEL=3 CONTEXT=262144 KV_DTYPE=int8 \' 'PORT=8888"' >"${recipe}"
+  export SPARK_RECIPE="${recipe}"
+  assert_eq "the pinned recipe states three streams a box" "3" "$(recipe_parallel)"
+  mkdir -p "${root}/litellm"
+  printf 'docker-compose marker\n' >"${root}/docker-compose.yml"
+  {
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-1\n'
+    printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-2\n'
+  } >"${root}/litellm/config.yaml"
+  write_profile "${cfg}" 20 - agent-swarm 1 2
+
+  run_check_in "${root}" "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the unset variable still derived the count off the root" \
+    'warning: max_concurrent = 20 is above the fleet width 6' "${output}"
+  assert_match "and the verdict names the fleet's own facts as its source" \
+    'the fleet.s streams: swarm deployments x PARALLEL' "${output}"
+  assert_not_match "the profile is not sent to a restart over a line it never wrote" \
+    "no '# fleet-width:' line" "${output}"
+
+  # Same run, nothing under that root: a default that cannot be read derives nothing,
+  # so the width falls back to the render's own line and says the profile never wrote
+  # one - it does not fall back to a remembered width.
+  rm -f "${root}/litellm/config.yaml"
+  run_check_in "${root}" "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "no config under the root derives no count" \
+    'is above the fleet width' "${output}"
+  assert_match "and the verdict still says where it looked" \
+    "no '# fleet-width:' line above max_concurrent" "${output}"
 }
 
 @test "subagent-check: session_width picks the smaller cap and names its key" {

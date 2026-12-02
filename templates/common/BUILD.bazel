@@ -12,11 +12,12 @@ package(default_visibility = ["//visibility:public"])
 
 filegroup(
     name = "payload",
-    # glob-policy: push-template.sh stages the whole tree beside each staged main.tf;
-    # the exclude is the one BUILD file that must not travel, plus whatever a local
-    # `python3 templates/common/<checker>.py` leaves behind: __pycache__ is not tracked,
-    # so it never shows in git status, yet glob(["**"]) reads the filesystem and would
-    # ship a stale .pyc into every suite's runfiles and into a template push.
+    # The wildcard is deliberate: push-template.sh stages the whole tree beside each
+    # staged main.tf. The exclude is the one BUILD file that must not travel, plus
+    # whatever a local `python3 templates/common/<checker>.py` leaves behind --
+    # __pycache__ is untracked, so git never shows it, yet a filesystem read would ship
+    # a stale .pyc into every suite's runfiles and into a template push.
+    # glob-policy: whole-tree payload by design; only build and bytecode files excluded.
     srcs = glob(
         ["**"],
         allow_empty = True,

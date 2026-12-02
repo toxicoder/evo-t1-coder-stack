@@ -66,7 +66,10 @@
 #                     count is the product this names and the recipe's PARALLEL,
 #                     the same product
 #                     tests/bats/grok-subagent-slots.bats derives the ceiling
-#                     from. Unset, that count is not derivable and the width
+#                     from. Unset, this run reads the resolved root's own
+#                     litellm/config.yaml, so a bare run still prices a wave
+#                     against the fleet rather than against nothing. Unreadable
+#                     either way, that count is not derivable and the width
 #                     phase compares against the `# fleet-width:` line the render
 #                     wrote and nothing else - it never compares against a
 #                     number nobody chose.
@@ -187,6 +190,16 @@ COMMON_LIB="$(find_lib common.sh "${REPO_ROOT_RESOLVED}")" || {
 }
 # shellcheck source=/dev/null
 source "${COMMON_LIB}"
+# recipe_parallel reads the per-box PARALLEL off the recipe that sets it, and
+# scripts/spark-verify.sh reads the same figure through the same lib, so the
+# reader lives in scripts/lib/spark_recipe.sh rather than being written down
+# twice where a recipe change can move one copy and not the other.
+SPARK_RECIPE_LIB="$(find_lib spark_recipe.sh "${REPO_ROOT_RESOLVED}")" || {
+  printf 'error: subagent-check cannot run without its helpers: no scripts/lib/spark_recipe.sh above\n' >&2
+  exit 1
+}
+# shellcheck source=/dev/null
+source "${SPARK_RECIPE_LIB}"
 
 # The --all sweep is the only path that touches the daemon, so scripts/lib/
 # coder_api.sh is sourced inside that branch rather than here: stack_timeout
@@ -197,9 +210,10 @@ source "${COMMON_LIB}"
 # The LiteLLM PARALLEL a Spark box serves. It is the useful width once the writers
 # ride a session-pinned lane, so the pinned warning names it instead of leaving the
 # operator to go look it up. The number an actual run uses is read off the recipe
-# that decides it (recipe_parallel reads it from scripts/spark-configure.sh, the
-# one recipe an --apply there writes onto a box, and both the global PARALLEL the
-# pinned-lane warning prints and the fleet derivation multiply it), so a recipe
+# that decides it (recipe_parallel, sourced from scripts/lib/spark_recipe.sh,
+# reads it from scripts/spark-configure.sh, the one recipe an --apply there writes
+# onto a box, and both the global PARALLEL the pinned-lane warning prints and the
+# fleet derivation multiply it), so a recipe
 # change moves this CLI's verdict with no edit here. This line is the fallback for a
 # run that cannot reach the recipe, and it is also the one line the fleet-width
 # agreement gate in
@@ -744,31 +758,6 @@ session_width() {
   printf '%s\t%s' "${width}" "${key}"
 }
 
-# @function recipe_parallel
-# Print the PARALLEL one Spark box serves, read off the recipe that decides it:
-# the `keys="PARALLEL=<n> ...` line scripts/spark-configure.sh both documents and
-# writes onto a box with --apply. This is the one source of the per-box figure, so
-# main seeds PARALLEL from it and fleet_stream_count multiplies it, which keeps the
-# pinned-lane warning and the derived fleet width moving together when a recipe
-# change retunes a box. The --parallel flag still outranks this, and
-# DEFAULT_PARALLEL answers only a run that cannot reach the recipe at all.
-# Globals:
-#   SPARK_RECIPE, REPO_ROOT_RESOLVED, DEFAULT_PARALLEL
-# Arguments:
-#   None
-# Outputs:
-#   The figure on stdout, the fallback when the recipe is unreachable
-# Returns:
-#   0, always
-recipe_parallel() {
-  local recipe="${SPARK_RECIPE:-${REPO_ROOT_RESOLVED}/scripts/spark-configure.sh}"
-  local parallel=""
-  parallel="$(sed -nE 's/^[[:space:]]*keys="PARALLEL=([1-9][0-9]*)[[:space:]]+.*/\1/p' \
-    "${recipe}" 2>/dev/null | head -n 1)" || parallel=""
-  [ -n "${parallel}" ] || parallel="${DEFAULT_PARALLEL}"
-  printf '%s' "${parallel}"
-}
-
 # @function fleet_stream_count
 # Print the fleet's own stream count: the deployments the pin-lifted swarm alias
 # places a fan-out over, times the PARALLEL one box serves (recipe_parallel). This is the number a
@@ -780,8 +769,14 @@ recipe_parallel() {
 # rather than approximate: a verdict priced on a guessed width is exactly the
 # confident wrong number this CLI exists to refuse, and the caller then compares
 # against the render's own number and says where it came from.
+#
+# The proxy config is named rather than only inherited: an exported LITELLM_CONFIG
+# outranks the checkout's own litellm/config.yaml, which is what lets a bare
+# `bazelisk run //scripts:subagent-check` count the deployments at all instead of
+# answering empty because nobody exported the variable. A default is a path, never a
+# figure: a config that is not there or not readable still answers empty.
 # Globals:
-#   LITELLM_CONFIG, recipe_parallel
+#   LITELLM_CONFIG, REPO_ROOT_RESOLVED, recipe_parallel
 # Arguments:
 #   None
 # Outputs:
@@ -791,11 +786,12 @@ recipe_parallel() {
 fleet_stream_count() {
   local boxes=""
   local parallel
+  local config="${LITELLM_CONFIG:-${REPO_ROOT_RESOLVED}/litellm/config.yaml}"
   parallel="$(recipe_parallel)"
-  if [ -z "${LITELLM_CONFIG:-}" ] || [ ! -r "${LITELLM_CONFIG}" ]; then
+  if [ ! -r "${config}" ]; then
     return 0
   fi
-  boxes="$(grep -c '^[[:space:]]*id: agent-swarm-spark-' "${LITELLM_CONFIG}" 2>/dev/null)" ||
+  boxes="$(grep -c '^[[:space:]]*id: agent-swarm-spark-' "${config}" 2>/dev/null)" ||
     boxes=""
   [[ ${boxes} =~ ^[1-9][0-9]*$ ]] || return 0
   printf '%s' "$((boxes * parallel))"

@@ -310,6 +310,7 @@ _SCRIPT_LIBS = {
     "subagent-check": [
         "lib/coder_api.sh",
         "lib/common.sh",
+        "lib/spark_recipe.sh",
     ],
     "test-in-image": [
         "lib/common.sh",
@@ -534,7 +535,12 @@ _SCRIPT_PAYLOAD = {
         "//:templates_payload",
     ],
     "subagent-check": [
+        # fleet_stream_count counts the deployments the pin-lifted swarm alias places
+        # a fan-out over, and it reads them out of the proxy config through
+        # LITELLM_CONFIG. Without this the derivation silently falls back and the CLI
+        # prices a wave against a guessed width.
         "//:compose_file",
+        "//litellm:config",
     ],
     "test-in-image": [
         "//:compose_file",
