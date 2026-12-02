@@ -10,6 +10,13 @@ description: "Delegate big multi-file work to the Grok Build CLI (`grok`, also o
 
 # Grok Build delegation
 
+## Which instrument
+
+Many independent slices belong in-session with `spawn_subagent` -- one writer per
+file, each child naming a `subagent_type` so it lands on its pinned lane, the
+split coming from `/ez-micro-plan`. This skill's headless process holds one
+lane, so fill the session's free slots before reaching for a second process.
+
 ## Small ask -- handle it yourself
 
 Single-file or short-readable work (read a file, tweak one file, run one
