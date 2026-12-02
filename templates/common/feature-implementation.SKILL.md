@@ -2,8 +2,9 @@
 name: feature-implementation
 description: "Take one feature request from Plan Mode to a verified, PR-ready change with a
   fleet of subagents: map the surface with read-only explorers, hand the split to
-  /ez-micro-plan, fan the writers out over the Spark boxes, then close with a panel wave:
-  testers and skeptics dispatched in one turn, each re-running the producers' own done
+  /ez-micro-plan, fan the writers out over the Spark boxes, then close with the mandatory
+  wave: a panel of three independent skeptics -- requirements, proof, adversary -- beside
+  the testers, all dispatched in one turn, each re-running the producers' own done
   commands before anything merges.
   Use when asked to implement a feature or turn an issue into a pull request. Run as
   /feature-implementation <request-or-issue-number> [--slots N]."
@@ -52,6 +53,15 @@ Two consumers, one file: the CLI reads `~/.agents/skills/<name>/SKILL.md`, and a
 Models are local aliases only -- `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
 `agent-swarm`, `agent-explore`, `agent-review` -- and no cloud model id belongs in this stack.
 
+The alias is the second half of a spawn, never the first: every `spawn_subagent` call names
+`subagent_type`, whose enum is exactly the seven seeded definitions -- `architect`,
+`documenter`, `explorer`, `implementer`, `reviewer`, `security-auditor`, `tester` -- because
+that value is the key `[subagents.models]` matches on, so a role named only in the prompt
+text leaves the child a `general-purpose` one riding the parent's own lane. Take the value
+from those seven and never from the alias list above: a definition name is never a `model`
+value, a model alias is never a `subagent_type` value, and the two parameters are not
+interchangeable.
+
 Read the code, the tests, and the diff; a research lane is for a fact outside this repository.
 
 Budget: 20 to 35 of your own calls plus the waves.
@@ -59,13 +69,17 @@ Budget: 20 to 35 of your own calls plus the waves.
 ## Step 0 -- decide whether the fleet is worth it (2 calls)
 
 A single file or one obvious edit: do it yourself and stop here, after reading your slot count and
-saying what the fleet could not take -- 15 slots over a 15-stream fleet, 3 Spark boxes x `PARALLEL` 5.
+saying what the fleet could not take. All three figures are read, never remembered: the slot count is
+`[subagents] max_concurrent` in `~/.grok/config.toml`, the per-box stream figure is what
+`recipe_parallel` in `scripts/lib/spark_recipe.sh` prints off the recipe the boxes are configured
+from, and the fleet total is the `# fleet-width:` line the render writes beside `max_concurrent`,
+which `bazelisk run //scripts:subagent-check` echoes.
 A two-file change is not that edit: it is a wave dispatched in one turn, and two children is only what
 that wave looks like when the ready set holds two tasks -- an example, never a cap. The width comes
 from the ready set the `/ez-micro-plan` checker returns, capped by the slot count you just read, and
-never from a number this file could name: two ready tasks over those fifteen slots is two children,
-ten ready tasks over the same fifteen slots is ten. A wave narrower than that pairing is a split too
-coarse to dispatch -- split it again rather than send half the fleet.
+never from a number this file could name: two ready tasks over the ceiling you just read is two
+children, ten ready tasks over that same ceiling is ten. A wave narrower than that pairing is a split
+too coarse to dispatch -- split it again rather than send half the fleet.
 
 Otherwise read your real slot count once, and set up the branch, since it exists before the first
 edit and children
@@ -78,9 +92,10 @@ never cut one (trunk-based, one logical change, `docs/branching.md`):
 
 ### One mapper per disjoint area
 
-Spawn one `explore` child per disjoint area for a digest -- files that must change, files
-that must not, the pattern to copy, and the command that proves it. Pure mapping is
-`agent-explore`, the low-effort lane; a map wave is the cheapest thing you can put on it.
+Spawn one `explore` child per disjoint area, naming `subagent_type: "explorer"`, for a
+digest -- files that must change, files that must not, the pattern to copy, and the command
+that proves it. Pure mapping is `agent-explore`, the low-effort lane; a map wave is the
+cheapest thing you can put on it.
 
 ### Use the repo's own map verbs
 
@@ -93,7 +108,10 @@ and the line it printed. Where the repo has none, index the clone and read that:
 ## Step 2 -- plan the split with /ez-micro-plan (parent only, on `agent`, 4 to 6 calls)
 
 Write the repo-local plan with `/ez-micro-plan`, whose `plan_check.py --ready` refuses a
-plan that cannot fill your slots; the plan and its context files stay yours alone.
+plan that cannot fill your slots; the plan and its context files stay yours alone. Where a
+child drafts it rather than you writing it, that spawn names `subagent_type: "architect"` --
+the planner family's key, on the pinned planner lane by design, because a planner re-reads
+what it just read and its answer steers every wave after it.
 
 ### Pin every seam first
 
@@ -120,13 +138,18 @@ Hotspots stay parent-owned:
 The lane rule, one number for the whole tree: any wave of two or more independent children rides
 `agent-swarm`, the unpinned lane whose children spread over all the Spark boxes instead of queueing
 behind one box's streams; only a single child keeps the `agent` pin, and you still launch it in one
-turn. One writer per file, every path in exactly one `owns` set.
+turn. One writer per file, every path in exactly one `owns` set. Each writer goes out with
+`subagent_type: "implementer"`, the key the writers' pin matches on; a wave that named its
+roles only in the prompt text came back `general-purpose` on every child, which is the
+parent's own lane whatever lane you meant.
 
 The lane is a width decision, not a preference: a session-pinned lane queues every child
-behind that one box's `PARALLEL` 5, so its useful width caps near 4 however high
-`max_concurrent` sits, and only the unpinned `agent-swarm` lane places a wave over every
-box. How often this machine fans out at all, and on which lanes, is a store question the
-sanctioned reader answers -- run it and quote its `note: fan-out:` line, and never copy an
+behind that one box's per-box stream figure -- the `PARALLEL` the recipe writes, which
+`recipe_parallel` in `scripts/lib/spark_recipe.sh` prints -- so the width that is useful
+there is that figure and not `max_concurrent`, and only the unpinned `agent-swarm` lane
+places a wave over every box. How often this machine fans out at all, and on which lanes, is
+a store question the sanctioned reader answers -- run it and quote its `note: fan-out:` line,
+and never copy an
 integer out of it into a plan, because its denominator is however many sessions are readable
 at the moment you ask. It cannot tell you how wide any wave was either: `signals.json` keeps
 `toolsUsed` de-duplicated, so a session shows that it spawned and never how many children
@@ -177,28 +200,41 @@ Each prompt carries the seven parts and nothing else:
 ### Never merge on the producer's report
 
 A delegated result is a claim, not a fact: never merge on the producer's own report, and
-never let the producer review its own work. Send the testers and the skeptics out together
-in one turn, so the phase costs the slowest check rather than the sum of them.
+never let the producer review its own work. The closing wave is a panel of three independent
+skeptics beside the testers, and every member of it goes out in the same turn: one angle at a
+time pays three serial waits for one verdict, so the wave costs the slowest check rather than
+the sum of them.
 
-The reviewers ride `agent-review`, the lane for the independent pass;
-a tester runs `agent-swarm` when
-several independent checks are pending and `agent` otherwise.
+The skeptics go out as `subagent_type: "reviewer"` and ride `agent-review`, the skeptic lane
+for the independent pass; a tester goes out as `subagent_type: "tester"` and runs
+`agent-swarm` when several independent checks are pending and `agent` otherwise.
 
 ### What each member gets and re-runs
 
-Each member owns no file, gets
-the diff, the tests, and the acceptance list rather than the author's summary, and re-runs the
-producer's own `done:` command rather than trusting its report. The default panel is the three
-angles `/skeptical-review` runs -- requirements, proof, adversary -- and a single-file fix
-saves the streams by putting one skeptic over all three. Each skeptic scopes its own read-only
-mappers, three at minimum and as many more as the free streams the tree budget leaves, instead of
-returning to you for each read.
+Each member owns no file -- a skeptic that edited the diff cannot judge it -- and gets the
+diff, the tests, and the acceptance list rather than the author's summary, and re-runs the
+producer's own `done:` command rather than trusting its report. The panel is three
+independent skeptics, one angle each, the three `/skeptical-review` runs:
+
+- **requirements** -- every acceptance check of the change, each reported kept or broken.
+- **proof** -- re-runs each producer's own `done:` command rather than reading its report.
+- **adversary** -- tries to break it: regressions in surrounding flows, edge states,
+  flag-off paths.
+
+Each skeptic runs up to three read-only mappers of its own, each spawned as
+`subagent_type: "explorer"` on `agent-explore`, so an evidence request stops costing a round
+trip to you. A change too small for a three-member panel is
+Step 0's own edit, not a narrowed panel: once this wave runs it runs with three skeptics, and
+decomposition, the merge, and the gate stay yours either way.
 
 ### How wide the panel may go
 
 Decide that width here, against the whole tree: sum the in-flight `1 + spawns` over every task
-and keep that total at or below the fleet's stream count (`fleet:` in the plan, 15 by default).
-That total is a separate number from `slots`, which caps your own children in flight. The panel
+and keep that total at or below the fleet's stream count -- the `fleet:` line in the plan, which
+carries the `# fleet-width:` figure the render writes beside `max_concurrent` and which
+`bazelisk run //scripts:subagent-check` echoes; no file here remembers it. That total is a
+separate number from `slots`, which is `[subagents] max_concurrent` and caps your own children in
+flight. The panel
 is where nesting is cheapest -- the writers have all landed by review time, so those streams
 are free. Every finding cites `path:line`; an uncited finding is an opinion and does not block
 a merge.
