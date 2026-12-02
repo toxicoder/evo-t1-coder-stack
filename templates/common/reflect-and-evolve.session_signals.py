@@ -16,23 +16,27 @@ Reading only those two files is also the safety boundary. The directory holds
 diffs -- and this program never opens them: no message body, prompt, diff, credential or file
 contents reach a stream, only counters, a truncated title, the model lane and the sorted tool
 names, the last two so the skill's ranking step (failures concentrated in one tool name or lane)
-needs no hand-read `signals.json`. Each row also carries `subagents` -- how many of its tool names
-denote spawning a subagent -- and the run closes with one `note:` line giving the fan-out count and
-the lane mix among the rows that spawned, which is the fleet-usage question the retrospective asks.
-Every run also names the store directory it swept, on the same stream as its prose, so a reader
-can tell whose sessions the table is before it ranks them. Every label goes through one sanitizer,
-so both streams stay control-free and ASCII, and no table line passes 120 characters.
+needs no hand-read `signals.json`. Each row also carries `subagents` -- a flag saying whether
+any of its tool names denotes spawning a subagent, never how wide its wave was -- and the run
+closes with one `note:` line giving the fan-out count and the lane mix among the rows that
+spawned, which is the fleet-usage question the retrospective asks. Every run also names the store
+directory it swept, resolved and on the same stream as its prose, so a reader can tell whose
+sessions the table is before it ranks them. Every label goes through a sanitizer and every
+reported path through the reversible one, so both streams stay control-free and ASCII, and no
+table line passes 120 characters.
 
 Usage:
     session_signals.py [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
 
-Exit codes: 0 a run that read the store (or found no store), 2 usage error.
+Exit codes: 0 a run that read the store clean (or found no store), 1 a run that reported a
+refused row, 2 usage error.
 """
 
 import argparse
 import errno
 import json
 import os
+import re
 import stat
 import sys
 from datetime import datetime, timedelta, timezone
@@ -70,12 +74,22 @@ MAX_PRINTED_LANES = 5
 # a guess at a naming convention: other shipped tool names hold the word "subagent" --
 # get_command_or_subagent_output, kill_command_or_subagent and send_subagent_message are the
 # ones this store shows -- and none of them spawns anything, so matching the word alone would
-# count a session that merely polled a child as a fan-out. The spawn verb itself is the
-# test, matched as a substring so a namespaced or prefixed variant of the same tool still
-# counts; no other name is admitted without the roster behind it. No session count belongs in
-# this comment: the store grows under any number copied out of it, and the `note: fan-out:`
-# line is the record of what the store said when you asked.
+# count a session that merely polled a child as a fan-out. The spawn verb itself is the test,
+# and it has to stand whole: a bare substring match also counted no_spawn_subagent_helper, a
+# name that only holds the verb inside a longer word and spawns nothing. The verb arrives
+# qualified as often as bare, so the namespace separator splits the name first and every segment
+# is then tested whole, which is what keeps mcp__<server>__spawn_subagent and
+# server:spawn_subagent counting. No other name is admitted without the roster behind it. No
+# session count belongs in this comment: the store grows under any number copied out of it, and
+# the `note: fan-out:` line is the record of what the store said when you asked.
 SPAWN_TOOL = "spawn_subagent"
+# The separator a qualified tool name is split on before the whole-segment test. `_` is both
+# this separator and a character of the verb itself, so the split has to come first: testing the
+# verb against word edges alone would refuse the very namespaced form this match exists for.
+SPAWN_NAMESPACE_SEP = "__"
+# One whole-segment occurrence of the verb. `_` stays a word character, so it cannot glue an
+# extra syllable onto the verb the way no_spawn_subagent_helper does.
+SPAWN_SEGMENT = re.compile(r"(?<!\w)%s(?!\w)" % re.escape(SPAWN_TOOL))
 
 # One width per column, so the numbers line up under the header tokens
 # sid8 title turns tools toolfail errors regen compaction ctx% age
@@ -120,10 +134,11 @@ class Row(NamedTuple):
     # untouched; --json is where failures get concentrated on one tool name or one lane.
     model: str = ""
     toolset: Tuple[str, ...] = ()
-    # How many distinct names in the session's whole tool set denote spawning a subagent, so a
-    # reader can tell the sessions that fanned out from the ones that ran alone. Derived, carried
-    # rather than recomputed, and counted off the uncapped set rather than the printed one. Printed
-    # by --json only -- the table's pinned columns are untouched.
+    # Whether the session fanned out at all: 1 when any name in the session's whole tool set
+    # denotes spawning a subagent, 0 when it ran alone. A flag rather than a width, so it agrees
+    # with the fan-out note, which counts sessions and cannot count more than one per row.
+    # Derived, carried rather than recomputed, and counted off the uncapped set rather than the
+    # printed one. Printed by --json only -- the table's pinned columns are untouched.
     subagents: int = 0
 
 
@@ -205,10 +220,15 @@ def load_json_object(path: str) -> Optional[Dict[str, JsonValue]]:
     try:
         fd = os.open(path, flags)
     except FileNotFoundError:
-        # A link whose target is gone answers ENOENT at the open instead of ELOOP, so the link
-        # has to be named here, ahead of the "absent" answer below: a planted one otherwise
-        # reads exactly like a session that never wrote the file, which is what a session that
-        # truly never wrote one is told.
+        # Not the link case on a kernel that honours O_NOFOLLOW: measured here, the open answers
+        # ELOOP for every link a sibling can plant, dangling or chained or a self-loop or one
+        # pointing at a directory or out of the store, and every one of those is named by the
+        # branch below. This branch is reached by an absent file, by a path whose intermediate
+        # directory is itself a dangling link (ENOENT, and islink is false for it), and by a
+        # platform without the flag, which O_NOFOLLOW above is getattr'd off of -- there the open
+        # follows the link and only the vanished target answers ENOENT, so islink still has to
+        # name the planted link ahead of the "absent" answer below, or a planted one reads
+        # exactly like a session that never wrote the file.
         if os.path.islink(path):
             raise ReadError("%s is a symlink" % os.path.basename(path))
         return None
@@ -229,7 +249,9 @@ def load_json_object(path: str) -> Optional[Dict[str, JsonValue]]:
         info = os.fstat(fd)
         # One reached through a symlink included, anything that is not a regular file is refused
         # the way an unreadable file already is: open() on a FIFO or a device node named
-        # signals.json blocks forever and takes the whole sweep down with it.
+        # signals.json blocks forever and takes the whole sweep down with it. A hardlink to a
+        # file outside the store passes this test and is read: no syscall here tells it apart
+        # from an ordinary file, and an operator has nothing to repair.
         if not stat.S_ISREG(info.st_mode):
             raise ReadError("%s is not a regular file" % os.path.basename(path))
         handle = os.fdopen(fd, "rb")
@@ -352,6 +374,20 @@ def blank_controls(text: str) -> str:
     return "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in text)
 
 
+def screen_path(raw: str) -> str:
+    """Fold one path for print, control bytes included, so the name survives the fold.
+
+    Neither existing fold answers this one: to_ascii leaves a control byte alone because a
+    newline is ASCII, and blank_controls keeps the line whole but replaces the byte with a
+    space, which prints a directory that does not exist and cannot be recovered. A path is the
+    one value the reader is told to go and look at, so it goes out in the reversible escape
+    form -- unicode_escape's own inverse, or printf %b, returns the name the store holds -- and
+    leaves the stream as printable ASCII with no control character in it, the same guarantee
+    screen gives every label.
+    """
+    return raw.encode("unicode_escape", "backslashreplace").decode("ascii")
+
+
 def screen(text: str) -> str:
     """Make one raw string safe to write as one line: no control character, ASCII only.
 
@@ -391,12 +427,16 @@ def cap_ascii(raw: str, cap: int) -> str:
     return to_ascii(cut)
 
 
-# The three tokens Report writes at the head of its own lines. Rows and report prose share one
-# stream, and the first column of a row is the head of a store directory name, so a directory
+# The four tokens this program writes at the head of its own lines. Rows and report prose share
+# one stream, and the first column of a row is the head of a store directory name, so a directory
 # named `error: x` printed a row that a reader counting '^error:' -- the count that checks the
-# closing summary -- took for a report line. Such a name loses its colon to a dot: the column
-# stays eight characters wide, the name stays readable, and the row cannot be a report line.
-REPORT_PREFIXES = ("error:", "warning:", "note:")
+# closing summary -- took for a report line. `summary:` belongs beside the three the Report writes
+# itself: the run closes with that line on the very stream the table prints on, so a directory
+# named `summary: forged` left the count disagreeing with the one summary the program wrote, and
+# the fold is case-folded so `SUMMARY: forged` cannot print verbatim either. Such a name loses
+# its colon to a dot: the column stays eight characters wide, the name stays readable, and the
+# row cannot be a report line.
+REPORT_PREFIXES = ("error:", "warning:", "note:", "summary:")
 
 
 def short_id(raw: str) -> str:
@@ -490,35 +530,48 @@ def as_toolset(doc: Dict[str, JsonValue], key: str = "toolsUsed") -> Tuple[str, 
 
 
 def is_spawn_tool(name: str) -> bool:
-    """Whether one tool name denotes spawning a subagent; see SPAWN_TOOL for how that was decided."""
-    return SPAWN_TOOL in name.lower()
+    """Whether one tool name denotes spawning a subagent; see SPAWN_TOOL for how that was decided.
+
+    The verb must stand whole inside a namespace segment: `spawn_subagent`,
+    `mcp__<server>__spawn_subagent` and `server:spawn_subagent` each spawned, while
+    `no_spawn_subagent_helper` -- the verb buried inside one longer word -- did not, which is a
+    name a bare substring test used to count as a fan-out.
+    """
+    return any(
+        SPAWN_SEGMENT.search(segment)
+        for segment in name.lower().split(SPAWN_NAMESPACE_SEP)
+    )
 
 
 def spawn_count(toolset: Sequence[str]) -> int:
-    """How many distinct names in one tool set denote spawning a subagent.
+    """Whether one tool set holds a spawn tool at all: 1, or 0 when the session ran alone.
 
-    The set arrives already de-duplicated by `stored_tool_names`, so one spawn tool repeated
-    across a hundred tool calls is one here. It is counted off the stored names on purpose: the
-    verb is a substring test, and a name the printed cut truncates still carries it, while a
-    spawn tool sorting past the `TOOLSET_MAX` cut is still a session that fanned out. Reading
-    either count back off the printed row would under-state the fan-out this exists to measure.
+    A flag and never a width. The set arrives already de-duplicated by `stored_tool_names`, and
+    two names that both denote the verb -- the bare one and a namespaced one -- are still the one
+    session that fanned out, which is the number the fan-out note counts a row into. Read off the
+    stored names on purpose: the verb is a whole-segment test on the uncut name, and a spawn tool
+    sorting past the `TOOLSET_MAX` cut is still a session that fanned out. Reading either answer
+    back off the printed row would under-state the fan-out this exists to measure.
     """
-    return sum(1 for name in toolset if is_spawn_tool(name))
+    return 1 if any(is_spawn_tool(name) for name in toolset) else 0
 
 
 def fanout_note(fanout: Sequence["Row"], swept: int) -> str:
     """The one closing line: how much of the sweep fanned out, and which lanes rode it.
 
     `fanout` is the rows that spawned and `swept` the rows the window kept, so the sentence reads
-    "N of M sessions". The lane mix counts only the fan-out rows, highest first, with the lane
-    name as the tie-break so two stores of the same counts print the same line. Every lane label
-    is a folded `clean_label` output (control-free ASCII, capped) and nothing else here is store
-    text, so the caller emits the line through `Report.note_screened`: screen over a label that
-    is already folded escapes its own escapes, and the lane would stop matching the `model`
-    value that session's `--json` row prints. Only sanitized labels may reach here.
+    "N of M sessions read". The denominator names the population this line measured and is spelled
+    that way on purpose: it is every session the store yielded to the window, not the rows the
+    table printed, which --limit cuts, and a reader who took M for the row count would divide the
+    fan-out by the wrong number. The lane mix counts only the fan-out rows, highest first, with
+    the lane name as the tie-break so two stores of the same counts print the same line. Every
+    lane label is a folded `clean_label` output (control-free ASCII, capped) and nothing else here
+    is store text, so the caller emits the line through `Report.note_screened`: screen over a
+    label that is already folded escapes its own escapes, and the lane would stop matching the
+    `model` value that session's `--json` row prints. Only sanitized labels may reach here.
     """
     if not fanout:
-        return "fan-out: 0 of %d sessions spawned a subagent" % swept
+        return "fan-out: 0 of %d sessions read spawned a subagent" % swept
     lanes: Dict[str, int] = {}
     for row in fanout:
         lane = row.model or "no lane"
@@ -528,7 +581,7 @@ def fanout_note(fanout: Sequence["Row"], swept: int) -> str:
         "%s x%d" % (lane, count) for lane, count in ranked[:MAX_PRINTED_LANES]
     )
     parts = [
-        "fan-out: %d of %d sessions spawned a subagent" % (len(fanout), swept),
+        "fan-out: %d of %d sessions read spawned a subagent" % (len(fanout), swept),
         "lanes: %s" % named,
     ]
     folded = len(ranked) - MAX_PRINTED_LANES
@@ -645,15 +698,20 @@ def sort_key(row: Row) -> Tuple[int, int, float, str]:
 
 
 class Sweep(NamedTuple):
-    """One store read: the rows to rank, and whether the store ever attributed a session.
+    """One store read: the rows to rank, and two facts about the store itself.
 
     `attributed` is a fact about the store, not about the rows that survived `--since` and
     `--limit`, so it is carried rather than recomputed: a filter that hides the one session that
-    recorded a lane must not make a current payload look stale.
+    recorded a lane must not make a current payload look stale. `read` is carried for the same
+    reason: it is how many session directories this run actually opened and evaluated, which is
+    the population the warnings and failures were counted against, and neither `--since` nor
+    `--limit` changes it. The closing summary needs it to say so, or its row count and its
+    warning count read as two halves of one total when they are two different populations.
     """
 
     rows: List[Row]
     attributed: bool
+    read: int = 0
 
 
 def collect(
@@ -673,14 +731,14 @@ def collect(
         store_entry = os.lstat(store)
         if stat.S_ISLNK(store_entry.st_mode):
             report.fail("cannot read %s: the store directory is a symlink" % store)
-            return Sweep([], False)
+            return Sweep([], False, 0)
         names = sorted(os.listdir(store))
     except FileNotFoundError:
         report.note("no sessions for %s" % repo)
-        return Sweep([], False)
+        return Sweep([], False, 0)
     except OSError as exc:
         report.fail("cannot read %s: %s" % (store, exc))
-        return Sweep([], False)
+        return Sweep([], False, 0)
 
     rows: List[Row] = []
     seen = 0
@@ -744,7 +802,7 @@ def collect(
     # Stable on purpose: the names arrive sorted, so a tie that reaches the id leg keeps
     # the sessions in that order rather than in whatever order the directory came back in.
     rows.sort(key=sort_key)
-    return Sweep(rows, attributed)
+    return Sweep(rows, attributed, seen)
 
 
 def render_row(row: Row) -> str:
@@ -807,8 +865,12 @@ def run(
     # person types, a create-form default, or a checkout that moved, and the key is that path
     # with every slash spelled %2F, so the rows of a neighbouring repository read exactly like
     # this one's until something names the directory they came from. The path is argv and store
-    # text, so it joins the prose Report screens on its way out.
-    report.note("reading store %s" % store)
+    # text, so it joins the prose on its way out -- and it goes out through note_screened rather
+    # than note, because the whole point of the line is that it names a path a reader can go and
+    # look at: screen blanks a control byte to a space, which would print a directory that does
+    # not exist, while screen_path folds it reversibly, so the reader's unescape returns the name
+    # the rows really came from.
+    report.note_screened("reading store %s" % screen_path(store))
     swept = collect(store, repo, since, now, report)
     rows, attributed = swept.rows, swept.attributed
     kept = rows[:limit]
@@ -831,16 +893,21 @@ def run(
     if as_json:
         for row in kept:
             out.write("%s\n" % json.dumps(json_row(row)))
-    else:
-        if rows:
-            out.write("== session signals ==\n")
-            for row in kept:
-                out.write("%s\n" % screen_row(render_row(row)))
-        if len(rows) > limit:
-            report.note(
-                "showing %d of %d sessions; raise --limit for the rest"
-                % (limit, len(rows))
-            )
+    elif rows:
+        out.write("== session signals ==\n")
+        for row in kept:
+            out.write("%s\n" % screen_row(render_row(row)))
+    # The truncation goes out in both modes and on whichever stream carries the prose, so the
+    # rows a reader holds and the number they were cut down from arrive together. The --json run
+    # that kept 3 of 21 used to print 3 objects, a summary of 3 ok, and a fan-out note counting
+    # all 21, with nothing anywhere saying those were two views of one store rather than two
+    # stores -- and the note below counts what it counts, so a reader with no truncation line to
+    # read has nothing to divide the fan-out against.
+    if len(rows) > limit:
+        report.note(
+            "showing %d of %d sessions read; raise --limit for the rest"
+            % (limit, len(rows))
+        )
 
     # How much of this store actually fanned out, which is the fleet-usage question the
     # retrospective asks and the one the counters above cannot answer. It counts every row the
@@ -858,11 +925,24 @@ def run(
     # object before the prose and the summary.
     out.flush()
     report.emit()
+    # The line names the population every one of its three counts was drawn from, because the
+    # three do not share one: `ok` is the slice --limit kept, while the warnings and failures
+    # were counted against every directory the sweep opened, store-wide. A bare
+    # "summary: 20 ok, 52 warnings, 0 failed" off a store of thirteen hundred sessions read as
+    # twenty rows that were nearly clean, and the parenthetical is what stops a reader adding
+    # the two halves together. Scoping the warnings down to the kept slice was the other choice
+    # and is the wrong one: a skipped session never becomes a row, so its warning would vanish
+    # from the total the body tells a reader to trust over the folded tail.
     (err if as_json else out).write(
-        "summary: %d ok, %d warnings, %d failed\n"
-        % (report.ok, report.warnings, report.failed)
+        "summary: %d ok, %d warnings, %d failed (of %d sessions read)\n"
+        % (report.ok, report.warnings, report.failed, swept.read)
     )
-    return 0
+    # A run that refused a row did not succeed, whatever it printed: every caller of this
+    # sweeper -- a Bats test, a shell && chain, the coder_script boot path -- reads the status
+    # and nothing else, so exiting 0 made a store this program could not read look like a store
+    # with nothing wrong in it. 1 is the reported-failure status and stays clear of the 2
+    # argparse answers for a usage error; a run that read the store, or found no store, is 0.
+    return 1 if report.failed else 0
 
 
 def main(argv: Sequence[str]) -> int:
@@ -923,7 +1003,13 @@ def main(argv: Sequence[str]) -> int:
     home_raw = (
         args.home if args.home is not None else (home_env if home_env else "~/.grok")
     )
-    home = os.path.abspath(os.path.expanduser(home_raw))
+    # realpath, not abspath: the run names the store it swept, and a --home that is itself a link
+    # to a store printed the link while every row came from the directory the link points at, so
+    # the one line a reader uses to check whose sessions these are named somewhere the rows are
+    # not. Resolved here, above sessions_dir, the directory opened and the directory named are
+    # the same one, and the store key stays the final component of the path -- which is what
+    # collect()'s lstat still refuses a sibling's planted link on.
+    home = os.path.realpath(os.path.expanduser(home_raw))
     repo = os.path.abspath(
         os.path.expanduser(args.repo if args.repo is not None else os.getcwd())
     )

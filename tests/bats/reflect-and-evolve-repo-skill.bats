@@ -828,8 +828,8 @@ tracked_source_for() {
     return 1
   }
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 sessions read)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 sessions read)'" >&2
     cat "${out}" >&2
     return 1
   }
