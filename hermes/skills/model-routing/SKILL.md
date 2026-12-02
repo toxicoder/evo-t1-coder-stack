@@ -58,7 +58,9 @@ Notes that matter:
   Qwen3.8-Flash-Next takes `low`, `medium` and `xhigh` — there is no `high`.
 - Those groups are independent: least-busy and the session pin are computed per
   group, so a chat on `agent-medium` can sit on the same box as one on `agent`. The
-  box still serves 5 streams in total, which is why nothing here gets a cap.
+  box still serves only its own `PARALLEL` streams in total, which is why nothing
+  here gets a cap. `recipe_parallel` in `scripts/lib/spark_recipe.sh` prints that
+  figure, read off the recipe `scripts/spark-configure.sh` writes onto each box.
 
 ### The swarm lane
 
@@ -69,8 +71,13 @@ Notes that matter:
   fast twin below and the two fleet lanes), so every request goes to least-busy and
   lands on whichever healthy box has the fewest requests in flight.
 - That is why a fan-out uses it and a long thread does not: independent parallel
-  work reaches all 15 streams (5 on each of the three boxes), where a pinned
-  session only ever reaches the 5 streams of the one box it was pinned to.
+  work reaches every stream the fleet holds, where a pinned session only ever
+  reaches the streams of the single box its conversation was pinned to. Neither
+  figure is written down here: `bazelisk run //scripts:subagent-check` prints
+  both widths - the fleet's stream total, which it names as the swarm
+  deployments times the recipe's PARALLEL, and the one box's `PARALLEL` a pinned
+  session is bounded by. It is a host line - this image has no bazelisk - so
+  print it and hand it over.
 
   The price is stickiness — the next turn may prefill on a different box — so a single
   long conversation stays on `agent`, which keeps the pin.
