@@ -143,8 +143,9 @@ is falsified. Then spawn one child per hypothesis, each with:
 - the narrowed file set
 - one question: does this cause survive the evidence, yes or no, and what did you run to decide?
 
-The lane rule: at or above three independent children goes on `agent-swarm`, which spreads them
-across every Spark box; below three, run them on `agent` in one turn.
+The lane rule, one number for the whole tree: any wave of two or more independent children rides
+`agent-swarm`, which spreads them across every Spark box; only a single child runs on `agent`, and
+you launch even that one in one turn.
 
 ### Re-run what the lane claims
 

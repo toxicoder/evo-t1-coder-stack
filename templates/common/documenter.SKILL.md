@@ -91,9 +91,10 @@ the `Makefile`, and the CI workflow's file lists answer it elsewhere.
 
 ## Step 3 -- Write: one writer per documentation file, disjoint paths (1 call per file)
 
-One writer on `agent-swarm` per documentation file, which spreads them over every Spark box;
-below three writers keep them on `agent` and launch them in one turn anyway. Every path sits in
-exactly one writer's set -- overlapping globs are a collision, not a race.
+One writer on `agent-swarm` per documentation file, which spreads them over every Spark box; a
+wave of two rides it too, and only a single writer keeps the `agent` pin -- and you launch even
+that one in one turn. Every path sits in exactly one writer's set -- overlapping globs are a
+collision, not a race.
 
 ### Hotspots and the writer brief
 

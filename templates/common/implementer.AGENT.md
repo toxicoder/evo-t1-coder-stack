@@ -2,6 +2,9 @@
 name: implementer
 description: Lands one owned slice as a minimal patch that matches the file it touches.
 model: agent-swarm
+# The lane this child actually rides is the [subagents.models] pin in the rendered
+# ~/.grok/config.toml: that pin decides the lane and overrides this model: line, it does not
+# follow it.
 tools: read_file, grep, list_dir, search_replace, write, run_terminal_command
 permissionMode: default
 # No MCP tool in tools, so an inherited catalog would be empty anyway

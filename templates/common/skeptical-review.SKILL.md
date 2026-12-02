@@ -139,7 +139,8 @@ that shows it. A delegated result is still a claim: you re-run what a skeptic re
 
 ### How wide the panel may go
 
-Each skeptic may fan out up to 3 read-only mappers of its own, so an evidence request stops
+Each skeptic runs read-only mappers of its own, three at minimum and as many more as the tree
+budget leaves free -- three is the floor, not the ceiling -- so an evidence request stops
 costing a round trip to you. Decide the panel's width at that point against the whole tree:
 sum the in-flight `1 + spawns` over every task and keep that total at or below the fleet's
 stream count (`fleet:` in the plan, 15 by default). Every depth-2 mapper holds one of the

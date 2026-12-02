@@ -106,9 +106,9 @@ path that should be local-only, is what a quiet exfil looks like.
 ### Trace one family per child
 
 Follow every source to the sinks it can reach and record whether a check on the way actually
-constrains it or only appears to. Spawn one read-only child per source family, and note that
-at or above three independent children goes on `agent-swarm`, which spreads them over every
-Spark box; below three, run them on `agent` in one turn.
+constrains it or only appears to. Spawn one read-only child per source family, and note that any
+wave of two or more independent children rides `agent-swarm`, which spreads them over every Spark
+box; only a single child runs on `agent`, in one turn.
 
 ### Re-run the trace before it becomes a finding
 

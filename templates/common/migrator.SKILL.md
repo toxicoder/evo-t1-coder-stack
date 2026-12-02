@@ -103,9 +103,10 @@ Write the rollback as a command.
 ## Phase 4 -- migrate: one writer per disjoint file set (`agent-swarm`)
 
 Fan out only after the conflict gate: the exact file set known, one writer per file, no overlapping
-globs, no new shared symbols. At or above three independent writers the wave goes on `agent-swarm`,
-which spreads it over every Spark box; below three, run them on `agent` in one turn. Each writer
-gets its owns list, a must-not-touch list, the old and new version strings, a literal done command.
+globs, no new shared symbols. Any wave of two or more independent writers rides `agent-swarm`,
+which spreads it over every Spark box; only a single writer runs on `agent`, in one turn. Each
+writer gets its owns list, a must-not-touch list, the old and new version strings, a literal done
+command.
 
 ### What each writer gets, and what stays with you
 

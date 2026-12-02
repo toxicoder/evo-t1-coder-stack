@@ -2,6 +2,9 @@
 name: reviewer
 description: Reads a diff to break it, and reports only what it can prove from the artifact.
 model: agent-review
+# The lane this child actually rides is the [subagents.models] pin in the rendered
+# ~/.grok/config.toml: that pin decides the lane and overrides this model: line, it does not
+# follow it.
 tools: read_file, grep, list_dir, run_terminal_command, spawn_subagent
 permissionMode: default
 mcpInheritance: none

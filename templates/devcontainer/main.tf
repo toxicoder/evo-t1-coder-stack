@@ -1017,9 +1017,10 @@ resource "coder_script" "ez_micro_plan_command" {
   })
 }
 
-# /trunk-refactor seeds in a body of its own for one reason: the five payloads above
-# compose past the single-argument ceiling the agent execs a body under, and a second
-# resource is what buys a second ceiling. Same absent-only contract, same two homes.
+# /trunk-refactor seeds in a body of its own for one reason: the two payloads above
+# (ez-micro-plan.SKILL.md and ez-micro-plan.plan_check.py) compose past the single-argument
+# ceiling the agent execs a body under, and a second resource is what buys a second ceiling.
+# Same absent-only contract, same two homes.
 resource "coder_script" "trunk_refactor_command" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id

@@ -112,10 +112,10 @@ Hotspots stay parent-owned:
 
 ### The lane rule
 
-The lane rule: at or above three independent children goes on `agent-swarm`, the unpinned
-lane whose children spread over all the Spark boxes instead of queueing behind one box's
-streams; below three, keep them on `agent` and still launch the wave in one turn. One writer
-per file, every path in exactly one `owns` set.
+The lane rule, one number for the whole tree: any wave of two or more independent children rides
+`agent-swarm`, the unpinned lane whose children spread over all the Spark boxes instead of queueing
+behind one box's streams; only a single child keeps the `agent` pin, and you still launch it in one
+turn. One writer per file, every path in exactly one `owns` set.
 
 The lane is a width decision, not a preference: a session-pinned lane queues every child
 behind that one box's `PARALLEL` 5, so its useful width caps near 4 however high
@@ -181,7 +181,8 @@ the diff, the tests, and the acceptance list rather than the author's summary, a
 producer's own `done:` command rather than trusting its report. The default panel is the three
 angles `/skeptical-review` runs -- requirements, proof, adversary -- and a single-file fix
 saves the streams by putting one skeptic over all three. Each skeptic scopes its own read-only
-mappers, up to 3, instead of returning to you for each read.
+mappers, three at minimum and as many more as the free streams the tree budget leaves, instead of
+returning to you for each read.
 
 ### How wide the panel may go
 
