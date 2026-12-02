@@ -67,7 +67,11 @@ Read your real slot count once, here, and never guess it again:
     grep -A4 '^\[subagents\]' ~/.grok/config.toml
 
 `max_concurrent` is the ceiling for one session and `sampling_limit` follows it when
-unset. Put that number in the plan as `slots:`.
+unset. The checker reads that same table itself, so leave `slots:` out of `## Dispatch`
+and the plan inherits the width this session really has. Write `slots:` only to plan
+deliberately narrower, and say why: a number copied by hand is the one that goes stale
+when the template variable moves. A plan wider than the session is refused outright,
+because that wave could never dispatch.
 
 Every wave is then `min(slots, ready tasks)` wide. That is an obligation, not a
 preference: `limit_behavior = "queue"` in that same block holds the overflow instead of
@@ -168,8 +172,8 @@ a build target in from another repository:
     ## Dispatch
     - lane: agent-swarm
     - writers lane: agent-swarm
-    - slots: 8
-    - cap source: [subagents] max_concurrent
+    - cap source: [subagents] max_concurrent -- slots: left out on purpose, so the
+      plan inherits the width the session's config gives rather than a copied number
     - fleet: 15
     - review: T09, T10
     - narrow waves ok:
@@ -435,28 +439,39 @@ read them as a reason would waive the plan for exactly that author. Nothing here
 to manufacture tasks to look busy.
 
 It prints the ready set on `--ready`, which is the wave to spawn, and what that wave pays,
-on stderr: `ready: <n> | wave: <w> | slots: <s>` and `cost: <n> streams of <fleet>`. The
-cost prices the whole tree -- the wave plus everything a `running` Ledger row still holds in
-flight -- so a wave dispatched beside a live depth-2 spawner is measured at the load it
-really puts on the boxes, and once anything is running the line carries its split too:
+on stderr: `ready: <n> | wave: <w> | slots: <s> | slots source: <src> | session slots: <c>
+(<path>)` and `cost: <n> streams of <fleet>`. The source token says whose number `slots`
+is: `cli` for `--slots`, `plan` for the plan's own `slots:` where the profile answered
+nothing, `plan+config` for that same claim beside a profile that did answer, `config` for
+the inherited `[subagents]` width, and `default` for the shipped one. `session slots:` is
+the count that profile gave, or the default with `no width read` after the path where it
+named neither key. The cost prices the whole tree -- the wave plus everything a `running`
+Ledger row still holds in flight -- so a wave dispatched beside a live depth-2 spawner is
+measured at the load it really puts on the boxes, and once anything is running the line
+carries its split too:
 `cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`. Both lines
 belong in the dispatch note; see Step 5.
 
 Under `--json` the same figures ride in the object as `ready_count`, `wave`, `cost`,
-`wave_streams`, `in_flight` and `fleet`, and `--ready --json` prints the object first with
-the bare ids after it, so a caller that wants only one of the two asks for one flag.
+`wave_streams`, `in_flight`, `fleet`, `slots_source` and `slots_configured`, and
+`--ready --json` prints the object first with the bare ids after it, so a caller that wants
+only one of the two asks for one flag.
 
 ## Step 5 -- dispatch: keep every slot busy
 
 1. Take the ready set from `--ready`, capped at `slots`, and price it in streams before
    you spawn:
    - Read both stderr lines and quote them into that wave's dispatch note: `ready: <n> |
-     wave: <w> | slots: <s>` and `cost: <n> streams of <fleet>`, with its
+     wave: <w> | slots: <s> | slots source: <src> | session slots: <c> (<path>)` and
+     `cost: <n> streams of <fleet>`, with its
      `(<w> in the wave + <i> already running)` split whenever a Ledger row still holds
-     streams. They are the only proof
-     the wave was `min(slots, ready tasks)` wide, because `limit_behavior = "queue"`
-     makes an under-wide wave silent; a wave whose note cannot show them is under-wide
-     until the figures prove the ready set or the fleet stream count bound it.
+     streams. The source token is what tells you whose width you are quoting: the
+     session's own config (`config`), the shipped default (`default`), the command line's
+     `--slots` (`cli`), or a number the plan typed itself (`plan`, `plan+config`). They are
+     the only proof the wave was `min(slots, ready tasks)` wide, because
+     `limit_behavior = "queue"` makes an under-wide wave silent; a wave whose note cannot
+     show them is under-wide until the figures prove the ready set or the fleet stream
+     count bound it.
    - Sum the in-flight `1 + spawns` over every task and keep that total at or below the
      fleet's stream count (`fleet:` in the plan, 15 by default) -- separate from `slots`,
      which caps one parent's own children.
