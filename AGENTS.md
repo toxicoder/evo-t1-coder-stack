@@ -129,11 +129,16 @@ The rest of the suite the same boot seeds is `templates/common/*.AGENT.md` (seve
 definitions: the fleet's six plus the advisor's `documenter`) and
 `templates/common/*.PERSONA.toml` (three overlays) into `~/.grok/agents/` and
 `~/.grok/personas/`, and `templates/common/*.SKILL.md` into `~/.coder/skills/` with a `cp`
-twin in `~/.agents/skills/`. Twenty-one skill seeds ship that way: twenty through the six
-seed bodies (the four `stack-*.sh.tftpl` bodies, which lay eighteen between them, plus
-`reflect-seed.sh.tftpl` and `trunk-refactor-seed.sh.tftpl`, one each) and
+twin in `~/.agents/skills/`. Twenty-one skill seeds ship that way: eighteen through the six
+seed bodies (the four `stack-*.sh.tftpl` bodies, which lay sixteen between them, plus
+`reflect-seed.sh.tftpl` and `trunk-refactor-seed.sh.tftpl`, one each),
 `grok-build-delegation.SKILL.md` through the `config_seed`
-manifest, each written by exactly one of them and each absent-only -- the per-body list sits
+manifest, and the two repo-tier seeds `ez-bazel-first` and `stack-repo-commands`, which
+`stack-repo-skills.sh.tftpl` lays inside the repository it converts rather than in a home
+tree. Each is written by one body and each absent-only, and eighteen of the twenty-one are
+named a second time in the `config_seed` manifest beside the bodies that write them -- that
+list is not a second author, it is the same bytes for a host tree or a workspace that missed
+a boot. The per-body list sits
 under **Template payloads and their twins**. Change the seed in this repo and re-materialize
 it, never the copy that lives in a workspace.
 
@@ -349,9 +354,12 @@ empty query is not proof that nothing depends on a file) see
     of the startup argument's byte budget)
   - `vscode-alt.svg`, `notes-setup.sh`, `tmux.conf`, `grok-build-terminal.sh`,
     `vscode-terminal-tmux.sh`
-  - The twenty-one skill seeds are the `templates/common/*.SKILL.md` files, each written by
-    one body into `$HOME/.coder/skills/<name>/SKILL.md` with a `cp` twin in
-    `$HOME/.agents/skills/`, absent-only:
+  - The twenty-one skill seeds are the `templates/common/*.SKILL.md` files. Eighteen are
+    laid by one body into `$HOME/.coder/skills/<name>/SKILL.md` with a `cp` twin in
+    `$HOME/.agents/skills/`, absent-only, and the same eighteen are named again in the
+    `config_seed` manifest so a host tree or a missed boot reaches the same bytes; the
+    remaining three are `grok-build-delegation` (manifest only) and the two repo-tier
+    seeds the next body below lays inside a converted repository:
 
     - `stack-skills.sh.tftpl` (the `coder_script "stack_skills"` body) -- the single-agent
       procedures over the operator's own session and notes data: `ez-learn.SKILL.md`,
