@@ -56,8 +56,9 @@ plan that needs 60 calls of authoring was the wrong plan.
 
 Write the plan when the change touches about five or more files, spans more than one kind
 of work (source plus tests plus docs, say), or needs two or more waves. Below that, skip the
-plan document, not the fleet: still cut one file per child and send the wave in one turn, up to
-the 15 slots you read, because authoring a plan costs more than it saves while a child does not.
+plan document, not the fleet: still cut one file per child, name `subagent_type` on each
+spawn, and send the wave in one turn, up to the slots you read, because authoring a plan
+costs more than it saves while a child does not.
 A three-file change is three children, not one parent working at width 1.
 
 ### The real slot count
@@ -103,8 +104,10 @@ Nor can the store say how wide a wave was: `signals.json` keeps `toolsUsed` alre
 de-duplicated, so a session shows that it spawned and never how many children went out at
 once -- which is why the width rule below lives in this checker and not in a report read
 afterwards. What does not move is the mechanism: a pinned lane queues every child behind
-that one box's `PARALLEL` 5, so the useful width caps
-near 4 however high `max_concurrent` sits: a parent that intends to fan out puts the
+that one box's `PARALLEL` -- the figure `recipe_parallel` in `scripts/lib/spark_recipe.sh`
+reads off the `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` writes, the one
+authority for it -- so the useful width stops at that figure less the streams already held,
+however high `max_concurrent` sits: a parent that intends to fan out puts the
 unpinned lane back and keeps the wave wide, and a deep queue on a pinned lane is that
 signal, never a reason to plan a narrower wave.
 
@@ -114,10 +117,16 @@ or a review pass can be put on its own alias without touching the writers.
 
 `[subagents.models]` is the seam that routes a subagent type to a lane, and the guide
 documents it applying whatever the parent's own model is, so the lane is a config
-decision.
+decision. The type it matches on is the `subagent_type` value your spawn passes -- one of
+the seven definitions the tool takes: `architect`, `documenter`, `explorer`, `implementer`,
+`reviewer`, `security-auditor`, `tester`. A role named only in the prompt text routes
+nothing, because that child is a `general-purpose` one riding whatever pin `general-purpose`
+holds, which on a session-pinned writer lane is the parent's own queue however wide you
+made the wave. Name `subagent_type` on every spawn.
 
 The spawn call's `model` argument names one child's model, and the guide leaves how it
-ranks against that pin open, so change the pin when you want the lane itself to move.
+ranks against that pin open, so change the pin when you want the lane itself to move, and
+never put a definition name there: it belongs in `subagent_type` alone.
 
 ## Step 1 -- map the change surface before you split anything (up to 5 calls)
 
@@ -131,8 +140,9 @@ who reads a file and what moves with it -- and write the exact command you found
 
     python3 ~/.agents/skills/ez-code-index/scripts/code_index.py --repo .
 
-When the surface is bigger than five calls, spawn one `explore` child per disjoint area
-and have it answer:
+When the surface is bigger than five calls, spawn one mapper per disjoint area -- each
+`spawn_subagent` naming `subagent_type: "explorer"`, the mapper's own definition -- and have
+it answer:
 
 - files that must change
 - files that must not
@@ -174,8 +184,8 @@ a build target in from another repository:
     - writers lane: agent-swarm
     - cap source: [subagents] max_concurrent -- slots: left out on purpose, so the
       plan inherits the width the session's config gives rather than a copied number
-    - fleet: 15
-    - review: T09, T10
+    - fleet: <the stream count the # fleet-width: line beside [subagents] gives>
+    - review: T08, T09, T10
     - narrow waves ok:
     - parent keeps: BUILD.bazel, docs/index.ts, package-lock.json
     - between waves: run the lane's own test target; keep the tree buildable
@@ -183,14 +193,14 @@ a build target in from another repository:
     ## Lanes
     | lane | owns | role | brief | notes |
     |---|---|---|---|---|
-    | src-core | scripts/lib/search.sh | general-purpose | ctx/L1-src-core.md | |
-    | tests | tests/bats/search.bats | general-purpose | ctx/L1-tests.md | |
-    | map | - | general-purpose | ctx/L1-map.md | a spawner; its children are explore |
+    | src-core | scripts/lib/search.sh | implementer | ctx/L1-src-core.md | |
+    | tests | tests/bats/search.bats | tester | ctx/L1-tests.md | |
+    | map | - | reviewer | ctx/L1-map.md | a spawner; its mappers ride explorer |
 
     ## Tasks
     ### T01 -- add the lane resolver to scripts/lib/search.sh
     - lane: src-core
-    - role: general-purpose
+    - role: implementer
     - owns: scripts/lib/search.sh
     - reads: L0, L1-src-core
     - needs: none
@@ -200,7 +210,7 @@ a build target in from another repository:
 
     ### T02 -- map the search surface with three read-only mappers
     - lane: map
-    - role: general-purpose
+    - role: reviewer
     - owns: -
     - spawns: 3
     - reads: L0, L1-map
@@ -224,8 +234,20 @@ Every task block carries all nine lines, exactly those keys, and may add a tenth
 optional `spawns:`, naming how many read-only mappers that child fans out itself.
 
 A task that spawns owns `-`: a spawner ships nothing and pays a stream for each child, so
-the checker refuses a spawner that also lists files.
+the checker refuses a spawner that also lists files. A no-file task under one of the four
+writer keys is reported for the same reason, and of the seven definitions only `tester`,
+`reviewer`, and `security-auditor` name `spawn_subagent` in their tools, so a spawner
+rides one of the two read-only ones and its mappers ride `explorer`.
 
+- `role` is the value that spawn's `subagent_type` carries, and that value -- not the role
+  you name in the child's prompt -- is the key `[subagents.models]` matches on, so it is
+  what decides the lane the child rides. Take it from the seven definitions the tool takes
+  (`implementer`, `tester`, `documenter` for the writers, `explorer` for a mapper,
+  `architect` for a planner, `reviewer` or `security-auditor` for a skeptic); the checker
+  also accepts the three built-ins it has always taken (`general-purpose`, `explore`,
+  `plan`). A spawn that names no `subagent_type` is a `general-purpose` spawn, so a block
+  that stops at that name leaves the child on `general-purpose`'s own pin, which is the
+  parent's lane.
 - `owns` is a comma list or `-` for a read-only task.
 - `reads` names context files (`L0`, `L1-<lane>`, `L2-T<nn>`) and nothing else; the repo
   files a task edits are in `owns`, and any file it reads to copy a pattern is named in
@@ -239,8 +261,18 @@ the checker refuses a spawner that also lists files.
 #### The review panel
 
 In `## Dispatch`, `review:` is optional and names the review panel: a comma list of
-skeptics (`review: T09, T10`) dispatched together in one turn once every producer has
-landed.
+skeptics (`review: T08, T09, T10`) dispatched together in one turn once every producer has
+landed. The panel is three angles, not one task, and the checker refuses a `review:` that
+names fewer than three -- a plan with a single skeptic has not planned a review, it has
+asked the producer's own question again. Give each of the three its own attack angle:
+
+- requirements (every acceptance check kept or broken)
+- proof (re-runs the producers' own `done:` commands)
+- adversary (regressions, edge states, flag-off paths).
+
+Each of the three owns no file, needs every task that owns one, and is spawned naming its
+skeptic `subagent_type` -- `reviewer` or `security-auditor` -- because the pin that puts a
+skeptic on the review lane is matched on that value alone.
 
 The check enforces the same contract on each id once you write the key, and warns about
 the whole key when you leave it out: every reviewer owns nothing and needs every task that
@@ -277,17 +309,16 @@ avoid splitting a coarse task is the wave the warning is for. The skeleton above
 the key with no value, and an empty value waives nothing: the waiver needs its reason.
 The opening wave has no waiver: it stays an error.
 
-Give each one its own attack angle, so the panel covers:
-
-- requirements (every acceptance check kept or broken)
-- proof (re-runs the producers' own `done:` commands)
-- adversary (regressions, edge states, flag-off paths).
-
 #### The fleet ceiling
 
-`fleet:` in the same block is the tree's model-stream ceiling, 15 by default: the
-`3 boxes x PARALLEL 5` ceiling in `scripts/spark-configure.sh`, which `slots:` does not
-cover.
+`fleet:` in the same block is the tree's model-stream ceiling, which `slots:` does not
+cover. Write the fleet total the render gave this session: the `# fleet-width:` line it
+puts beside `[subagents]` in `~/.grok/config.toml`, or the same figure
+`bazelisk run //scripts:subagent-check` derives from it. That total is the per-box stream
+figure times the boxes the writers' alias places -- the per-box figure is the one
+`recipe_parallel` in `scripts/lib/spark_recipe.sh` reads, and no prose restates it here.
+Leave the key out and the check bills the tree against its own default, which is the
+fallback for a plan written where no render answered, not a number to copy.
 
 ## Step 3 -- layer the context, and keep it thin
 
@@ -379,7 +410,7 @@ Two structural habits do most of the work:
 
 - A test file is its own task next to its source task, never folded into it: that is one
   free slot and one clean review.
-- A fact several children would each go and look up gets a `map` lane of `explore` tasks
+- A fact several children would each go and look up gets a `map` lane of `explorer` tasks
   that land in wave 0 and write lane briefs, so the writers start warm.
 
 ### Hotspots stay with you
@@ -424,6 +455,12 @@ It errors on:
 - a spawner whose children do not fit `fleet`
 - an opening wave that cannot fit the fleet even with every `slots` position filled
 - a reviewer that owns a file or skips a producer
+- a `review:` that names fewer than the three panel angles, which is the review phase
+  shrinking to one opinion instead of three
+- a task that names one of the four writer keys and owns no file, warned rather than
+  refused as `T<nn> is <role> but owns no file; the writer roles ride grok_subagents_lane,
+  so a read pays a writer's placement`: that child takes a writer's seat and a writer's
+  placement to do a read, so a mapper belongs on `explorer` and a planner on `architect`
 - an opening wave narrower than its ready set, and a warning for the same shape at any
   deeper level of the `needs:` graph: the width rule binds every wave, and a wave that
   cannot fill the fleet means the split is too coarse
@@ -487,12 +524,18 @@ only one of the two asks for one flag.
      show them is under-wide until the figures prove the ready set or the fleet stream
      count bound it.
    - Sum the in-flight `1 + spawns` over every task and keep that total at or below the
-     fleet's stream count (`fleet:` in the plan, 15 by default) -- separate from `slots`,
-     which caps one parent's own children.
+     fleet's stream count (`fleet:` in the plan, holding the total the `# fleet-width:`
+     line beside `[subagents]` gives, which `bazelisk run //scripts:subagent-check`
+     re-derives) -- separate from `slots`, which caps one parent's own children.
    - A depth-2 grandchild opens its own session, so it escapes `slots` and still holds
      one of the fleet's streams.
 2. Spawn the whole wave in one turn: several `spawn_subagent` calls in a single message,
-   each with `background = true`. One wave per turn, or the fleet idles while you type.
+   each with `background = true` and each naming `subagent_type` -- one of the seven
+   definitions the tool takes, `architect`, `documenter`, `explorer`, `implementer`,
+   `reviewer`, `security-auditor`, `tester` -- because that value is the key
+   `[subagents.models]` matches on and a wave whose roles lived only in their prompts comes
+   back as `general-purpose` children queued behind the parent's own lane. One wave per
+   turn, or the fleet idles while you type.
 3. As each child lands, in that same turn: read its six report lines, run its `done`
    check yourself, write its Ledger row, promote any `found:` fact into the lane brief,
    and dispatch the next ready task into the slot it left.
@@ -501,9 +544,10 @@ only one of the two asks for one flag.
    leaves the tree broken costs every later child its `done` check.
 6. Re-run the check when the Ledger changes; states move, and a task unblocked is a task
    to dispatch.
-7. The `review:` panel is the last wave: dispatch every skeptic it names in one turn, once
-   each producer has landed, and each one re-runs every producer's own `done` command
-   itself instead of trusting `results/T<nn>.md`.
+7. The `review:` panel is the last wave: dispatch the three skeptics it names in one turn,
+   once each producer has landed, each `spawn_subagent` again naming its own
+   `subagent_type`, and each one re-runs every producer's own `done` command itself instead
+   of trusting `results/T<nn>.md`.
 
 ### A wave is not a phase
 
@@ -522,7 +566,8 @@ the `workflow` tool with an `agent_budget`; the task blocks are the round list. 
 still parent-owned orchestration.
 
 A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
-ships no file of its own.
+ships no file of its own -- and it names each mapper's `subagent_type` the same way the
+parent names its own.
 
 ## Step 6 -- close it out
 
