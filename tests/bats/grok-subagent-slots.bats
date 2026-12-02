@@ -27,6 +27,7 @@ CONFIG_TWINS=()
 CODER_TWINS=()
 MAIN_TWINS=()
 FANOUT_DOCS=()
+WIDTH_DOCS=()
 RULEBOOK=""
 
 setup() {
@@ -43,6 +44,20 @@ setup() {
     "${REPO_ROOT}/docs/grok-build-and-agents.md"
     "${REPO_ROOT}/docs/litellm-routing.md"
     "${REPO_ROOT}/docs/config-updates.md")
+  # The pages a width gets copied from: the operator front door, the two guides that
+  # explain the lanes, the two runbooks an operator follows when a fleet misbehaves, the
+  # Hermes routing skill a chat assistant reads, the proxy config's own comments, and
+  # both coder.tf twins' variable descriptions. Every one of them is already in this
+  # suite's runfiles through //:entry_docs, //docs:content, and //:stack_data.
+  WIDTH_DOCS=("${REPO_ROOT}/README.md"
+    "${REPO_ROOT}/docs/litellm-routing.md"
+    "${REPO_ROOT}/docs/grok-build-and-agents.md"
+    "${REPO_ROOT}/docs/config-updates.md"
+    "${REPO_ROOT}/docs/troubleshooting.md"
+    "${REPO_ROOT}/hermes/skills/model-routing/SKILL.md"
+    "${REPO_ROOT}/litellm/config.yaml"
+    "${REPO_ROOT}/templates/workspace/coder.tf"
+    "${REPO_ROOT}/templates/devcontainer/coder.tf")
   local file
   for file in "${CONFIG_TWINS[@]}" "${CODER_TWINS[@]}" "${MAIN_TWINS[@]}" "${RULEBOOK}"; do
     [ -f "${file}" ] || skip "no ${file} in the checkout"
@@ -1249,5 +1264,221 @@ checker_roles() {
       return 1
     }
     assert_eq "${cfg} and the checker accept the same roles" "${keys}" "${roles}"
+  done
+}
+
+# The seven remembered widths the operator pages used to carry beside the derived one.
+# The fleet's serveable width is one product - the deployments the swarm alias places a
+# wave over, times the PARALLEL one box serves - and scripts/lib/spark_recipe.sh answers
+# it, so no page restates 5 or 15 by hand: a page that does re-ties the fleet to a box
+# count someone re-provisions, and this scan is the only thing left that reads those
+# pages. A line may still quote a figure when it names who computes it, which is the
+# single exemption below, and nothing else.
+
+# @function retired_width_rows
+# Print the retired fleet widths, one per line, as <name><TAB><ERE><TAB><sample>. The
+# ERE is what the scan matches; the sample is the sentence a probe writes to prove that
+# ERE bites. Each ERE refuses the decoy beside it rather than leaning on the exemption:
+# PARALLEL=5, the recipe's own form, and 115 subagents, a width nobody means, both stay
+# legal because the pattern does not reach them.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   One tab-separated row per retired form, on stdout
+# Returns:
+#   0
+retired_width_rows() {
+  printf '%s\t%s\t%s\n' 'spark-boxes-times-parallel' \
+    '3[[:space:]]+Spark[[:space:]]+boxes[[:space:]]+(x|\*)[[:space:]]+PARALLEL[[:space:]]*\(?5\)?([^0-9]|$)' \
+    '3 Spark boxes x PARALLEL 5'
+  printf '%s\t%s\t%s\n' 'parallel-in-parens' \
+    'PARALLEL[[:space:]]*\(?5\)?([^0-9]|$)' \
+    'PARALLEL (5)'
+  printf '%s\t%s\t%s\n' 'fleets-15-streams' \
+    'fleet.{0,3}s[[:space:]]+15[[:space:]]+streams' \
+    "the fleet's 15 streams"
+  printf '%s\t%s\t%s\n' 'all-15-streams' \
+    'all[[:space:]]+15[[:space:]]+streams' \
+    'all 15 streams'
+  printf '%s\t%s\t%s\n' 'fifteen-streams' \
+    'fifteen[[:space:]]+streams' \
+    'fifteen streams'
+  printf '%s\t%s\t%s\n' 'fifteen-wide-subagents' \
+    '(^|[^0-9])15[[:space:]]+subagents' \
+    '15 subagents'
+  printf '%s\t%s\t%s\n' 'across-the-15-slots' \
+    'across[[:space:]]+the[[:space:]]+15[[:space:]]+slots' \
+    'across the 15 slots'
+}
+
+# @function retired_width_reader_re
+# Print the one exemption as an ERE. A line that names where a figure comes from may
+# quote it: the recipe's own reader and the file it sits in, the CLI that prices a wave
+# against it, the plan checker's constant, and the ceiling line the seed writes are the
+# six things that compute the width, so a page that prints the figure while pointing at
+# one of them still tells the operator who owns it.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   The ERE, on stdout, with no trailing newline
+# Returns:
+#   0
+retired_width_reader_re() {
+  printf '%s' \
+    'recipe_parallel|scripts/lib/spark_recipe\.sh|//scripts:subagent-check|fleet_stream_count|FLEET_DEFAULT|# fleet-width:'
+}
+
+# @function retired_width_offences
+# Print one "<file>:<line>: <text>" line per line of <file> that matches <pattern> with
+# no reader in sight. A match is legal when that line, or the line directly above it,
+# matches retired_width_reader_re: the figure is then a restatement that says where it
+# came from. The verdict is the output, so an unreadable file answers empty and the
+# caller checks the file is there before trusting a clean run.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the file to read
+#   $2 - the ERE a line must match to be a retired figure
+# Outputs:
+#   One offence line per un-readered match, on stdout
+# Returns:
+#   0 always, so a grep that matched nothing is never mistaken for a failure
+retired_width_offences() {
+  local file="${1}" pattern="${2}" reader_re hits hit lineno text window
+  reader_re="$(retired_width_reader_re)"
+  hits="$(grep -niE -- "${pattern}" "${file}" 2>/dev/null || true)"
+  [[ -n "${hits}" ]] || return 0
+  while IFS= read -r hit; do
+    [[ -n "${hit}" ]] || continue
+    lineno="${hit%%:*}"
+    text="${hit#*:}"
+    if [[ "${lineno}" -gt 1 ]]; then
+      window="$(sed -n "$((lineno - 1)),${lineno}p" "${file}")"
+    else
+      window="$(sed -n '1p' "${file}")"
+    fi
+    if printf '%s\n' "${window}" | grep -qE -- "${reader_re}"; then
+      continue
+    fi
+    printf '%s:%s: %s\n' "${file}" "${lineno}" "${text}"
+  done <<<"${hits}"
+}
+
+# @function retired_width_case
+# Assert every side of the one exemption for one retired form, named by its
+# retired_width_rows row. The sample sentence on its own is an offence, and the scan has
+# to print it with its file and its line; the same sentence with a reader on its own
+# line, and with a reader on the line above, is legal prose the scan has to walk past;
+# and a reader two lines up has to leave the offence standing, or the window the rule
+# describes is really the whole page.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the row name retired_width_rows prints
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when every side holds, 1 otherwise
+retired_width_case() {
+  local name="${1}" row pattern sample scratch probe offences
+  row="$(retired_width_rows | awk -F '\t' -v want="${name}" '$1 == want { print; exit }')"
+  [[ -n "${row}" ]] || {
+    echo "retired_width_rows prints no row named ${name}" >&2
+    return 1
+  }
+  IFS=$'\t' read -r name pattern sample <<<"${row}"
+  scratch="$(make_scratch)"
+  probe="${scratch}/retired-width.md"
+
+  printf 'A fan-out fills the boxes it was given.\nSo %s, the page said.\n' "${sample}" >"${probe}"
+  offences="$(retired_width_offences "${probe}" "${pattern}")"
+  [[ -n "${offences}" ]] || {
+    echo "${name}: the scan walked past [${sample}] with no reader on or above it" >&2
+    return 1
+  }
+  [[ "${offences}" == "${probe}:2:"*"${sample}"* ]] || {
+    echo "${name}: the finding does not name file, line, and text: ${offences}" >&2
+    return 1
+  }
+
+  printf 'A fan-out fills the boxes it was given.\nSo %s, named by fleet_stream_count.\n' \
+    "${sample}" >"${probe}"
+  offences="$(retired_width_offences "${probe}" "${pattern}")"
+  [[ -z "${offences}" ]] || {
+    echo "${name}: the scan refused a line that names its reader: ${offences}" >&2
+    return 1
+  }
+
+  printf '<!-- %s -->\nSo %s, under the line that says so.\n' \
+    '# fleet-width: the ceiling comes from the fleet' "${sample}" >"${probe}"
+  offences="$(retired_width_offences "${probe}" "${pattern}")"
+  [[ -z "${offences}" ]] || {
+    echo "${name}: the scan refused a line whose reader sits directly above it: ${offences}" >&2
+    return 1
+  }
+
+  printf '<!-- %s -->\nA fan-out fills the boxes it was given.\nSo %s, two lines down.\n' \
+    '# fleet-width: the ceiling comes from the fleet' "${sample}" >"${probe}"
+  offences="$(retired_width_offences "${probe}" "${pattern}")"
+  [[ -n "${offences}" ]] || {
+    echo "${name}: the scan excused a reader two lines above the figure, so the window is wider than one line" >&2
+    return 1
+  }
+}
+
+@test "retired fleet width: the boxes-times-PARALLEL sentence is refused and its reader is legal" {
+  retired_width_case 'spark-boxes-times-parallel'
+}
+
+@test "retired fleet width: the PARALLEL (5) restatement is refused and its reader is legal" {
+  retired_width_case 'parallel-in-parens'
+}
+
+@test "retired fleet width: the fleet's 15 streams is refused and its reader is legal" {
+  retired_width_case 'fleets-15-streams'
+}
+
+@test "retired fleet width: all 15 streams is refused and its reader is legal" {
+  retired_width_case 'all-15-streams'
+}
+
+@test "retired fleet width: fifteen streams is refused and its reader is legal" {
+  retired_width_case 'fifteen-streams'
+}
+
+@test "retired fleet width: 15 subagents is refused and its reader is legal" {
+  retired_width_case 'fifteen-wide-subagents'
+}
+
+@test "retired fleet width: across the 15 slots is refused and its reader is legal" {
+  retired_width_case 'across-the-15-slots'
+}
+
+@test "retired fleet width: no page a width is copied from restates one without naming its reader" {
+  # These are the pages an operator or a chat assistant copies a width out of, and the
+  # template descriptions a create form shows. The figures they used to carry came from a
+  # box count read once, in a sentence, by hand; the recipe answers that product now, so
+  # a page that writes the number down again is the commit that quietly re-ties the fleet
+  # to three boxes. A page that quotes a figure while naming what computes it is not that
+  # commit, so it stays legal -- and this reads the whole set, not the four pages the
+  # width-rule test above walks, because the troubleshooting page and the Hermes skill
+  # taught the old numbers too and no other gate opens them.
+  local file row name pattern sample offences
+  for file in "${WIDTH_DOCS[@]}"; do
+    fleet_source_ready "${file}" || return 1
+    while IFS= read -r row; do
+      [[ -n "${row}" ]] || continue
+      IFS=$'\t' read -r name pattern sample <<<"${row}"
+      offences="$(retired_width_offences "${file}" "${pattern}")"
+      if [[ -n "${offences}" ]]; then
+        printf '%s\n' "${offences}" | head -5 >&2
+        echo "${file}: ${name} restates a fleet width the recipe computes; name recipe_parallel, fleet_stream_count, FLEET_DEFAULT, //scripts:subagent-check, or # fleet-width: on that line or the one above" >&2
+        return 1
+      fi
+    done <<<"$(retired_width_rows)"
   done
 }
