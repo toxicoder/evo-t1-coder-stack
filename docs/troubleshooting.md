@@ -734,11 +734,11 @@ grep -rho --include=updates.jsonl \
   sort | uniq -c
 ```
 
-  Read `auto_compact_failed` against `auto_compact_started`. Over the 11-day window this
-  was investigated, the store held 82 failures across 15 sessions in 3 workspaces,
-  escalating from a 39 per cent failure rate to 85 per cent (45 attempts in one day, 19
-  of them in the worst single session), and 3 of the 15 sessions ended on a dangling
-  `auto_compact_started` and were abandoned.
+  Read `auto_compact_failed` against `auto_compact_started`: failures climbing day over
+  day, or a started event with no matching finish, is the recurrence this entry answers.
+  The store's own counts move with every run and with every owner's volume, so read them
+  from the two commands above rather than trusting a tally this page carried once - what
+  this entry pins is the shape of the fault, not the count.
 
 - Which sessions, worst first, with the same `head` cap so a busy store stays readable:
 
@@ -1741,12 +1741,37 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
 - `max_concurrent` is how many a session may have in flight. `[subagents.models]` is
   where each type's traffic goes, and a writer pinned to `agent` carries the workspace's
   own `x-litellm-session-id`, so the whole fan-out lands on the one Spark box that key
-  resolves to. That box admits `PARALLEL` (5 by default, `scripts/spark-configure.sh`)
-  full-length streams and the parent session holds one of them, which is why the useful
-  width there is about 4 no matter what the number above it says.
+  resolves to. That box admits `PARALLEL` full-length streams and the parent session
+  holds one of them, which is why the useful width there is one box's `PARALLEL` less
+  one, no matter what the number above it says.
+
+  Read both factors instead of trusting this page to keep them current:
+  `recipe_parallel` in `scripts/lib/spark_recipe.sh` is the one reader of the
+  `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` documents and writes onto a
+  box with `--apply`, and the box count is the `id: agent-swarm-spark-` deployments in
+  `litellm/config.yaml` that the pin-lifted swarm alias places a wave over. The fleet's
+  stream count is one times the other, which is what `fleet_stream_count` in
+  `scripts/subagent-check.sh` prints; no file here writes either figure down again.
 
   The rest queue:
   `limit_behavior = "queue"` holds the overflow rather than failing the spawn.
+
+- The command that says which lane this session's writer pins put your children on is
+  the check itself:
+
+```bash
+bazelisk run //scripts:subagent-check
+```
+
+  Its `-> the lanes` phase pairs each writer role with the alias it rides, and answers
+  `writers ride <alias> (session-pinned: one box's PARALLEL <n> is the useful width)`
+  for a role left on a pin-kept alias or on no key in `[subagents.models]` at all, and
+  `writers ride agent-swarm (unpinned: least-busy spreads over every box)` when the pins
+  place them well. On the pinned path the check prints the remedy itself, and it is the
+  one that works: move the fan-out to the unpinned alias with
+  `--var grok_subagents_lane=agent-swarm` on the push, then restart
+  ([which producer wrote the lane](#which-producer-wrote-the-lane) is the half that
+  says who set the value in the first place).
 
 #### The depth, and what it costs
 
@@ -1754,9 +1779,10 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
   beside `max_concurrent` (`templates/workspace/grok-config.toml.tftpl:428-429`), rendered
   from the `grok_subagent_max_depth` variable whose default is 2. At 2 a child spawns
   read-only mappers of its own, so a wave can be wider than the parent's own `slots`, and
-  each in-flight child holds one of the fleet's 15 streams: a parent sums `1 + spawns` per
-  task and keeps that total at or below the fleet's stream count, because a stream past 15
-  is refused by the box.
+  each in-flight child holds one of the fleet's streams - the box count times `PARALLEL`
+  read above: a parent sums `1 + spawns` per task and keeps that total at or below the
+  fleet's stream count, because a stream past that count is refused by the box with
+  `NoRoom`.
 
   At 1 nothing nests, which is the rollback.
 
@@ -1774,9 +1800,9 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
   a workspace that nests differently from its rendered config is carrying that key;
   `env | grep GROK_SUBAGENTS` names it.
 - The shipped default puts the writers on the unpinned `agent-swarm` lane, where the
-  least-busy picker spreads them over every box and the 15 is the fleet's real width
-  (3 boxes x `PARALLEL` 5). Four keys come from that one variable: `general-purpose`,
-  `implementer`, `documenter`, `tester`.
+  least-busy picker spreads them over every box, and the fleet's real width is that box
+  count times `PARALLEL` - both read above, neither written down here. Four keys come
+  from that one variable: `general-purpose`, `implementer`, `documenter`, `tester`.
 
   If those read `agent`, the template was pushed
   with `--var grok_subagents_lane=agent`, which is the documented rollback to one box.
@@ -1973,8 +1999,11 @@ coder start <workspace> --parameter grok_subagent_max_concurrent=15
   grok_subagent_max_concurrent=15` or the Variables tab, or the next start narrows it again.
 
   That `15` is the variable's own shipped default, and the shipped recipe makes it the
-  fleet's ceiling too - 3 Spark boxes x `PARALLEL` 5 (`scripts/spark-configure.sh:92`) - so
-  the two numbers agree only while nobody shrinks the fleet. `--var grok_swarm_width` on the
+  fleet's ceiling too - the `id: agent-swarm-spark-` deployments in `litellm/config.yaml`
+  times the `PARALLEL` that `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off
+  the recipe `scripts/spark-configure.sh` writes, which is the product
+  `fleet_stream_count` in `scripts/subagent-check.sh` prints - so the two numbers agree
+  only while nobody shrinks the fleet. `--var grok_swarm_width` on the
   push moves the ceiling line alone now, so set `grok_subagent_max_concurrent` in the same
   push, or a 15-wide session meets `NoRoom` on a smaller fleet.
 
@@ -3056,15 +3085,11 @@ bazelisk run //scripts:github-auth -- fix [container] [repo-url]
   each returned `200`), but an empty username or an empty password is refused, and the
   empty password is what produces the misleading `Invalid username or token. Password
   authentication is not supported for Git operations.`
-- Do not hand-roll a credential helper. Measured across 222 past sessions in this
-  workspace: 29 hit a GitHub auth error (`Bad credentials` 19, `Password authentication is
-  not supported` 11, `could not read Username` 5, `unrecognized subcommand` 4), and agents
-  hand-rolled their own askpass scripts in 5 sessions and hand-edited `credential.helper`
-  in 4.
-
-  Both were wrong the same way: they fought the credential-helper precedence that
-  `fix` repairs, and they put a live token where `ps` could read it, while the line that
-  names the real cause was one `check` away.
+- Do not hand-roll a credential helper. Both shortcuts people reach for - an askpass
+  script of their own, a hand-written `credential.helper` line - are wrong the same way:
+  they fight the credential-helper precedence that `fix` repairs, and they put a live
+  token where `ps` could read it, while the line that names the real cause was one
+  `check` away.
 
   `fix` is idempotent, keeps every token off
   argv and out of any file it creates, and repairs the helper plus the store it reads.
@@ -3104,7 +3129,7 @@ bazelisk run //scripts:github-auth -- auth <container> - < PAT
 - What you see, inside a workspace: `gh api /user`, `gh pr create` or `gh repo view`
   answers `Bad credentials` (HTTP 401) while the same command on the stack host works, and
   `gh auth status` still insists you are logged in. This is the most frequent GitHub
-  failure here: 19 of 222 past sessions in this workspace hit `Bad credentials`.
+  failure here.
 - Cause: Coder injects `GH_TOKEN`/`GITHUB_TOKEN` into the agent environment when the
   workspace starts.
 
