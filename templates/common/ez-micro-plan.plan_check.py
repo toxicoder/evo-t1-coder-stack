@@ -20,15 +20,28 @@ lane/role/owns/reads/needs/calls/done/report and the optional `spawns:`, and a
 
 Usage:
     ez-micro-plan.plan_check.py PLAN [--slots N] [--ready] [--json]
-                                      [--no-files] [--strict]
+                                      [--no-files] [--strict] [--config PATH]
+
+The session's real slot count is read from the rendered Grok Build config instead of
+being taken from the plan: `[subagents] max_concurrent`, then `[subagents]
+sampling_limit`, then the shipped default. That path defaults to ~/.grok/config.toml
+and `--config PATH` or EVO_T1_GROK_CONFIG moves it -- the environment variable is what
+lets the Bats suite drive the resolution without opening this machine's own home. A
+config that is missing, unreadable, or carries neither key is not an error: the default
+answers and the plan still checks clean, which is the laptop case. Precedence is
+`--slots`, then the plan's `slots:`, then the resolved count, and a plan that declares
+no `slots:` inherits that count silently.
 
 Exit codes: 0 clean, 1 violations found, 2 usage/environment error.
 
 With --json the figures the stderr mirror prints ride in the object as
 `ready_count`, `wave`, `cost`, `wave_streams`, `in_flight` and `fleet`, where
 `cost` is the streams the tree holds: the wave plus everything a `running` Ledger
-row still has in flight. `--ready --json` prints the object first and the bare ids
-after it, so a caller that wants only one of the two asks for one flag.
+row still has in flight. `slots_source` names where the `slots` figure came from
+(`cli`, `plan`, `plan+config`, `config`, or `default`) and `slots_configured` is the
+count the session's own config answered, or the default it fell back to.
+`--ready --json` prints the object first and the bare ids after it, so a caller that
+wants only one of the two asks for one flag.
 """
 
 import argparse
@@ -51,6 +64,23 @@ OWNS_SOFT_MAX = 3
 THIN_CALLS_MAX = 5
 # The tree-wide stream ceiling: 3 Spark boxes x PARALLEL 5, scripts/spark-configure.sh.
 FLEET_DEFAULT = 15
+# The session's own ceiling when no rendered profile answers: the width
+# scripts/seed-dev-env.sh ships for [subagents] max_concurrent, which is what both a
+# stack-rendered workspace and a contributor home boot with.
+SLOTS_DEFAULT = 15
+# Where that profile sits. EVO_T1_GROK_CONFIG and --config move it, which is what keeps
+# the Bats suite off the machine's real ~/.grok/config.toml.
+GROK_CONFIG_ENV = "EVO_T1_GROK_CONFIG"
+GROK_CONFIG_DEFAULT = "~/.grok/config.toml"
+# The two [subagents] keys that bound one parent's in-flight children, in the order the
+# rulebook says one follows the other: sampling_limit stands in when max_concurrent is
+# absent. A hand-narrowed profile can carry either, so both are a real ceiling.
+SUBAGENT_SLOT_KEYS = ("max_concurrent", "sampling_limit")
+
+SUBAGENT_TABLE_RE = re.compile(r"^\[\s*subagents\s*\]\s*(?:#.*)?$")
+# Digits only: a quoted or commented-out width is not a width, which is the same rule
+# scripts/subagent-check.sh's reader holds to.
+SUBAGENT_INT_RE = re.compile(r'^"?(?P<key>[a-z_]+)"?\s*=\s*\+?(?P<value>\d+)(?:\s+#.*)?$')
 
 TASK_RE = re.compile(r"^###\s+(T\d+)\s+(?:--|-{1,2})\s+(.*)$")
 KEY_RE = re.compile(r"^-\s+([a-z]+)\s*:\s*(.*)$")
@@ -174,6 +204,89 @@ def strip_line_range(path):
         if head and re.match(r"^\d+(-\d+)?$", tail):
             return head
     return path
+
+
+def read_subagents_widths(path):
+    """The integer width keys of the profile's `[subagents]` table, first value per key.
+
+    Parsed by hand the way scripts/subagent-check.sh reads the same block: this checker
+    carries no dependency and the question is two keys inside one table, not a document
+    that needs a TOML library. Anything the file cannot answer -- missing, unreadable,
+    not a table at all -- answers nothing here rather than raising, because a plan has
+    to check clean on a machine that never rendered a profile.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return {}
+    widths = {}
+    in_table = False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("["):
+            # `[subagents]` and nothing else: `[subagents.models]` below it is a table
+            # of lane ids, and a width read from there would be no width at all.
+            in_table = SUBAGENT_TABLE_RE.match(stripped) is not None
+            continue
+        if not in_table:
+            continue
+        entry = SUBAGENT_INT_RE.match(stripped)
+        if not entry:
+            continue
+        key = entry.group("key")
+        if key in SUBAGENT_SLOT_KEYS and key not in widths:
+            value = int(entry.group("value"))
+            # A zero ceiling dispatches nothing, so it is not an answer; the checker's
+            # own floor for a slots figure is one.
+            if value >= 1:
+                widths[key] = value
+    return widths
+
+
+def resolve_session_slots(config_path):
+    """Return (count, key, read): the width this session actually gets.
+
+    `key` names which `[subagents]` key answered and `read` says whether any did, so the
+    caller can tell a ceiling the machine declared from the default it fell back to. Only
+    a number that was really read is worth holding a plan to: where nothing was read the
+    checker knows nothing about the session and contradicts nobody.
+    """
+    widths = read_subagents_widths(config_path)
+    for key in SUBAGENT_SLOT_KEYS:
+        if key in widths:
+            return widths[key], key, True
+    return SLOTS_DEFAULT, None, False
+
+
+def check_slot_agreement(declared, session, session_key, config_path, report):
+    """The plan's own ceiling against the one the session actually has.
+
+    The width rule exists because an under-wide wave idles the fleet for the whole run,
+    and it used to be enforced against a number the plan typed itself: a document that
+    wrote `slots: 2` in a 15-slot session passed the rule clean and left thirteen seats
+    empty. The rendered profile is the witness now. Over the real count is refused,
+    because the wave that plan asks for cannot be dispatched and an over-admitted stream
+    is refused rather than queued; under it warns, because a parent that sized a small
+    plan honestly still gets to run it, and a rule that refused every plan smaller than
+    the fleet would teach parents to inflate the number instead. Two shapes answer
+    nothing: a plan that claimed no ceiling, and a machine whose profile named none --
+    the checker knows no session there to contradict.
+    """
+    if declared is None or session_key is None or declared < 1:
+        return
+    where = "([subagents] %s in %s)" % (session_key, config_path)
+    if declared > session:
+        report.error("Dispatch declares slots: %d, but this session has %d slots %s; a "
+                     "wave that wide cannot be dispatched"
+                     % (declared, session, where))
+    elif declared < session:
+        report.warn("Dispatch declares slots: %d, but this session has %d slots %s; %s "
+                    "sit idle against the session's real ceiling, so widen the split "
+                    "rather than the number"
+                    % (declared, session, where, counted(session - declared, "slot")))
 
 
 def check_duplicate_ids(tasks, report):
@@ -701,6 +814,10 @@ def main():
     parser.add_argument("plan", help="path to .grok/plans/<slug>/plan.md")
     parser.add_argument("--slots", type=int, default=None,
                         help="override the plan's slots (default: its Dispatch value)")
+    parser.add_argument("--config", default=None,
+                        help="rendered Grok Build config whose [subagents] block is the "
+                             "session's real ceiling (default: $%s, then %s)"
+                             % (GROK_CONFIG_ENV, GROK_CONFIG_DEFAULT))
     parser.add_argument("--ready", action="store_true",
                         help="print the dispatchable task ids, one per line, after the summary")
     parser.add_argument("--json", action="store_true", help="emit the findings as JSON")
@@ -738,17 +855,41 @@ def main():
             report.error("missing `## %s` section" % name)
 
     dispatch = parse_dispatch(sections.get("Dispatch", []))
-    slots_value = dispatch.get("slots", "")
+    slots_value = (dispatch.get("slots") or "").strip()
+    # The session's own ceiling, read off the profile that rendered it. A plan that
+    # types its own width used to be the whole of the width rule's evidence, and a
+    # document that wrote `slots: 2` in a 15-slot session passed it clean.
+    config_path = (args.config or os.environ.get(GROK_CONFIG_ENV) or "").strip()
+    config_path = os.path.expanduser(config_path or GROK_CONFIG_DEFAULT)
+    session, session_key, session_read = resolve_session_slots(config_path)
+    # `--slots` is the caller taking the blame for the number and wins outright. A plan
+    # that named none inherits the session's count silently, which is the point: the
+    # ceiling is no longer the plan's to declare. A `slots:` the checker cannot read
+    # stays an error -- a plan that meant something by the key has to say it legibly.
+    declared = None
     if args.slots is not None:
         slots = args.slots
-    elif re.match(r"^\d+$", slots_value or ""):
-        slots = int(slots_value)
+        slots_source = "cli"
+    elif slots_value == "":
+        slots = session
+        slots_source = "config" if session_read else "default"
+    elif re.match(r"^\d+$", slots_value):
+        declared = int(slots_value)
+        slots = declared
+        slots_source = "plan+config" if session_read else "plan"
     else:
-        report.error("Dispatch needs a numeric `slots:` (the session's [subagents] max_concurrent)")
-        slots = 1
+        report.error("Dispatch slots %r is not a count; the session's %d is the ceiling"
+                     % (slots_value, session))
+        slots = session
+        slots_source = "config" if session_read else "default"
     if slots < 1:
         report.error("slots must be at least 1")
         slots = 1
+    # Only a width actually read from a profile can hold a plan to a ceiling: where the
+    # machine rendered none there is no session to contradict, and a plan has to check
+    # clean on that laptop. `--slots` already replaced the plan's claim, so `declared`
+    # stays None and a caller that named the number owns the consequence.
+    check_slot_agreement(declared, session, session_key, config_path, report)
     fleet_value = (dispatch.get("fleet") or "").strip()
     fleet = FLEET_DEFAULT
     if fleet_value:
@@ -832,7 +973,9 @@ def main():
     tree_streams = wave_streams + in_flight
     ready_count = sum(1 for task in tasks if dispatchable(task, states))
     if args.json:
-        print(json.dumps({"plan": args.plan, "slots": slots, "tasks": len(tasks),
+        print(json.dumps({"plan": args.plan, "slots": slots,
+                          "slots_source": slots_source, "slots_configured": session,
+                          "tasks": len(tasks),
                           "lanes": len(lanes), "ready": wave,
                           "ready_count": ready_count, "wave": len(wave),
                           "cost": tree_streams, "wave_streams": wave_streams,
@@ -858,9 +1001,15 @@ def main():
             # the two numbers that say how much of the fleet a wave left empty are
             # printed for the parent to quote into the wave's dispatch note: an
             # under-wide wave used to be invisible, which is how a 4-of-15 fleet read
-            # as a healthy run. stdout stays a bare id list, so it still pipes.
-            sys.stderr.write("ready: %d | wave: %d | slots: %d\n"
-                             % (ready_count, len(wave), slots))
+            # as a healthy run. stdout stays a bare id list, so it still pipes. The
+            # source tail names which of the three numbers above is in force and what
+            # the session's own config said, so a ceiling the plan typed for itself can
+            # be told from one the machine declared.
+            sys.stderr.write("ready: %d | wave: %d | slots: %d | slots source: %s | "
+                             "session slots: %d (%s)\n"
+                             % (ready_count, len(wave), slots, slots_source, session,
+                                config_path if session_read
+                                else "%s, no width read" % config_path))
             cost = "cost: %s of %d" % (counted(tree_streams, "stream"), fleet)
             if in_flight:
                 cost += " (%s in the wave + %s already running)" % (

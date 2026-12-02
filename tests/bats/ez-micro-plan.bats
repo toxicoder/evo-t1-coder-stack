@@ -47,6 +47,7 @@ CHECKER=""
 ROOT=""
 PLAN=""
 PLAN_DIR=""
+GROK_CONFIG=""
 
 # The fixture, in one place. A task row is
 # id|summary|lane|role|owns|reads|needs|calls|done|report and a lane row is
@@ -110,6 +111,14 @@ setup() {
   ROOT="$(make_scratch)/repo"
   PLAN_DIR="${ROOT}/.grok/plans/search-lane"
   PLAN="${PLAN_DIR}/plan.md"
+  # The checker reads the session's real slot count out of the rendered Grok Build
+  # profile, and this machine has one holding the fleet's width. Every run here is
+  # therefore pinned to a path in this test's own scratch tree that no fixture has
+  # written, so the shipped default is what answers unless the test writes a profile
+  # of its own. A suite that read ${HOME} would go red and green with a template
+  # parameter nobody touched.
+  GROK_CONFIG="$(make_scratch)/subagents.toml"
+  export EVO_T1_GROK_CONFIG="${GROK_CONFIG}"
   LEDGER_DONE=""
   LEDGER_SKIP=""
   LEDGER_EXTRA=""
@@ -338,6 +347,62 @@ set_spawns() {
     hit && /^- lane: / { print "- spawns: " val; hit = 0 }
   ' "${PLAN}")"
   printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# set_slots <n> - rewrite the Dispatch `slots:` line. The fixture declares 4; a test
+# that asks what the checker makes of a plan claiming more, or less, than the session
+# really has mutates that one line rather than writing a second document.
+set_slots() {
+  local body
+  body="$(awk -v val="$1" '/^- slots: / { print "- slots: " val; next } { print }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# drop_slots - lose the Dispatch `slots:` key entirely: the plan that names no ceiling
+# and has to inherit the session's.
+drop_slots() {
+  local body
+  body="$(awk '/^- slots: / { next } { print }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# write_grok_config <line...> - put a fixture Grok Build profile at the path setup
+# exports as EVO_T1_GROK_CONFIG, so the checker reads the width this test chose and
+# never the ~/.grok/config.toml of the machine running the suite.
+write_grok_config() {
+  printf '%s\n' "$@" >"${GROK_CONFIG}"
+}
+
+# json_field <key> - one scalar of the object the last --json run printed, so an
+# assertion about the two ceiling keys fits on a line.
+json_field() {
+  python3 -c '
+import json, sys
+d, _ = json.JSONDecoder().raw_decode(sys.stdin.read())
+print(d[sys.argv[1]])' "$1" <<<"${output}"
+}
+
+# head_checker <dest> - a scratch copy of the checker with the session-agreement check
+# cut out of it, which is that file as it stood before the check existed and is the
+# pair every ceiling finding is read against. Both the function and its call have to
+# go, and the strip proves it removed the name: a copy that lost nothing would let the
+# pair pass by proving only that the fixture was never run.
+head_checker() {
+  local dest="${1}"
+  awk '
+    /^def check_slot_agreement\(/ { skip = 1 }
+    skip && /^def / && !/^def check_slot_agreement\(/ { skip = 0 }
+    !skip && $0 !~ /check_slot_agreement\(/ { print }
+  ' "${CHECKER}" >"${dest}" || return 1
+  [[ -s ${dest} ]] || return 1
+  if grep -q 'check_slot_agreement' "${dest}"; then
+    printf 'FAIL: the strip left the session-agreement check in the copy\n' >&2
+    return 1
+  fi
+  if grep -q 'this session has' "${dest}"; then
+    printf 'FAIL: the strip left a ceiling finding in the copy\n' >&2
+    return 1
+  fi
 }
 
 # check <args...> - run the checker over the fixture plan, keeping stderr apart so a
@@ -1728,3 +1793,207 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_match "a placeholder waiver did not silence the level" \
     'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
 }
+
+@test "a plan narrower than the session's real slots is warned about by name" {
+  # The hole this closes: the width rule measured the plan against the number the plan
+  # typed, so `slots: 4` in a 15-slot session read as a fleet filled and thirteen seats
+  # went out empty. The rendered profile is the witness now, and the finding has to
+  # carry both numbers plus the file it read them from -- a parent that cannot tell a
+  # stale home from a coarse split cannot fix either.
+  write_grok_config '[subagents]' 'enabled = true' 'max_concurrent = 15'
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the warning named the plan's 4 against the session's 15" \
+    'Dispatch declares slots: 4, but this session has 15 slots' "${output}"
+  assert_match "it named the key the width came from" \
+    '[[]subagents[]] max_concurrent in ' "${output}"
+  assert_match "and the profile it read it from" "${GROK_CONFIG}" "${output}"
+  assert_match "it stayed a warning over the plan's own 4-slot wave" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' "${output}"
+}
+
+@test "a plan wider than the session's real slots is refused, not dispatched" {
+  # The other side of the same number: a wave the session cannot hold is not a warning,
+  # because the spawns past the ceiling are refused rather than queued and the parent
+  # finds that out at spawn time instead of here.
+  write_grok_config '[subagents]' 'max_concurrent = 15'
+  set_slots 99
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the refusal named the plan's 99 against the session's 15" \
+    'Dispatch declares slots: 99, but this session has 15 slots' "${output}"
+  assert_match "and said a wave that wide cannot go out" \
+    'a wave that wide cannot be dispatched' "${output}"
+  assert_match "naming the profile it read" "${GROK_CONFIG}" "${output}"
+}
+
+@test "--slots overrules both findings, because the caller owns that number" {
+  # The override is the escape hatch the rulebook hands the parent, so it must not be
+  # second-guessed by a profile: both findings are the plan's claim being measured, and
+  # a command line that named the width itself made no claim to measure.
+  write_grok_config '[subagents]' 'max_concurrent = 15'
+  check --ready --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the under-wide warning stayed home" 'this session has' "${output}"
+  assert_match "and the mirror said the number came off the command line" \
+    'slots: 4 | slots source: cli | session slots: 15' "${stderr}"
+  set_slots 99
+  check --ready --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "a plan claiming 99 was held to the session either" \
+    'this session has' "${output}"
+  assert_match "the plan's own ceiling still went out" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+}
+
+@test "a profile that carries only sampling_limit still sets the ceiling" {
+  # [subagents] sampling_limit follows max_concurrent when the latter is unset, and a
+  # hand-narrowed home carries either one. A reader that knew only max_concurrent would
+  # fall back to the shipped 15 and bless a 4-slot wave in a session holding 6.
+  write_grok_config '[subagents]' 'enabled = true' 'sampling_limit = 6' 'max_depth = 2'
+  check --json
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the finding named the 6 the profile declares" \
+    'but this session has 6 slots' "${output}"
+  assert_match "naming which key answered" \
+    '[[]subagents[]] sampling_limit in ' "${output}"
+  assert_not_match "and the shipped default never answered in its place" \
+    'this session has 15 slots' "${output}"
+  assert_eq "the object carried the resolved session count" "6" "$(json_field slots_configured)"
+  assert_eq "and said the plan's number was the one in force" \
+    "plan+config" "$(json_field slots_source)"
+}
+
+@test "a profile that answers nothing falls back to the default and says nothing" {
+  # Four shapes of "the machine told us nothing": a table carrying neither width key; a
+  # file that is not TOML at all, whose `max_concurrent` sits under an unclosed table
+  # header so a line-grep would read 15 and blame a session nobody rendered; an empty
+  # file; and a path that does not exist. None may refuse the plan and none may claim a
+  # ceiling -- a plan has to check clean on a laptop that never rendered a profile.
+  local shape
+  for shape in "no keys" "not toml" "empty" "missing"; do
+    case ${shape} in
+      "no keys") write_grok_config '[subagents]' 'enabled = true' 'max_depth = 2' ;;
+      "not toml") write_grok_config '[subagents' 'max_concurrent = 15' '=' ;;
+      "empty") : >"${GROK_CONFIG}" ;;
+      "missing") rm -f "${GROK_CONFIG}" ;;
+    esac
+    check --json
+    assert_eq "${shape}: the plan still checks clean" "0" "${status}"
+    assert_not_match "${shape}: no ceiling finding was made" 'this session has' "${output}"
+    assert_eq "${shape}: the shipped default is what the object reports" \
+      "15" "$(json_field slots_configured)"
+    assert_eq "${shape}: the plan's own number stayed in force" \
+      "plan" "$(json_field slots_source)"
+  done
+}
+
+@test "--config names its own profile and outranks the environment variable" {
+  # Both seams exist so a caller that keeps more than one profile can say which one is
+  # the session, and so this suite never opens the machine's home. The env var carries a
+  # width the home does not (9) and the flag another (7), so a reader that fell through
+  # to either of the others is caught rather than agreeing by accident.
+  local other
+  other="$(dirname "${GROK_CONFIG}")/other-config.toml"
+  printf '%s\n' '[subagents]' 'max_concurrent = 7' >"${other}"
+  write_grok_config '[subagents]' 'max_concurrent = 9'
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the environment variable's own profile answered" \
+    'but this session has 9 slots' "${output}"
+  assert_match "naming its path" "${GROK_CONFIG}" "${output}"
+  check --config "${other}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "and the flag outranked it" 'but this session has 7 slots' "${output}"
+  assert_match "naming the file the flag pointed at" "${other}" "${output}"
+}
+
+@test "a plan that names no slots inherits the session's ceiling silently" {
+  # The ceiling stops being the plan's to declare: with no `slots:` key the resolved
+  # count is the bound, and it is not a finding, because the plan claimed nothing to
+  # measure. The mirror still has to say where the number came from.
+  write_grok_config '[subagents]' 'max_concurrent = 6'
+  drop_slots
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "no finding was made against a plan that claimed nothing" \
+    'this session has' "${output}"
+  assert_match "the wave ran under the session's own 6" \
+    'summary: 9 tasks | 4 lanes | 6 slots | wave width 6 | 0 errors, 0 warnings' "${output}"
+  assert_match "and the mirror named the profile as its source" \
+    'ready: 7 | wave: 6 | slots: 6 | slots source: config | session slots: 6' "${stderr}"
+}
+
+@test "with no profile at all the shipped default is the ceiling, and it says so" {
+  # The laptop case, from the other side: nothing was read, so no plan is contradicted,
+  # but the default is still what the width rule holds the wave to and the mirror names
+  # it as the default rather than pretending a profile said it.
+  rm -f "${GROK_CONFIG}"
+  drop_slots
+  check --ready
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the shipped 15 was the bound the wave was billed against" \
+    'wave 1 is 7 tasks wide against 15 slots' "${output}"
+  assert_match "and the mirror called it what it is" \
+    'ready: 7 | wave: 7 | slots: 15 | slots source: default | session slots: 15' "${stderr}"
+  assert_match "naming the path it looked at and could not read" \
+    "${GROK_CONFIG}, no width read" "${stderr}"
+}
+
+@test "the ceiling keys ride --json for every source they can name" {
+  # The two keys are what a dispatcher-driven run quotes, so each of the five sources
+  # has to be distinguishable from the object alone: the command line, the plan against
+  # a profile, the plan on a bare machine, the profile with no plan claim, and the
+  # default. `slots` stays the number in force and `slots_configured` the session's.
+  write_grok_config '[subagents]' 'max_concurrent = 15'
+  check --json
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "the plan's claim beside a profile is its own source" \
+    "plan+config|15|4" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
+  check --json --slots 4
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "a command line number says where it came from" \
+    "cli|15|4" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
+  rm -f "${GROK_CONFIG}"
+  check --json
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "a plan on a bare machine keeps its own number" \
+    "plan|15|4" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
+  write_grok_config '[subagents]' 'max_concurrent = 6'
+  drop_slots
+  check --json
+  [[ ${status} -eq 0 ]] || report_status
+  assert_eq "a plan that named none took the profile's count" \
+    "config|6|6" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
+  rm -f "${GROK_CONFIG}"
+  check --json
+  [[ ${status} -eq 1 ]] || report_status
+  assert_eq "and with nothing to read it took the default" \
+    "default|15|15" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
+  assert_eq "the existing keys survived the two new ones beside them" \
+    "9|4|15" "$(json_field tasks)|$(json_field lanes)|$(json_field fleet)"
+}
+
+@test "the same plan and profile are silent on the checker before this check existed" {
+  # The pair that keeps the two ceiling findings from passing vacuously: the identical
+  # plan against the identical profile, run through a copy of the checker with the
+  # session-agreement check cut out of it. For this plan that copy is HEAD's behaviour
+  # -- nothing else in the finding's path is touched -- and it reads the plan's 4 beside
+  # the session's 15 and reports a clean 0-error, 0-warning wave. That is the defect the
+  # reviewers reproduced, printed here as an assertion.
+  local head_copy
+  head_copy="$(make_scratch)/plan_check.py"
+  write_grok_config '[subagents]' 'max_concurrent = 15'
+  head_checker "${head_copy}" || return 1
+  run --separate-stderr python3 "${head_copy}" "${PLAN}"
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the pre-change checker measured the plan against itself" \
+    'this session has' "${output}"
+  assert_match "and read the under-wide wave as a healthy run" \
+    'summary: 9 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "while this checker warns on that very same pair" \
+    'Dispatch declares slots: 4, but this session has 15 slots' "${output}"
+}
+
