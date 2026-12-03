@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 #
-# ## mypy-lint.bats — the Python type gate is wired, aimed, and unreachable by Any
+# ## mypy-lint.bats - the Python type gate is wired, aimed, and unreachable by Any
 #
 # //lints:mypy is the Python half of this repo's strong-types rule, and like the
 # other lint runners it is only as good as its wiring: a runner that is not a
@@ -37,7 +37,7 @@ setup() {
   [ -f "${RUNNER}" ]
 }
 
-# runner_targets — print the `targets` array entries, one per line, quotes out.
+# runner_targets - print the `targets` array entries, one per line, quotes out.
 runner_targets() {
   awk '/^targets=\(/ { inside = 1; next }
        inside && /^\)/ { exit }
@@ -62,7 +62,7 @@ runner_covers() {
   return 1
 }
 
-# untyped_seeded_helpers — the seeded helpers still outside the type gate, one per line.
+# untyped_seeded_helpers - the seeded helpers still outside the type gate, one per line.
 # Debt, recorded rather than hidden. The repo's own mypy profile reports 78 findings in
 # ez-micro-plan.plan_check.py, 16 in ez-bazel-first.owned_files_check.py, 8 in
 # ez-strong-types.type_baseline.py, and 4 in ez-bazel-first.glob_budget.py; each one
@@ -75,7 +75,7 @@ untyped_seeded_helpers() {
     templates/common/ez-strong-types.type_baseline.py
 }
 
-# ── the profile is the rule ─────────────────────────────────────────────────
+# -- the profile is the rule -------------------------------------------------
 
 @test "mypy.ini is the strict profile, named option by option" {
   assert_contains_file "untyped defs are refused" "${MYPY_INI}" 'disallow_untyped_defs = True'
@@ -103,7 +103,7 @@ untyped_seeded_helpers() {
   [ "${status}" -ne 0 ]
 }
 
-# ── the gate is reachable from CI ───────────────────────────────────────────
+# -- the gate is reachable from CI -------------------------------------------
 
 @test "lints:all lists :mypy so //:lint and //:test-all reach it" {
   # :all is the single place a lint runner joins //:lint, //:test-all, and the
@@ -144,7 +144,7 @@ untyped_seeded_helpers() {
   assert_contains_file "it reads the repo profile, not a flag soup" "${RUNNER}" '--config-file mypy.ini'
 }
 
-# ── the target list aims at real, complete coverage ─────────────────────────
+# -- the target list aims at real, complete coverage -------------------------
 
 @test "every target the runner names exists in the tree" {
   # The failure this pins: a file renamed, the array left alone, and a gate that
@@ -203,14 +203,22 @@ untyped_seeded_helpers() {
       # The seeded skill helpers ship whole through //templates/common:payload, the
       # same group //lints:mypy now carries: the body lays all of them down and the
       # runner names the typed ones, so shipping one without the others would leave
-      # the completeness walk above reading a partial directory.
-      templates/common/*) covered=1 ;;
+      # the completeness walk below reading a partial directory. The edge is read off
+      # lints/BUILD.bazel here rather than taken on trust, and off the :mypy target's
+      # own block rather than the whole file, because _LINT_SHELL_SOURCES spells the
+      # same label and would keep a whole-file grep green with the data edge dropped.
+      templates/common/*)
+        if awk '/^sh_test\(/ { buf = "" } { buf = buf $0 ORS } /name = "mypy"/ { found = 1 } /^\)/ { if (found) { printf "%s", buf; exit } }' \
+          "${LINTS_BUILD}" | grep -qF -- '"//templates/common:payload",'; then
+          covered=1
+        fi
+        ;;
     esac
     [ "${covered}" -eq 1 ] || { printf 'FAIL: target %s is under no declared data group\n' "${t}" >&2; return 1; }
   done < <(runner_targets)
 }
 
-# ── the rule holds on the code, not just the config ─────────────────────────
+# -- the rule holds on the code, not just the config -------------------------
 
 @test "no seeded skill helper hides from the type gate" {
   # The blind spot this pins: templates/common holds the Python a workspace actually
