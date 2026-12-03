@@ -68,7 +68,11 @@ main() {
   }
   runner="${root}/tests/bats_runner.sh"
 
-  EVO_COV_DIR="${EVO_COV_DIR:-${TEST_TMPDIR:-/tmp}/evo-cov}"
+  # The mirror is the Bats process tree's cwd (tests/bats_runner.sh cds into
+  # EVO_COV_MIRROR) and the ledger sits beside it, so a name two runs can guess is a
+  # name one run deletes out from under the other. mktemp makes the default private
+  # per invocation; an EVO_COV_DIR the operator names stays theirs, collisions and all.
+  EVO_COV_DIR="${EVO_COV_DIR:-$(mktemp -d "${TEST_TMPDIR:-/tmp}/evo-cov.XXXXXX")}"
   rm -rf "${EVO_COV_DIR}"
   mkdir -p "${EVO_COV_DIR}/mirror"
   ledger="${EVO_COV_DIR}/ledger.tsv"
@@ -94,13 +98,24 @@ main() {
   else
     (cd "${root}" && bash "${runner}") || rc=$?
   fi
-  local marks
-  marks="$(wc -l <"${ledger}" 2>/dev/null || echo 0)"
-  echo "ok: ${marks} function invocations recorded"
+  # A ledger that cannot be read is a destroyed mirror, not a suite that recorded
+  # nothing. aggregate.py floors at 100 percent of functions, so a zero count here
+  # would still read like a verdict; refuse to print one that was never measured.
+  local marks ledger_gone=0
+  if ! marks="$(wc -l <"${ledger}" 2>/dev/null)"; then
+    ledger_gone=1
+  else
+    echo "ok: ${marks} function invocations recorded"
+  fi
 
   if [[ ${rc} -ne 0 ]]; then
     echo "error: the bats run failed; coverage of a red suite is not a verdict" >&2
     return "${rc}"
+  fi
+
+  if [[ ${ledger_gone} -eq 1 ]]; then
+    echo "error: the invocation ledger ${ledger} is gone; nothing was measured" >&2
+    return 1
   fi
 
   python3 "${root}/tests/coverage/aggregate.py" \
