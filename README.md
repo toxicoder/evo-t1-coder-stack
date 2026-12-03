@@ -814,7 +814,7 @@ measured 30-request burst, the **Agent backend** card) are in
 | `agent-low` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `low` | yes (same as `agent`) |
 | `agent-medium` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `medium` | yes (same as `agent`) |
 | `agent-xhigh` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh` | yes (same as `agent`) |
-| `agent-swarm` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh`, and this group carries no session pin, so every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over all three boxes with 15 in flight by default | yes (same as `agent`) |
+| `agent-swarm` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh`, and this group carries no session pin, so every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares; `bazelisk run //scripts:subagent-check` prints the in-flight ceiling the pins allow | yes (same as `agent`) |
 | `agent-explore` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `low`, and no session pin either, so a wave of read-only fleet children is placed across all three boxes; the default `grok_explore_lane`, and not a Coder Agents chat model | yes (same as `agent`) |
 | `agent-review` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-explore`; the default `grok_review_lane` for the skeptical roles, and not a Coder Agents chat model | yes (same as `agent`) |
 | `agent-xhigh-fast` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh` and the session pin kept, so deployment for deployment it is `agent-xhigh` - the one difference is the CLI's conversation-summary call, which the proxy re-serves from `compaction-fast` | yes (same as `agent`) |
@@ -916,8 +916,8 @@ the extra spawn with `NoRoom`, so shrinking a shared fleet is a two-knob job:
   10-stream fleet
 
 The profile keeps both numbers side by side: `[subagents]` carries `# fleet-width: 15`
-directly above `max_concurrent` (`templates/workspace/grok-config.toml.tftpl:427`, fed
-from `var.grok_swarm_width` at `templates/workspace/main.tf:558`), so 15 printed over 4
+directly above `max_concurrent` (`templates/workspace/grok-config.toml.tftpl`, fed from
+`var.grok_swarm_width` in `coder_agent "main"`'s `grok_config` map), so 15 printed over 4
 reads as a `--var` that outlived its template - on the template, or on the workspace,
 whose copy sits in the Coder database and is out of reach from inside the container.
 

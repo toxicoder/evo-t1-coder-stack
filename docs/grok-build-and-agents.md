@@ -612,10 +612,11 @@ implements these four by destination directory, and nothing crosses over:
     ceiling. The four that stayed are `ez-bazel-first` and `ez-strong-types`, which carry
     python helpers beside their `SKILL.md`, and `ez-trunk-based-repo` and
     `stack-repo-commands`, which carry none.
-  - Its own body is `templates/common/ez-micro-plan-seed.sh.tftpl`, composed by the map at
-    `templates/workspace/main.tf:966` and its twin at
-    `templates/devcontainer/main.tf:1009`, which passes three `chomp(file())` entries -
-    the skill, the helper, and `boot_log_lib` - into two here-docs.
+  - Its own body is `templates/common/ez-micro-plan-seed.sh.tftpl`, composed by the
+    `script` map of `coder_script "ez_micro_plan_command"` in each twin
+    (`templates/workspace/main.tf`, `templates/devcontainer/main.tf`), which passes three
+    `chomp(file())` entries - the skill, the helper, and `boot_log_lib` - into two
+    here-docs.
   - Its payloads are `templates/common/ez-micro-plan.SKILL.md` and
     `templates/common/ez-micro-plan.plan_check.py`, seeded into `~/.coder/skills/` and
     its `~/.agents` twin on the same absent-only contract, the helper under `scripts/`
@@ -1057,8 +1058,9 @@ describes the whole tree.
 
 **Two numbers, one rule.** The same grep opens its four lines of context with
 `# fleet-width: 15` - the fleet's own ceiling, rendered into the same table from
-`var.grok_swarm_width` (`templates/workspace/grok-config.toml.tftpl:427`, fed at
-`templates/workspace/main.tf:611`) so an explicit width never erases it - while the number
+`var.grok_swarm_width` (`templates/workspace/grok-config.toml.tftpl`, fed by the
+`grok_config` map of `coder_agent "main"`'s `startup_script` in
+`templates/workspace/main.tf`) so an explicit width never erases it - while the number
 below it is `grok_subagent_max_concurrent`, the variable's own shipped 15. The pair is
 what the width gets read against:
 
