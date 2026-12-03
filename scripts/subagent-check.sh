@@ -23,8 +23,9 @@
 # on the smaller of the two - the cap a spawn actually queues behind - and the
 # verdict names both numbers and says which one it used. And a width the render
 # could never write is not a healthy fleet: 0, a negative, and a non-numeric value
-# admit no subagent at all, so each is a finding rather than the ok a comparison
-# against a fleet width of 0 used to print.
+# admit no subagent at all, so each is a failure that refuses the comparison rather
+# than the ok a comparison against a fleet width of 0 used to print - the run leaves
+# non-zero and the sentence says the comparison was refused, not quietly skipped.
 #
 # Usage (Bazel is the entry point; every example is the whole command):
 #   bazelisk run //scripts:subagent-check -- [--config PATH] [--parallel N]
@@ -123,6 +124,24 @@
 # the pin and the render's own default. A profile the render does not own keeps the
 # warning, because there a pinned fan-out is an operator's choice; and a width inside
 # one box's streams stays a warning under the render too, because that one is reachable.
+#
+# The same rule now judges the mappers and the skeptics, whose aliases used to be
+# consulted for presence and nothing more: a family whose every key names a session-pinned
+# alias queues its whole wave behind the one box that alias resolves to, so it fails a
+# profile the render owns once the declared width passes that box's PARALLEL, and stays a
+# warning in a file no marker claims, at a width one box can fill, or with a key of the
+# family missing. The planners are not judged - var.grok_plan_lane pins that family on
+# purpose - and a family whose every alias is pin-lifted says nothing at all.
+#
+# The enabled key of [subagents] is read here and nowhere else in this CLI, which is the
+# finding it exists to answer: both twins render enabled = true above the fleet-width
+# echo, so a profile that says false has no fan-out to price, yet the width verdict used
+# to call its max_concurrent the fleet's own width anyway. That pair is a failure under
+# the render's marker and a warning in a file it does not own, and the lanes and depth
+# phases say what their verdicts are worth while nothing spawns instead of certifying a
+# 15-wide session nothing in it can start. A value that is neither true nor false is
+# refused the same way, because a run that cannot tell whether subagents spawn at all has
+# no business printing an ok about how many of them fit.
 #
 # Related: scripts/mcp-check.sh (the same profile-read shape and the same two
 #   stack markers), scripts/spark-configure.sh (the PARALLEL recipe the --parallel
@@ -269,7 +288,9 @@ UNKEYED_LABEL="none"
 # The four are split from WRITER_ROLES because they are judged differently there
 # and differently here: a writer or a skeptic left unkeyed is a failure, while a
 # mapper or a planner riding the parent's model is a profile some operators write
-# on purpose.
+# on purpose. The aliases the two of them do carry are judged on the writers' rule
+# (check_family_lanes), and PLANNER_ROLES is the one family no alias verdict touches,
+# because var.grok_plan_lane pins the planner to the parent's alias by design.
 MAPPER_ROLES="explore explorer"
 PLANNER_ROLES="plan architect"
 SKEPTIC_ROLES="reviewer security-auditor"
@@ -408,13 +429,23 @@ The width phase prices its verdict on the smaller of max_concurrent and
 sampling_limit, because sampling_limit only defaults to max_concurrent while the
 key is absent, and it questions a width above the fleet's streams in either
 direction: below is the persisted --var, above queues the extra spawns in LiteLLM,
-and a width that is 0, negative, or not a number admits no subagent at all.
+and a width that is 0, negative, or not a number admits no subagent at all - that
+last one fails the run and says the comparison was refused rather than skipping it.
 
 The lanes phase fails a profile the stack still owns when every writer key names a
 session-pinned alias and the declared width sits past the one box's PARALLEL that
 alias can serve - the render's own grok_subagents_lane default is agent-swarm, the
 pin-lifted alias that places a fan-out on every box. The same writer set in a profile
-the render does not own, or a width inside one box's streams, stays a warning.
+the render does not own, or a width inside one box's streams, stays a warning. The
+mappers and the skeptics are judged on that same rule against their own --vars
+(grok_explore_lane, grok_review_lane): a family with every key pinned to a session-pinned
+alias fails the render's own profile at a width past one box and warns elsewhere, while a
+family that rides pin-lifted aliases says nothing and the planners stay pinned on purpose.
+
+The [subagents] enabled key decides whether any of that is worth saying: both twins
+render enabled = true, so a profile that says false has no fan-out to price, and the
+width phase refuses the ok with a failure under the render's marker or a warning in a
+file it owns itself, while the lanes and depth phases say their verdicts judge nothing.
 
 Exit: 0 clean or warned, 1 on any failure (or a warning under --strict),
 2 on a usage error.
@@ -621,7 +652,12 @@ profile_raw_value() {
 # directly above max_concurrent, or nothing. It is read from that one position on
 # purpose: scoping to the table was not enough, because a stray copy of the same
 # comment earlier in the table otherwise beat the render's own line and this
-# function then ordered the operator to set the width to a number nobody chose.
+# function then ordered the operator to set the width to a number nobody chose. The
+# key may carry the quotes a CLI rewrite leaves on it, because profile_line accepts
+# them: the two readers have to call the same line a width line, or a quoted profile
+# reads as a width to one and as a table that never carried the key to the other, and
+# the width then leaves the run without ever being compared. The test over both
+# readers on one fixture is what keeps that agreement, not this sentence.
 # Globals:
 #   CONFIG
 # Arguments:
@@ -635,7 +671,7 @@ profile_fleet_width() {
   value="$(profile_table subagents |
     awk '
       /^[[:space:]]*$/ { next }
-      /^[[:space:]]*max_concurrent[[:space:]]*=/ { print prev; exit }
+      /^[[:space:]]*"?max_concurrent"?[[:space:]]*=/ { print prev; exit }
       { prev = $0 }
     ' |
     sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' |
@@ -644,11 +680,65 @@ profile_fleet_width() {
   printf '%s' "${value}"
 }
 
+# @function subagents_enabled_state
+# Print which of its four states the enabled key of [subagents] is in, so no phase
+# prices a fan-out the profile switched off. Both twins write `enabled = true` on the
+# line above the fleet-width echo, so only the word false closes the fan-out; an
+# absent key is a profile that predates the render and stays judged the way it was,
+# and any other text - a yes, a 1, a value this CLI cannot call a TOML boolean -
+# leaves the run unable to say whether subagents spawn at all, which is not a state
+# to certify a 15-wide wave from either. Surrounding quotes come off first, because a
+# CLI rewrite quotes that word the same way it quotes the width.
+# Globals:
+#   CONFIG
+# Arguments:
+#   None
+# Outputs:
+#   "on", "off", "unreadable", or "absent" on stdout
+# Returns:
+#   0, always (a reader here never fails)
+subagents_enabled_state() {
+  local value=""
+  value="$(profile_raw_value enabled)"
+  if [ -z "${value}" ]; then
+    printf 'absent'
+    return 0
+  fi
+  value="${value%\"}"
+  value="${value#\"}"
+  case "${value}" in
+    true) printf 'on' ;;
+    false) printf 'off' ;;
+    *) printf 'unreadable' ;;
+  esac
+  return 0
+}
+
+# @function subagents_fanout_off
+# Succeed when the enabled key says no subagent spawns, or says something this run
+# cannot read as a yes. One predicate rather than a two-way test copied into every
+# phase: a phase that asks the question its own way is how one verdict kept printing
+# an ok over a profile whose fan-out does not exist.
+# Globals:
+#   CONFIG, subagents_enabled_state
+# Arguments:
+#   None
+# Outputs:
+#   None
+# Returns:
+#   0 when the key is off or unreadable, 1 when it is on or absent
+subagents_fanout_off() {
+  local state=""
+  state="$(subagents_enabled_state)"
+  [ "${state}" = "off" ] || [ "${state}" = "unreadable" ]
+}
+
 # @function profile_role_lane
 # Print the value of one key inside [subagents.models], or nothing when the block,
 # the key, or the file is absent. The key comes from this script's own constants
-# (WRITER_ROLES), never from argv, so it needs no escaping beyond the quotes a
-# hand-edited profile may or may not carry around it.
+# (WRITER_ROLES, MAPPER_ROLES, PLANNER_ROLES, SKEPTIC_ROLES), never from argv, so it
+# needs no escaping beyond the quotes a hand-edited profile may or may not carry
+# around it.
 # Globals:
 #   CONFIG
 # Arguments:
@@ -684,25 +774,25 @@ profile_writers_lane() {
   profile_role_lane general-purpose
 }
 
-# @function writers_lane_groups
-# Pair every writer role with the alias it rides, so the lanes phase can tell one
-# alias shared by the whole writer set - the state the render writes - from a
-# render that split them, which is what quietly caps a fan-out at one box. A role
-# with no key in [subagents.models] groups under UNKEYED_LABEL, because it rides
-# the parent's own session-pinned model.
+# @function family_lane_groups
+# Pair each role of one [subagents.models] family with the alias it rides, in the
+# order the family's own constant names them, one line per distinct alias. This is the
+# reader writers_lane_groups delegates to, so the phase that judges the writers'
+# spread judges another family's spread over the same grouping instead of a second
+# parser that can drift from the first. A role the block never pins groups under
+# UNKEYED_LABEL, which is check_pins' finding to call, not this one's.
 # Globals:
-#   CONFIG, WRITER_ROLES, UNKEYED_LABEL
+#   CONFIG, UNKEYED_LABEL
 # Arguments:
-#   None
+#   $1 - the roles to pair, space-separated (MAPPER_ROLES, SKEPTIC_ROLES, ...)
 # Outputs:
-#   One "<alias><TAB>role,role" line per distinct alias, in the order WRITER_ROLES
-#   first names each alias, on stdout
+#   One "<alias><TAB>role,role" line per distinct alias, in first-seen order
 # Returns:
 #   0, always
-writers_lane_groups() {
-  local role lane i found
+family_lane_groups() {
+  local want="${1:-}" role lane i found
   local -a aliases=() roles=()
-  for role in ${WRITER_ROLES}; do
+  for role in ${want}; do
     lane="$(profile_role_lane "${role}")"
     [ -n "${lane}" ] || lane="${UNKEYED_LABEL}"
     found=""
@@ -726,6 +816,27 @@ writers_lane_groups() {
     i=$((i + 1))
   done
   return 0
+}
+
+# @function writers_lane_groups
+# Pair every writer role with the alias it rides, so the lanes phase can tell one
+# alias shared by the whole writer set - the state the render writes - from a
+# render that split them, which is what quietly caps a fan-out at one box. A role
+# with no key in [subagents.models] groups under UNKEYED_LABEL, because it rides
+# the parent's own session-pinned model. The grouping is family_lane_groups' and is
+# not restated here, so no second copy of it can drift from the one the other
+# families are grouped by.
+# Globals:
+#   CONFIG, WRITER_ROLES, family_lane_groups
+# Arguments:
+#   None
+# Outputs:
+#   One "<alias><TAB>role,role" line per distinct alias, in the order WRITER_ROLES
+#   first names each alias, on stdout
+# Returns:
+#   0, always
+writers_lane_groups() {
+  family_lane_groups "${WRITER_ROLES}"
 }
 
 # @function is_unpinned_lane
@@ -858,14 +969,82 @@ over_fleet_finding() {
   fi
 }
 
+# @function unusable_cap_finding
+# Count the one verdict a cap that sits in the file and is not a width earns, in the
+# words both channels print so the sweep and the single-profile run cannot call one
+# line a soft word and the other a fault. It used to be a warning that returned before
+# the width-vs-fleet comparison, which is how max_concurrent = 0 and max_concurrent =
+# "2" each closed a run clean on one warning while admitting no subagent at all - the
+# header calls a width of 0 not a healthy fleet, so the run leaves non-zero, and the
+# sentence says the comparison was refused rather than letting it go unmentioned. The
+# fleet number is passed in because nothing else in the run prints it once this branch
+# returns.
+# Globals:
+#   SUMMARY_FAIL
+# Arguments:
+#   $1 - the unusable pair or pairs, "'key' = <raw>" and joined with " and "
+#   $2 - the fleet width the comparison would have used, possibly empty
+# Outputs:
+#   One "error:" line naming the cap and what it was never compared against
+# Returns:
+#   0, always (the counters decide the exit code)
+unusable_cap_finding() {
+  local junk="${1:-}" fleet="${2:-}" line="" against=""
+  [ -n "${fleet}" ] && against=" (the fleet width it would have been judged against is ${fleet})"
+  line="the cap this session is given is not a width it can use: ${junk} - only a positive integer admits a subagent, and 0, a negative, and a quoted or otherwise non-numeric value all admit none, so the width-vs-fleet comparison is refused here rather than silently skipped${against}"
+  fail_item "${line}"
+  return 0
+}
+
+# @function subagents_off_finding
+# The one verdict the enabled key earns when it is not on, in the words both channels
+# print so one profile cannot read healthy to the sweep and broken to a single run.
+# The severity is the rule every render-owned key already answers to: both twins write
+# enabled = true, so a false under the render's own marker is a state the render cannot
+# leave and the file fails on it, while the same line in a file no marker claims is an
+# operator's own decision and stays a warning. The width label comes in because the
+# sentence is only honest once it says which claim the run is taking back.
+# Globals:
+#   CONFIG
+# Arguments:
+#   $1 - "off" or "unreadable", as subagents_enabled_state named it
+#   $2 - the key's own text, for the unreadable sentence
+#   $3 - the "<key> = <width>" label the width phase read, empty when it read none
+# Outputs:
+#   One "error:" or "warning:" line naming the key and the claim it voids
+# Returns:
+#   0, always (the counters decide the exit code)
+subagents_off_finding() {
+  local state="${1:-}" raw="${2:-}" label="${3:-}" sev="" what=""
+  if profile_carries_marker; then
+    sev="error"
+  else
+    sev="warning"
+  fi
+  if [ "${state}" = "off" ]; then
+    what="enabled = false in [subagents] switches subagents off, so nothing spawns and the fan-out this CLI prices does not exist"
+  else
+    what="enabled = ${raw} in [subagents] is neither true nor false, so this run cannot tell whether subagents spawn at all"
+  fi
+  if [ -n "${label}" ]; then
+    what="${what}, and ${label} is no width any session gets while the key is off"
+  fi
+  report_by_severity "${sev}" "${what} - both twins render enabled = true above the fleet-width echo, so a restart re-materializes the line and only a hand edit leaves it otherwise"
+  return 0
+}
+
 # @function check_width
 # The width phase: the cap this session actually gets against the fleet width. The
 # cap is the smaller of max_concurrent and sampling_limit (the second only defaults
 # to the first while the key is absent), and a value that is present but is not a
-# positive integer is a finding rather than a comparison. Equal is the shipped
+# positive integer is a failure that refuses the comparison rather than a soft word
+# that skips it. Equal is the shipped
 # state. Below is the persisted --var this CLI exists to catch, so the note names
 # the two commands that clear it. Above queues the extra spawns in LiteLLM, so it
-# names both numbers as a finding - a warning here, an error under --strict.
+# names both numbers as a finding - a warning here, an error under --strict. And
+# none of it is said as an ok while [subagents] enabled switches the fan-out off:
+# that key is read here, at the one verdict that would otherwise certify a 15-wide
+# session with nothing in it able to spawn.
 # Globals:
 #   CONFIG, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, STRICT
 # Arguments:
@@ -877,6 +1056,7 @@ over_fleet_finding() {
 check_width() {
   phase "the width"
   local raw_max="" raw_sampling="" junk="" pair="" width="" key="" label=""
+  local off_state=""
   MAX_CONCURRENT="$(profile_int max_concurrent)"
   SAMPLING_LIMIT="$(profile_int sampling_limit)"
   FLEET_WIDTH="$(profile_fleet_width)"
@@ -895,13 +1075,24 @@ check_width() {
     junk="${junk}${junk:+ and }'sampling_limit' = ${raw_sampling}"
   fi
   if [ -n "${junk}" ]; then
-    warn "the cap this session is given is not a width it can use: ${junk} - only a positive integer admits a subagent, and 0, a negative, and a quoted or otherwise non-numeric value all admit none"
+    unusable_cap_finding "${junk}" "${FLEET_WIDTH}"
     return 0
   fi
   pair="$(session_width "${MAX_CONCURRENT}" "${SAMPLING_LIMIT}")"
-  width="${pair%%$'\t'*}"
-  key="${pair#*$'\t'}"
-  label="${key} = ${width}"
+  if [ -n "${pair}" ]; then
+    width="${pair%%$'\t'*}"
+    key="${pair#*$'\t'}"
+    label="${key} = ${width}"
+  fi
+  # Read before the pair is judged: a profile whose fan-out is switched off has no
+  # width to price, so the ok this phase used to print for it was the claim this CLI
+  # is paid not to make. The unusable cap above still answers first, because that is
+  # the line the operator has to fix before the key means anything either.
+  if subagents_fanout_off; then
+    off_state="$(subagents_enabled_state)"
+    subagents_off_finding "${off_state}" "$(profile_raw_value enabled)" "${label}"
+    return 0
+  fi
   if [ -z "${pair}" ]; then
     # Two different states, two different remedies: a profile the render never
     # wrote wants a restart, and a profile whose table lost one line wants an edit.
@@ -962,27 +1153,33 @@ check_width() {
   return 0
 }
 
-# @function pinned_writer_finding
-# The one verdict a writer set riding session-pinned aliases earns. Every pinned path
-# used to print a warning here; the profile's owner and its own width now decide which
-# of the two lines it is. A profile the stack does not own is an operator's own file,
-# so the warning is the whole finding, and a width inside the one box a session id
-# resolves to is reachable, so it stays one under the render as well. Both numbers come
-# from elsewhere: the width is the pair the width phase already read, and the per-box
-# figure is the PARALLEL the caller put in the clause, so a recipe retune moves this
-# verdict with no edit here.
+# @function pinned_family_finding
+# The one verdict a family of [subagents.models] keys riding session-pinned aliases
+# earns. Every pinned path used to print a warning here; the profile's owner and its
+# own width now decide which of the two lines it is. A profile the stack does not own
+# is an operator's own file, so the warning is the whole finding, and a width inside
+# the one box a session id resolves to is reachable, so it stays one under the render
+# as well. Both numbers come from elsewhere: the width is the pair the width phase
+# already read, and the per-box figure is the PARALLEL the caller put in the clause, so
+# a recipe retune moves this verdict with no edit here. The writers, the mappers and
+# the skeptics are judged through this one body, because three copies of the severity
+# rule is how one family came to be graded on terms the others did not get.
 # Globals:
 #   CONFIG, PARALLEL, MAX_CONCURRENT, SAMPLING_LIMIT
 # Arguments:
 #   $1 - the verdict clause, printed verbatim on either path
-#   $2 - 1 when every writer key names a session-pinned alias, 0 otherwise
+#   $2 - 1 when every key of that family names a session-pinned alias, 0 otherwise
+#   $3 - what to call one key of that family in the sentence ("writer", "mapper")
+#   $4 - the --var that owns that family, for the remedy
+#   $5 - the alias the render writes for that family, for the remedy
 # Outputs:
 #   One warning:, or one error: naming the width that cannot be reached, the --var that
 #   lifts the pin, and the alias the render writes by default
 # Returns:
 #   0, always (the counters decide the exit code)
-pinned_writer_finding() {
-  local clause="${1:-}" all_pinned="${2:-0}" pair="" width="" key=""
+pinned_family_finding() {
+  local clause="${1:-}" all_pinned="${2:-0}" subject="${3:-writer}" var="${4:-}"
+  local shipped="${5:-}" pair="" width="" key=""
   if [ "${all_pinned}" != "1" ] || ! profile_carries_marker; then
     warn "${clause}"
     return 0
@@ -1000,7 +1197,26 @@ pinned_writer_finding() {
     warn "${clause}"
     return 0
   fi
-  fail_item "${clause} - ${key} = ${width} cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default"
+  fail_item "${clause} - ${key} = ${width} cannot be reached: every ${subject} key names a session-pinned alias, so the ${subject} set queues behind the one box that session id resolves to; --var ${var}=${shipped} puts a fan-out on every box, and ${shipped} is what the render writes by default"
+}
+
+# @function pinned_writer_finding
+# The writer family's own call of pinned_family_finding, kept under its own name
+# because the writers' sentence is the contract the lanes phase is quoted on: same
+# clause, same severity rule, same remedy naming grok_subagents_lane and the alias the
+# render writes for it. Nothing here decides the severity; the shared body does, so the
+# writers and the two families judged beside it cannot drift apart.
+# Globals:
+#   WRITER_ROLES, pinned_family_finding
+# Arguments:
+#   $1 - the verdict clause, printed verbatim on either path
+#   $2 - 1 when every writer key names a session-pinned alias, 0 otherwise
+# Outputs:
+#   Whatever the shared body prints
+# Returns:
+#   0, always (the counters decide the exit code)
+pinned_writer_finding() {
+  pinned_family_finding "${1:-}" "${2:-0}" writer grok_subagents_lane agent-swarm
 }
 
 # @function check_lanes
@@ -1015,6 +1231,9 @@ pinned_writer_finding() {
 # render's own default rules out, so pinned_writer_finding may raise that verdict to a
 # failure on the width. A role with no key is left to check_pins, which calls the
 # missing key a failure already; this phase speaks only about the aliases it can read.
+# When the enabled key says no subagent spawns, the phase says that instead: an alias
+# no role can be placed on is neither spread nor pinned, and the ok this phase printed
+# over it certified a placement nothing was placed on.
 # Globals:
 #   CONFIG, PARALLEL, PINNED_JSON, PINNED_CEILING, WRITERS_LANE, WRITERS_ROLES_JSON,
 #   WRITER_ROLES, UNKEYED_LABEL, MAX_CONCURRENT, SAMPLING_LIMIT
@@ -1029,6 +1248,10 @@ check_lanes() {
   local groups="" alias="" group_roles="" role="" line_count=0
   local pinned_count=0 first_alias="" first_roles="" listing="" mapping=""
   local pinned_roles="" pair="" ordered="" all_pinned=0 unkeyed_count=0
+  if subagents_fanout_off; then
+    note "the enabled key switches subagents off, so no writer rides any lane and the aliases the block pins place nothing"
+    return 0
+  fi
   WRITERS_LANE="$(profile_writers_lane)"
   WRITERS_ROLES_JSON=""
   groups="$(writers_lane_groups)"
@@ -1098,10 +1321,93 @@ check_lanes() {
   return 0
 }
 
+# @function family_lane_finding
+# The aliases half of the verdict for one non-writer family: what the mappers and the
+# skeptics ride, judged on the writers' own terms. Until now the two families were
+# consulted for presence only, so a wave of skeptics whose every key named the parent's
+# own alias, or a fleet of mappers left on a pinned one, finished clean while each of
+# its spawns queued behind one box's streams. The severity is the writer rule's, read
+# through pinned_family_finding: a family with every key present and every alias pinned
+# is drift the render cannot write (it renders agent-explore and agent-review), so a
+# profile the render owns fails once the session's width is past the one box's PARALLEL,
+# and anything half-spread, half-unkeyed, inside one box's streams, or in a file no
+# marker claims stays a warning. A family whose every alias is pin-lifted says nothing
+# at all - the oks of this report belong to the shipped state, and printing one per
+# family would move every clean workspace's counts for no finding.
+# Globals:
+#   CONFIG, PARALLEL, UNKEYED_LABEL, MAX_CONCURRENT, SAMPLING_LIMIT
+# Arguments:
+#   $1 - what to call the family in the sentence, plural ("mappers", "skeptics")
+#   $2 - what to call one of its keys, singular ("mapper", "skeptic")
+#   $3 - the roles it covers, space-separated (MAPPER_ROLES, SKEPTIC_ROLES)
+#   $4 - the --var that owns that family
+#   $5 - the alias the render writes for that family
+# Outputs:
+#   One warning: or error: naming the aliases, then the note with the --var
+# Returns:
+#   0, always (the counters decide the exit code)
+family_lane_finding() {
+  local label="${1:-}" subject="${2:-}" want="${3:-}" var="${4:-}" shipped="${5:-}"
+  local groups="" alias="" group_roles="" keyed_count=0 pinned_count=0
+  local unkeyed_count=0 listing="" pinned_roles="" all_pinned=0 clause=""
+  groups="$(family_lane_groups "${want}")"
+  while IFS=$'\t' read -r alias group_roles; do
+    [ -n "${alias}" ] || continue
+    if [ "${alias}" = "${UNKEYED_LABEL}" ]; then
+      unkeyed_count=$((unkeyed_count + 1))
+      continue
+    fi
+    keyed_count=$((keyed_count + 1))
+    listing="${listing}${listing:+, }${alias} (${group_roles//,/ })"
+    if is_unpinned_lane "${alias}"; then
+      continue
+    fi
+    pinned_count=$((pinned_count + 1))
+    pinned_roles="${pinned_roles}${pinned_roles:+, }${group_roles//,/ }"
+  done <<<"${groups}"
+  if [ "${pinned_count}" -eq 0 ]; then
+    return 0
+  fi
+  if [ "${keyed_count}" -gt 0 ] && [ "${pinned_count}" -eq "${keyed_count}" ] &&
+    [ "${unkeyed_count}" -eq 0 ]; then
+    all_pinned=1
+  fi
+  clause="${label} ride ${listing} - ${pinned_roles} ride a session-pinned alias, so one box's PARALLEL ${PARALLEL} is their width"
+  pinned_family_finding "${clause}" "${all_pinned}" "${subject}" "${var}" "${shipped}"
+  note "--var ${var}=${shipped} puts a ${subject} wave on every box"
+  return 0
+}
+
+# @function check_family_lanes
+# The other half of the lanes phase: the aliases the mappers and the skeptics ride,
+# which check_lanes leaves to this function the way it leaves the missing keys to
+# check_pins - one phase line, three readers, each answering for its own set of the
+# ten routed types. Nothing prints when both families ride pin-lifted aliases, which is
+# what both twins render, and the planners are not judged at all: var.grok_plan_lane
+# pins that family to the parent's alias on purpose, so a pinned planner is the shipped
+# state rather than a wave queued behind one box.
+# Globals:
+#   CONFIG, MAPPER_ROLES, SKEPTIC_ROLES, subagents_fanout_off
+# Arguments:
+#   None
+# Outputs:
+#   One finding and its note per family that rides a session-pinned alias
+# Returns:
+#   0, always (the counters decide the exit code)
+check_family_lanes() {
+  profile_has_table subagents.models || return 0
+  if subagents_fanout_off; then
+    return 0
+  fi
+  family_lane_finding mappers mapper "${MAPPER_ROLES}" grok_explore_lane agent-explore
+  family_lane_finding skeptics skeptic "${SKEPTIC_ROLES}" grok_review_lane agent-review
+  return 0
+}
+
 # @function check_pins
 # The key half of the lanes phase: does [subagents.models] name every subagent
 # type the stack routes at all. A type with no key never appears in the block, so
-# it never reaches writers_lane_groups: it rides the parent's own session-pinned
+# it never reaches the lane grouping: it rides the parent's own session-pinned
 # model, one box's PARALLEL, reported as nothing. A key whose value is not a
 # quoted alias is unkeyed here as well, which is what profile_role_lane already
 # answers for a line that pins nothing usable. The ten names are WRITER_ROLES
@@ -1247,6 +1553,14 @@ check_depth() {
   # undocumented, so any lengthening belongs below the brace.
   phase "the depth"
   profile_has_table subagents || return 0
+  # Off the marker window for the reason just given: with the enabled key off no child
+  # spawns at all, so a missing ceiling or a ceiling of 1 would be reported as a spawn
+  # tool lost by a session that has no spawn tool to lose. MAX_DEPTH and LIMIT_BEHAVIOR
+  # stay empty, which is the machine channel's own word for "never measured".
+  if subagents_fanout_off; then
+    note "the enabled key switches subagents off, so max_depth and limit_behavior judge nothing - there is no child to bound"
+    return 0
+  fi
   local raw ceiling behavior owned sev
   MAX_DEPTH=""
   LIMIT_BEHAVIOR=""
@@ -1430,7 +1744,11 @@ read_profile() {
 # off the workspace whose render produced it. Below width is the persisted
 # --var this CLI exists to catch, and because the sweep knows the workspace and
 # its owner from the container labels, the remedy names the one command that
-# clears it instead of pointing at a placeholder.
+# clears it instead of pointing at a placeholder. The two verdicts that refuse a
+# claim rather than measuring one - a cap that is not a width, and an enabled key
+# that switches the fan-out off - are printed by the same helpers the single-profile
+# path uses, at the same severity, so the two channels cannot call one profile
+# healthy and the other a fault.
 # Globals:
 #   CONFIG, STACK_MARKER, STACK_MARKER_TOML, SWEEP_WORKSPACE, SWEEP_OWNER,
 #   SWEEP_CONTAINER, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, SWEEP_VERDICT,
@@ -1470,14 +1788,26 @@ judge_width() {
     junk="${junk}${junk:+ and }'sampling_limit' = ${raw_sampling}"
   fi
   if [ -n "${junk}" ]; then
-    warn "the cap this session is given is not a width it can use: ${junk} - only a positive integer admits a subagent, and 0, a negative, and a quoted or otherwise non-numeric value all admit none"
-    SWEEP_VERDICT="warning"
+    unusable_cap_finding "${junk}" "${FLEET_WIDTH}"
+    SWEEP_VERDICT="error"
     return 0
   fi
   pair="$(session_width "${MAX_CONCURRENT}" "${SAMPLING_LIMIT}")"
-  width="${pair%%$'\t'*}"
-  key="${pair#*$'\t'}"
-  wlabel="${key} = ${width}"
+  if [ -n "${pair}" ]; then
+    width="${pair%%$'\t'*}"
+    key="${pair#*$'\t'}"
+    wlabel="${key} = ${width}"
+  fi
+  # The same refusal the single-profile width phase prints, from the same reader, so a
+  # container whose render switched subagents off cannot come back from the sweep as
+  # the fleet's own width. Only the marker-carrying case reaches here - the row that
+  # carries neither is judged and returned above - which is why the severity this
+  # prints is the failure the render-owned file gets.
+  if subagents_fanout_off; then
+    subagents_off_finding "$(subagents_enabled_state)" "$(profile_raw_value enabled)" "${wlabel}"
+    SWEEP_VERDICT="error"
+    return 0
+  fi
   # An unreadably long digit run is not a width this stack can mean (the
   # parameter is capped at 32) and it is not comparable either: bash errors on
   # it and lets both tests fall through, which would report a corrupted file as
@@ -1836,6 +2166,7 @@ main() {
   fi
   check_width
   check_lanes
+  check_family_lanes
   check_pins
   check_depth
   finish

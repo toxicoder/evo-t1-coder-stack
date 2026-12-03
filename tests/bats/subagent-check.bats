@@ -8,7 +8,8 @@
 # counts as a finding in either direction), the cap that width is priced on is the
 # smaller of max_concurrent and sampling_limit (the second only defaults to the
 # first while the key is absent), a cap that is 0, negative, or not a number at all
-# is a finding rather than an ok, an unset HOME with no --config is a usage error
+# is a failure that names the comparison it refused rather than an ok or a warning that
+# skips it, an unset HOME with no --config is a usage error
 # that opens no file, the fleet's own stream count is derived from the deployments
 # the swarm alias spreads over and the recipe's PARALLEL rather than from a literal
 # written down here, every writer
@@ -19,7 +20,13 @@
 # a failure naming its --var; mappers, so a gap there warns), a writer set whose every
 # key names a session-pinned alias fails a profile the render still owns once its
 # declared width passes the one box's PARALLEL that alias can serve (and stays the
-# warning it was in a file no marker claims, or at a width the box can fill), the exit
+# warning it was in a file no marker claims, or at a width the box can fill) - the
+# mappers and the skeptics ride that same rule against their own --vars, and the
+# planners, which var.grok_plan_lane pins on purpose, are judged by no alias at all,
+# the [subagents] enabled key is read, so a profile whose fan-out is switched off is
+# refused the width ok rather than called the fleet's own, both readers of
+# max_concurrent call a quoted key the width line it is, so a width is never compared
+# against nothing, the exit
 # code answers the same question the printout does (a failure is 1, a warning is 1 only
 # under --strict, a usage error is its own code), and --json reports the fifteen
 # keys the prose just answered with. The proxy config that count is derived from
@@ -351,21 +358,28 @@ load_cli_functions() {
   # CLI rewrite leaves behind, and reading it as 4 would report a width the
   # session never gets. It is also not the same finding as a table that never
   # carried the line: the line sits there in plain sight, so the verdict has to
-  # quote it rather than order a restart for a render that already ran.
+  # quote it rather than order a restart for a render that already ran. And it
+  # leaves the run non-zero: a cap that admits no subagent is not a state one
+  # warning may close, and the sentence says the comparison was refused rather
+  # than letting the skip go unmentioned.
   local cfg="${BATS_TEST_TMPDIR}/stringified.toml"
   write_profile "${cfg}" 4 15 agent-swarm 1 2
   sed -i 's/^max_concurrent = 4$/max_concurrent = "4"/' "${cfg}"
 
   run_check "${cfg}"
-  [ "${status}" -eq 0 ]
+  [ "${status}" -eq 1 ]
   assert_match "the quoted value is quoted back as the thing that is wrong" \
     "the cap this session is given is not a width it can use: 'max_concurrent' = \"4\"" "${output}"
   assert_match "and it says what a width has to be" \
     'only a positive integer admits a subagent' "${output}"
+  assert_match "and it refuses the comparison instead of skipping it" \
+    'the width-vs-fleet comparison is refused here rather than silently skipped' "${output}"
+  assert_match "naming the fleet width it was never compared against" \
+    'the fleet width it would have been judged against is 15' "${output}"
   assert_not_match "the quoted value does not read as a width of 4" 'max_concurrent = 4' "${output}"
   assert_not_match "and a line that is present is not called a missing one" \
     "carries no 'max_concurrent' line" "${output}"
-  assert_match "the finding is counted" '2 ok, 1 warnings, 0 failed' "${output}"
+  assert_match "the finding is counted as the failure it is" '2 ok, 0 warnings, 1 failed' "${output}"
 }
 
 @test "subagent-check: sampling_limit alone is the width when max_concurrent is absent" {
@@ -442,29 +456,36 @@ load_cli_functions() {
   # --parallel refuses 0 with exit 2, so 0 cannot be a healthy width read out of the
   # profile either. Each of the three shapes used to reach the arithmetic test: 0
   # against a fleet-width of 0 printed the ok line for the shipped state outright,
-  # and a negative or a string read as a table that never carried the line.
+  # and a negative or a string read as a table that never carried the line. Each is
+  # now a failure that names the comparison it refused, because a cap admitting no
+  # subagent must not leave the run clean on one warning.
   local cfg="${BATS_TEST_TMPDIR}/bad-width.toml" shape
   for shape in 0 -3 '"8"' wide; do
     write_profile "${cfg}" "${shape}" 15 agent-swarm 1 2
     run_check "${cfg}"
+    [ "${status}" -eq 1 ]
     assert_match "the shape ${shape} is quoted back as the thing that is wrong" \
       "the cap this session is given is not a width it can use: 'max_concurrent' = ${shape}" "${output}"
     assert_match "and ${shape} is not called the fleet's own width" \
       'only a positive integer admits a subagent' "${output}"
+    assert_match "and ${shape} is refused against the fleet rather than skipped" \
+      'the width-vs-fleet comparison is refused here rather than silently skipped' "${output}"
     assert_not_match "no ok is printed for ${shape}" \
       "ok: max_concurrent = ${shape}, the fleet's own width" "${output}"
     assert_not_match "and ${shape} is not called a missing line either" \
       "carries no 'max_concurrent' line" "${output}"
-    assert_match "the finding is counted for ${shape}" '2 ok, 1 warnings, 0 failed' "${output}"
+    assert_match "the finding is counted for ${shape}" '2 ok, 0 warnings, 1 failed' "${output}"
   done
 
   # The pair that used to print the shipped-state ok outright: a zero on both sides
   # of the comparison agreed with itself.
   write_profile "${cfg}" 0 0 agent-swarm 1 2
   run_check "${cfg}"
+  [ "${status}" -eq 1 ]
   assert_not_match "0 against a fleet width of 0 is not the shipped state" \
     "ok: max_concurrent = 0, the fleet's own width" "${output}"
-  assert_match "and it is still the finding" '1 warnings' "${output}"
+  assert_match "and it is still the finding, failed rather than warned" \
+    '2 ok, 0 warnings, 1 failed' "${output}"
 }
 
 @test "subagent-check: sampling_limit carries its own bad shape too" {
@@ -473,11 +494,100 @@ load_cli_functions() {
   sed -i 's/^max_concurrent = 15$/max_concurrent = 15\nsampling_limit = 0/' "${cfg}"
 
   run_check "${cfg}"
+  [ "${status}" -eq 1 ]
   assert_match "the second cap is judged by the same rule" \
     "'sampling_limit' = 0 - only a positive integer admits a subagent" "${output}"
   assert_not_match "and a zero there is not compared as a width" \
     'is below the fleet width 15' "${output}"
-  assert_match "counted once, not per key" '2 ok, 1 warnings, 0 failed' "${output}"
+  assert_match "counted once, not per key, and as a failure" '2 ok, 0 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: enabled = false refuses the width it cannot earn" {
+  # The key both twins write above the fleet-width echo decides whether anything can
+  # spawn at all, and no reader in this CLI looked at it, so a profile whose fan-out
+  # was switched off closed with the very ok a healthy 15-wide session gets. The width
+  # verdict now refuses that claim and names the key, and the two later phases say
+  # what their verdicts are worth over a wave that cannot start.
+  local cfg="${BATS_TEST_TMPDIR}/off.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^enabled = true$/enabled = false/' "${cfg}"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 1 ]
+  assert_match "the finding names the key and what it switches off" \
+    'error: enabled = false in \[subagents\] switches subagents off' "${output}"
+  assert_match "and it takes the width claim back by name" \
+    'max_concurrent = 15 is no width any session gets while the key is off' "${output}"
+  assert_not_match "the off profile is never called the shipped state" \
+    "ok: max_concurrent = 15, the fleet's own width" "${output}"
+  assert_match "the lanes phase says its aliases judge nothing" \
+    'note: the enabled key switches subagents off, so no writer rides any lane' "${output}"
+  assert_match "and the depth phase says the same of the two ceiling keys" \
+    'max_depth and limit_behavior judge nothing' "${output}"
+  assert_match "one failure, beside the profile's own ok" '1 ok, 0 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: an off fan-out is a warning in a profile no marker claims" {
+  # The severity follows who owns the file, the rule every other render-written key
+  # already answers to: the render cannot leave enabled = false behind, so a file it
+  # still owns fails on it, while the same line in an operator's own file is a choice.
+  local cfg="${BATS_TEST_TMPDIR}/off-foreign.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 0 2
+  sed -i 's/^enabled = true$/enabled = false/' "${cfg}"
+
+  run_check "${cfg}"
+  assert_match "the same sentence, printed as a warning" \
+    'warning: enabled = false in \[subagents\] switches subagents off' "${output}"
+  assert_not_match "and never the failure a rendered profile gets" \
+    'error: enabled = false in \[subagents\]' "${output}"
+  assert_match "and the missing marker is still its own failure" '0 ok, 1 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: an enabled value that is neither word is refused, not guessed" {
+  # A yes, a 1, or any other text is not the TOML word true, and a run that cannot
+  # tell whether subagents spawn has no business printing an ok about how many of them
+  # fit. A quoted true is still the word true, which is how a CLI rewrite leaves it.
+  local cfg="${BATS_TEST_TMPDIR}/enabled-shape.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^enabled = true$/enabled = yes/' "${cfg}"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 1 ]
+  assert_match "the unreadable value is quoted back as the thing that is wrong" \
+    'error: enabled = yes in \[subagents\] is neither true nor false' "${output}"
+  assert_not_match "and the width is not certified beside it" \
+    "ok: max_concurrent = 15, the fleet's own width" "${output}"
+
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^enabled = true$/enabled = "true"/' "${cfg}"
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "a quoted true is still on, so the shipped render stays clean" \
+    "ok: max_concurrent = 15, the fleet's own width" "${output}"
+}
+
+@test "subagent-check: subagents_enabled_state answers the four shapes the key can hold" {
+  # The one reader every off-state verdict goes through, pinned on its own: a state it
+  # got wrong silences a whole phase or certifies one that should not be certified.
+  local cfg="${BATS_TEST_TMPDIR}/enabled-state.toml"
+  load_cli_functions profile_table profile_has_table profile_raw_value \
+    subagents_enabled_state subagents_fanout_off
+  CONFIG="${cfg}"
+
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  assert_eq "the word the render writes is on" "on" "$(subagents_enabled_state)"
+  run ! subagents_fanout_off
+  sed -i 's/^enabled = true$/enabled = false/' "${cfg}"
+  assert_eq "and false is off" "off" "$(subagents_enabled_state)"
+  subagents_fanout_off
+  sed -i 's/^enabled = false$/enabled = "false"/' "${cfg}"
+  assert_eq "a quoted false is off too, quotes and all" "off" "$(subagents_enabled_state)"
+  sed -i 's/^enabled = "false"$/enabled = maybe/' "${cfg}"
+  assert_eq "and anything else is unreadable, never silently on" "unreadable" "$(subagents_enabled_state)"
+  subagents_fanout_off
+  sed -i '/^enabled = maybe$/d' "${cfg}"
+  assert_eq "a profile that never carried the key is absent" "absent" "$(subagents_enabled_state)"
+  run ! subagents_fanout_off
 }
 
 @test "subagent-check: any width above the fleet is questioned, whatever its digit count" {
@@ -1166,6 +1276,251 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
     "${json}"
 }
 
+# -- the mappers and the skeptics ride that same rule -----------------------------
+#
+# The two families the block routes at grok_explore_lane and grok_review_lane used to
+# be consulted for presence and nothing more, so a wave of skeptics whose every key
+# named the parent's own alias finished clean while each of its spawns queued behind
+# one box's streams. check_family_lanes judges them through the writers' own body
+# (pinned_family_finding), so the severity is the rule the section above pins: a family
+# with every key present and every alias session-pinned fails a profile the render still
+# owns once the declared width passes that one box's PARALLEL, and stays the warning it
+# was in a file no marker claims, at a width one box can fill, or with a key of the
+# family missing. The planners are the one family no alias verdict touches, because
+# var.grok_plan_lane pins them to the parent's alias on purpose.
+
+@test "subagent-check: a stack-managed profile whose pinned mappers cannot fill their width fails" {
+  local cfg="${BATS_TEST_TMPDIR}/mapper-drift.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" explore agent
+  pin_role "${cfg}" explorer agent
+
+  run_check "${cfg}"
+  assert_eq "the family verdict this report used to omit is a failure" "1" "${status}"
+  assert_match "it names the family, its alias, and the roles riding it" \
+    'error: mappers ride agent \(explore explorer\) - explore explorer ride a session-pinned alias, so one box.s PARALLEL 5 is their width' \
+    "${output}"
+  assert_match "it keeps the writers' clause and names the width that cannot be reached" \
+    '- max_concurrent = 15 cannot be reached: every mapper key names a session-pinned alias' \
+    "${output}"
+  assert_match "it names that family's own --var, not the writers'" \
+    '--var grok_explore_lane=agent-explore puts a fan-out on every box' "${output}"
+  assert_match "and says that alias is the render's own default for mappers" \
+    'agent-explore is what the render writes by default' "${output}"
+  assert_match "and the writers' own ok is untouched while the family counts once" \
+    '3 ok, 0 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: a stack-managed profile whose pinned skeptics cannot fill their width fails" {
+  # The review wave the rulebook sends at every multi-file change is the one a pinned
+  # skeptic family quietly serialises, so it answers on the writers' terms too.
+  local cfg="${BATS_TEST_TMPDIR}/skeptic-drift.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" reviewer agent
+  pin_role "${cfg}" security-auditor agent
+
+  run_check "${cfg}"
+  assert_eq "the skeptic family reaches the same failure" "1" "${status}"
+  assert_match "its clause names the skeptics and their --var" \
+    'error: skeptics ride agent \(reviewer security-auditor\).*--var grok_review_lane=agent-review puts a fan-out on every box, and agent-review is what the render writes by default' \
+    "${output}"
+  assert_match "and it calls one key of that family a skeptic, not a mapper" \
+    'every skeptic key names a session-pinned alias, so the skeptic set queues behind' "${output}"
+  assert_match "one failure, with the writers and the width still oks" \
+    '3 ok, 0 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: both families riding pin-lifted aliases is no finding and moves no count" {
+  # The shipped render is what write_profile writes here: the writers on the swarm lane,
+  # the mappers on agent-explore, the skeptics on agent-review. Printing an ok per family
+  # would move every clean workspace's counts for no finding, so a spread family says
+  # nothing at all - and this is the fixture the live workspace's own run is judged by.
+  local cfg="${BATS_TEST_TMPDIR}/all-spread.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  assert_eq "the shipped profile is still clean" "0" "${status}"
+  assert_not_match "the mappers are no finding" 'mappers ride' "${output}"
+  assert_not_match "nor are the skeptics" 'skeptics ride' "${output}"
+  assert_not_match "and no family remedy note is printed either" 'puts a (mapper|skeptic) wave on every box' "${output}"
+  assert_match "the counts a clean workspace reports, unmoved" '3 ok, 0 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: the planners stay pinned on purpose and earn no verdict" {
+  # plan and architect ride agent in the shipped render, so a pinned planner is the
+  # state var.grok_plan_lane writes rather than a wave queued behind one box.
+  local cfg="${BATS_TEST_TMPDIR}/planners-pinned.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" reviewer agent
+  pin_role "${cfg}" security-auditor agent
+
+  run_check "${cfg}"
+  assert_match "the one family that drifted is the one reported" \
+    'error: skeptics ride agent \(reviewer security-auditor\)' "${output}"
+  assert_not_match "and the pinned planners are never judged" '(planners|plan architect|architect) ride' "${output}"
+  assert_not_match "and their --var is never named as a lever" 'grok_plan_lane' "${output}"
+}
+
+@test "subagent-check: a pinned family is a warning only in a profile no marker claims" {
+  local cfg="${BATS_TEST_TMPDIR}/mapper-drift-foreign.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 0 2
+  pin_role "${cfg}" explore agent
+  pin_role "${cfg}" explorer agent
+
+  run_check "${cfg}"
+  assert_match "the same sentence, printed as the warning an operator's own file gets" \
+    'warning: mappers ride agent \(explore explorer\)' "${output}"
+  assert_not_match "and never the failure a rendered profile gets" \
+    'error: mappers ride agent' "${output}"
+  assert_not_match "it says nothing about a width no render wrote" 'cannot be reached' "${output}"
+  assert_match "one warning from the family, the marker's own failure beside it" \
+    '2 ok, 1 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: a pinned family inside one box's streams is the comparison's warning" {
+  # The severity has to be a comparison and not a remembered number: the same pinned
+  # family at a width that box can fill, and at a wider box, both stay warnings.
+  local cfg="${BATS_TEST_TMPDIR}/mapper-narrow.toml"
+  write_profile "${cfg}" 3 3 agent-swarm 1 2
+  pin_role "${cfg}" explore agent
+  pin_role "${cfg}" explorer agent
+
+  run_check "${cfg}"
+  assert_eq "three slots on a box serving five is reachable" "0" "${status}"
+  assert_match "and the family is the warning it was" \
+    'warning: mappers ride agent \(explore explorer\)' "${output}"
+  assert_not_match "nothing calls that width unreachable" 'cannot be reached' "${output}"
+
+  run_check "${cfg}" --parallel 2
+  assert_eq "a box serving two streams cannot fill three slots" "1" "${status}"
+  assert_match "and the failure prints the figure this run was given" \
+    'one box.s PARALLEL 2 is their width - max_concurrent = 3 cannot be reached' "${output}"
+}
+
+@test "subagent-check: one mapper key left unkeyed keeps that family a warning" {
+  # Every key of the family present and pinned is what promotes the verdict. With one
+  # mapper left off the block the wave is half-inherited, which is check_pins' finding
+  # to call and the warning's to price - the same ceiling either way, not a failure.
+  local cfg="${BATS_TEST_TMPDIR}/mapper-half.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" explore agent
+  pin_role "${cfg}" explorer -
+
+  run_check "${cfg}"
+  assert_eq "a family with a gap is still only a warning" "0" "${status}"
+  assert_match "and it is still reported, naming the key that is there" \
+    'warning: mappers ride agent \(explore\)' "${output}"
+  assert_not_match "the width finding is not the half-keyed family's" 'cannot be reached' "${output}"
+  assert_match "the gap itself stays check_pins' own warning" \
+    'warning: \[subagents.models\] never pins explorer - an unkeyed type rides the parent.s own model' "${output}"
+}
+
+@test "subagent-check: check_family_lanes judges each family on its own keys" {
+  # The unit run drives both phases the way main does, because the rule this pins is
+  # that one family cannot answer for the other: a fixture that pins only the skeptics
+  # must print one skeptic line and no mapper line, and a fixture that pins both must
+  # print both. The writers' verdict is not this function's to make or to silence.
+  local out="${BATS_TEST_TMPDIR}/family-lanes.out"
+  load_cli_functions profile_table profile_has_table phase ok warn note fail_item \
+    profile_role_lane profile_writers_lane family_lane_groups writers_lane_groups \
+    is_unpinned_lane profile_carries_marker profile_line profile_int profile_raw_value \
+    profile_fleet_width session_width over_fleet_finding \
+    unusable_cap_finding subagents_enabled_state subagents_fanout_off \
+    subagents_off_finding report_by_severity \
+    check_width pinned_writer_finding pinned_family_finding family_lane_finding \
+    check_family_lanes
+
+  CONFIG="${BATS_TEST_TMPDIR}/skeptic-only.toml"
+  write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  pin_role "${CONFIG}" reviewer agent
+  pin_role "${CONFIG}" security-auditor agent
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
+  check_family_lanes >"${out}" 2>&1
+  assert_contains_file "the family that drifted is the one it reports" "${out}" \
+    'error: skeptics ride agent \(reviewer security-auditor\)'
+  assert_not_match "and the spread family says nothing" 'mappers ride' "$(cat "${out}")"
+  assert_eq "one finding, counted once" "1" "${SUMMARY_FAIL}"
+  assert_eq "and no warning beside it" "0" "${SUMMARY_WARN}"
+  assert_contains_file "the note names that family's own --var" "${out}" \
+    'note: --var grok_review_lane=agent-review puts a skeptic wave on every box'
+
+  CONFIG="${BATS_TEST_TMPDIR}/both-pinned.toml"
+  write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  pin_role "${CONFIG}" explore agent
+  pin_role "${CONFIG}" explorer agent
+  pin_role "${CONFIG}" reviewer agent
+  pin_role "${CONFIG}" security-auditor agent
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
+  check_family_lanes >"${out}" 2>&1
+  assert_eq "two families pinned are two findings, not one" "2" "${SUMMARY_FAIL}"
+  assert_contains_file "the mapper line is there beside the skeptic one" "${out}" \
+    'error: mappers ride agent \(explore explorer\)'
+  assert_contains_file "and the skeptic line is there too" "${out}" \
+    'error: skeptics ride agent \(reviewer security-auditor\)'
+
+  CONFIG="${BATS_TEST_TMPDIR}/family-no-models.toml"
+  write_profile "${CONFIG}" 15 15 - 1 2
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
+  check_family_lanes >"${out}" 2>&1
+  assert_eq "no models block is the one early return, and it prints nothing" "" "$(cat "${out}")"
+  assert_eq "nothing counted against it" "0" "${SUMMARY_FAIL}"
+
+  CONFIG="${BATS_TEST_TMPDIR}/family-off.toml"
+  write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  pin_role "${CONFIG}" explore agent
+  pin_role "${CONFIG}" explorer agent
+  pin_role "${CONFIG}" reviewer agent
+  pin_role "${CONFIG}" security-auditor agent
+  sed -i 's/^enabled = true$/enabled = false/' "${CONFIG}"
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
+  check_family_lanes >"${out}" 2>&1
+  assert_eq "an off fan-out prices no family, since nothing spawns to queue" "" "$(cat "${out}")"
+  assert_eq "and nothing is counted" "0" "${SUMMARY_FAIL}"
+}
+
+@test "subagent-check: family_lane_finding asks about the family it is handed" {
+  # The arguments are the whole contract of this body: the roles decide which keys it
+  # reads, and the last two decide the remedy it names. Handing it the mappers while
+  # only the skeptics drifted has to be silence, and the writer family has to be no
+  # part of its vocabulary.
+  local out="${BATS_TEST_TMPDIR}/one-family.out"
+  load_cli_functions profile_table profile_has_table phase ok warn note fail_item \
+    profile_role_lane family_lane_groups is_unpinned_lane profile_carries_marker \
+    profile_line profile_int profile_raw_value report_by_severity session_width \
+    pinned_family_finding family_lane_finding
+
+  CONFIG="${BATS_TEST_TMPDIR}/skeptic-only.toml"
+  write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  pin_role "${CONFIG}" reviewer agent
+  pin_role "${CONFIG}" security-auditor agent
+  MAX_CONCURRENT=15
+  SAMPLING_LIMIT=""
+  family_lane_finding mappers mapper "${MAPPER_ROLES}" grok_explore_lane agent-explore \
+    >"${out}" 2>&1
+  assert_eq "the writers and the skeptics are no part of a mapper verdict" "" "$(cat "${out}")"
+  assert_eq "nothing counted" "0" "${SUMMARY_FAIL}"
+
+  family_lane_finding skeptics skeptic "${SKEPTIC_ROLES}" grok_review_lane agent-review \
+    >"${out}" 2>&1
+  assert_contains_file "the same fixture earns the skeptic verdict" "${out}" \
+    'error: skeptics ride agent \(reviewer security-auditor\)'
+  assert_contains_file "naming the --var that owns that family" "${out}" \
+    '--var grok_review_lane=agent-review'
+  assert_eq "one finding" "1" "${SUMMARY_FAIL}"
+
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
+  CONFIG="${BATS_TEST_TMPDIR}/all-spread.toml"
+  write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  family_lane_finding skeptics skeptic "${SKEPTIC_ROLES}" grok_review_lane agent-review \
+    >"${out}" 2>&1
+  assert_eq "a family on pin-lifted aliases prints no ok and no warning" "" "$(cat "${out}")"
+  assert_eq "and nothing is counted against the shipped render" "0" "${SUMMARY_FAIL}"
+}
+
 # -- every routed type carries a key ----------------------------------------------
 #
 # Both twins render ten keys into [subagents.models]
@@ -1338,7 +1693,6 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
   assert_eq "the planners" "$(read_cli_constant PLANNER_ROLES)" "${PLANNER_KEYS}"
   assert_eq "the skeptics" "$(read_cli_constant SKEPTIC_ROLES)" "${SKEPTIC_KEYS}"
 }
-
 
 @test "subagent-check: a profile with neither stack marker is a failure that keeps talking" {
   local cfg="${BATS_TEST_TMPDIR}/foreign.toml"
@@ -1577,8 +1931,8 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   local empty="${BATS_TEST_TMPDIR}/empty"
   mkdir -p "${empty}/lib"
   local rc=0
-  out="$( (cd "${empty}" && REPO_ROOT="" GITHUB_WORKSPACE="" SELF_DIR="${empty}" \
-    resolve_repo_root 2>&1) )" || rc=$?
+  out="$(cd "${empty}" && REPO_ROOT="" GITHUB_WORKSPACE="" SELF_DIR="${empty}" \
+    resolve_repo_root 2>&1)" || rc=$?
   assert_eq "an unresolvable root is its own return code" "5" "${rc}"
   assert_match "and it names the candidates it tried" \
     'unresolvable repo root: no proven checkout in' "${out}"
@@ -1662,6 +2016,40 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   assert_eq "an absent profile has no fleet width either" "" "$(profile_fleet_width)"
 }
 
+@test "subagent-check: both width readers call a quoted key the width line it is" {
+  # profile_line has always accepted the quotes a CLI rewrite leaves around a key, and
+  # profile_fleet_width used to anchor on the bare word, so one profile read as a width
+  # of 8 to the cap reader and as a table that never carried max_concurrent to the fleet
+  # reader. The two readings cannot both be right, and the pair that disagreed left the
+  # run through the width phase without ever comparing the number. One fixture, both
+  # readers, one verdict: they agree or this goes red.
+  local cfg="${BATS_TEST_TMPDIR}/quoted-key.toml"
+  load_cli_functions profile_table profile_has_table profile_line profile_int \
+    profile_fleet_width profile_raw_value
+  {
+    printf '# managed-by: evo-t1-coder-stack\n'
+    printf '[subagents]\n'
+    printf 'enabled = true\n'
+    printf '# fleet-width: 15\n'
+    printf '"max_concurrent" = 8\n'
+    printf 'max_depth = 2\n'
+  } >"${cfg}"
+  CONFIG="${cfg}"
+
+  assert_eq "the cap reader accepts the quoted key" "8" "$(profile_int max_concurrent)"
+  assert_eq "and the fleet reader calls the same line a width line, so it reads the" \
+    "15" "$(profile_fleet_width)"
+  assert_eq "the raw reader sees that line too" "8" "$(profile_raw_value max_concurrent)"
+
+  run_check "${cfg}"
+  assert_match "so the width reaches the comparison the two readers disagree about" \
+    'max_concurrent = 8 is below the fleet width 15' "${output}"
+  assert_not_match "and the profile is never called a width it did carry" \
+    "carries no 'max_concurrent' line" "${output}"
+  assert_not_match "nor a render that never wrote the fleet line" \
+    'predates' "${output}"
+}
+
 @test "subagent-check: profile_writers_lane is scoped to [subagents.models]" {
   local cfg="${BATS_TEST_TMPDIR}/lane.toml" other="${BATS_TEST_TMPDIR}/other.toml"
   write_profile "${cfg}" 15 15 agent-swarm 1 2
@@ -1710,7 +2098,8 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   write_profile "${cfg}" 15 15 agent-swarm 1 2
   pin_role "${cfg}" implementer agent
   pin_role "${cfg}" tester -
-  load_cli_functions profile_table profile_has_table profile_role_lane writers_lane_groups
+  load_cli_functions profile_table profile_has_table profile_role_lane \
+    family_lane_groups writers_lane_groups
   CONFIG="${cfg}"
 
   out="$(writers_lane_groups)"
@@ -1722,6 +2111,30 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   out="$(writers_lane_groups)"
   assert_eq "one shared alias collapses to one line" \
     "$(printf 'agent-swarm\tgeneral-purpose,implementer,documenter,tester')" "${out}"
+}
+
+@test "subagent-check: family_lane_groups groups the mappers and the skeptics by their own order" {
+  # The reader writers_lane_groups delegates to, judged on the two families that never
+  # went through it: same grouping, same first-seen order, same none label, so the
+  # family verdict and the writer verdict cannot be built from two parsers that drift.
+  local cfg="${BATS_TEST_TMPDIR}/family-groups.toml" out
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" explorer agent-medium
+  pin_role "${cfg}" security-auditor -
+  load_cli_functions profile_table profile_has_table profile_role_lane family_lane_groups
+  CONFIG="${cfg}"
+
+  out="$(family_lane_groups "${MAPPER_ROLES}")"
+  assert_eq "the mappers group in the order MAPPER_ROLES names them" \
+    "$(printf 'agent-explore\texplore\nagent-medium\texplorer')" "${out}"
+
+  out="$(family_lane_groups "${SKEPTIC_ROLES}")"
+  assert_eq "the skeptics group on their own keys, and an absent one joins none" \
+    "$(printf 'agent-review\treviewer\nnone\tsecurity-auditor')" "${out}"
+
+  out="$(family_lane_groups "${PLANNER_ROLES}")"
+  assert_eq "and the planners group the same way, verdict or no verdict" \
+    "$(printf 'agent\tplan,architect')" "${out}"
 }
 
 @test "subagent-check: is_unpinned_lane accepts exactly the four aliases the proxy lifts" {
@@ -1764,7 +2177,8 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   local out="${BATS_TEST_TMPDIR}/width.out"
   load_cli_functions profile_table profile_has_table phase ok warn note profile_line profile_int \
     profile_fleet_width profile_raw_value session_width fleet_stream_count over_fleet_finding \
-    check_width
+    unusable_cap_finding subagents_enabled_state subagents_fanout_off \
+    subagents_off_finding report_by_severity check_width
 
   CONFIG="${BATS_TEST_TMPDIR}/match.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
@@ -1819,10 +2233,12 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 @test "subagent-check: check_lanes sets the pinned flag and ceiling the object answers with" {
   local out="${BATS_TEST_TMPDIR}/lanes.out"
   load_cli_functions profile_table profile_has_table phase ok warn note fail_item \
-    profile_role_lane profile_writers_lane writers_lane_groups is_unpinned_lane \
-    profile_carries_marker profile_line profile_int profile_raw_value \
-    profile_fleet_width session_width over_fleet_finding check_width \
-    pinned_writer_finding check_lanes
+    profile_role_lane profile_writers_lane family_lane_groups writers_lane_groups \
+    is_unpinned_lane profile_carries_marker profile_line profile_int profile_raw_value \
+    profile_fleet_width session_width over_fleet_finding \
+    unusable_cap_finding subagents_enabled_state subagents_fanout_off \
+    subagents_off_finding report_by_severity \
+    check_width pinned_writer_finding pinned_family_finding check_lanes
 
   # The width phase records the pair pinned_writer_finding prices its verdict on, so
   # the unit run drives both phases the way main does.
@@ -1880,7 +2296,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   local out="${BATS_TEST_TMPDIR}/depth.out"
   load_cli_functions profile_table profile_has_table profile_carries_marker \
     profile_line profile_int profile_raw_value report_by_severity phase note \
-    check_depth
+    subagents_enabled_state subagents_fanout_off check_depth
 
   CONFIG="${BATS_TEST_TMPDIR}/depth.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
@@ -1928,7 +2344,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   # both printouts just answered with.
   JSON_MODE=1
   rc=0
-  out="$( (finish >"${BATS_TEST_TMPDIR}/f.out" 2>"${BATS_TEST_TMPDIR}/f.err") )" || rc=$?
+  out="$(finish >"${BATS_TEST_TMPDIR}/f.out" 2>"${BATS_TEST_TMPDIR}/f.err")" || rc=$?
   assert_eq "a warning under --json is still clean" "0" "${rc}"
   assert_contains_file "the object is on stdout" "${BATS_TEST_TMPDIR}/f.out" '"verdict":"warning"'
   assert_not_match "and the summary is not" 'summary: ' "$(cat "${BATS_TEST_TMPDIR}/f.out")"
@@ -1944,7 +2360,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   assert_match "the block stands on its own" 'usage: bazelisk run //scripts:subagent-check' "${out}"
   assert_match "and states the exit codes" '2 on a usage error' "${out}"
 
-  out="$( (usage_error 'unknown option: --nope' 2>&1) )" || rc=$?
+  out="$(usage_error 'unknown option: --nope' 2>&1)" || rc=$?
   assert_eq "a usage error is its own exit code" "2" "${rc}"
   assert_match "the complaint comes first" 'error: unknown option: --nope' "${out}"
   assert_match "with the block under it" 'Options: --config' "${out}"
@@ -3084,7 +3500,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
   assert_eq "so it is past the 180 the default clip would have stopped it at" "yes" \
     "$([ "${#remedy}" -gt 180 ] && echo yes || echo no)"
   assert_eq "and it still ends with the flag the operator has to run" "yes" \
-    "$([[ "${remedy}" == *"--parameter grok_subagent_max_concurrent=7" ]] && echo yes || echo no)"
+    "$([[ ${remedy} == *"--parameter grok_subagent_max_concurrent=7" ]] && echo yes || echo no)"
   assert_eq "the two channels are one string: the JSON remedy is the prose note verbatim" \
     "${note#note: }" "${remedy}"
 }
@@ -3657,13 +4073,63 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
     "ab|coder update alice/ab --parameter grok_subagent_max_concurrent=7" "${parsed}"
 }
 
+@test "subagent-check: --all refuses an off fan-out and a junk cap the way --config does" {
+  # Two rows the sweep used to let go: a cap that admits no subagent warned and returned
+  # before the width-vs-fleet comparison, and a profile whose enabled key says false was
+  # never read at all, so its row came back carrying the fleet's own width. Both are the
+  # single-profile path's failures now, from the same helpers at the same severity, and
+  # the row's verdict says error rather than the warning it was.
+  local rows cfg sweep_junk sweep_off solo_line
+  use_sweep_stubs
+  sweep_home coder-alice-junkcap '"2"' 15
+  sweep_home coder-alice-offkey 15 15
+  sed -i 's/^enabled = true$/enabled = false/' \
+    "${STUB_EXEC_HOME_DIR}/coder-alice-offkey/.grok/config.toml"
+  rows="$(sweep_row junkcap alice coder-alice-junkcap running)"$'\n'
+  rows="${rows}$(sweep_row offkey alice coder-alice-offkey running)"
+
+  run_sweep "${rows}"
+  [ "${status}" -eq 1 ]
+  sweep_junk="$(printf '%s\n' "${output}" | grep '^error: ' | head -n 1)"
+  sweep_off="$(printf '%s\n' "${output}" | grep '^error: ' | tail -n 1)"
+  assert_match "the junk cap is a failure that names the comparison it refused" \
+    'error: the cap this session is given is not a width it can use: .max_concurrent. = "2".*the width-vs-fleet comparison is refused here rather than silently skipped' \
+    "${sweep_junk}"
+  assert_match "and the off fan-out is a failure that takes the width claim back by name" \
+    'error: enabled = false in \[subagents\] switches subagents off.*max_concurrent = 15 is no width any session gets while the key is off' \
+    "${sweep_off}"
+  assert_not_match "neither row is certified as the fleet's own width" \
+    "the fleet's own width" "${output}"
+  assert_match "both rows carry the error verdict, not the warning they carried" \
+    'summary: 0 ok, 0 warnings, 2 failed' "${output}"
+
+  # The same two profiles through --config, compared word for word: two channels, one
+  # verdict, which is why neither path carries its own copy of either sentence.
+  cfg="${BATS_TEST_TMPDIR}/sweep-junk.toml"
+  write_profile "${cfg}" '"2"' 15 agent-swarm 1 2
+  run_check "${cfg}"
+  solo_line="$(printf '%s\n' "${output}" | grep '^error: ' | head -n 1)"
+  assert_eq "the sweep and the single run say the identical thing about the junk cap" \
+    "${sweep_junk}" "${solo_line}"
+
+  cfg="${BATS_TEST_TMPDIR}/sweep-off.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^enabled = true$/enabled = false/' "${cfg}"
+  run_check "${cfg}"
+  solo_line="$(printf '%s\n' "${output}" | grep '^error: ' | head -n 1)"
+  assert_eq "and the identical thing about an off fan-out" \
+    "${sweep_off}" "${solo_line}"
+}
+
 @test "subagent-check: the six sweep functions each answer for one row" {
   local out rc=0 jsonf="${BATS_TEST_TMPDIR}/sweep.json" errf="${BATS_TEST_TMPDIR}/sweep.err"
   use_sweep_stubs
   load_cli_functions profile_table profile_has_table profile_carries_marker \
     profile_line profile_int \
     profile_fleet_width profile_raw_value session_width fleet_stream_count \
-    over_fleet_finding host_guard workspace_rows read_profile judge_width \
+    over_fleet_finding unusable_cap_finding subagents_enabled_state \
+    subagents_fanout_off subagents_off_finding report_by_severity \
+    host_guard workspace_rows read_profile judge_width \
     sweep_workspaces sweep_finish
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/coder_api.sh"
@@ -3729,7 +4195,7 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   JSON_MODE=1 STRICT=0
   SWEEP_JSON='{"workspace":"narrow","owner":"alice","container":"coder-alice-narrow","running":true,"max_concurrent":4,"fleet_width":7,"verdict":"warning","remedy":"coder update alice/narrow --parameter grok_subagent_max_concurrent=7"}'$'\n'
   rc=0
-  ( sweep_finish >"${jsonf}" 2>"${errf}" ) || rc=$?
+  (sweep_finish >"${jsonf}" 2>"${errf}") || rc=$?
   assert_eq "a warning is clean without --strict" "0" "${rc}"
   assert_contains_file "the object stands alone on stdout" "${jsonf}" '"verdict":"warning"'
   assert_not_match "and the summary is not on stdout with it" 'summary: ' "$(cat "${jsonf}")"
@@ -3737,7 +4203,7 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
     'summary: 0 ok, 1 warnings, 0 failed'
   STRICT=1
   rc=0
-  ( sweep_finish >/dev/null 2>&1 ) || rc=$?
+  (sweep_finish >/dev/null 2>&1) || rc=$?
   assert_eq "the same counters, promoted under --strict" "1" "${rc}"
   STRICT=0
   JSON_MODE=""
@@ -3753,7 +4219,7 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   STUB_PS_OUT="${STUB_PS_OUT}$(sweep_row narrow alice coder-alice-narrow running)"
   out="${BATS_TEST_TMPDIR}/loop.out"
   rc=0
-  ( sweep_workspaces >"${out}" 2>&1 ) || rc=$?
+  (sweep_workspaces >"${out}" 2>&1) || rc=$?
   assert_eq "the loop never exits the sweep on a row" "0" "${rc}"
   assert_eq "one phase line per row, and exactly one verdict each" \
     "$(printf '%s\n%s\n%s\n%s' \
@@ -3777,7 +4243,10 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   STUB_PS_OUT="${STUB_PS_OUT}$(sweep_row '' alice coder-alice-namless running)"
   out="${BATS_TEST_TMPDIR}/filtered.out"
   rc=0
-  ( sweep_workspaces; sweep_finish ) >"${out}" 2>&1 || rc=$?
+  (
+    sweep_workspaces
+    sweep_finish
+  ) >"${out}" 2>&1 || rc=$?
   assert_eq "the filter judges the one usable row and counts the row it dropped" \
     "$(printf '%s\n%s\n%s' \
       '-> evo (coder-alice-evo)' \
@@ -3792,12 +4261,15 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
 
   # host_guard is the gate in front of all of it. In a subshell, because die exits.
   rc=0
-  ( CODER_WORKSPACE_ID=1 host_guard ) >"${out}" 2>&1 || rc=$?
+  (CODER_WORKSPACE_ID=1 host_guard) >"${out}" 2>&1 || rc=$?
   assert_eq "a workspace shell is turned away with its own code" "1" "${rc}"
   assert_contains_file "and told why" "${out}" \
     'error: subagent-check --all is a stack-host run'
   rc=0
-  ( unset CODER_WORKSPACE_ID; EVO_T1_DEVCONTAINER=1 host_guard ) >"${out}" 2>&1 || rc=$?
+  (
+    unset CODER_WORKSPACE_ID
+    EVO_T1_DEVCONTAINER=1 host_guard
+  ) >"${out}" 2>&1 || rc=$?
   assert_eq "so is the contributor container" "1" "${rc}"
   CODER_WORKSPACE_ID="" EVO_T1_DEVCONTAINER="" host_guard
   assert_eq "and a host shell holding a docker CLI is let through" "0" "$?"
@@ -4054,7 +4526,7 @@ max_depth = 2
   token="$(json_ceiling '')"
   assert_eq "no line at all is the only null" "null" "${token}"
   token="$(json_ceiling '15')"
-    assert_eq "a usable ceiling stays a bare number" "15" "${token}"
+  assert_eq "a usable ceiling stays a bare number" "15" "${token}"
   token="$(json_ceiling '0')"
   assert_eq "a clamped zero stays a zero the reader can see" "0" "${token}"
   token="$(json_ceiling '"2"')"
