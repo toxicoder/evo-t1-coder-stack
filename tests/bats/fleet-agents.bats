@@ -41,7 +41,10 @@
 # config, and the repo-tier links under .grok/. The derived-width scan reads every
 # template/common payload -- every *.SKILL.md, *.AGENT.md, *.PERSONA.toml and
 # *.sh.tftpl plus the rulebook -- because a width re-hardcoded into any seeded file
-# reaches a home tree the same way a definition does. The rulebook reference contract
+# reaches a home tree the same way a definition does. The headless scans at the foot read
+# templates/common/grok-build-delegation.SKILL.md by name, since it is the one seeded file
+# that dispatches work through a second process rather than through spawn_subagent. The
+# rulebook reference contract
 # at the foot of the file scans the whole of templates/common/, since a pointer
 # into the seed is only as good as the seed section it names and the shell
 # guard's header carries one the same way a definition does. Writes nothing.
@@ -2536,4 +2539,213 @@ seed_prose_planted() {
     printf 'FAIL: the book-level every-spawn rule stated below the orders it licenses did not spare them:\n%s' \
       "${spared}" >&2
     return 1; }
+}
+
+# ---------------------------------------------------------------------------
+# The headless path in templates/common/grok-build-delegation.SKILL.md.
+#
+# That skill is the one seeded file that puts work on a lane without going through
+# spawn_subagent: it hands the reader a `grok -p` command to run in a shell. The three
+# prose scans above reach its sentences the same way they reach every other *.SKILL.md,
+# so what belongs here is the two things only that file has to carry -- the ceiling on
+# how many of those processes a session may run at once, and the type the run's own
+# children have to be given -- plus the figure it must never remember for itself.
+# ---------------------------------------------------------------------------
+
+# @function headless_instructions
+# Print the instruction units of one payload that order the reader to run the headless
+# form `grok -p`, as "<file>:<line>\t<sentence>", in the same reading seed_instruction_units
+# makes of every other seed. Two things narrow the set. A line indented four columns is the
+# invocation itself -- a command, which carries flags and no prose obligation -- so it is
+# dropped by its line number before anything is matched. And the form has to be ordered, not
+# merely named: a launch verb (run, start, launch, in the imperative or third person) has to
+# sit within forty characters ahead of it, which is the window shape
+# unnamed_dispatch_offences uses for a verb governing its noun. That window is what tells
+# the sentence that hands the command over from one that only mentions the form to warn
+# about it -- this skill's own rule about a synchronous foreground `grok -p` dying mid-run
+# quotes the form and starts nothing.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One "<file>:<line>\t<sentence>" line per headless instruction, on stdout
+# Returns:
+#   0 always, so a payload that orders no headless run is never read as a failure
+headless_instructions() {
+  local payload="${1}" indented
+  indented="$(awk '/^    / { print NR }' "${payload}")"
+  seed_instruction_units "${payload}" | awk -F'\t' -v skip="${indented}" '
+    BEGIN {
+      n = split(skip, rows, "\n")
+      for (i = 1; i <= n; i++)
+        if (rows[i] != "") ind[rows[i]] = 1
+    }
+    function ordered(text,   low, head) {
+      low = tolower(text)
+      if (!match(low, /grok[[:space:]]*-[[:space:]]*p([^a-z]|$)/)) return 0
+      if (RSTART <= 1) return 0
+      head = substr(low, 1, RSTART - 1)
+      if (length(head) > 40) head = substr(head, length(head) - 39, 40)
+      return (head ~ /(^|[^a-z])(run|runs|running|start|starts|starting|launch|launches|launching)([^a-z]|$)/)
+    }
+    {
+      where = $1
+      sub(/^.*:/, "", where)
+      if (where in ind) next
+      if (ordered($2)) print
+    }
+  '
+}
+
+# @function headless_offences
+# Print one "<file>:<line>\t<instruction>" line per headless instruction of a payload that
+# names neither half of what the second process owes. The width half is the ceiling on how
+# many of those processes one session runs at once -- it is the session's own free slots,
+# and the sentence has to say so in one of the two forms the fleet derives that figure in
+# (`free slot`/`free slots`, or the `max_concurrent` key it is stored under). The type half
+# is `subagent_type`: the headless run is a session of its own, and a brief that never
+# names a type leaves its children `general-purpose` ones riding whichever pin that key
+# holds. Both halves are asked on the one instruction, because a width stated in some
+# other sentence caps no process this sentence started, and this skill's headless process
+# holds a lane the in-session fleet already owns.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per headless instruction missing its width or its type, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+headless_offences() {
+  headless_instructions "${1}" | awk -F'\t' '
+    {
+      if ($2 !~ /subagent_type/) {
+        printf "%s\t%s\n", $1, $2
+        next
+      }
+      low = tolower($2)
+      if (low ~ /free slots?/ || low ~ /max_concurrent/) next
+      printf "%s\t%s\n", $1, $2
+    }
+  '
+}
+
+# @function headless_slot_literal_offences
+# Print one "<file>:<line>\t<text>" line per line of a payload's own body that types a
+# count of the things this file could only be remembering: an integer standing before
+# "slot(s)", "process(es)", "lane(s)", "stream(s)" or "subagent(s)", or after one of them
+# behind an equals or a colon, or a "no more than <n>" of anything. Both fleet figures are
+# derived -- the per-box count from the host recipe, the total from that times the boxes --
+# so an integer a seed writes down beside those nouns is a second copy of a number the
+# fleet changes under it, which is how a skill comes to order a wave its own profile
+# refuses. The one exemption is the suite's own: a line that names what computes the
+# figure may quote it. The body reading is the one body_width_offences makes, so a
+# frontmatter the CLI reads as metadata is no prose.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per remembered figure, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+headless_slot_literal_offences() {
+  awk -v file="${1}" '
+    BEGIN { body = 0; fm = 0 }
+    FNR == 1 { if ($0 ~ /^---[[:space:]]*$/) { fm = 1; next } body = 1 }
+    fm && !body && /^---[[:space:]]*$/ { body = 1; next }
+    body &&
+      ((($0 ~ /(^|[^A-Za-z0-9])[0-9]+[[:space:]]+(slots?|processes|process|lanes?|streams?|subagents?)([^A-Za-z0-9]|$)/) ||
+       ($0 ~ /(slots?|processes|lanes?|streams?|subagents?)[[:space:]]*[=:][[:space:]]*[0-9]+([^A-Za-z0-9]|$)/) ||
+       ($0 ~ /no[[:space:]]+more[[:space:]]+than[[:space:]]+[0-9]+([^0-9]|$)/))) {
+        if ($0 !~ /spark_recipe\.sh|subagent-check|fleet-width|recipe_parallel/) {
+          printf "%s:%d\t%s\n", file, NR, $0
+        }
+      }
+    END {
+      if (fm && !body) {
+        printf "%s:1\tfrontmatter opens and never closes, so no body of this payload was read\n", file
+      }
+    }
+  ' "${1}"
+}
+
+@test "delegation skill: the headless instruction names its width and the type its children carry" {
+  # The audit's two gaps in one file: it handed the reader `grok -p` and never said how
+  # many of them a session may run at once, and it named the `subagent_type` field while
+  # never saying what a value decides or that an unnamed child is a `general-purpose` one.
+  # Both belong on the sentence that starts the process, so that is the sentence asked --
+  # and the counter is the part that keeps this from passing by asking nothing: a file that
+  # dropped the headless instruction along with its ceiling leaves asked at zero.
+  local skill hits asked
+  skill="${COMMON}/grok-build-delegation.SKILL.md"
+  [[ -f "${skill}" ]] || {
+    printf 'FAIL: no delegation skill at %s to scan\n' "${skill}" >&2
+    return 1; }
+  asked="$(headless_instructions "${skill}" | wc -l | tr -d ' ')"
+  ((asked > 0)) || {
+    printf 'FAIL: %s orders no headless `grok -p` run outside its command block, so the two halves below were never asked of anything\n' \
+      "${skill}" >&2
+    return 1; }
+  hits="$(headless_offences "${skill}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: a headless instruction of the delegation skill states no width or names no subagent_type:\n%s' \
+      "${hits}" >&2
+    return 1; }
+}
+
+@test "delegation skill: the headless scan bites on an unbounded run and spares the bounded one" {
+  # The three red sides and the green one, on copies. The first plant is the command with
+  # nothing on it; the second names the width and forgets the type; the third names the
+  # type and forgets the width -- each is half a fix, and a scan that only asked for one
+  # half would pass all three. The legal form is the shipped sentence, and it has to stay
+  # silent, or the scan is refusing the word "grok" rather than the missing pair.
+  local skill="${COMMON}/grok-build-delegation.SKILL.md"
+  seed_prose_planted headless_offences "${skill}" \
+    'Then start another `grok -p` for the slice nobody took, and poll it later.' refused || return 1
+  seed_prose_planted headless_offences "${skill}" \
+    'Run no more `grok -p` processes at once than the session has free slots, then poll them.' refused || return 1
+  seed_prose_planted headless_offences "${skill}" \
+    'Name the `subagent_type` each child the brief calls for, then start the `grok -p`.' refused || return 1
+  seed_prose_planted headless_offences "${skill}" \
+    'Run no more `grok -p` at once than the session has free slots, the figure `bazelisk run //scripts:subagent-check` prints as `max_concurrent`, and name the `subagent_type` each child needs.' clean || return 1
+}
+
+@test "delegation skill: it holds no remembered slot or fleet figure of its own" {
+  # The width this file now points at is computed twice over -- the per-box count the host
+  # recipe writes, and that times the boxes -- and neither answer belongs typed into a
+  # skill a workspace boots with. The count is the guard here as much as the scan: the file
+  # is short and mostly digits-free, so a scan that read no body at all would report the
+  # same silence this reports.
+  local skill hits lines
+  skill="${COMMON}/grok-build-delegation.SKILL.md"
+  [[ -f "${skill}" ]] || {
+    printf 'FAIL: no delegation skill at %s to scan\n' "${skill}" >&2
+    return 1; }
+  lines="$(awk 'END { print NR }' "${skill}")"
+  ((lines > 20)) || {
+    printf 'FAIL: %s is %s lines long, so this scan is reading a stub and proves nothing\n' \
+      "${skill}" "${lines}" >&2
+    return 1; }
+  hits="$(headless_slot_literal_offences "${skill}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: the delegation skill remembers a fleet or slot figure instead of naming what computes it:\n%s' \
+      "${hits}" >&2
+    return 1; }
+}
+
+@test "delegation skill: the slot-literal scan bites on a planted figure and spares its source" {
+  # Both sides on a copy, the way the widened width scan proves itself: a remembered
+  # `9 slots` and a remembered `15 subagents` have to come back with the copy's path and
+  # line, and the same figure on a line that names the CLI printing it has to stay legal --
+  # otherwise the scan passes by refusing every digit, which is how a width gate gets
+  # deleted rather than fixed.
+  local skill="${COMMON}/grok-build-delegation.SKILL.md"
+  seed_prose_planted headless_slot_literal_offences "${skill}" \
+    'So the session runs 9 slots of headless work at a time.' refused || return 1
+  seed_prose_planted headless_slot_literal_offences "${skill}" \
+    'A wave of 15 subagents fits the boxes it was given.' refused || return 1
+  seed_prose_planted headless_slot_literal_offences "${skill}" \
+    'So the session runs 15 slots, as the # fleet-width: line the render writes says.' clean || return 1
 }

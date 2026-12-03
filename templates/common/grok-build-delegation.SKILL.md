@@ -35,6 +35,9 @@ headless instead of driving the edits yourself, via your shell tool
 
     execute: grok -p "<the task brief, with its acceptance criteria>" --cwd <repo> --permission-mode acceptEdits --max-turns <budget>
 
+Run no more `grok -p` processes at once than the session has free slots, naming
+each child's `subagent_type`.
+
 Rules:
 
 1. Write the brief first: goal, the repo path, and the acceptance criteria --
