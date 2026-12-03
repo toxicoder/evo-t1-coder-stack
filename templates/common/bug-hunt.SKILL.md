@@ -137,11 +137,17 @@ mapping, and take back `path:line` evidence -- a child that quotes no line did n
 ### One child per candidate cause
 
 Write every candidate cause you can defend in one sentence and rank them by how cheaply each
-is falsified. Then spawn one child per hypothesis, each with:
+is falsified. Then spawn one child per hypothesis, each dispatched with `subagent_type:
+"explorer"` -- a value from the seven seeded definitions, never a role left to the prompt text --
+and each with:
 
 - the repro command
 - the narrowed file set
 - one question: does this cause survive the evidence, yes or no, and what did you run to decide?
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 The lane rule, one number for the whole tree: any wave of two or more independent children rides
 `agent-swarm`, which spreads them across every Spark box; only a single child runs on `agent`, and

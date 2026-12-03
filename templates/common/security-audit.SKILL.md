@@ -106,9 +106,15 @@ path that should be local-only, is what a quiet exfil looks like.
 ### Trace one family per child
 
 Follow every source to the sinks it can reach and record whether a check on the way actually
-constrains it or only appears to. Spawn one read-only child per source family, and note that any
-wave of two or more independent children rides `agent-swarm`, which spreads them over every Spark
-box; only a single child runs on `agent`, in one turn.
+constrains it or only appears to. Spawn one read-only child per source family, each dispatched
+with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left
+to the prompt text -- and note that any wave of two or more independent children rides
+`agent-swarm`, which spreads them over every Spark box; only a single child runs on `agent`, in
+one turn.
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 ### Re-run the trace before it becomes a finding
 
