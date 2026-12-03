@@ -196,13 +196,13 @@ payload_path() {
   printf '%s' "${REPO_ROOT}/templates/common/${1}.SKILL.md"
 }
 
-# payload_prose <path> — the payload with its newlines folded to single spaces,
+# payload_prose <path> - the payload with its newlines folded to single spaces,
 # so a claim pinned here survives the prose rewrapping that markdown invites.
 payload_prose() {
   tr '\n' ' ' <"${1}" | tr -s ' '
 }
 
-# hdoc_open — print the two characters that open a here-document. Built from two
+# hdoc_open - print the two characters that open a here-document. Built from two
 # halves on purpose: bats' preprocessor reads that digraph inside a needle as the
 # opener of a real here-document and swallows every line below it, so this suite
 # pins the seed's quoted delimiters without ever spelling them out.
@@ -210,7 +210,7 @@ hdoc_open() {
   printf '%s%s' '<' '<'
 }
 
-# main_block <main.tf> <resource type> <resource name> — print one resource block,
+# main_block <main.tf> <resource type> <resource name> - print one resource block,
 # from its header to the brace that closes it at column zero.
 main_block() {
   awk -v type="${2}" -v name="${3}" '
@@ -927,12 +927,14 @@ reflect_run_seed() {
 }
 
 @test "reflect seed: a home it cannot write closes at zero ok, not at the files it skipped" {
-  # The lie this pins. mkdir and cat both run with their errors quieted, so a home this
-  # boot cannot write leaves all six files absent while the body still counted the three
-  # coder writes and closed its log at 'summary: 3 ok' -- a start log that reports three
-  # files it never wrote is what an operator trusts and what costs a day later. HOME is a
-  # regular file here so every write fails the same way for any uid: the redirect has no
-  # directory to create the file in, and chmod-based fixtures would not bite for root.
+  # The lie this pins. Only the mkdir runs with its errors quieted -- the cat keeps its
+  # stderr, which is where a refused write belongs -- so a home this boot cannot write
+  # leaves all six files absent, and before the read-back guard the body still counted
+  # the three coder writes and closed its log at 'summary: 3 ok': a start log that
+  # reports three files it never wrote is what an operator trusts and what costs a day
+  # later. HOME is a regular file here so every write fails the same way for any uid: the
+  # redirect has no directory to create the file in, and chmod-based fixtures would not
+  # bite for root.
   [[ -f "${REFLECT_SEED}" ]] ||
     skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
   local home last n_ok n_warn
@@ -992,10 +994,208 @@ reflect_run_seed() {
     '^summary: 0 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
 }
 
+@test "reflect seed: a target that pre-exists as a directory is never claimed as written" {
+  # -s is true for a DIRECTORY: a directory's st_size is the block size, 4096, so the
+  # read-back that asked only for bytes claimed a write over a path the cat could not
+  # open. With all three coder targets sitting as directories the boot printed three
+  # 'Is a directory' errors, three ok: lines, and closed at 'summary: 3 ok, 3 warnings'
+  # for three files that did not exist on disk. The claim needs a regular file too.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home last
+  home="${BATS_TEST_TMPDIR}/dir-home"
+  mkdir -p "${home}/.coder/skills/reflect-and-evolve/SKILL.md" \
+    "${home}/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
+    "${home}/.coder/skills/reflect-and-evolve/references/checklist.md"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a directory in a file's place took the boot down (status ${status}): ${output}"
+  assert_eq "a directory is not a write, so the boot claims none" "0" \
+    "$(printf '%s\n' "${output}" | grep -c '^ok: ' || true)"
+  assert_not_match "no ok: names a payload this home holds as a directory" \
+    '^ok: .*(SKILL\.md|session_signals\.py|checklist\.md)' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts all six writes that landed nothing" \
+    '^summary: 0 ok, 6 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: a warning names every payload that is sitting as a directory" {
+  # The other half of the same run: a boot that claims nothing still has to say which
+  # file it could not land, or the operator reads six bare warnings and hunts for the
+  # path in a start log that never names one.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home i name
+  home="${BATS_TEST_TMPDIR}/dir-home-named"
+  mkdir -p "${home}/.coder/skills/reflect-and-evolve/SKILL.md" \
+    "${home}/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
+    "${home}/.coder/skills/reflect-and-evolve/references/checklist.md"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  for i in "${!REFLECT_TARGETS[@]}"; do
+    name="$(basename "${REFLECT_TARGETS[i]}")"
+    name="${name//[.]/\\.}"
+    assert_match "a warning names ${REFLECT_TARGETS[i]} as the file that did not land" \
+      "^warning: .*${name} did not land in the coder skills home$" "${output}"
+  done
+}
+
+@test "reflect seed: each coder read-back requires a regular file, not merely bytes" {
+  # The byte test alone cannot tell a file from a directory, so the claim is pinned in
+  # the body as well as driven against a directory fixture above: every managed copy is
+  # read back as a regular file AND as holding bytes.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local i target n
+  for i in "${!REFLECT_TARGETS[@]}"; do
+    target="${REFLECT_TARGETS[i]//[.]/\\.}"
+    assert_contains_file "reflect ${REFLECT_TARGETS[i]} read-back asks for a regular file" \
+      "${REFLECT_SEED}" \
+      '^  if \[ -f "\$HOME/\.coder/skills/'"${target}"'" \] &&$'
+    assert_contains_file "reflect ${REFLECT_TARGETS[i]} read-back still asks for bytes" \
+      "${REFLECT_SEED}" \
+      '^    \[ -s "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
+  done
+  n="$(grep -cE '^  if \[ -s "\$HOME/\.coder/skills/[^"]*" \]; then$' "${REFLECT_SEED}" || true)"
+  assert_eq "no coder write is read back by bytes alone" "0" "${n}"
+}
+
+@test "reflect seed: a zero-byte sweeper is rewritten, not left alone as the operator's own" {
+  # A boot killed mid-write leaves a 0-byte file, and `[ ! -f ]` called that present: the
+  # next boot printed 'note: ... left alone, the operator's own' and closed at
+  # 'summary: 4 ok, 0 warnings, 0 failed' with the sweeper still empty. The runbook's step
+  # 1 then execs that file and gets nothing at all with exit 0, which is how a silently
+  # dead reflection runbook reads. No bytes is absent for a file this seed owns.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home coder agents last
+  home="${BATS_TEST_TMPDIR}/zero-sweeper"
+  mkdir -p "${home}/.coder/skills/reflect-and-evolve/scripts" \
+    "${home}/.agents/skills/reflect-and-evolve/scripts"
+  : >"${home}/.coder/skills/reflect-and-evolve/scripts/session_signals.py"
+  : >"${home}/.agents/skills/reflect-and-evolve/scripts/session_signals.py"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "an empty sweeper took the boot down (status ${status}): ${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the boot repairs both empty copies and claims all six writes" \
+    '^summary: 6 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+  coder="${home}/.coder/skills/reflect-and-evolve/scripts/session_signals.py"
+  agents="${home}/.agents/skills/reflect-and-evolve/scripts/session_signals.py"
+  [[ -s "${coder}" ]] || fail "the boot left the coder sweeper at zero bytes"
+  [[ -s "${agents}" ]] || fail "the boot left the agents sweeper at zero bytes"
+  cmp -s "${coder}" "${agents}" ||
+    fail "the sweeper twin was claimed without the managed copy's bytes"
+  assert_eq "an empty file is never called the operator's own" "0" \
+    "$(printf '%s\n' "${output}" | grep -c 'left alone' || true)"
+}
+
+@test "reflect seed: six zero-byte files are repaired in every position, not just the sweeper" {
+  # The same guard on all six paths: the runbook and the checklist are as empty after a
+  # killed boot as the sweeper, and a chat agent that reads a 0-byte SKILL.md reports the
+  # skill as missing rather than as broken.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home i coder agents
+  home="${BATS_TEST_TMPDIR}/zero-all"
+  for i in "${!REFLECT_TARGETS[@]}"; do
+    mkdir -p "$(dirname "${home}/.coder/skills/${REFLECT_TARGETS[i]}")" \
+      "$(dirname "${home}/.agents/skills/${REFLECT_TARGETS[i]}")"
+    : >"${home}/.coder/skills/${REFLECT_TARGETS[i]}"
+    : >"${home}/.agents/skills/${REFLECT_TARGETS[i]}"
+  done
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  assert_match "every empty copy is written again" \
+    '^summary: 6 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' \
+    "$(printf '%s\n' "${output}" | tail -n 1)"
+  for i in "${!REFLECT_TARGETS[@]}"; do
+    coder="${home}/.coder/skills/${REFLECT_TARGETS[i]}"
+    agents="${home}/.agents/skills/${REFLECT_TARGETS[i]}"
+    [[ -s "${coder}" ]] || fail "${REFLECT_TARGETS[i]} is still empty in the coder home"
+    [[ -s "${agents}" ]] || fail "${REFLECT_TARGETS[i]} is still empty in the agents home"
+  done
+}
+
+@test "reflect seed: an empty twin is re-copied while the managed copy is left alone" {
+  # The twin side of the guard, isolated: the managed copy carries bytes, so it is the
+  # operator's own and must not be rewritten, while the 0-byte twin is a write that never
+  # landed and owes exactly one ok:.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home coder agents last
+  home="${BATS_TEST_TMPDIR}/zero-twin"
+  mkdir -p "${home}"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  coder="${home}/.coder/skills/reflect-and-evolve/references/checklist.md"
+  agents="${home}/.agents/skills/reflect-and-evolve/references/checklist.md"
+  : >"${agents}"
+  reflect_run_seed "${home}" || fail "the second render failed"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "one empty twin is the one write this run claims" \
+    '^summary: 1 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+  cmp -s "${coder}" "${agents}" ||
+    fail "the empty twin came back without the managed copy's bytes"
+  assert_eq "the copy that holds bytes is left alone, not rewritten" "1" \
+    "$(printf '%s\n' "${output}" | grep -c 'checklist\.md left alone, the coder copy' || true)"
+}
+
+@test "reflect seed: a runbook the operator edited comes back untouched" {
+  # The half that keeps the no-bytes fix from over-reaching: content is the operator's
+  # own, however unlike the payload it reads, and a boot that rewrote it would silently
+  # delete a season of the operator's own reflections.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home coder mine last
+  home="${BATS_TEST_TMPDIR}/operator-home"
+  mkdir -p "${home}"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  coder="${home}/.coder/skills/reflect-and-evolve/SKILL.md"
+  mine="${BATS_TEST_TMPDIR}/operator-runbook.md"
+  printf '# my own runbook\n\noperator text, nothing like the payload\n' >"${mine}"
+  cp "${mine}" "${coder}"
+  reflect_run_seed "${home}" || fail "the second render failed"
+  [[ "${status}" -eq 0 ]] ||
+    fail "an edited runbook took the boot down (status ${status}): ${output}"
+  cmp -s "${mine}" "${coder}" ||
+    fail "the boot wrote over the operator's own runbook"
+  assert_not_match "the seeded payload is not restored behind the operator's back" \
+    'SEEDED reflect_and_evolve_skill' "$(cat "${coder}")"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "a home with content in it claims no write" \
+    '^summary: 0 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+  assert_eq "the boot says whose runbook it left alone" "1" \
+    "$(printf '%s\n' "${output}" | grep -c 'SKILL\.md left alone, the coder copy' || true)"
+}
+
+@test "reflect seed: an agents twin the operator edited is theirs too" {
+  # The same ceiling on the twin side: rewriting a 0-byte twin is the fix, rewriting a
+  # twin that carries the operator's bytes would be the bug, so the guard has to read
+  # bytes before it copies over a twin it did not land itself.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home agents mine last
+  home="${BATS_TEST_TMPDIR}/operator-twin"
+  mkdir -p "${home}"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  agents="${home}/.agents/skills/reflect-and-evolve/scripts/session_signals.py"
+  mine="${BATS_TEST_TMPDIR}/operator-sweeper.py"
+  printf '# operator sweeper\nprint("mine")\n' >"${mine}"
+  cp "${mine}" "${agents}"
+  reflect_run_seed "${home}" || fail "the second render failed"
+  cmp -s "${mine}" "${agents}" ||
+    fail "the boot wrote over the operator's own twin"
+  assert_not_match "the managed payload is not copied back over the twin" \
+    'SEEDED reflect_and_evolve_session_signals' "$(cat "${agents}")"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "a twin with content is left alone, not copied" \
+    '^summary: 0 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
 @test "reflect seed: the body seeds all three payloads into the coder home only while absent" {
-  # The same takeover contract as the shared body: a file that exists belongs to the
-  # operator, so a boot must never write over one. The sweeper and the checklist land
-  # in a subdirectory of the skill, so the mkdir is what makes each write possible.
+  # The same takeover contract as the shared body: a file that exists WITH bytes belongs
+  # to the operator, so a boot must never write over one, and the second line of each
+  # guard is what keeps a 0-byte file out of that protection. The sweeper and the
+  # checklist land in a subdirectory of the skill, so the mkdir is what makes each write
+  # possible.
   [[ -f "${REFLECT_SEED}" ]] ||
     skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
   local i target dir
@@ -1004,7 +1204,13 @@ reflect_run_seed() {
     dir="$(dirname "${REFLECT_TARGETS[i]}")"
     dir="${dir//[.]/\\.}"
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} coder guard" "${REFLECT_SEED}" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
+      '^if \[ ! -f "\$HOME/\.coder/skills/'"${target}"'" \] \|\|$'
+    # No bytes is absent too: a 0-byte file is what a boot killed mid-write leaves, and
+    # the operator cannot have authored it, so the guard asks for bytes before it calls
+    # the copy the operator's own.
+    assert_contains_file "reflect ${REFLECT_TARGETS[i]} coder guard reads no bytes as absent" \
+      "${REFLECT_SEED}" \
+      '^  \[ ! -s "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} coder mkdir" "${REFLECT_SEED}" \
       'mkdir -p "\$HOME/\.coder/skills/'"${dir}"'" 2>/dev/null'
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} coder cat" "${REFLECT_SEED}" \
@@ -1053,7 +1259,10 @@ reflect_run_seed() {
     dir="$(dirname "${REFLECT_TARGETS[i]}")"
     dir="${dir//[.]/\\.}"
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} agents guard" "${REFLECT_SEED}" \
-      '^if \[ ! -f "\$HOME/\.agents/skills/'"${target}"'" \]; then$'
+      '^if \[ ! -f "\$HOME/\.agents/skills/'"${target}"'" \] \|\|$'
+    assert_contains_file "reflect ${REFLECT_TARGETS[i]} agents guard reads no bytes as absent" \
+      "${REFLECT_SEED}" \
+      '^  \[ ! -s "\$HOME/\.agents/skills/'"${target}"'" \]; then$'
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} agents mkdir" "${REFLECT_SEED}" \
       'mkdir -p "\$HOME/\.agents/skills/'"${dir}"'" 2>/dev/null'
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} copies the managed coder copy" "${REFLECT_SEED}" \

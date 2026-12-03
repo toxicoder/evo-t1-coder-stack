@@ -10,28 +10,36 @@ set -u
 # own dollar-brace text lands verbatim; no here-doc and no temp file carries it.
 ${boot_log_lib}
 
-# Absent-only contract: a file that already exists belongs to the user, so a healthy
+# Absent-only contract: a file that already holds bytes belongs to the user, so a healthy
 # workspace writes nothing and the log says so. That log is what an operator reads. The
 # ~/.coder copy is what the Coder Agents chat reads and the ~/.agents copy what the Grok
 # Build CLI reads; the twin is always a cp of the managed ~/.coder copy, never a second
-# inline body. docs/grok-build-and-agents.md.
+# inline body. docs/grok-build-and-agents.md. "Holds bytes" is part of the contract, not
+# a tightening of it: a zero-byte file is what a boot killed mid-write leaves behind, and
+# the operator cannot have authored the sweeper that way -- the runbook execs it and it
+# answers nothing with exit 0. So each guard below reads no bytes as absent and rewrites
+# the file it manages, while a copy that carries content is left exactly as it stands.
 
 boot_begin "reflection runbook" 2
 
 boot_stage 1 "the runbook, its checklist and its sweeper into $HOME/.coder/skills"
 boot_phase "writing each file into the coder skills home"
-# The mkdir and the cat below both run with their errors quieted, so neither failure
-# reaches the log on its own: a home this boot cannot write leaves the file absent and
-# the boot would otherwise report an ok: about a file it never landed. Each write is
-# therefore read back from the file -- present, and holding bytes -- before it is claimed,
-# and a write that landed nothing is a warning that reaches the summary.
+# Only the mkdir below runs with its errors quieted: the cat keeps its stderr, so a write
+# this home refused is on the boot log beside the warning that counts it. The verdict sits
+# in the read-back rather than in silencing the error -- the path has to be a regular file
+# AND hold bytes, because -s alone is true for a directory (its st_size is the block size),
+# and a path that pre-exists as a directory makes the cat fail with "Is a directory" while
+# the file still does not exist. A write that landed nothing is a warning that reaches the
+# summary.
 
-if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
+if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] ||
+  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
   mkdir -p "$HOME/.coder/skills/reflect-and-evolve" 2>/dev/null
   cat >"$HOME/.coder/skills/reflect-and-evolve/SKILL.md" <<'REFLECT_AND_EVOLVE_SKILL_MD_EOF'
 ${reflect_and_evolve_skill}
 REFLECT_AND_EVOLVE_SKILL_MD_EOF
-  if [ -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
+  if [ -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] &&
+    [ -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
     boot_ok "reflect-and-evolve SKILL.md written into the coder skills home"
   else
     boot_warn "reflect-and-evolve SKILL.md did not land in the coder skills home"
@@ -39,12 +47,14 @@ REFLECT_AND_EVOLVE_SKILL_MD_EOF
 else
   boot_note "reflect-and-evolve SKILL.md left alone, the coder copy is the operator's own"
 fi
-if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
+  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
   mkdir -p "$HOME/.coder/skills/reflect-and-evolve/scripts" 2>/dev/null
   cat >"$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" <<'REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF'
 ${reflect_and_evolve_session_signals}
 REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF
-  if [ -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+  if [ -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] &&
+    [ -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
     boot_ok "session_signals.py written into the coder skills home"
   else
     boot_warn "session_signals.py did not land in the coder skills home"
@@ -52,12 +62,14 @@ REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF
 else
   boot_note "session_signals.py left alone, the coder copy is the operator's own"
 fi
-if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
+if [ ! -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] ||
+  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
   mkdir -p "$HOME/.coder/skills/reflect-and-evolve/references" 2>/dev/null
   cat >"$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" <<'REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF'
 ${reflect_and_evolve_checklist}
 REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF
-  if [ -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
+  if [ -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] &&
+    [ -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
     boot_ok "reflect-and-evolve checklist.md written into the coder skills home"
   else
     boot_warn "reflect-and-evolve checklist.md did not land in the coder skills home"
@@ -71,9 +83,12 @@ boot_phase "copying each managed copy into the agents skills home"
 # The cp keeps its 2>/dev/null, so each twin is read back from the file rather
 # assumed: a twin that did not land, or landed with the managed copy's bytes missing, is
 # a warning, not a silence. cmp is the read-back, and the managed copy has to hold bytes
-# for its twin to be claimed at all -- a cp of a file that never landed is not a twin.
+# for its twin to be claimed at all -- a cp of a file that never landed is not a twin. A
+# twin of no bytes is no more the operator's own than a missing one, so each guard below
+# reads no bytes as absent and lets the cp land it again.
 
-if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ]; then
+if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ] ||
+  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ]; then
   mkdir -p "$HOME/.agents/skills/reflect-and-evolve" 2>/dev/null
   cp "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
     "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" 2>/dev/null
@@ -87,7 +102,8 @@ if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ]; then
 else
   boot_note "reflect-and-evolve twin left alone, the agents copy is the operator's own"
 fi
-if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
+  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
   mkdir -p "$HOME/.agents/skills/reflect-and-evolve/scripts" 2>/dev/null
   cp "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
     "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" 2>/dev/null
@@ -101,7 +117,8 @@ if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ]
 else
   boot_note "session_signals.py twin left alone, the agents copy is the operator's own"
 fi
-if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ]; then
+if [ ! -f "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ] ||
+  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ]; then
   mkdir -p "$HOME/.agents/skills/reflect-and-evolve/references" 2>/dev/null
   cp "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
     "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" 2>/dev/null
