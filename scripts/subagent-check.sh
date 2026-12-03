@@ -1185,7 +1185,7 @@ stale_fleet_width_finding() {
   else
     line="the '# fleet-width:' this render wrote is stale: it says ${declared} but the fleet's own width is ${derived} (swarm deployments x PARALLEL) - ${tail}"
   fi
-  [ -n "${derived}" ] && refresh=", and coder update <workspace> --parameter grok_subagent_max_concurrent=${derived} brings the width itself to the fleet there is"
+  [ -n "${derived}" ] && refresh=", and coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=${derived} brings the width itself to the fleet there is - it is a plain Terraform variable in templates/workspace/coder.tf, not a coder_parameter, so --var on the push is the only flag that binds it, and the workspace then needs a build on that template version and a restart, because the value is baked into its startup script at push time"
   report_by_severity "${sev}" "${line}"
   STALE_WIDTH_SEVERITY="${sev}"
   note "a fleet-width comment that outlived the fleet comes from the template, not the workspace: //scripts:push-template re-pushes it with the fleet width the recipe and the deployments state today${refresh}. Re-run this check after the restart - the comment moving is the proof."
@@ -1415,12 +1415,16 @@ check_width() {
     warn "${label} is below the fleet width ${fleet_ref}"
     # <workspace> stays a placeholder: this CLI cannot know which workspace the
     # profile came from, and on the stack host one run addresses many. The width is
-    # a Coder parameter, so the CLI flag is --parameter; --var belongs to
-    # `coder templates push` alone. Which of the two stored values this is - the
-    # workspace's or the template version's default - is not visible from inside
-    # the container, so the note says where to look and makes the next run of this
-    # check the proof, rather than promising an effect it cannot observe.
-    note "a rendered width below fleet-width is a value that outlived its template - on the stack host: coder start <workspace> --parameter grok_subagent_max_concurrent=${fleet_ref} starts it wide once, and coder update <workspace> --parameter ... or the Variables tab keeps it there; if the number is the template version's own default, //scripts:push-template re-pushes it without one, since that script passes no fan-out width of its own. Re-run this check after the restart - the number moving is the proof."
+    # a plain Terraform `variable` in templates/workspace/coder.tf, not a
+    # coder_parameter, so no `coder start`/`coder update --parameter` binds it -
+    # --var on `coder templates push` is the only flag that does, and the value is
+    # baked into the workspace's startup script at push time, so that template
+    # version has to reach the workspace and the workspace has to restart before
+    # the number moves. Which stored value produced this render - the version's own
+    # default or an earlier --var - is not visible from inside the container, so the
+    # note says where to look and makes the next run of this check the proof, rather
+    # than promising an effect it cannot observe.
+    note "a rendered width below fleet-width is a value that outlived its template - the route that moves it is a re-push carrying it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=${fleet_ref}, or bazelisk run //scripts:push-template, which passes no fan-out width of its own and so re-pushes the coder.tf default. Then build the workspace on that template version and restart it, because the value is baked into the startup script at push time. Re-run this check after the restart - the number moving is the proof."
   elif [ "${width}" -gt "${fleet_ref}" ]; then
     over_fleet_finding "${label}" "${fleet_ref}" "${fleet_src}"
   else
@@ -2018,9 +2022,12 @@ read_profile() {
 # because a single-profile run cannot know which workspace its file came from; the
 # sweep has the row's own labels, so the operator gets a command they can paste and the
 # --json object carries that identical string instead of null on the very row this
-# change exists to surface. With no coder.owner label there is no target to name -
-# `coder update /ws` is not a workspace - so the note prints the flag it knows, leaves
-# the target to the operator, and the machine channel keeps its null.
+# change exists to surface. The width is a plain Terraform variable in
+# templates/workspace/coder.tf, so that command is a template push carrying it with
+# --var - no coder_parameter update binds it - and the row's own owner and workspace
+# name the build that has to follow. With no coder.owner label there is no target to
+# build - `coder build /ws` is not a workspace - so the note prints the push it knows,
+# leaves the target to the operator, and the machine channel keeps its null.
 # Globals:
 #   SWEEP_OWNER, SWEEP_WORKSPACE, SWEEP_CONTAINER, SWEEP_REMEDY
 # Arguments:
@@ -2033,11 +2040,12 @@ read_profile() {
 sweep_stale_remedy() {
   local derived="${1:-}"
   [ -n "${derived}" ] || return 0
+  local push="coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent="
   if [ -n "${SWEEP_OWNER}" ]; then
-    SWEEP_REMEDY="coder update ${SWEEP_OWNER}/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${derived}"
+    SWEEP_REMEDY="${push}${derived}, then build ${SWEEP_OWNER}/${SWEEP_WORKSPACE} on that template version and restart it"
     note "${SWEEP_REMEDY}"
   else
-    note "no coder.owner label on ${SWEEP_CONTAINER} - run coder update <owner>/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${derived}"
+    note "no coder.owner label on ${SWEEP_CONTAINER} - run ${push}${derived}, then build <owner>/${SWEEP_WORKSPACE} on that template version and restart it"
   fi
   return 0
 }
@@ -2208,19 +2216,23 @@ judge_width() {
   fi
   if [ "${width}" -lt "${fleet_ref}" ]; then
     warn "${wlabel} is below the fleet width ${fleet_ref}"
-    # The width is a Coder parameter, so the flag is --parameter; --var belongs
-    # to `coder templates push` alone. This prints the command and stops: like
-    # scripts/branch-hygiene.sh, the report is the deliverable and nothing here
-    # touches the workspace. Re-running this sweep after the update is the proof.
+    # The width is a plain Terraform `variable` in templates/workspace/coder.tf, not
+    # a coder_parameter, so --var on `coder templates push` is the only flag that
+    # binds it, and the new template version has to reach the workspace and the
+    # workspace restart before the number moves. This prints the command and stops:
+    # like scripts/branch-hygiene.sh, the report is the deliverable and nothing here
+    # touches the workspace. Re-running this sweep after the re-push and the restart
+    # is the proof.
+    local push="coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent="
     if [ -n "${SWEEP_OWNER}" ]; then
-      SWEEP_REMEDY="coder update ${SWEEP_OWNER}/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${fleet_ref}"
+      SWEEP_REMEDY="${push}${fleet_ref}, then build ${SWEEP_OWNER}/${SWEEP_WORKSPACE} on that template version and restart it"
       note "${SWEEP_REMEDY}"
     else
-      # `coder update /ws` is not a target, so an absent coder.owner label leaves
-      # the sweep no owner to name. It prints the flag it knows and leaves the
+      # A build needs an owner/name target, so an absent coder.owner label leaves
+      # the sweep no owner to name. It prints the push it knows and leaves the
       # target to the operator rather than emitting a command that cannot run;
       # the JSON channel carries null for the same reason.
-      note "no coder.owner label on ${SWEEP_CONTAINER} - run coder update <owner>/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${fleet_ref}"
+      note "no coder.owner label on ${SWEEP_CONTAINER} - run ${push}${fleet_ref}, then build <owner>/${SWEEP_WORKSPACE} on that template version and restart it"
     fi
     SWEEP_VERDICT="warning"
   elif [ "${width}" -gt "${fleet_ref}" ]; then

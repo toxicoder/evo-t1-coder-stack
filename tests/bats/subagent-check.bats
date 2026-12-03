@@ -310,20 +310,38 @@ load_cli_functions() {
     'warning: max_concurrent = 4 is below the fleet width 15' "${output}"
   assert_match "the note calls it a value that outlived its template" \
     'a rendered width below fleet-width is a value that outlived its template' "${output}"
-  assert_match "the note gives the workspace start that overrides it, at the fleet width" \
-    'coder start <workspace> --parameter grok_subagent_max_concurrent=15' "${output}"
-  # The remedy has to be a command that exists. `coder start` has no --var, and
-  # //scripts:push-template accepts none from a caller either. What makes the
-  # re-push half of the advice sound is that the script never names this
-  # parameter at all, and that condition is pinned on its own two tests below
-  # rather than asserted by this comment.
-  assert_match "and the template-level alternative" '//scripts:push-template re-pushes it without one' "${output}"
+  assert_match "the note gives the push that carries the width, at the fleet width" \
+    'coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=15' "${output}"
+  # The remedy has to bind. grok_subagent_max_concurrent is a plain Terraform
+  # variable in templates/workspace/coder.tf, not a coder_parameter, so --var on
+  # the push is the only flag that reaches it and a coder_parameter flag would
+  # name nothing. The push half of the advice stays sound because
+  # //scripts:push-template never names this variable itself, which is what it
+  # re-pushes the coder.tf default for.
+  assert_match "and the template-level route to the shipped default" \
+    'bazelisk run //scripts:push-template, which passes no fan-out width of its own' "${output}"
   assert_match "and makes the next run the proof" 'Re-run this check after the restart' "${output}"
   assert_not_match "no --var is ever handed to coder start" 'coder start [^ ]* --var' "${output}"
   assert_match "the number moving is what it asks to be shown" 'the number moving is the proof' "${output}"
   assert_match "a narrow fleet is a warning, not a failure" '2 ok, 1 warnings, 0 failed' "${output}"
   assert_not_match "the width is not also reported as healthy" \
     "ok: max_concurrent = 4, the fleet's own width" "${output}"
+}
+
+@test "subagent-check: the width remedy is a --var push, never a --parameter" {
+  local cfg="${BATS_TEST_TMPDIR}/narrow.toml"
+  write_profile "${cfg}" 4 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the remedy is the push that carries the width" \
+    'coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=15' "${output}"
+  assert_match "and it names the stack-host route to the coder.tf default" \
+    'bazelisk run //scripts:push-template' "${output}"
+  assert_match "and it says the build and restart the push needs" \
+    'build the workspace on that template version and restart it' "${output}"
+  assert_not_match "no line offers --parameter as the action to run" \
+    '--parameter grok_subagent_max_concurrent' "${output}"
 }
 
 @test "subagent-check: --strict promotes a narrow width to a failure without recounting it" {
@@ -837,8 +855,10 @@ load_cli_functions() {
     "$(printf '%s\n' "${output}" | grep '^summary: ')"
   assert_match "the remedy names the template re-push" \
     'note: .*//scripts:push-template re-pushes it' "${output}"
-  assert_match "and the parameter refresh carries the derived figure" \
-    'coder update <workspace> --parameter grok_subagent_max_concurrent=10' "${output}"
+  assert_match "and the refresh carries the derived figure on the --var push" \
+    '--var grok_subagent_max_concurrent=10 brings the width itself to the fleet there is' "${output}"
+  assert_match "and it names the build and restart that make the push take" \
+    'the workspace then needs a build on that template version and a restart' "${output}"
 
   # Both figures on the machine channel, each under its own key: overwriting
   # fleet_width would hide the very disagreement this finding is about. The run
@@ -3322,12 +3342,14 @@ sweep_exec_targets() {
     "ok: max_concurrent = 15, the fleet's own width" \
     '-> narrow (coder-alice-narrow)' \
     'warning: max_concurrent = 4 is below the fleet width 7' \
-    'note: coder update alice/narrow --parameter grok_subagent_max_concurrent=7' \
+    'note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/narrow on that template version and restart it' \
     'summary: 1 ok, 1 warnings, 0 failed')"
   assert_eq "one section, one phase line and one verdict per workspace, then the summary" \
     "${expected}" "${output}"
   assert_not_match "the sweep never prints the four single-profile phases" \
     '^-> the (profile|width|lanes|depth)$' "${output}"
+  assert_not_match "and no sweep remedy offers --parameter as the action to run" \
+    '--parameter grok_subagent_max_concurrent' "${output}"
 
   # The listing behind that printout, byte-exact, because every piece of it is
   # load-bearing: -a is what makes a stopped workspace enumerable at all, the label is
@@ -3354,11 +3376,11 @@ sweep_exec_targets() {
   run_sweep "${rows}"
   [ "${status}" -eq 0 ]
   assert_eq "the seven-wide workspace is told to set seven" \
-    'note: coder update alice/seven --parameter grok_subagent_max_concurrent=7' \
-    "$(printf '%s\n' "${output}" | grep '^note: coder update alice/')"
+    'note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/seven on that template version and restart it' \
+    "$(printf '%s\n' "${output}" | grep '^note: .*then build alice/')"
   assert_eq "and the eleven-wide one is told to set eleven" \
-    'note: coder update bob/eleven --parameter grok_subagent_max_concurrent=11' \
-    "$(printf '%s\n' "${output}" | grep '^note: coder update bob/')"
+    'note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=11, then build bob/eleven on that template version and restart it' \
+    "$(printf '%s\n' "${output}" | grep '^note: .*then build bob/')"
   assert_not_match "no shipped default is relayed instead of the render's own number" \
     'grok_subagent_max_concurrent=15' "${output}"
   assert_match "both offenders, counted once each" 'summary: 0 ok, 2 warnings, 0 failed' "${output}"
@@ -3522,7 +3544,7 @@ for line in sys.stdin:
       'gone|carol|coder-carol-gone|False:bool|None|None|warning')" \
     "${shape}"
   assert_match "the below-width object carries the very command the prose printed" \
-    '"remedy":"coder update alice/narrow --parameter grok_subagent_max_concurrent=7"' "${stdout}"
+    '"remedy":"coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/narrow on that template version and restart it"' "${stdout}"
   assert_eq "and an object with nothing to fix carries null, not an empty string" \
     "2" "$(printf '%s\n' "${stdout}" | grep -c '"remedy":null')"
   assert_eq "the width a stopped container never yielded is null, not zero and not the stored guess" \
@@ -3643,7 +3665,7 @@ max_concurrent = 4
     "warning: no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize" \
     "$(printf '%s\n' "${output}" | grep '^warning: ')"
   assert_not_match "a width is not compared against nothing" 'is below the fleet width' "${output}"
-  assert_not_match "and no coder update is printed for a number nobody chose" 'coder update' "${output}"
+  assert_not_match "and no remedy is printed for a number nobody chose" 'coder templates push' "${output}"
   assert_eq "its own count" 'summary: 0 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
 }
 
@@ -3667,7 +3689,7 @@ max_concurrent = 4
   rows="$(sweep_row stale alice coder-alice-stale running)"
   stdout="$(sweep_stdout "${rows}" --json)" || true
   assert_eq "the object carries the comment's figure, the fleet's own, and the command" \
-    '{"workspace":"stale","owner":"alice","container":"coder-alice-stale","running":true,"max_concurrent":10,"fleet_width":15,"fleet_width_derived":10,"verdict":"error","remedy":"coder update alice/stale --parameter grok_subagent_max_concurrent=10"}' \
+    '{"workspace":"stale","owner":"alice","container":"coder-alice-stale","running":true,"max_concurrent":10,"fleet_width":15,"fleet_width_derived":10,"verdict":"error","remedy":"coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/stale on that template version and restart it"}' \
     "${stdout}"
   # Three greps, not one alternation: the gate reads these patterns in basic dialect,
   # where a bare `|` is a literal bar and a one-line count would silently be zero. The
@@ -3678,7 +3700,7 @@ max_concurrent = 4
   n_warn="$(printf '%s\n' "${output}" | grep -c '^warning: ' || true)"
   n_fail="$(printf '%s\n' "${output}" | grep -c '^error: ' || true)"
   assert_match "the prose prints the very command the object carries" \
-    'note: coder update alice/stale --parameter grok_subagent_max_concurrent=10' "${output}"
+    'note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/stale on that template version and restart it' "${output}"
   assert_eq "and one verdict line, which is the sweep's own contract" "1" \
     "$((n_ok + n_warn + n_fail))"
   assert_eq "the row closes the sweep on its one failure" \
@@ -3691,7 +3713,7 @@ max_concurrent = 4
   rows="$(sweep_row ten bob coder-bob-ten running)"
   stdout="$(sweep_stdout "${rows}" --json)" || true
   assert_eq "the unreadable comment's row carries them too" \
-    '{"workspace":"ten","owner":"bob","container":"coder-bob-ten","running":true,"max_concurrent":15,"fleet_width":null,"fleet_width_derived":10,"verdict":"error","remedy":"coder update bob/ten --parameter grok_subagent_max_concurrent=10"}' \
+    '{"workspace":"ten","owner":"bob","container":"coder-bob-ten","running":true,"max_concurrent":15,"fleet_width":null,"fleet_width_derived":10,"verdict":"error","remedy":"coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build bob/ten on that template version and restart it"}' \
     "${stdout}"
   unset LITELLM_CONFIG SPARK_RECIPE
 }
@@ -3828,17 +3850,17 @@ max_concurrent = 4
     "$(printf '%s\n%s\n%s' \
       '-> wno (c-noowner)' \
       'warning: max_concurrent = 4 is below the fleet width 7' \
-      'note: no coder.owner label on c-noowner - run coder update <owner>/wno --parameter grok_subagent_max_concurrent=7')" \
+      'note: no coder.owner label on c-noowner - run coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build <owner>/wno on that template version and restart it')" \
     "$(printf '%s\n' "${output}" | grep -E '^-> |^(warning|note): ')"
   # The row keeps its verdict and its count, and both channels leave the target as a
-  # placeholder: `coder update /wno` names no workspace, so an object that carried it
+  # placeholder: `coder build /wno` names no workspace, so an object that carried it
   # would hand the operator a command that cannot run. The prose says which label is
   # missing, which is the one thing the placeholder alone cannot say.
   assert_eq "the object reports the owner as the empty value it is" \
     '{"workspace":"wno","owner":"","container":"c-noowner","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":null}' \
     "$(printf '%s\n' "${output}" | grep '^{')"
   assert_not_match "and no unrunnable target reaches either channel" \
-    'coder update /wno' "${output}"
+    'coder build /wno' "${output}"
   assert_eq "and the sweep read that container, not the state column" \
     "c-noowner" "$(sweep_exec_targets)"
   assert_eq "the state word never became a container name" "0" \
@@ -3869,8 +3891,8 @@ max_concurrent = 4
     "$(printf '%s\n' "${stdout}" | grep -c .)"
   assert_eq "the bytes on the wire carry the escapes, so no string closes early" \
     "$(printf '%s\n%s' \
-      '{"workspace":"narrow","owner":"al\"ice","container":"coder-alice-quote","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update al\"ice/narrow --parameter grok_subagent_max_concurrent=7"}' \
-      '{"workspace":"bsided","owner":"al\\ice","container":"coder-bside-backslash","running":true,"max_concurrent":6,"fleet_width":11,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update al\\ice/bsided --parameter grok_subagent_max_concurrent=11"}')" \
+      '{"workspace":"narrow","owner":"al\"ice","container":"coder-alice-quote","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build al\"ice/narrow on that template version and restart it"}' \
+      '{"workspace":"bsided","owner":"al\\ice","container":"coder-bside-backslash","running":true,"max_concurrent":6,"fleet_width":11,"fleet_width_derived":null,"verdict":"warning","remedy":"coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=11, then build al\\ice/bsided on that template version and restart it"}')" \
     "$(printf '%s\n' "${stdout}")"
   # The round trip is the real question: an escape that survived onto the wire but
   # never came back would leave an operator with the wrong owner in the command they
@@ -3884,8 +3906,8 @@ for line in sys.stdin:
         print("%s|%s" % (d["owner"], d["remedy"]))')"
   assert_eq "and each owner comes back exactly as the label wrote it, in the remedy too" \
     "$(printf '%s\n%s' \
-      'al"ice|coder update al"ice/narrow --parameter grok_subagent_max_concurrent=7' \
-      'al\ice|coder update al\ice/bsided --parameter grok_subagent_max_concurrent=11')" \
+      'al"ice|coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build al"ice/narrow on that template version and restart it' \
+      'al\ice|coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=11, then build al\ice/bsided on that template version and restart it')" \
     "${parsed}"
 }
 
@@ -3900,7 +3922,7 @@ for line in sys.stdin:
   # disagreement loud; 200 characters of owner is what a real Coder owner name plus a
   # workspace name can reach.
   long_owner="o$(printf 'x%.0s' {1..200})"
-  want="coder update ${long_owner}/evo --parameter grok_subagent_max_concurrent=7"
+  want="coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build ${long_owner}/evo on that template version and restart it"
   sweep_home coder-longowner-evo 4 7
   rows="$(sweep_row evo "${long_owner}" coder-longowner-evo running)"
 
@@ -3920,8 +3942,8 @@ print(json.loads(sys.stdin.read())["remedy"])')"
   assert_eq "the object carries the command in full" "${want}" "${remedy}"
   assert_eq "so it is past the 180 the default clip would have stopped it at" "yes" \
     "$([ "${#remedy}" -gt 180 ] && echo yes || echo no)"
-  assert_eq "and it still ends with the flag the operator has to run" "yes" \
-    "$([[ ${remedy} == *"--parameter grok_subagent_max_concurrent=7" ]] && echo yes || echo no)"
+  assert_eq "and it still carries the --var the operator has to run" "yes" \
+    "$([[ ${remedy} == *"--var grok_subagent_max_concurrent=7"* ]] && echo yes || echo no)"
   assert_eq "the two channels are one string: the JSON remedy is the prose note verbatim" \
     "${note#note: }" "${remedy}"
 }
@@ -4484,14 +4506,14 @@ print(json.loads(sys.stdin.read())["remedy"])')"
   assert_eq "and the workspace is not lost from the machine channel" "1" \
     "$(printf '%s\n' "${stdout}" | grep -c .)"
   assert_eq "the control byte is gone from both label fields, not left raw in either" \
-    '{"workspace":"ab","owner":"alice","container":"coder-alice-ctl","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update alice/ab --parameter grok_subagent_max_concurrent=7"}' \
+    '{"workspace":"ab","owner":"alice","container":"coder-alice-ctl","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/ab on that template version and restart it"}' \
     "${stdout}"
   parsed="$(printf '%s\n' "${stdout}" | python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read())
 print("%s|%s" % (d["workspace"], d["remedy"]))')"
   assert_eq "and it comes back gone through the parser, in the command too" \
-    "ab|coder update alice/ab --parameter grok_subagent_max_concurrent=7" "${parsed}"
+    "ab|coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/ab on that template version and restart it" "${parsed}"
 }
 
 @test "subagent-check: --all refuses an off fan-out and a junk cap the way --config does" {
@@ -4603,14 +4625,14 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   assert_eq "the warning and its remedy note, and nothing else" \
     "$(printf '%s\n%s' \
       'warning: max_concurrent = 4 is below the fleet width 7' \
-      'note: coder update alice/narrow --parameter grok_subagent_max_concurrent=7')" \
+      'note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/narrow on that template version and restart it')" \
     "$(cat "${out}")"
   assert_eq "one warning, no ok, no failure" "1" "${SUMMARY_WARN}"
   assert_eq "no ok" "0" "${SUMMARY_OK}"
   assert_eq "no failure" "0" "${SUMMARY_FAIL}"
   assert_eq "the verdict the object will carry" "warning" "${SWEEP_VERDICT}"
   assert_eq "the note printed is the remedy recorded, the same string both channels" \
-    "coder update alice/narrow --parameter grok_subagent_max_concurrent=7" "${SWEEP_REMEDY}"
+    "coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/narrow on that template version and restart it" "${SWEEP_REMEDY}"
 
   # The same row against a fleet the render no longer describes. The sweep grades a
   # stale comment through the one body a single run uses, and that finding is the row's
@@ -4649,10 +4671,10 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   assert_eq "one verdict line for the row, whatever the notes beside it say" "1" \
     "$((v_ok + v_warn + v_fail))"
   assert_eq "the row records the derived figure as the width to bring it to" \
-    "coder update alice/narrow --parameter grok_subagent_max_concurrent=10" \
+    "coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/narrow on that template version and restart it" \
     "${SWEEP_REMEDY}"
   assert_contains_file "and prints that very command, so both channels carry one string" \
-    "${out}" "note: coder update alice/narrow --parameter grok_subagent_max_concurrent=10"
+    "${out}" "note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/narrow on that template version and restart it"
   export LITELLM_CONFIG="${BATS_TEST_TMPDIR}/no-such-proxy-config.yaml"
   unset SPARK_RECIPE
 
@@ -4668,7 +4690,7 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   # sweep_finish only reports: the counters were made by the rows, and it chooses the
   # channel and the code. In a subshell, because it closes the run with exit.
   JSON_MODE=1 STRICT=0
-  SWEEP_JSON='{"workspace":"narrow","owner":"alice","container":"coder-alice-narrow","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update alice/narrow --parameter grok_subagent_max_concurrent=7"}'$'\n'
+  SWEEP_JSON='{"workspace":"narrow","owner":"alice","container":"coder-alice-narrow","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=7, then build alice/narrow on that template version and restart it"}'$'\n'
   rc=0
   (sweep_finish >"${jsonf}" 2>"${errf}") || rc=$?
   assert_eq "a warning is clean without --strict" "0" "${rc}"
