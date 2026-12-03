@@ -101,11 +101,19 @@ main() {
   # A ledger that cannot be read is a destroyed mirror, not a suite that recorded
   # nothing. aggregate.py floors at 100 percent of functions, so a zero count here
   # would still read like a verdict; refuse to print one that was never measured.
-  local marks ledger_gone=0
+  local marks count ledger_gone=0 ledger_empty=0
   if ! marks="$(wc -l <"${ledger}" 2>/dev/null)"; then
     ledger_gone=1
   else
-    echo "ok: ${marks} function invocations recorded"
+    # A ledger truncated to nothing records the same verdict as one that is gone: zero
+    # functions reached. The floor below is a percentage, and 100 percent of nothing is
+    # 100 percent, so this run gets a named cause instead of an ok line.
+    count="${marks//[!0-9]/}"
+    if [[ -z ${count} || ${count} -eq 0 ]]; then
+      ledger_empty=1
+    else
+      echo "ok: ${marks} function invocations recorded"
+    fi
   fi
 
   if [[ ${rc} -ne 0 ]]; then
@@ -115,6 +123,11 @@ main() {
 
   if [[ ${ledger_gone} -eq 1 ]]; then
     echo "error: the invocation ledger ${ledger} is gone; nothing was measured" >&2
+    return 1
+  fi
+
+  if [[ ${ledger_empty} -eq 1 ]]; then
+    echo "error: the invocation ledger ${ledger} is empty; nothing was measured" >&2
     return 1
   fi
 

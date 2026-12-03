@@ -252,6 +252,14 @@ _SUITE_PAYLOAD = {
         "//:stack_data",
         "//images/dev:context",
     ],
+    # The suite drives the coverage harness itself: it copies the three files that
+    # harness execs into a scratch checkout and runs them against a fake bats runner
+    # it writes there, so the harness bytes have to sit in this suite's runfiles
+    # beside the suites it pins. scripts/lib/common.sh and the real bats_runner.sh it
+    # overwrites arrive with _BATS_COMMON; it opens no stack payload beyond them.
+    "coverage-hermetic.bats": [
+        "//tests:coverage_tools",
+    ],
     "dashboard-password.bats": [],
     "dev-stack.bats": [
         "//homepage:payload",
