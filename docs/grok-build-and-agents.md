@@ -1153,7 +1153,15 @@ tree budget leaves free, under the depth above.
 
 `templates/common/ez-micro-plan.plan_check.py`'s `check_review_task` accepts a `review:`
 key naming the whole panel, comma or space separated, and its `check_reviewer` holds each
-reviewer to owning nothing while needing every task that ships a file.
+reviewer to owning nothing while needing every task that ships a file. The panel's size is
+enforced in that same file rather than left to the rulebook: distinct ids under its
+`REVIEW_PANEL_MIN` are an `error:` line and a non-zero exit, not a `warning:`, so a plan
+carried by two skeptics fails the gate that a three-angle plan clears. The count is taken
+after duplicates drop out, so three spellings of one id are one angle. The floor is a number
+and not a roster - which angles a plan names is its own choice, and requirements, proof, and
+adversary are the default the `skeptical-review` skill asks for, not strings the checker
+matches. A `review:` key missing altogether is a `warning:` instead, because a plan with no
+producer has no panel to name.
 
 A contributor home gets the same seam from the environment of the seed, so a laptop
 matches what a template `--var` renders:

@@ -1723,8 +1723,8 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
 
 - That first block prints two numbers now: the fleet's own ceiling as `# fleet-width:`,
   above this session's cap as `max_concurrent`
-  (`templates/workspace/grok-config.toml.tftpl:427-428`, devcontainer twin
-  `templates/devcontainer/grok-config.toml.tftpl:428-429`).
+  (`templates/workspace/grok-config.toml.tftpl:443-444`, devcontainer twin
+  `templates/devcontainer/grok-config.toml.tftpl:438-439`).
 
   `15` over `15` is this entry -
   the number is right and the placement is not. `15` over `4` is a different fault, where
@@ -1776,7 +1776,7 @@ bazelisk run //scripts:subagent-check
 #### The depth, and what it costs
 
 - Read those same four lines for the depth, because the block now prints `max_depth`
-  beside `max_concurrent` (`templates/workspace/grok-config.toml.tftpl:428-429`), rendered
+  beside `max_concurrent` (`templates/workspace/grok-config.toml.tftpl:444-445`), rendered
   from the `grok_subagent_max_depth` variable whose default is 2. At 2 a child spawns
   read-only mappers of its own, so a wave can be wider than the parent's own `slots`, and
   each in-flight child holds one of the fleet's streams - the box count times `PARALLEL`
@@ -1848,8 +1848,8 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
 ```
 
   `# fleet-width:` is the fleet's own ceiling, `max_concurrent` this session's cap
-  (`templates/workspace/grok-config.toml.tftpl:427-428`, devcontainer twin
-  `templates/devcontainer/grok-config.toml.tftpl:428-429`). They stay two lines rather
+  (`templates/workspace/grok-config.toml.tftpl:443-444`, devcontainer twin
+  `templates/devcontainer/grok-config.toml.tftpl:438-439`). They stay two lines rather
   than one number because they answer to two variables: `max_concurrent` is the variable's
   own shipped 15, which an explicit `--var` owns and never moves the ceiling. `15` over `4`
   is this entry; `15` over `15` is
@@ -1860,11 +1860,11 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
 - Nothing in this repo renders a `4`. Both twins ship the width as the variable's own
   literal `15`, so the `: var.grok_swarm_width` arm of
   `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width`
-  (`templates/workspace/main.tf:553`, `templates/devcontainer/main.tf:581`) answers only a
+  (`templates/workspace/main.tf:609`, `templates/devcontainer/main.tf:631`) answers only a
   caller that passes null on purpose.
 
   The ceiling beside it is that same `grok_swarm_width`,
-  on its own line (`templates/workspace/main.tf:611`). Measured:
+  on its own line (`templates/workspace/main.tf:614`). Measured:
   `terraform apply` with the shipped defaults prints `15`, and the same run with
   `-var grok_subagent_max_concurrent=4` prints `4`.
 
