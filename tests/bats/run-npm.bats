@@ -51,9 +51,12 @@ if [[ ${1:-} == ci ]]; then
     sleep "${NPM_SLEEP}"
   fi
   mkdir -p node_modules/.bin
-  : >node_modules/.bin/next
-  : >node_modules/.bin/vitest
-  chmod 755 node_modules/.bin/next node_modules/.bin/vitest
+  # What `npm ci` really leaves for these arms: deps_present asks each arm about
+  # the binary it execs, so a waiter inside the lock has to find its own name.
+  for site_bin in next vitest tsc tsx; do
+    printf '#!/bin/sh\nexit 0\n' >"node_modules/.bin/${site_bin}"
+    chmod 755 "node_modules/.bin/${site_bin}"
+  done
 fi
 exit 0
 NPM
@@ -107,12 +110,24 @@ NPM
 
 # install_site_bins <scratch> <bin...> - put the site's own binaries where
 # ensure_deps looks for them, relative to the directory run_npm.sh cd's into.
+# The body is not empty on purpose: a zero-byte entry is what deps_present now
+# rejects, so a fixture that means "installed" has to look like a real install.
 install_site_bins() {
   local scratch="$1" bin
   mkdir -p "${scratch}/docs-site/node_modules/.bin"
   for bin in "${@:2}"; do
-    : >"${scratch}/docs-site/node_modules/.bin/${bin}"
+    printf '#!/bin/sh\nexit 0\n' >"${scratch}/docs-site/node_modules/.bin/${bin}"
     chmod 755 "${scratch}/docs-site/node_modules/.bin/${bin}"
+  done
+}
+
+# zero_byte_site_bins <scratch> <bin...> - truncate the named entries back to
+# nothing, keeping the exec bit: the shape an `npm ci` interrupted mid-link
+# leaves behind, which -x alone reads as installed.
+zero_byte_site_bins() {
+  local scratch="$1" bin
+  for bin in "${@:2}"; do
+    : >"${scratch}/docs-site/node_modules/.bin/${bin}"
   done
 }
 
@@ -159,6 +174,59 @@ install_site_bins() {
   [[ ${output} == *"docs-site: installing npm deps"* ]]
   assert_eq "the install came first" "npm ci --legacy-peer-deps" "$(grep '^npm ' "${NPM_LOG}" | head -n 1)"
   assert_eq "then the asked-for script" "npm run typecheck" "$(grep '^npm ' "${NPM_LOG}" | tail -n 1)"
+}
+
+@test "run_npm: a site with next and vitest but no tsc installs before typecheck" {
+  # The gate defect this pins: the install decision asked about next and vitest
+  # alone, so a tree missing tsc passed, npm ci never ran, and the typecheck arm
+  # died on `tsc: not found` instead of provisioning the compiler.
+  local scratch
+  scratch="$(stub_npm_tree)"
+  install_site_bins "${scratch}" next vitest
+  NPM_LOG="${scratch}/npm.log"
+  export NPM_LOG
+  run env -u BUILD_WORKSPACE_DIRECTORY HOME="${scratch}/home" \
+    PATH="${scratch}/bin:${PATH}" bash "${scratch}/docs-site/run_npm.sh" typecheck
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"docs-site: installing npm deps"* ]]
+  assert_eq "the install came first" "npm ci --legacy-peer-deps" "$(grep '^npm ' "${NPM_LOG}" | head -n 1)"
+  assert_eq "then the asked-for script" "npm run typecheck" "$(grep '^npm ' "${NPM_LOG}" | tail -n 1)"
+}
+
+@test "run_npm: a zero-byte .bin/tsc counts as missing and reinstalls" {
+  # An `npm ci` interrupted mid-link leaves an empty executable behind: -x is
+  # true of it and an empty file exits 0, so `next typegen` succeeds and tsc is
+  # never on the PATH. Presence alone must not read as installed.
+  local scratch
+  scratch="$(stub_npm_tree)"
+  install_site_bins "${scratch}" next vitest tsc
+  zero_byte_site_bins "${scratch}" tsc
+  [ ! -s "${scratch}/docs-site/node_modules/.bin/tsc" ]
+  [ -x "${scratch}/docs-site/node_modules/.bin/tsc" ]
+  NPM_LOG="${scratch}/npm.log"
+  export NPM_LOG
+  run env -u BUILD_WORKSPACE_DIRECTORY HOME="${scratch}/home" \
+    PATH="${scratch}/bin:${PATH}" bash "${scratch}/docs-site/run_npm.sh" typecheck
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"docs-site: installing npm deps"* ]]
+  assert_eq "the install came first" "npm ci --legacy-peer-deps" "$(grep '^npm ' "${NPM_LOG}" | head -n 1)"
+  assert_eq "then the asked-for script" "npm run typecheck" "$(grep '^npm ' "${NPM_LOG}" | tail -n 1)"
+}
+
+@test "run_npm: a site that has every binary the arm runs execs npm directly" {
+  # The fast path the .npm-ci.lock comment describes: one finished tree serves
+  # every gate, so an arm whose own binaries are all present must not install.
+  local scratch
+  scratch="$(stub_npm_tree)"
+  install_site_bins "${scratch}" next vitest tsc tsx
+  NPM_LOG="${scratch}/npm.log"
+  export NPM_LOG
+  run env -u BUILD_WORKSPACE_DIRECTORY HOME="${scratch}/home" \
+    PATH="${scratch}/bin:${PATH}" bash "${scratch}/docs-site/run_npm.sh" typecheck
+  [ "${status}" -eq 0 ]
+  assert_not_match "no install was announced" 'installing npm deps' "${output}"
+  assert_not_match "npm ci never ran" 'npm ci' "$(cat "${NPM_LOG}")"
+  assert_eq "the asked-for script ran directly" "npm run typecheck" "$(grep '^npm ' "${NPM_LOG}" | tail -n 1)"
 }
 
 @test "run_npm: unit_coverage runs the coverage script from the real checkout" {
