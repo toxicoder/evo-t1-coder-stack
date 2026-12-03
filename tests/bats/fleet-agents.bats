@@ -1778,10 +1778,13 @@ SEEDED_TYPES=(explorer architect implementer documenter tester reviewer security
 # than per sentence: it is the sentence that makes an order like "Spawn a wave's
 # children in one turn." route a child, because the book has already told the reader
 # to name a type on every spawn. unnamed_dispatch_offences grants the rulebook its
-# exemption on this line's presence alone, so a future edit that deletes it turns the
-# eight dispatch orders of the book back into offences -- which the suite asserts
-# rather than hopes. Matched as an ERE, so the rule survives a rewording that keeps
-# "Every spawn ... names `subagent_type`" and dies on one that drops either half.
+# exemption only on a book that states this rule as one of its own instruction units
+# (seed_states_spawn_rule), so a future edit that deletes it, or leaves it behind as
+# a string quoted inside some other sentence, turns the eight dispatch orders of the
+# book back into offences -- which the suite asserts rather than hopes. Matched as an
+# ERE anchored to the head of a unit, so the rule survives a rewording that keeps
+# "Every spawn ... names `subagent_type`" as its own instruction and dies on one that
+# drops either half or buries it inside a longer sentence.
 RULEBOOK_SPAWN_RULE='Every spawn[^.]*names `subagent_type`'
 
 # @function seed_instruction_units
@@ -1856,6 +1859,38 @@ seed_instruction_units() {
   ' "${1}"
 }
 
+# @function seed_states_spawn_rule
+# Say whether a payload states the book-level every-spawn rule as one of its own
+# instructions. The match has to sit at the head of a unit the file's own
+# seed_instruction_units pass cut out of the body -- the cutter strips a leading "- "
+# or "* " and the anchor tolerates one all the same -- because the exemption is a
+# standing rule the book states, not a string that happens to appear in it. A book
+# that only quotes the rule to disown it, as `Never write "Every spawn names
+# `subagent_type`" as a bare instruction; it means nothing on its own`, states no
+# rule and keeps no exemption.
+#
+# Position is deliberately not checked: the rule routes the whole book, the reader
+# looks it up rather than reading top to bottom, and as shipped the book states it at
+# templates/common/GROK_BUILD_AGENTS.md:192 with six of the eight dispatch orders
+# above it (18, 63, 77, 163, 177, 181), so requiring the rule to precede the orders
+# would refuse the book as it ships. The whole-body reading is kept, and the repeal
+# is what the anchor refuses; the moved-below case is asserted to stay exempt.
+# Globals:
+#   RULEBOOK_SPAWN_RULE
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   None
+# Returns:
+#   0 when an instruction unit opens with the rule, 1 when none does
+seed_states_spawn_rule() {
+  seed_instruction_units "${1}" |
+    awk -F'\t' -v re="^([-*] )?${RULEBOOK_SPAWN_RULE}" '
+      { if ($2 ~ re) { found = 1; exit } }
+      END { exit !found }
+    '
+}
+
 # @function unnamed_dispatch_offences
 # Print one "<file>:<line>\t<instruction>" line per instruction of a payload that
 # orders the reader to put a child on a lane while naming no `subagent_type` in that
@@ -1879,10 +1914,12 @@ seed_instruction_units() {
 # in eight sentences that name no type, and they route by the book-level rule at
 # RULEBOOK_SPAWN_RULE, which tells the reader to name a type on every spawn. The
 # caller's word does not grant it -- the payload has to carry the rulebook's own name
-# AND state that rule -- so a copy that lost the line is scanned like any other seed,
-# and no skill can claim the book's latitude by asking for it.
+# AND state that rule as one of its own instruction units, which is what
+# seed_states_spawn_rule asks -- so a copy that lost the line, or kept it only as a
+# string quoted inside some other sentence, is scanned like any other seed, and no
+# skill can claim the book's latitude by asking for it.
 # Globals:
-#   RULEBOOK_SPAWN_RULE
+#   RULEBOOK_SPAWN_RULE (read by seed_states_spawn_rule)
 # Arguments:
 #   $1 - the payload to read
 #   $2 - optional; "rulebook" to read $1 as the seeded rulebook, "seed" (the default)
@@ -1894,7 +1931,7 @@ seed_instruction_units() {
 unnamed_dispatch_offences() {
   local payload="${1}" as="${2:-seed}" exempt=0
   if [[ "${as}" == "rulebook" && "${payload}" == */GROK_BUILD_AGENTS.md ]] &&
-    grep -qE -- "${RULEBOOK_SPAWN_RULE}" "${payload}"; then
+    seed_states_spawn_rule "${payload}"; then
     exempt=1
   fi
   seed_instruction_units "${payload}" | awk -F'\t' -v exempt="${exempt}" '
@@ -2411,5 +2448,92 @@ seed_prose_planted() {
   [[ "${stripped_hits}" == *"${want}"* ]] || {
     printf 'FAIL: a nameless order planted into a copy of the rulebook that lost its book-level rule was not refused by path and line: %s\n' \
       "${stripped_hits}" >&2
+    return 1; }
+}
+
+@test "seed prose: a rulebook that only quotes the every-spawn rule keeps no exemption" {
+  # The exemption is a rule the book states, not a string the book happens to carry.
+  # Take the one line that states it out of a copy and put a sentence back that names
+  # the rule only to disown it: the copy still contains the rule as a substring, so a
+  # scan that read the exemption that way goes on sparing all eight nameless orders.
+  # The copy has to answer for them instead, order for order, exactly as the copy with
+  # nothing in the rule's place does.
+  local rulebook="${COMMON}/GROK_BUILD_AGENTS.md"
+  local scratch repealed plant kept spared bare
+  [[ -f "${rulebook}" ]] || {
+    printf 'FAIL: no rulebook at %s to scan\n' "${rulebook}" >&2
+    return 1; }
+  plant='Never write "Every spawn names `subagent_type`" as a bare instruction; it means nothing on its own'
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/rulebook-repeal.XXXXXX")"
+  repealed="${scratch}/${rulebook##*/}"
+  grep -vE -- "${RULEBOOK_SPAWN_RULE}" "${rulebook}" >"${repealed}"
+  kept="$(grep -cE -- "${RULEBOOK_SPAWN_RULE}" "${repealed}" || true)"
+  ((kept == 0)) || {
+    printf 'FAIL: the book-level every-spawn rule survived the strip in %s, so the repeal below is not a repeal\n' "${repealed}" >&2
+    return 1; }
+  [[ -z "$(tail -c 1 "${repealed}")" ]] || printf '\n' >>"${repealed}"
+  printf '\n%s\n' "${plant}" >>"${repealed}"
+  # The counter that keeps this a test of the reading and not of the plant: the
+  # repealed book does carry the rule as text, which is the whole reason a substring
+  # check was the wrong predicate.
+  grep -qE -- "${RULEBOOK_SPAWN_RULE}" "${repealed}" || {
+    printf 'FAIL: the repeal plant did not land in %s, so this copy never carried the rule as a string and proves nothing\n' "${repealed}" >&2
+    return 1; }
+  ! seed_states_spawn_rule "${repealed}" || {
+    printf 'FAIL: a book that quotes the every-spawn rule only to disown it still states it as an instruction: %s\n' "${plant}" >&2
+    return 1; }
+  bare="$(unnamed_dispatch_offences "${rulebook}" seed)"
+  [[ -n "${bare}" ]] || {
+    printf 'FAIL: the rulebook holds no unnamed dispatch order under the unexempted reading, so this repeal spares nothing and proves nothing\n' >&2
+    return 1; }
+  spared="$(unnamed_dispatch_offences "${repealed}" rulebook)"
+  [[ "$(printf '%s\n' "${spared}" | cut -f2-)" == "$(printf '%s\n' "${bare}" | cut -f2-)" ]] || {
+    printf 'FAIL: a rulebook that repealed its every-spawn rule did not answer for the orders it licenses.\nrepealed book:\n%s\nunexempted book:\n%s\n' \
+      "${spared}" "${bare}" >&2
+    return 1; }
+}
+
+@test "seed prose: the every-spawn rule routes the orders stated above it as well" {
+  # The position decision, written down so nobody reverses it silently: the book-level
+  # rule is a standing rule the reader looks up, not a line the orders follow, so where
+  # the book states it is nobody's business -- and as shipped it states it at
+  # templates/common/GROK_BUILD_AGENTS.md:192 with six of the eight orders above it
+  # (18, 63, 77, 163, 177, 181), which a precedence rule would refuse outright. Lift
+  # the rule out and put it back beneath every order: the book still reads clean, and
+  # the same copy read as an ordinary seed still answers for all eight, so it is the
+  # exemption doing the work and not an empty scan.
+  local rulebook="${COMMON}/GROK_BUILD_AGENTS.md"
+  local scratch moved rule_line rule_at last_order spared bare
+  [[ -f "${rulebook}" ]] || {
+    printf 'FAIL: no rulebook at %s to scan\n' "${rulebook}" >&2
+    return 1; }
+  rule_line="$(grep -E -- "${RULEBOOK_SPAWN_RULE}" "${rulebook}" || true)"
+  [[ -n "${rule_line}" ]] || {
+    printf 'FAIL: %s states no book-level every-spawn rule (%s) to move\n' "${rulebook}" "${RULEBOOK_SPAWN_RULE}" >&2
+    return 1; }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/rulebook-moved.XXXXXX")"
+  moved="${scratch}/${rulebook##*/}"
+  grep -vE -- "${RULEBOOK_SPAWN_RULE}" "${rulebook}" >"${moved}"
+  [[ -z "$(tail -c 1 "${moved}")" ]] || printf '\n' >>"${moved}"
+  printf '\n%s\n' "${rule_line}" >>"${moved}"
+  seed_states_spawn_rule "${moved}" || {
+    printf 'FAIL: the every-spawn rule restated at the foot of the book is no longer one of its instructions, so this test cannot speak to position: %s\n' "${rule_line}" >&2
+    return 1; }
+  bare="$(unnamed_dispatch_offences "${moved}" seed)"
+  [[ -n "${bare}" ]] || {
+    printf 'FAIL: the copy with the rule moved to its foot holds no unnamed dispatch order under the unexempted reading, so this test spares nothing and proves nothing\n' >&2
+    return 1; }
+  # That the rule really moved, rather than sitting where it shipped: it has to land
+  # below the last order it is being asked to license.
+  last_order="$(printf '%s\n' "${bare}" | cut -f1 | sed 's/.*://' | sort -n | tail -1)"
+  rule_at="$(grep -nE -- "${RULEBOOK_SPAWN_RULE}" "${moved}" | cut -d: -f1 | head -1 || true)"
+  ((rule_at > last_order)) || {
+    printf 'FAIL: the every-spawn rule sits at %s, not below the last nameless order at %s, so this is not the moved-below case\n' \
+      "${moved}:${rule_at}" "${moved}:${last_order}" >&2
+    return 1; }
+  spared="$(unnamed_dispatch_offences "${moved}" rulebook)"
+  [[ -z "${spared}" ]] || {
+    printf 'FAIL: the book-level every-spawn rule stated below the orders it licenses did not spare them:\n%s' \
+      "${spared}" >&2
     return 1; }
 }
