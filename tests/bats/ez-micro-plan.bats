@@ -2185,10 +2185,34 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
     'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' "${output}"
 }
 
+@test "a profile that carries both width keys is priced on the smaller" {
+  # One [subagents] table can cap the session twice, and the two tools used to answer
+  # that pair with two different numbers. scripts/subagent-check.sh prices it on the
+  # smaller -- its session_width, scripts/subagent-check.sh:921, printed at :1113 as
+  # "pricing the verdict on the smaller" -- because the lower cap is the one a spawn
+  # really queues behind. A checker that took the first key it looked at read 15 here
+  # and blessed a 4-slot wave in a session holding 6, in the same run where the CLI said
+  # 6. The smaller governs here too, and the finding names the key that answered.
+  write_grok_config '[subagents]' 'enabled = true' 'max_concurrent = 15' \
+    'sampling_limit = 6' 'max_depth = 2'
+  check --json
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the finding named the 6 the profile declares" \
+    'but this session has 6 slots' "${output}"
+  assert_match "naming which key answered" \
+    '[[]subagents[]] sampling_limit in ' "${output}"
+  assert_not_match "and the higher cap never priced the session" \
+    'this session has 15 slots' "${output}"
+  assert_eq "the object carried the resolved session count" "6" "$(json_field slots_configured)"
+  assert_eq "and said the plan's number was the one in force" \
+    "plan+config" "$(json_field slots_source)"
+}
+
 @test "a profile that carries only sampling_limit still sets the ceiling" {
-  # [subagents] sampling_limit follows max_concurrent when the latter is unset, and a
-  # hand-narrowed home carries either one. A reader that knew only max_concurrent would
-  # fall back to the shipped 15 and bless a 4-slot wave in a session holding 6.
+  # The single-key half of the rule, which a profile carrying both cannot show: that key
+  # stands in for max_concurrent only while the latter is absent, so a hand-narrowed home
+  # carrying it alone is priced on it. A reader that knew only max_concurrent would fall
+  # back to the shipped 15 and bless a 4-slot wave in a session holding 6.
   write_grok_config '[subagents]' 'enabled = true' 'sampling_limit = 6' 'max_depth = 2'
   check --json
   [[ ${status} -eq 0 ]] || report_status

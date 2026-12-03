@@ -41,8 +41,12 @@ Usage:
                                       [--no-files] [--strict] [--config PATH]
 
 The session's real slot count is read from the rendered Grok Build config instead of
-being taken from the plan: `[subagents] max_concurrent`, then `[subagents]
-sampling_limit`, then the shipped default. That path defaults to ~/.grok/config.toml
+being taken from the plan: the smaller of `[subagents] max_concurrent` and `[subagents]
+sampling_limit` where a profile carries both, the one key where it carries only one, and
+the shipped default where it carries neither. That is the rule
+scripts/subagent-check.sh's `session_width` prices its own verdict on, and the checker
+has to answer with the same number or the two tools hand the operator two widths for one
+profile. That path defaults to ~/.grok/config.toml
 and `--config PATH` or EVO_T1_GROK_CONFIG moves it -- the environment variable is what
 lets the Bats suite drive the resolution without opening this machine's own home. A
 config that is missing, unreadable, or carries neither key is not an error: the default
@@ -121,9 +125,13 @@ SLOTS_DEFAULT = 15
 # the Bats suite off the machine's real ~/.grok/config.toml.
 GROK_CONFIG_ENV = "EVO_T1_GROK_CONFIG"
 GROK_CONFIG_DEFAULT = "~/.grok/config.toml"
-# The two [subagents] keys that bound one parent's in-flight children, in the order the
-# rulebook says one follows the other: sampling_limit stands in when max_concurrent is
-# absent. A hand-narrowed profile can carry either, so both are a real ceiling.
+# The two [subagents] keys that bound one parent's in-flight children. A hand-narrowed
+# profile can carry either, so both are a real ceiling, and one carrying both is priced
+# on the SMALLER of the two: that is the cap a spawn really queues behind, which is what
+# scripts/subagent-check.sh's session_width answers with (scripts/subagent-check.sh:921)
+# and what its width phase prints at :1113. Taking the first key present instead blessed
+# a 15-wide wave in a session sampling_limit held to 1. The tuple order is not a
+# preference -- it is what decides a tie, where that CLI names max_concurrent.
 SUBAGENT_SLOT_KEYS = ("max_concurrent", "sampling_limit")
 # The [subagents] key that decides whether a child may spawn at all. The CLI's own
 # default is documented per route -- 5 on the daemon route, 1 on the shell route -- so
@@ -475,12 +483,25 @@ def resolve_session_slots(config_path):
     caller can tell a ceiling the machine declared from the default it fell back to. Only
     a number that was really read is worth holding a plan to: where nothing was read the
     checker knows nothing about the session and contradicts nobody.
+
+    A profile carrying both width keys is priced on the smaller, the one a spawn really
+    queues behind, exactly as scripts/subagent-check.sh's session_width does
+    (scripts/subagent-check.sh:921); reading first-key-wins instead took max_concurrent
+    and let the checker certify a wave the session could not hold while that CLI priced
+    the same profile on the lower cap. The pair is compared as integers, where that shell
+    orders digit strings length-first only to dodge an arithmetic test that dies on a
+    very long run. A tie names max_concurrent, as it does there, because the pair is
+    built in SUBAGENT_SLOT_KEYS order and min keeps the first minimum. A key the digit
+    reader could not read -- absent, present but empty, quoted, negative, or 0 -- never
+    enters the pair, so it cannot win as the smaller and the key that did read prices
+    alone; that is the same digits-only answer profile_int gives.
     """
     widths = read_subagents_widths(config_path)
-    for key in SUBAGENT_SLOT_KEYS:
-        if key in widths:
-            return widths[key], key, True
-    return SLOTS_DEFAULT, None, False
+    pair = [(widths[key], key) for key in SUBAGENT_SLOT_KEYS if key in widths]
+    if not pair:
+        return SLOTS_DEFAULT, None, False
+    count, key = min(pair, key=lambda entry: entry[0])
+    return count, key, True
 
 
 def check_slot_agreement(declared, session, session_key, config_path, report):

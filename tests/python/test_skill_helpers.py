@@ -1030,6 +1030,51 @@ class PlanCheckTest(HelperTestCase):
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("max_depth", out)
 
+    def test_a_profile_carrying_both_width_keys_is_priced_on_the_smaller(self) -> None:
+        # The checker and scripts/subagent-check.sh disagreed about one profile that
+        # carries both [subagents] widths. That CLI prices its verdict on the smaller
+        # (its session_width, scripts/subagent-check.sh:921) and says so; this checker
+        # took the first key of the pair, so max_concurrent = 15 beside sampling_limit = 1
+        # printed "session slots: 15" with 0 errors here while that CLI printed
+        # "pricing the verdict on the smaller, sampling_limit = 1". One profile, two
+        # widths, one of them a lie the parent dispatched against. The smaller governs
+        # here too, and the finding has to name the key that answered.
+        profile = self.profile(
+            "both-widths.toml",
+            "[subagents]\nenabled = true\nmax_concurrent = 15\nsampling_limit = 1\n")
+        code, out, err = self.check_at(self.plan(), profile, "--ready")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(f"Dispatch declares slots: 2, but this session has 1 slots "
+                      f"([subagents] sampling_limit in {profile})", out)
+        self.assertIn("a wave that wide cannot be dispatched", out)
+        self.assertEqual(["error: Dispatch declares slots: 2, but this session has 1 "
+                          "slots ([subagents] sampling_limit in "
+                          f"{profile}); a wave that wide cannot be dispatched"],
+                         error_lines(out, err), out + err)
+        self.assertIn(f"session slots: 1 ({profile})", err)
+        self.assertIn("summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
+                      "1 errors, 0 warnings", out)
+        # The key the checker discarded is the one it must never price on.
+        self.assertNotIn("this session has 15 slots", out)
+
+    def test_a_profile_carrying_one_width_key_is_priced_on_that_key(self) -> None:
+        # The other half of the same rule, which the pair above cannot show: a
+        # hand-narrowed profile carries one of the two, and sampling_limit alone is a
+        # ceiling rather than a note -- that key stands in for max_concurrent only while
+        # the latter is absent. The plan's 2 sits under the profile's 6, so 6 is the
+        # number reported and the finding stays the nudge it has always been.
+        profile = self.profile(
+            "sampling-only.toml", "[subagents]\nenabled = true\nsampling_limit = 6\n")
+        code, out, err = self.check_at(self.plan(), profile, "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"warning: Dispatch declares slots: 2, but this session has 6 "
+                      f"slots ([subagents] sampling_limit in {profile})", out)
+        self.assertIn(f"session slots: 6 ({profile})", err)
+        self.assertIn("summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
+                      "0 errors, 1 warnings", out)
+        self.assertNotIn("this session has 15 slots", out)
+
 
 class CodeIndexTest(HelperTestCase):
     """templates/common/ez-code-index.code_index.py, the local map of a clone."""
