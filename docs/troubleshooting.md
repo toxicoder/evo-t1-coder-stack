@@ -1773,6 +1773,17 @@ bazelisk run //scripts:subagent-check
   ([which producer wrote the lane](#which-producer-wrote-the-lane) is the half that
   says who set the value in the first place).
 
+  The same rule judges the mapper and skeptic families now, each against its own `--var`
+  (`grok_explore_lane`, `grok_review_lane`) and through the one body the writers answer to
+  (`pinned_family_finding`, `scripts/subagent-check.sh:1251`): a family with every key
+  present and every alias naming a session-pinned alias is drift the render cannot write,
+  so it is an `error:` on a profile the stack marker claims once the width sits past one
+  box's streams, and a `warning:` in a file no marker claims or a width inside them. The
+  remedy names the family's own variable - `--var grok_explore_lane=agent-explore puts a
+  mapper wave on every box`. A family that already rides pin-lifted aliases prints nothing,
+  and the planners are not judged at all: `--var grok_plan_lane` pins that family to the
+  parent's alias on purpose.
+
 #### The depth, and what it costs
 
 - Read those same four lines for the depth, because the block now prints `max_depth`
@@ -1910,9 +1921,33 @@ note: a rendered width below fleet-width is a value that outlived its template -
   the same database on the host, and neither is readable over the agent token. The
   second run of the check is what settles it, which is why the note asks for it.
 
+  That comparison runs against two figures now, not one. `# fleet-width:` is the fleet as
+  of the push that wrote it, and `fleet_stream_count` in `scripts/lib/spark_recipe.sh` -
+  the `id: agent-swarm-spark-` deployments in `litellm/config.yaml` times the `PARALLEL`
+  that `recipe_parallel` reads off the recipe - is the fleet there today. When the two
+  disagree the comment is the stale one, and the width is priced against the measured
+  figure instead:
+
+```text
+error: the '# fleet-width:' this render wrote is stale: it says <declared> but the fleet's own width is <derived> (swarm deployments x PARALLEL) - max_concurrent = <n> is priced against the comment, not against the fleet there is now
+note: a fleet-width comment that outlived the fleet comes from the template, not the workspace: //scripts:push-template re-pushes it with the fleet width the recipe and the deployments state today, and coder update <workspace> --parameter grok_subagent_max_concurrent=<derived> brings the width itself to the fleet there is. Re-run this check after the restart - the comment moving is the proof.
+```
+
+  `stale_fleet_width_finding` (`scripts/subagent-check.sh:1013`) grades it the way every
+  other render-owned key is graded: an `error:` counted in the summary, and a run that
+  exits 1, on a profile the stack marker claims, and the same sentence as a `warning:` in
+  a profile no marker claims. A pair that agrees is no longer an ok on its own - that
+  agreement used to be the verdict that certified a shrunken fleet as the shipped state.
+  The refresh is the template, not the workspace, because the comment is written from
+  `var.grok_swarm_width` at push time: `bazelisk run //scripts:push-template` re-renders
+  it from the fleet the recipe and the deployments state today, and `coder update
+  <workspace> --parameter grok_subagent_max_concurrent=<derived>` brings the width itself
+  to the same fleet. A count that cannot be read is not a disagreement: with no second
+  opinion the render's own line stands and this claim is not made.
+
   #### The near-misses read differently
 
-  Two near-misses read differently on purpose.
+  These read differently on purpose.
 
   - A profile whose `[subagents]` table
   is simply absent answers `warning: no 'max_concurrent' line - this profile has no
@@ -1926,11 +1961,32 @@ note: a rendered width below fleet-width is a value that outlived its template -
   line above max_concurrent - this profile predates it; restart the workspace to
   re-materialize` has no ceiling to compare against yet, so that one is a restart
   too.
+  - A cap that is present and is not a width is no near-miss: `0`, a negative, and a
+  quoted value each admit no subagent at all, so the run fails and says the comparison
+  was refused rather than skipped - `error: the cap this session is given is not a width
+  it can use: 'max_concurrent' = <raw> - only a positive integer admits a subagent, ...
+  so the width-vs-fleet comparison is refused here rather than silently skipped (the
+  fleet width it would have been judged against is <fleet>)`, from `unusable_cap_finding`
+  (`scripts/subagent-check.sh:1048`). It used to be one warning that returned before the
+  comparison, which is how a session that could spawn nothing closed a run clean.
+  - `[subagents] enabled` off voids the width verdict rather than narrowing it, so the ok
+  that certifies a wide session with nothing able to spawn is never printed:
+  `error: enabled = false in [subagents] switches subagents off, so nothing spawns and the
+  fan-out this CLI prices does not exist, and max_concurrent = <n> is no width any session
+  gets while the key is off - both twins render enabled = true above the fleet-width echo,
+  so a restart re-materializes the line and only a hand edit leaves it otherwise`, graded
+  the same render-owned way (a `warning:` in a file no marker claims), from
+  `subagents_off_finding` (`scripts/subagent-check.sh:1073`). The two phases after it say
+  what they are no longer judging: `-> the lanes` prints `no writer rides any lane and the
+  aliases the block pins place nothing`, and `-> the depth` prints `max_depth and
+  limit_behavior judge nothing - there is no child to bound`. An unusable cap is answered
+  before this, because that is the line to fix before the key means anything.
 
   #### The whole surface, for a script or CI
 
   The whole surface, for a script or a CI step that wants the answer rather than the prose
-  (`--help` prints the same):
+  (`--help` prints the flags and the phase prose; the `sections`, `exit`, and
+  `--json keys` lines below are this page's summary of what each of those prints):
 
 ```text
 bazelisk run //scripts:subagent-check -- [--config PATH] [--parallel N] [--json] [--strict]
@@ -1952,10 +2008,39 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
   exit            0 with nothing failed, 1 with a failure (or a warning under --strict),
                   2 on a usage error such as an unknown flag, a non-numeric --parallel,
                   or --all paired with --config
-  --json keys     config, marker, max_concurrent, fleet_width, writers_lane, pinned,
-                  max_depth, verdict, ok, warnings, failed
-                  verdict is ok, warning, or error; pinned is what the writers' lane in
-                  [subagents.models] resolves to, false for the four pin-lifted aliases
+  --json keys     the sixteen keys, in the order the object prints them:
+                  config, marker, max_concurrent, sampling_limit, fleet_width,
+                  fleet_width_derived, writers_lane, writers_roles, pinned,
+                  pinned_ceiling, max_depth, limit_behavior, verdict, ok, warnings,
+                  failed
+                  max_concurrent and sampling_limit are the two caps the profile states
+                  and the width verdict is priced on the smaller; sampling_limit is null
+                  when the key is absent, which is what both twins render and the only
+                  state in which it defaults to max_concurrent
+                  fleet_width is the '# fleet-width:' comment this render wrote and
+                  fleet_width_derived is what fleet_stream_count in
+                  scripts/lib/spark_recipe.sh measures now - the swarm deployments in
+                  litellm/config.yaml times the PARALLEL recipe_parallel reads - so the
+                  pair disagreeing is the stale render; that key is null wherever the
+                  count cannot be reached (a factor unreadable, or a run that refused the
+                  comparison), which leaves the run no second opinion and no stale-render
+                  claim to make
+                  writers_lane is general-purpose's own alias and writers_roles names all
+                  four writer roles with what each rides, in the order the render pins
+                  them ("general-purpose=agent-swarm,implementer=agent"), with an unkeyed
+                  role carried as "none"; both are null on a profile whose enabled key
+                  switches the fan-out off, because the lanes phase places nothing there
+                  pinned is the writers' placement - true when they ride a session-pinned
+                  alias or no key at all, false when every one of them rides a pin-lifted
+                  alias - and is null on that same off path; pinned_ceiling carries the
+                  one box's PARALLEL that placement is bounded by, and is null wherever
+                  the writers spread or were never measured
+                  max_depth and limit_behavior read back what the profile states, and
+                  both are null when the key is absent or the fan-out is off; a value
+                  that is not usable comes back as the file's own text, so null always
+                  means the render never wrote the line
+                  verdict is ok, warning, or error; ok, warnings, and failed are the same
+                  three counts the summary line closes with
                   --all --json prints one flat object per workspace instead, with
                   workspace, owner, container, running, max_concurrent, fleet_width,
                   verdict, remedy; a width or a running flag the sweep could not read is
@@ -2009,15 +2094,29 @@ coder start <workspace> --parameter grok_subagent_max_concurrent=15
 
 - A width under the ceiling is not always a fault: it is the queue an operator sets on
   purpose for a session whose writers ride a pinned lane, where one box's `PARALLEL` is the
-  useful width. The check prints the same warning either way, so the question is what
-  `general-purpose` names under `[subagents.models]`, not how big the number is.
+  useful width. The check no longer prints the same warning either way. On a profile the
+  stack marker claims, a writer set with every key in `[subagents.models]` naming a
+  session-pinned alias is an `error:` counted in the summary, and the run exits 1, because
+  the render's own `grok_subagents_lane` default is the pin-lifted alias and a width past
+  one box's streams cannot be reached on it: `writers ride <alias> (session-pinned: one
+  box's PARALLEL <n> is the useful width) - max_concurrent = <n> cannot be reached: every
+  writer key names a session-pinned alias, so the writer set queues behind the one box that
+  session id resolves to` (`pinned_family_finding`, `scripts/subagent-check.sh:1271`). The
+  same writer set in a file no marker claims stays the `warning:` it was, and so does any
+  width inside one box's streams - the file's owner and the number together pick the line.
+  So the question is what all four writer roles name under `[subagents.models]`, not what
+  `general-purpose` alone names, and `--json` prints that per-role answer as
+  `writers_roles`.
 
 - The opposite reading is the one this default creates. Drop a shared fleet with
   `--var grok_swarm_width=10` and the width stays the variable's own `15`, so the profile
   carries `10` over `15` and the check answers
   `max_concurrent = <n> is above the fleet width <fleet> - past the fleet's streams the
-  extra spawns queue in LiteLLM` - a note the sweep counts among its ok rows, because a
-  hand-set number is not a fault.
+  extra spawns queue in LiteLLM` - a `warning:` of its own, counted in the summary and
+  printed as a warning row by the sweep, an `error:` under `--strict`
+  (`over_fleet_finding`, `scripts/subagent-check.sh:982`). It used to be a note counted
+  among the ok rows, which is how a workspace wider than every stream the fleet held came
+  to close a sweep clean.
   - The fleet still has to hold the wave: past its streams
   the box refuses the spawn with `NoRoom`
   ([litellm-routing.md](litellm-routing.md#when-a-box-answers-noroom)), so the two knobs
