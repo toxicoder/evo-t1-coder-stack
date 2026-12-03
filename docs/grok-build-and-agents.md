@@ -1160,8 +1160,13 @@ carried by two skeptics fails the gate that a three-angle plan clears. The count
 after duplicates drop out, so three spellings of one id are one angle. The floor is a number
 and not a roster - which angles a plan names is its own choice, and requirements, proof, and
 adversary are the default the `skeptical-review` skill asks for, not strings the checker
-matches. A `review:` key missing altogether is a `warning:` instead, because a plan with no
-producer has no panel to name.
+matches. A `review:` key missing altogether is read against what the plan ships: with any
+file-owning task under `## Tasks` it is an `error:` and a non-zero exit, printing ``error:
+Dispatch names no `review:` task, so nothing re-runs the producers' own done checks but their
+own reports; the change ships 1 file-owning task, which is the change the mandatory independent
+review exists to read``, because the change that phase exists to read is precisely the one that
+ships files. The `warning:` keeps only the plan that always earned it: a plan whose tasks own no
+file, where no producer's own `done` check is left un-checked.
 
 A contributor home gets the same seam from the environment of the seed, so a laptop
 matches what a template `--var` renders:
@@ -1280,13 +1285,20 @@ boxes.
 
 Width is what that check exists for, and it is what this machine does not do on its own: a
 session-pinned alias queues every child behind one box, so the useful width there is that
-box's `PARALLEL` minus the parent's own stream, whatever `max_concurrent` renders, and only
-a pin-lifted lane such as `agent-swarm` places a wave over every box the fleet holds. The
+box's `PARALLEL` itself - the figure `bazelisk run //scripts:subagent-check` reports as that
+pinned lane's ceiling, with nothing reserved out of it for the parent's own conversation -
+whatever `max_concurrent` renders, and only a pin-lifted lane such as `agent-swarm` places a
+wave over every box the fleet holds. The
 figure is not this page's to keep: `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads
 it off the recipe `scripts/spark-configure.sh` writes, the `# fleet-width:` line the render
 puts beside `[subagents]` carries the fleet total, and
 `bazelisk run //scripts:subagent-check` prints which lane this session's own pins put your
-children on against that total, with the remedy in the line below it.
+children on against that total, with the remedy in the line below it - and how loud that line is
+depends on who wrote the profile. On one the stack render owns, a writer set whose every key
+names a session-pinned alias while the declared width sits past that one box's figure is an
+`error:` counted in the summary and a non-zero exit, because no render writes that state; on a
+profile no stack marker claims the same finding is a `warning:`, because there is no render
+behind it to have drifted.
 
 How often this machine fans out at all, and on which lanes, is a store question, and it is
 one that should never be answered by a number sitting in this file. The sanctioned reader is

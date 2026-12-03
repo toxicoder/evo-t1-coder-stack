@@ -882,13 +882,17 @@ the shipped width asks every box for all of its streams.
 it sets `grok_subagent_max_concurrent = null` on purpose.
 
 On a pinned lane only one box is reachable, so the useful width there is that box's
-`PARALLEL` with the parent's own stream taken off it - the figure `recipe_parallel` in
-`scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes - and
-going past it deepens LiteLLM's queue rather than buying capacity, so an operator who pins
+`PARALLEL` itself - the figure `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the
+recipe `scripts/spark-configure.sh` writes, which `bazelisk run //scripts:subagent-check` also
+reports as that lane's ceiling, nothing reserved out of it for the parent's own conversation -
+and going past it deepens LiteLLM's queue rather than buying capacity, so an operator who pins
 every lane narrows the number by hand. Read those pins before wave 1 rather than trust the
 shipped default - `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
-//scripts:subagent-check`, whose lanes phase says whether the writers ride a pin-lifted
-alias or a session-pinned one. A workspace whose pins name `agent` is that pinned case
+//scripts:subagent-check`, whose lanes phase does more than name the two. On a profile the
+stack marker still claims, a writer set whose every key names a session-pinned alias while the
+declared width sits past that box's own figure is an `error:` counted in the summary and exit 1
+- the run that found it closed `summary: 2 ok, 0 warnings, 1 failed` - while the same finding on
+a profile no marker claims stays a `warning:`, because nothing rendered that file to drift. A workspace whose pins name `agent` is that pinned case
 whatever `grok_subagents_lane` defaults to, and the remedy there is the lane variable, not
 a narrower wave.
 
