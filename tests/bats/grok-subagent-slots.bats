@@ -47,9 +47,11 @@ setup() {
   # The pages a width gets copied from: the operator front door, the two guides that
   # explain the lanes, the template reference whose variable table restates both widths,
   # the two runbooks an operator follows when a fleet misbehaves, the Hermes routing skill
-  # a chat assistant reads, the proxy config's own comments, and both coder.tf twins'
-  # variable descriptions. Every one of them is already in this suite's runfiles through
-  # //:entry_docs, //docs:content, and //:stack_data.
+  # a chat assistant reads, the proxy config's own comments, both coder.tf twins'
+  # variable descriptions, and the operator CLI that compares every Spark box against
+  # the recipe's streams figure. Every one of them is already in this suite's runfiles
+  # through //:entry_docs, //docs:content, //:stack_data, and the //scripts:doc_sources
+  # that _BATS_COMMON hands every suite.
   WIDTH_DOCS=("${REPO_ROOT}/README.md"
     "${REPO_ROOT}/docs/litellm-routing.md"
     "${REPO_ROOT}/docs/grok-build-and-agents.md"
@@ -59,7 +61,12 @@ setup() {
     "${REPO_ROOT}/hermes/skills/model-routing/SKILL.md"
     "${REPO_ROOT}/litellm/config.yaml"
     "${REPO_ROOT}/templates/workspace/coder.tf"
-    "${REPO_ROOT}/templates/devcontainer/coder.tf")
+    "${REPO_ROOT}/templates/devcontainer/coder.tf"
+    # Named by hand like the rulebook, because it is one file rather than a kind: this is
+    # the operator CLI that walks every Spark box and holds it to the recipe's streams
+    # figure, so it is exactly where a box count gets typed out by someone who just read
+    # a terminal.
+    "${REPO_ROOT}/scripts/spark-verify.sh")
   local file
   # The rest of the set is globbed rather than listed, because these are the files a
   # remembered figure gets written back into. Both main.tf twins and both grok-config
@@ -1766,4 +1773,205 @@ retired_width_planted_finding() {
       "${REPO_ROOT}/templates/common" >&2
     return 1
   }
+}
+
+# @function workflow_ceiling_re
+# Print the ERE that reads a fleet ceiling typed into a seeded workflow module: a name
+# that says width bound to the bare figure, that figure as an object property, the tail
+# of the ternary the four modules use for their limit default, and the coalesce form.
+# Each is a number someone wrote down after reading a terminal, and scripts/lib/
+# spark_recipe.sh answers it.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   The ERE, on stdout, with no trailing newline
+# Returns:
+#   0
+workflow_ceiling_re() {
+  printf '%s' \
+    '(^|[^0-9A-Za-z_])(((const|let|var)[[:space:]]+[A-Za-z_$]*(fleet|stream|width|ceiling|limit|parallel|box|slot|concurren)[A-Za-z0-9_$]*[[:space:]]*=[^;]{0,40}[^0-9A-Za-z_]15([^0-9]|$))|([A-Za-z_$]*(fleet|stream|width|ceiling|limit|parallel|slots?|boxes)[A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*15([^0-9]|$))|(:[[:space:]]*15[[:space:]]*;)|(([?][?]|[|][|])[[:space:]]*15([^0-9]|$)))'
+}
+
+# @function workflow_ceiling_offences
+# Print one "<file>:<line>: <text>" line per line of <file> that types a fleet ceiling
+# (workflow_ceiling_re) with nothing in sight saying what computes it. A match is legal
+# when that same line names a reader of retired_width_reader_re, or when the statement it
+# sits in does: a workflow puts its ternary default on a line of its own, so the sentence
+# that names the reader is the comment block written directly above the statement. The
+# window closes at a blank line or at the terminator of the statement before it, so a
+# reader parked over an unrelated statement does not excuse the figure, and it is capped
+# at 15 lines for the same reason. The verdict is the output, so an unreadable file
+# answers empty and the caller checks the file is there before trusting a clean run.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the file to read
+# Outputs:
+#   One offence line per un-readered ceiling, on stdout
+# Returns:
+#   0 always, so a grep that matched nothing is never mistaken for a failure
+workflow_ceiling_offences() {
+  local file="${1}" ceiling_re reader_re hits hit lineno text window start prev n
+  [[ -f "${file}" ]] || return 0
+  ceiling_re="$(workflow_ceiling_re)"
+  reader_re="$(retired_width_reader_re)"
+  hits="$(grep -niE -- "${ceiling_re}" "${file}" 2>/dev/null || true)"
+  [[ -n "${hits}" ]] || return 0
+  while IFS= read -r hit; do
+    [[ -n "${hit}" ]] || continue
+    lineno="${hit%%:*}"
+    text="${hit#*:}"
+    if printf '%s\n' "${text}" | grep -qE -- "${reader_re}"; then
+      continue
+    fi
+    start="${lineno}"
+    n=0
+    while (( start > 1 && n < 15 )); do
+      prev="$(sed -n "$((start - 1))p" "${file}")"
+      prev="${prev#"${prev%%[![:space:]]*}"}"
+      prev="${prev%"${prev##*[![:space:]]}"}"
+      [[ -n "${prev}" ]] || break
+      case "${prev}" in
+        *";" | "}" | "{" | "*/") break ;;
+      esac
+      start=$((start - 1))
+      n=$((n + 1))
+    done
+    window="$(sed -n "${start},${lineno}p" "${file}")"
+    if printf '%s\n' "${window}" | grep -qE -- "${reader_re}"; then
+      continue
+    fi
+    printf '%s:%s: %s\n' "${file}" "${lineno}" "${text}"
+  done <<<"${hits}"
+}
+
+# @function workflow_ceiling_side
+# Write <body> to a scratch .js probe and scan it with workflow_ceiling_offences, then
+# hold the answer to <want>: "offence" means a finding has to come back naming the file,
+# the line, and the figure itself; "clean" means the scan has to walk past it.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the probe's own text
+#   $2 - "offence" or "clean"
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the scan answered as expected, 1 otherwise
+workflow_ceiling_side() {
+  local body="${1}" want="${2}" scratch probe offences
+  scratch="$(make_scratch)"
+  probe="${scratch}/fleet-ceiling.js"
+  printf '%s\n' "${body}" >"${probe}"
+  offences="$(workflow_ceiling_offences "${probe}")"
+  if [[ "${want}" == "offence" ]]; then
+    [[ -n "${offences}" ]] || {
+      printf 'the scan walked past a typed fleet ceiling with no reader in its statement: %s\n' \
+        "${body}" >&2
+      return 1
+    }
+    [[ "${offences}" == "${probe}:"*":"*"15"* ]] || {
+      printf 'the finding does not name file, line, and text: %s\n' "${offences}" >&2
+      return 1
+    }
+    return 0
+  fi
+  [[ -z "${offences}" ]] || {
+    printf 'the scan refused a ceiling that names its reader: %s\n' "${offences}" >&2
+    return 1
+  }
+}
+
+# @function workflow_ceiling_case
+# Assert every side of the seeded-module ceiling rule, the way retired_width_case does for
+# one prose row. The four modules ship their cap as the tail of a ternary on a line of its
+# own under a comment block that names the recipe, so that shape is legal prose the scan
+# has to walk past -- refusing it would refuse the bytes the seed ships. A bare bound
+# ceiling names nothing and is a finding, the same line naming fleet_stream_count is not,
+# and a reader parked above a blank line is no longer part of the statement, so the
+# finding has to stand.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when every side holds, 1 otherwise
+workflow_ceiling_case() {
+  local reader='# the cap is the fleet stream count, from fleet_stream_count in scripts/lib/spark_recipe.sh'
+  workflow_ceiling_side 'const fleetCeiling = 15;' 'offence' || return 1
+  workflow_ceiling_side 'const fleetCeiling = 15; // from fleet_stream_count' 'clean' || return 1
+  workflow_ceiling_side "${reader}
+const limit = Number.isFinite(Number(args?.limit))
+  ? Math.max(1, Math.floor(Number(args?.limit)))
+  : 15;" 'clean' || return 1
+  workflow_ceiling_side "${reader}
+
+const limit = Number.isFinite(Number(args?.limit))
+  ? Math.max(1, Math.floor(Number(args?.limit)))
+  : 15;" 'offence' || return 1
+  workflow_ceiling_side 'const angles = list.slice(0, limit);' 'clean' || return 1
+}
+
+@test "retired fleet width: the Spark verifier CLI is one of the pages the scan reads" {
+  # The hand-listed half of the set is a list, so it rots quietly: this is the one CLI
+  # that walks every Spark box and holds it to the recipe's streams figure, and a box
+  # count written into its own prose is a figure every operator then reads off a terminal.
+  local file found=1
+  for file in "${WIDTH_DOCS[@]}"; do
+    if [[ "${file}" == "${REPO_ROOT}/scripts/spark-verify.sh" ]]; then
+      found=0
+    fi
+  done
+  (( found == 0 )) || {
+    printf 'FAIL: scripts/spark-verify.sh is not in WIDTH_DOCS, so a box count typed into the CLI that checks every Spark box against the recipe is never scanned; add it to the hand-listed set in setup()\n' >&2
+    return 1
+  }
+  fleet_source_ready "${REPO_ROOT}/scripts/spark-verify.sh" || return 1
+}
+
+@test "retired fleet width: a planted figure is refused in the Spark verifier's own prose" {
+  # Membership in the set is not proof the scan bites there, so the same plant the other
+  # payload kinds carry goes into a copy of this CLI and has to come back convicted.
+  local rows
+  fleet_source_ready "${REPO_ROOT}/scripts/spark-verify.sh" || return 1
+  rows="$(retired_width_planted_finding "${REPO_ROOT}/scripts/spark-verify.sh" \
+    'the fleet runs 15 streams across the three boxes with PARALLEL(5)')" || return 1
+  [[ -n "${rows}" ]] || {
+    printf 'FAIL: the plant in a copy of scripts/spark-verify.sh tripped no row of retired_width_rows, so that CLI is scanned in name only\n' >&2
+    return 1
+  }
+}
+
+@test "retired fleet width: no seeded workflow module types a fleet ceiling without naming its reader" {
+  # A workflow cannot read the repo, so the fleet ceiling is the one figure these modules
+  # carry as a literal -- and a literal is a number someone retyped. The exemption is the
+  # suite's own retired_width_reader_re: a ceiling whose line, or whose statement, names
+  # what derives it stays legal.
+  local file offence offences n=0
+  for file in "${REPO_ROOT}"/templates/common/*.workflow.js; do
+    [[ -e "${file}" ]] || continue
+    n=$((n + 1))
+    fleet_source_ready "${file}" || return 1
+    offences="$(workflow_ceiling_offences "${file}")"
+    if [[ -n "${offences}" ]]; then
+      while IFS= read -r offence; do
+        printf '%s\n' "${offence}" >&2
+      done <<<"${offences}"
+      printf 'FAIL: %s types the fleet ceiling as a bare number; name fleet_stream_count, recipe_parallel, scripts/lib/spark_recipe.sh, FLEET_DEFAULT, //scripts:subagent-check, or # fleet-width: on that line or in the comment block above its statement\n' \
+        "${file}" >&2
+      return 1
+    fi
+  done
+  (( n > 0 )) || {
+    printf 'FAIL: no templates/common/*.workflow.js in the checkout, so the seeded ceiling scan is vacuous\n' >&2
+    return 1
+  }
+}
+
+@test "retired fleet width: the seeded workflow ceiling is refused bare and legal with its reader named" {
+  workflow_ceiling_case
 }
