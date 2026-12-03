@@ -1757,9 +1757,14 @@ CITE_DENY=(
 # built-in type name rather than one of the seven seeded definitions, and the
 # retired attribution used as the destination of an unnamed spawn.
 #
-# GROK_BUILD_AGENTS.md is out of both globs on purpose: it is the rulebook, it is
-# another owner's file here, and the rulebook scans at the foot of this suite
-# already read it.
+# GROK_BUILD_AGENTS.md is out of both globs and named into the last two scans by
+# hand. The rulebook is the prose a reader follows most, so the type enum and the
+# retired attribution are refused there too; the rulebook scans at the foot of this
+# suite read it for its citations and its roster enumeration, never for its routing
+# wording, which is what left it unguarded. The unnamed-dispatch scan still takes
+# the two globs alone: it reports eight dispatch sentences of the rulebook, which
+# route by the "every spawn names `subagent_type`" rule the book states once for
+# itself rather than per sentence, and clearing those is a separate change.
 # ---------------------------------------------------------------------------
 
 # The seven seeded definitions, which are the only legal `subagent_type` values.
@@ -2140,21 +2145,25 @@ seed_prose_planted() {
   # `general-purpose` are built-in type names with no seeded body to pin, so a seed
   # that hands the parameter one teaches a wave that rides no lane anyone set --
   # which is what one of them said, as `subagent_type: "explore"`, until recently.
+  # The rulebook is in this set as well: it is the file the reader of a spawn
+  # instruction actually follows, and it sat outside the globs.
   local f hits all=""
-  local n_agent=0 n_skill=0
-  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md; do
+  local n_agent=0 n_skill=0 n_rulebook=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md "${COMMON}/GROK_BUILD_AGENTS.md"; do
     [[ -e "${f}" ]] || continue
     if [[ "${f}" == *.AGENT.md ]]; then
       n_agent=$((n_agent + 1))
-    else
+    elif [[ "${f}" == *.SKILL.md ]]; then
       n_skill=$((n_skill + 1))
+    else
+      n_rulebook=$((n_rulebook + 1))
     fi
     hits="$(spawn_type_offences "${f}")"
     [[ -z "${hits}" ]] || all+="${hits}"$'\n'
   done
-  ((n_agent > 0 && n_skill > 0)) || {
-    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s, so this scan would be vacuous\n' \
-      "${COMMON}" "${n_agent}" "${n_skill}" >&2
+  ((n_agent > 0 && n_skill > 0 && n_rulebook > 0)) || {
+    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s rulebook=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_agent}" "${n_skill}" "${n_rulebook}" >&2
     return 1; }
   [[ -z "${all}" ]] || {
     printf 'FAIL: a seed gives subagent_type a value that names none of the seven definitions (%s):\n%s' \
@@ -2184,22 +2193,25 @@ seed_prose_planted() {
   # only while `general-purpose` happens to hold the parent's model; the operators
   # pin that key with its own variable, so the sentence named the wrong destination
   # for the one failure the whole contract exists to prevent. The correct statement
-  # names that key's pin, so an instruction that does both reads clean.
+  # names that key's pin, so an instruction that does both reads clean. The rulebook
+  # is in this set too -- it is where an unnamed spawn is described most often.
   local f hits all=""
-  local n_agent=0 n_skill=0
-  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md; do
+  local n_agent=0 n_skill=0 n_rulebook=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md "${COMMON}/GROK_BUILD_AGENTS.md"; do
     [[ -e "${f}" ]] || continue
     if [[ "${f}" == *.AGENT.md ]]; then
       n_agent=$((n_agent + 1))
-    else
+    elif [[ "${f}" == *.SKILL.md ]]; then
       n_skill=$((n_skill + 1))
+    else
+      n_rulebook=$((n_rulebook + 1))
     fi
     hits="$(parent_lane_offences "${f}")"
     [[ -z "${hits}" ]] || all+="${hits}"$'\n'
   done
-  ((n_agent > 0 && n_skill > 0)) || {
-    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s, so this scan would be vacuous\n' \
-      "${COMMON}" "${n_agent}" "${n_skill}" >&2
+  ((n_agent > 0 && n_skill > 0 && n_rulebook > 0)) || {
+    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s rulebook=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_agent}" "${n_skill}" "${n_rulebook}" >&2
     return 1; }
   [[ -z "${all}" ]] || {
     printf 'FAIL: a seed sends an unnamed spawn to the parent'"'"'s own lane and names no pin that routes it:\n%s' \
@@ -2218,5 +2230,54 @@ seed_prose_planted() {
   seed_prose_planted parent_lane_offences "${payload}" \
     'A wave that names none is a wave of `general-purpose` children queued behind the parent'"'"'s lane.' refused || return 1
   seed_prose_planted parent_lane_offences "${payload}" \
+    'An unnamed spawn lands a `general-purpose` child on that key'"'"'s own pin.' clean || return 1
+}
+
+@test "seed prose: the type scan bites on an illegal value planted into the rulebook" {
+  # The rulebook sat outside both globs, so `subagent_type: "explore"` written into
+  # the file a reader follows most was read by no scan at all -- the suite stayed
+  # green while the scan run over that same file named the line. Planting into a
+  # copy is what proves the file is in the set now: the copy has to come back clean
+  # first, then refuse the plant with its path and line.
+  local rulebook="${COMMON}/GROK_BUILD_AGENTS.md"
+  seed_prose_planted spawn_type_offences "${rulebook}" \
+    'Dispatch it with `subagent_type: "explore"`.' refused || return 1
+  seed_prose_planted spawn_type_offences "${rulebook}" \
+    'Dispatch it with `subagent_type: "general-purpose"`.' refused || return 1
+}
+
+@test "seed prose: the lane scan bites on the retired attribution planted into the rulebook" {
+  # The same hole on the other widened scan: the retired attribution is the wording
+  # the rulebook has the most room to re-adopt, because it is where the unnamed spawn
+  # is explained at length. It has to come back red from a copy of that file.
+  local rulebook="${COMMON}/GROK_BUILD_AGENTS.md"
+  seed_prose_planted parent_lane_offences "${rulebook}" \
+    'An unnamed spawn lands a `general-purpose` child on the parent'"'"'s own lane.' refused || return 1
+  seed_prose_planted parent_lane_offences "${rulebook}" \
+    'A child that named no type rides the parent'"'"'s lane.' refused || return 1
+}
+
+@test "seed prose: the rulebook reads clean under both widened scans" {
+  # Widening two scans onto a file nobody scanned before is a claim about that file,
+  # and this is the claim: as shipped it offends neither. The legal form of each
+  # plant stays silent on a copy too, so neither scan is passing the test above by
+  # refusing anything that mentions a type or a parent.
+  local rulebook="${COMMON}/GROK_BUILD_AGENTS.md" hits
+  [[ -f "${rulebook}" ]] || {
+    printf 'FAIL: no rulebook at %s to scan\n' "${rulebook}" >&2
+    return 1; }
+  hits="$(spawn_type_offences "${rulebook}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: the rulebook gives subagent_type a value that names none of the seven definitions (%s):\n%s' \
+      "${SEEDED_TYPES[*]}" "${hits}" >&2
+    return 1; }
+  hits="$(parent_lane_offences "${rulebook}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: the rulebook sends an unnamed spawn to the parent'"'"'s own lane and names no pin that routes it:\n%s' \
+      "${hits}" >&2
+    return 1; }
+  seed_prose_planted spawn_type_offences "${rulebook}" \
+    'Dispatch it with `subagent_type: "implementer"`.' clean || return 1
+  seed_prose_planted parent_lane_offences "${rulebook}" \
     'An unnamed spawn lands a `general-purpose` child on that key'"'"'s own pin.' clean || return 1
 }

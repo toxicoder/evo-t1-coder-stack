@@ -140,8 +140,8 @@ The lane rule, one number for the whole tree: any wave of two or more independen
 behind one box's streams; only a single child keeps the `agent` pin, and you still launch it in one
 turn. One writer per file, every path in exactly one `owns` set. Each writer goes out with
 `subagent_type: "implementer"`, the key the writers' pin matches on; a wave that named its
-roles only in the prompt text came back `general-purpose` on every child, which is the
-parent's own lane whatever lane you meant: that value's pin is the one that routes it.
+roles only in the prompt text came back `general-purpose` on every child, which rides that
+key's own entry in `[subagents.models]`: the pin on `general-purpose` is the one that routes it.
 
 The lane is a width decision, not a preference: a session-pinned lane queues every child
 behind that one box's per-box stream figure -- the `PARALLEL` the recipe writes, which
