@@ -38,7 +38,10 @@
 # Safety: reads templates/common/{*.AGENT.md,*.PERSONA.toml, the four fleet
 # SKILL.md,stack-fleet.sh.tftpl}, both main.tf twins,
 # scripts/lib/{template-push.sh,config_seed.sh,startup_size.awk}, the LiteLLM
-# config, and the repo-tier links under .grok/. The rulebook reference contract
+# config, and the repo-tier links under .grok/. The derived-width scan reads every
+# template/common payload -- every *.SKILL.md, *.AGENT.md, *.PERSONA.toml and
+# *.sh.tftpl plus the rulebook -- because a width re-hardcoded into any seeded file
+# reaches a home tree the same way a definition does. The rulebook reference contract
 # at the foot of the file scans the whole of templates/common/, since a pointer
 # into the seed is only as good as the seed section it names and the shell
 # guard's header carries one the same way a definition does. Writes nothing.
@@ -769,6 +772,99 @@ count_suffix() {
   done
 }
 
+# @function body_width_offences
+# Print one "<file>:<line>: <text>" line per line of a payload's own body that states a
+# derived fleet figure: the per-box PARALLEL written as a number, or a 4, 5, or 15
+# standing as a count of streams, widths, slots, boxes, or subagents. A payload opens
+# frontmatter when its very first line is a bare ---; that block is the CLI's own
+# metadata, the text after its closer is the body, and a payload with no such opener --
+# every persona overlay and every coder_script body -- is all body. A figure is legal when
+# the same line points at the authority that computes it, which is the one exemption and
+# is unchanged here. The figure has to quantify a width noun because these payloads are
+# full of digits that mean something else: "## Step 4 -- the escape-hatch ladder", "a box
+# too noisy to separate 5 percent from jitter", and "cost: 6 streams of 15" are a heading,
+# a timing floor, and one figure priced against another, not a body asserting the fleet's
+# size, and a scan that read those as widths would be answered by deleting the scan.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per figure that names no source, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+body_width_offences() {
+  awk -v file="${1}" '
+    BEGIN { body = 0; fm = 0 }
+    FNR == 1 { if ($0 ~ /^---[[:space:]]*$/) { fm = 1; next } body = 1 }
+    fm && !body && /^---[[:space:]]*$/ { body = 1; next }
+    body &&
+      ((($0 ~ /(`PARALLEL`|PARALLEL)[[:space:]]*[(:=]?[[:space:]]*[0-9]+/)) ||
+       (($0 ~ /(^|[^A-Za-z0-9])(4|5|15)[[:space:]]+(streams?|widths?|slots?|boxes?|subagents?)/) ||
+        (($0 ~ /(streams?|widths?|parallel|concurrent|ceiling|queue|count)[[:space:]]*[=:][[:space:]]*(4|5|15)([^A-Za-z0-9]|$)/) ||
+         ($0 ~ /(width|cap|ceiling)[[:space:]]+of[[:space:]]+(4|5|15)([^A-Za-z0-9]|$)/)))) {
+        if ($0 !~ /spark_recipe\.sh|subagent-check|fleet-width/) {
+          printf "%s:%d: %s\n", file, NR, $0
+        }
+      }
+    END {
+      if (fm && !body) {
+        printf "%s:1: frontmatter opens and never closes, so no body of this payload was read\n", file
+      }
+    }
+  ' "${1}"
+}
+
+# @function body_width_planted_finding
+# Prove the scan above still bites on a payload kind it only reached by widening its glob.
+# Copy <file> to scratch, require the copy reads clean, append <plant> as the copy's own
+# last sentence, and require the scan prints it with its file and its line. The copy is
+# scanned and never the payload, so the two runs differ by exactly the planted sentence;
+# and a copy that already refused something before the plant was refused for a reason this
+# function did not create, which is why that is a failure rather than a head start.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to copy into scratch
+#   $2 - the sentence to plant as the copy's own prose
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the copy is clean before the plant and refused by path and line after it, 1
+#   otherwise
+body_width_planted_finding() {
+  local file="${1}" plant="${2}" scratch probe hits last
+  [[ -f "${file}" ]] || {
+    printf 'FAIL: the planted-body-width probe has no payload to copy at %s\n' "${file}" >&2
+    return 1
+  }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/body-width.XXXXXX")"
+  probe="${scratch}/planted-body-width"
+  cp "${file}" "${probe}"
+  # A payload with no final newline would weld the plant onto its own last sentence and
+  # move the finding off the line this function has to name.
+  [[ -z "$(tail -c 1 "${probe}")" ]] || printf '\n' >>"${probe}"
+
+  hits="$(body_width_offences "${probe}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: %s was refused before anything was planted, so the finding is the payload and not the plant: %s\n' \
+      "${file}" "${hits}" >&2
+    return 1
+  }
+
+  # A blank line and a neutral sentence stand between the payload and the plant, so the
+  # plant never inherits an exemption from the payload's own last line.
+  printf '\nSo %s, the body said.\n' "${plant}" >>"${probe}"
+  last="$(wc -l <"${probe}")"
+  last="${last//[[:space:]]/}"
+  hits="$(body_width_offences "${probe}")"
+  [[ "${hits}" == "${probe}:${last}:"*"${plant}"* ]] || {
+    printf 'FAIL: the plant in a copy of %s was not refused by path and line: %s\n' \
+      "${file}" "${hits}" >&2
+    return 1
+  }
+}
+
 @test "definitions: no body states a bare stream cap; it names the derived source instead" {
   # Both fleet figures are derived: the per-box count is the PARALLEL the host recipe
   # writes, read back through recipe_parallel in scripts/lib/spark_recipe.sh, and the
@@ -778,30 +874,57 @@ count_suffix() {
   # it -- which is how a rulebook ends up asserting a cap its own recipe denies -- so the
   # figure is refused unless the same line points at the authority instead. A figure that
   # survives in a body is the finding this test exists to print with its path:line.
-  local f hits scanned=0
-  for f in "${COMMON}"/*.AGENT.md; do
+  #
+  # The set is the whole seeded family, not the definitions alone: the skill seeds, the
+  # persona overlays, and the coder_script bodies reach a home tree through the same
+  # stack_fleet and stack_* seeds the definitions do, so a width re-hardcoded into one of
+  # them is a claim every workspace on this stack boots with. The rulebook is the file that
+  # most often carried one, and it is one file rather than a kind, so it is named.
+  local f hits
+  local n_agent=0 n_skill=0 n_persona=0 n_body=0 n_seed=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md "${COMMON}"/*.PERSONA.toml \
+    "${COMMON}"/*.sh.tftpl "${COMMON}/GROK_BUILD_AGENTS.md"; do
     [[ -e "${f}" ]] || continue
-    scanned=$((scanned + 1))
-    hits="$(awk -v file="${f}" '
-      NR > 1 && /^---[[:space:]]*$/ && !body { body = 1; next }
-      body &&
-        (($0 ~ /(`PARALLEL`|PARALLEL)[[:space:]]*[:=]?[[:space:]]*[0-9]+/) ||
-         (($0 ~ /(^|[^A-Za-z0-9])(4|5|15)([^A-Za-z0-9]|$)/) &&
-          ($0 ~ /[Ss]tream|[Ww]idth|[Pp]arallel|[Bb]ox|[Qq]ueue|[Cc]ap|[Cc]eiling|[Ff]leet|[Cc]oncurrent/))) {
-        if ($0 !~ /spark_recipe\.sh|subagent-check|fleet-width/) {
-          printf "%s:%d: %s\n", file, NR, $0
-        }
-      }
-    ' "${f}")"
+    case "${f}" in
+      "${COMMON}/GROK_BUILD_AGENTS.md") n_seed=$((n_seed + 1)) ;;
+      "${COMMON}"/*.AGENT.md) n_agent=$((n_agent + 1)) ;;
+      "${COMMON}"/*.SKILL.md) n_skill=$((n_skill + 1)) ;;
+      "${COMMON}"/*.PERSONA.toml) n_persona=$((n_persona + 1)) ;;
+      "${COMMON}"/*.sh.tftpl) n_body=$((n_body + 1)) ;;
+    esac
+    hits="$(body_width_offences "${f}")"
     if [[ -n "${hits}" ]]; then
-      printf 'FAIL: a definition body restates a derived stream figure instead of naming its source:\n%s\n' \
+      printf 'FAIL: a seeded payload restates a derived stream figure instead of naming its source:\n%s\n' \
         "${hits}" >&2
       return 1
     fi
   done
-  (( scanned > 0 )) || {
-    printf 'FAIL: %s held no *.AGENT.md, so this scan proved nothing\n' "${COMMON}" >&2
-    return 1; }
+  # Each kind answers for itself. *.AGENT.md was the only glob this scan ever walked, so a
+  # tree that shipped the definitions and lost every seed would have left the widened set
+  # reading exactly as green as the narrow one did, and one total count would let four
+  # empty kinds ride on the fifth.
+  (( n_seed == 1 && n_agent > 0 && n_skill > 0 && n_persona > 0 && n_body > 0 )) || {
+    printf 'FAIL: %s held rulebook=%s AGENT.md=%s SKILL.md=%s PERSONA.toml=%s sh.tftpl=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_seed}" "${n_agent}" "${n_skill}" "${n_persona}" "${n_body}" >&2
+    return 1
+  }
+}
+
+@test "definitions: a planted stream cap is refused in every payload kind the scan reached" {
+  # The widening above is a claim about files, and a claim about files is worth what its
+  # fixture makes it. One payload of each newly reached kind is copied, planted with the
+  # remembered figure in its own voice, and put back through body_width_offences; the same
+  # copy without the plant has to read clean, or the finding belongs to the payload and
+  # the scan has proved nothing about the figure it is supposed to refuse.
+  local payload
+  for payload in "${COMMON}/GROK_BUILD_AGENTS.md" \
+    "${COMMON}/skeptical-review.SKILL.md" \
+    "${COMMON}/tester.AGENT.md" \
+    "${COMMON}/thorough-researcher.PERSONA.toml" \
+    "${COMMON}/stack-fleet.sh.tftpl"; do
+    body_width_planted_finding "${payload}" \
+      'the fleet runs 15 streams across the three boxes with PARALLEL(5)' || return 1
+  done
 }
 
 @test "definitions: each spawner body points at the authority for the width it bounds" {

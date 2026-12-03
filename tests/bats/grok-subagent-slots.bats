@@ -59,6 +59,25 @@ setup() {
     "${REPO_ROOT}/templates/workspace/coder.tf"
     "${REPO_ROOT}/templates/devcontainer/coder.tf")
   local file
+  # The rest of the set is globbed rather than listed, because these are the files a
+  # remembered figure gets written back into. Both main.tf twins and both grok-config
+  # twins carry the fan-out sizing comment in their own prose, and templates/common holds
+  # the skill seeds, role definitions, persona overlays, and coder_script bodies that
+  # every workspace boots with -- a figure copied into one of those is seeded into every
+  # ~/.grok and outlives every operator page above. Globbing them means a third twin or a
+  # twenty-second seed is scanned the day it lands, with no list here to update. The
+  # rulebook is named by hand because it is one file rather than a kind, and the suite
+  # already holds it in RULEBOOK.
+  local seed_glob
+  for seed_glob in '*/main.tf' '*/grok-config.toml.tftpl' 'common/*.SKILL.md' \
+    'common/*.AGENT.md' 'common/*.PERSONA.toml' 'common/*.sh.tftpl'; do
+    for file in "${REPO_ROOT}"/templates/${seed_glob}; do
+      if [[ -e "${file}" ]]; then
+        WIDTH_DOCS+=("${file}")
+      fi
+    done
+  done
+  WIDTH_DOCS+=("${RULEBOOK}")
   for file in "${CONFIG_TWINS[@]}" "${CODER_TWINS[@]}" "${MAIN_TWINS[@]}" "${RULEBOOK}"; do
     [ -f "${file}" ] || skip "no ${file} in the checkout"
   done
@@ -1430,6 +1449,77 @@ retired_width_case() {
   }
 }
 
+# @function retired_width_planted_finding
+# Prove the scan still bites on a payload it only reaches by globbing. Copy <file> to
+# scratch, require the copy reads clean under every retired_width_rows row, append
+# <plant> as the file's own last sentence, and require the scan now prints it with its
+# file, its line, and at least one row name. The copy is what is scanned, never the
+# payload, so the shipped bytes and the planted bytes differ by exactly the one sentence;
+# and a copy that refused something before the plant was refused for a reason this
+# function has nothing to do with, which is why that case is a failure rather than a
+# head start.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to copy into scratch
+#   $2 - the sentence to plant as the copy's own prose
+# Outputs:
+#   One row name per row the plant tripped, on stdout; one line per broken side, on stderr
+# Returns:
+#   0 when the copy is clean before the plant and refused by name after it, 1 otherwise
+retired_width_planted_finding() {
+  local file="${1}" plant="${2}" scratch probe row name pattern sample offences
+  local last seen=0
+  [[ -f "${file}" ]] || {
+    echo "the planted-offence probe has no payload to copy at ${file}" >&2
+    return 1
+  }
+  scratch="$(make_scratch)"
+  probe="${scratch}/planted-offence"
+  cp "${file}" "${probe}"
+  # A payload with no final newline would weld the plant onto the payload's own last
+  # sentence and put the finding on the wrong line, so the copy always ends clean.
+  [[ -z "$(tail -c 1 "${probe}")" ]] || printf '\n' >>"${probe}"
+
+  while IFS= read -r row; do
+    [[ -n "${row}" ]] || continue
+    IFS=$'\t' read -r name pattern sample <<<"${row}"
+    offences="$(retired_width_offences "${probe}" "${pattern}")"
+    [[ -z "${offences}" ]] || {
+      printf '%s: %s was refused before anything was planted, so the finding is the payload and not the plant: %s\n' \
+        "${name}" "${file}" "${offences}" >&2
+      return 1
+    }
+  done <<<"$(retired_width_rows)"
+
+  # A blank line and a neutral sentence stand between the payload and the plant: the
+  # exemption window is one line, so a payload whose own last line named a reader would
+  # otherwise excuse the plant and leave this reporting a scan that works.
+  printf '\nA fan-out fills the boxes it was given.\nSo %s, the seed said.\n' "${plant}" >>"${probe}"
+  last="$(wc -l <"${probe}")"
+  last="${last//[[:space:]]/}"
+
+  while IFS= read -r row; do
+    [[ -n "${row}" ]] || continue
+    IFS=$'\t' read -r name pattern sample <<<"${row}"
+    offences="$(retired_width_offences "${probe}" "${pattern}")"
+    [[ -n "${offences}" ]] || continue
+    seen=$((seen + 1))
+    printf '%s\n' "${name}"
+    [[ "${offences}" == "${probe}:${last}:"*"${plant}"* ]] || {
+      printf '%s: the plant in a copy of %s was refused without naming file, line, and text: %s\n' \
+        "${name}" "${file}" "${offences}" >&2
+      return 1
+    }
+  done <<<"$(retired_width_rows)"
+
+  (( seen > 0 )) || {
+    printf 'no row of retired_width_rows refused [%s] planted in a copy of %s\n' \
+      "${plant}" "${file}" >&2
+    return 1
+  }
+}
+
 @test "retired fleet width: the boxes-times-PARALLEL sentence is refused and its reader is legal" {
   retired_width_case 'spark-boxes-times-parallel'
 }
@@ -1458,16 +1548,47 @@ retired_width_case() {
   retired_width_case 'across-the-15-slots'
 }
 
-@test "retired fleet width: no page a width is copied from restates one without naming its reader" {
-  # These are the pages an operator or a chat assistant copies a width out of, and the
-  # template descriptions a create form shows. The figures they used to carry came from a
-  # box count read once, in a sentence, by hand; the recipe answers that product now, so
-  # a page that writes the number down again is the commit that quietly re-ties the fleet
-  # to three boxes. A page that quotes a figure while naming what computes it is not that
-  # commit, so it stays legal -- and this reads the whole set, not the four pages the
-  # width-rule test above walks, because the troubleshooting page and the Hermes skill
-  # taught the old numbers too and no other gate opens them.
-  local file row name pattern sample offences
+@test "retired fleet width: a planted figure is refused in every payload kind the scan newly reached" {
+  # The scan above is only as good as the set it walks, and most of that set now arrives
+  # by glob, so each kind is proved on its own: one real payload copied to scratch, one
+  # remembered figure planted into the copy, the same retired_width_offences run over both.
+  # A copy that stays clean with the figure in it is a kind the widened set reads in name
+  # only -- which is exactly the state the gate was in before, when a re-hardcoded 15 in
+  # the rulebook or a seed passed every gate in the repository. The twins are here too
+  # because their sizing comment carried the product until the recipe answered it.
+  local payload rows
+  for payload in "${RULEBOOK}" \
+    "${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md" \
+    "${REPO_ROOT}/templates/common/reviewer.AGENT.md" \
+    "${REPO_ROOT}/templates/common/skeptical-reviewer.PERSONA.toml" \
+    "${REPO_ROOT}/templates/common/stack-fleet.sh.tftpl" \
+    "${REPO_ROOT}/templates/workspace/main.tf" \
+    "${REPO_ROOT}/templates/devcontainer/main.tf" \
+    "${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/grok-config.toml.tftpl"; do
+    fleet_source_ready "${payload}" || return 1
+    rows="$(retired_width_planted_finding "${payload}" \
+      'the fleet runs 15 streams across the three boxes with PARALLEL(5)')" || return 1
+    [[ -n "${rows}" ]] || {
+      printf 'the plant in a copy of %s tripped no row of retired_width_rows, so that kind is scanned in name only\n' \
+        "${payload}" >&2
+      return 1
+    }
+  done
+}
+
+@test "retired fleet width: no page or seed a width is copied from restates one without naming its reader" {
+  # These are the pages an operator or a chat assistant copies a width out of, the
+  # template descriptions a create form shows, and the payloads every workspace boots
+  # with -- both main.tf twins, both grok-config twins, the rulebook, and everything under
+  # templates/common the seed bodies lay into a home tree. The figures they used to carry
+  # came from a box count read once, in a sentence, by hand; the recipe answers that
+  # product now, so a page that writes the number down again is the commit that quietly
+  # re-ties the fleet to three boxes. A page that quotes a figure while naming what
+  # computes it is not that commit, so it stays legal -- and this reads the whole set, not
+  # the four pages the width-rule test above walks, because the troubleshooting page and
+  # the Hermes skill taught the old numbers too and no other gate opens them.
+  local file row name pattern sample offences offence
   for file in "${WIDTH_DOCS[@]}"; do
     fleet_source_ready "${file}" || return 1
     while IFS= read -r row; do
@@ -1475,10 +1596,35 @@ retired_width_case() {
       IFS=$'\t' read -r name pattern sample <<<"${row}"
       offences="$(retired_width_offences "${file}" "${pattern}")"
       if [[ -n "${offences}" ]]; then
-        printf '%s\n' "${offences}" | head -5 >&2
-        echo "${file}: ${name} restates a fleet width the recipe computes; name recipe_parallel, fleet_stream_count, FLEET_DEFAULT, //scripts:subagent-check, or # fleet-width: on that line or the one above" >&2
+        # One line per finding, each carrying the row that caught it alongside the
+        # path:line the scan already prints, so the reader gets a pointer into
+        # retired_width_rows rather than a count of lines that went bad.
+        while IFS= read -r offence; do
+          printf '%s: %s\n' "${name}" "${offence}" >&2
+        done <<<"${offences}"
+        echo "${name}: ${file} restates a fleet width the recipe computes; name recipe_parallel, scripts/lib/spark_recipe.sh, fleet_stream_count, FLEET_DEFAULT, //scripts:subagent-check, or # fleet-width: on that line or the one above" >&2
         return 1
       fi
     done <<<"$(retired_width_rows)"
   done
+  # The globbed half is the half that was missing, so it is guarded on its own: a
+  # templates/common tree that never reached the runfiles would leave the loop above
+  # reading only the operator pages, and every seed would pass unread. One total count
+  # would let four empty kinds ride on the fifth, so each kind answers for itself.
+  local n_skill=0 n_agent=0 n_persona=0 n_body=0 n_seed=0
+  for file in "${WIDTH_DOCS[@]}"; do
+    case "${file}" in
+      "${RULEBOOK}") n_seed=$((n_seed + 1)) ;;
+      "${REPO_ROOT}"/templates/common/*.SKILL.md) n_skill=$((n_skill + 1)) ;;
+      "${REPO_ROOT}"/templates/common/*.AGENT.md) n_agent=$((n_agent + 1)) ;;
+      "${REPO_ROOT}"/templates/common/*.PERSONA.toml) n_persona=$((n_persona + 1)) ;;
+      "${REPO_ROOT}"/templates/common/*.sh.tftpl) n_body=$((n_body + 1)) ;;
+    esac
+  done
+  (( n_seed == 1 && n_skill > 0 && n_agent > 0 && n_persona > 0 && n_body > 0 )) || {
+    printf 'FAIL: the scanned set held rulebook=%s SKILL.md=%s AGENT.md=%s PERSONA.toml=%s sh.tftpl=%s of %s, so the seeded half of this scan would be vacuous\n' \
+      "${n_seed}" "${n_skill}" "${n_agent}" "${n_persona}" "${n_body}" \
+      "${REPO_ROOT}/templates/common" >&2
+    return 1
+  }
 }
