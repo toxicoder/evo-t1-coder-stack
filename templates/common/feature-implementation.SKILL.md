@@ -57,7 +57,7 @@ The alias is the second half of a spawn, never the first: every `spawn_subagent`
 `subagent_type`, whose enum is exactly the seven seeded definitions -- `architect`,
 `documenter`, `explorer`, `implementer`, `reviewer`, `security-auditor`, `tester` -- because
 that value is the key `[subagents.models]` matches on, so a role named only in the prompt
-text leaves the child a `general-purpose` one riding the parent's own lane. Take the value
+text leaves the child a `general-purpose` one riding that key's own pin. Take the value
 from those seven and never from the alias list above: a definition name is never a `model`
 value, a model alias is never a `subagent_type` value, and the two parameters are not
 interchangeable.
@@ -141,7 +141,7 @@ behind one box's streams; only a single child keeps the `agent` pin, and you sti
 turn. One writer per file, every path in exactly one `owns` set. Each writer goes out with
 `subagent_type: "implementer"`, the key the writers' pin matches on; a wave that named its
 roles only in the prompt text came back `general-purpose` on every child, which is the
-parent's own lane whatever lane you meant.
+parent's own lane whatever lane you meant: that value's pin is the one that routes it.
 
 The lane is a width decision, not a preference: a session-pinned lane queues every child
 behind that one box's per-box stream figure -- the `PARALLEL` the recipe writes, which

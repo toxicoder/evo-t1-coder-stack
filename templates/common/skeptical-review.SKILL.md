@@ -149,7 +149,7 @@ that shows it. A delegated result is still a claim: you re-run what a skeptic re
 Each skeptic spawns read-only mappers of its own, named with `subagent_type: "explorer"` -- a
 value from the seven seeded definitions, never a role left to the prompt text, because
 `[subagents.models]` matches on that value and an unnamed spawn lands a `general-purpose` child
-on the parent's own lane -- and the skeptic that spawns them ships no file of its own. Three
+on that key's own pin -- and the skeptic that spawns them ships no file of its own. Three
 mappers is the floor, not the ceiling: send as many more as the tree budget leaves free, so an
 evidence request stops costing a round trip to you. Decide the panel's width at that point
 against the whole tree: sum the in-flight `1 + spawns` over every task and keep that total at or

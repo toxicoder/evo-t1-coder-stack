@@ -536,7 +536,7 @@ only one of the two asks for one flag.
    definitions the tool takes, `architect`, `documenter`, `explorer`, `implementer`,
    `reviewer`, `security-auditor`, `tester` -- because that value is the key
    `[subagents.models]` matches on and a wave whose roles lived only in their prompts comes
-   back as `general-purpose` children queued behind the parent's own lane. One wave per
+   back as `general-purpose` children queued behind that key's own pin. One wave per
    turn, or the fleet idles while you type.
 3. As each child lands, in that same turn: read its six report lines, run its `done`
    check yourself, write its Ledger row, promote any `found:` fact into the lane brief,
