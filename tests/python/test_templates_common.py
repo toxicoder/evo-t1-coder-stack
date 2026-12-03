@@ -29,7 +29,7 @@ Run: bazelisk test //tests:py_coverage
 from __future__ import annotations
 
 import contextlib
-import importlib.machinery
+import importlib.abc
 import importlib.util
 import io
 import json
@@ -126,7 +126,11 @@ def load_as_cli(argv: list[str]) -> tuple[int, str, str]:
     return exec_under_cli_argv(spec.loader, module, list(argv))
 
 
-def exec_under_cli_argv(loader: importlib.machinery.SourceFileLoader,
+# spec.loader is declared as the importlib.abc.Loader ABC, which is exactly the
+# surface this helper uses (exec_module and nothing else), so the parameter takes
+# that rather than the concrete SourceFileLoader the spec_from_file_location
+# factory happens to hand back.
+def exec_under_cli_argv(loader: importlib.abc.Loader,
                         module: types.ModuleType,
                         argv: list[str]) -> tuple[int, str, str]:
     """Execute one module body under the CLI's argv, and report its exit status."""
@@ -163,7 +167,7 @@ def call_main(module: types.ModuleType, argv: list[str]) -> tuple[int, str, str]
 
 
 def call_run(module: types.ModuleType, home: str, repo: str,
-             **flags) -> tuple[int, str, str]:
+             **flags: int | datetime) -> tuple[int, str, str]:
     """Drive `run()` on its own clock, which is what pins the age column."""
     limit = flags.pop("limit", 20)
     since_days = flags.pop("since", 90)
@@ -242,7 +246,7 @@ class SessionSignalsTest(unittest.TestCase):
         return call_main(self.module, ["--home", str(self.home),
                                        "--repo", FIXTURE_REPO, *argv])
 
-    def sweep(self, **flags) -> tuple[int, str, str]:
+    def sweep(self, **flags: int | datetime) -> tuple[int, str, str]:
         return call_run(self.module, str(self.home), FIXTURE_REPO, **flags)
 
     # -- the table and its ranking -------------------------------------------
@@ -348,13 +352,20 @@ class SessionSignalsTest(unittest.TestCase):
         # No --home and no --repo: the profile home comes from $GROK_HOME and the
         # repository from the working directory, which is the invocation the skill
         # documents, so it is the one a fixture has to prove.
-        saved = (os.getcwd(), os.environ.get("GROK_HOME"))
+        saved_cwd, saved_grok_home = os.getcwd(), os.environ.get("GROK_HOME")
         os.chdir(self._tmp.name)
         os.environ["GROK_HOME"] = str(self.home)
-        self.addCleanup(lambda: (os.chdir(saved[0]),
-                                 os.environ.pop("GROK_HOME", None)
-                                 if saved[1] is None
-                                 else os.environ.__setitem__("GROK_HOME", saved[1])))
+
+        def restore() -> None:
+            # os.chdir is annotated NoReturn and environ assignment returns None,
+            # so neither survives in an expression; cleanup runs them as statements.
+            os.chdir(saved_cwd)
+            if saved_grok_home is None:
+                os.environ.pop("GROK_HOME", None)
+            else:
+                os.environ["GROK_HOME"] = saved_grok_home
+
+        self.addCleanup(restore)
         cwd = os.getcwd()
         store = (self.home / "sessions" / cwd.replace("/", "%2F")
                  / "ffff6666-deadbeef")
