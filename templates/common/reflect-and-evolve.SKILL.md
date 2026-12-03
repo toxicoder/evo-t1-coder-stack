@@ -146,6 +146,31 @@ Make the changes directly:
   where the repository already keeps one. A fact worth keeping past the change goes to the notes file
   through `/ez-learn`.
 
+#### Put the fleet on its lanes
+
+A reflection run usually fans out, and a fan-out that ignores the lanes buys nothing. Execute
+these in order.
+
+1. Before wave 1, read the tables and the verdict:
+   `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml` for the live pins,
+   `bazelisk run //scripts:subagent-check` for the verdict. Write the lane the verdict names
+   into the plan's `## Dispatch` note beside the lane you think you are on -- the render
+   places your children, a shipped default does not.
+2. Route by `subagent_type` against the seven seeded role definitions, and name it on every
+   dispatch, a headless one included.
+3. Split until the first wave fills every slot: `grep -A4 '^\[subagents\]' ~/.grok/config.toml`
+   gives `max_concurrent`, the slots you must fill. Read the `cost: <n> streams of <fleet>`
+   line that `plan_check.py --ready` prints on stderr before you dispatch. A half-empty first
+   wave means the split is too coarse: split again.
+4. Pay for the tree: sum `1 + spawns` over the in-flight tasks and keep that total at or under
+   the `fleet:` figure that `plan_check.py --ready` prints beside its `cost:` line.
+5. Buy `max_depth` with `grep -A4 '^\[subagents\]' ~/.grok/config.toml`, then use it: a
+   reviewer that asks the parent for each read pays a round trip per read.
+6. End with the three-angle panel -- requirements, proof, adversary -- dispatched together in
+   one turn, each owning no file.
+7. Wherever you state a lane or a width, name on that same line the command that derives the
+   figure; never write a remembered count.
+
 #### Verify each change
 
 After each substantial change, briefly verify it (read the file back, run a script with
