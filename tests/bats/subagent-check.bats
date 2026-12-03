@@ -113,9 +113,12 @@ models_lines() {
 # writes), key (only the plain TOML key, which is what survives the CLI rewriting
 # the file) or 0 (no ownership marker at all). The models block is the ten routed
 # keys at their shipped aliases, which is the state that earns no pin finding.
+# queue is the overflow policy, quoted the way the render writes it: `-` leaves the
+# line out, and any other word lands between the quotes, which is how the fail and
+# the neither-nor branches get a fixture without a hand-written file each.
 write_profile() {
   local path="$1" width="${2:-15}" fleet="${3:-15}" lane="${4:-agent-swarm}"
-  local marker="${5:-1}" depth="${6:-2}"
+  local marker="${5:-1}" depth="${6:-2}" queue="${7:-queue}"
   {
     case "${marker}" in
       1) printf '# managed-by: evo-t1-coder-stack\n' ;;
@@ -126,7 +129,7 @@ write_profile() {
     [ "${fleet}" = "-" ] || printf '# fleet-width: %s\n' "${fleet}"
     [ "${width}" = "-" ] || printf 'max_concurrent = %s\n' "${width}"
     [ "${depth}" = "-" ] || printf 'max_depth = %s\n' "${depth}"
-    printf 'limit_behavior = "queue"\n'
+    [ "${queue}" = "-" ] || printf 'limit_behavior = "%s"\n' "${queue}"
     if [ "${lane}" != "-" ]; then
       printf '\n[subagents.models]\n'
       models_lines "${lane}"
@@ -1254,7 +1257,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
 
 # -- the machine-readable channel --------------------------------------------------
 
-@test "subagent-check: --json is exactly one object carrying the twelve pinned keys" {
+@test "subagent-check: --json is exactly one object carrying the fourteen pinned keys" {
   local cfg="${BATS_TEST_TMPDIR}/narrow.toml" stdout lines keys verdict
 
   write_profile "${cfg}" 4 15 agent-swarm 1 2
@@ -1268,7 +1271,7 @@ import json, sys
 d = json.load(sys.stdin)
 print(",".join(sorted(d)))')"
   assert_eq "the key set is exactly the contract's, with nothing beside it" \
-    "config,failed,fleet_width,marker,max_concurrent,max_depth,ok,pinned,sampling_limit,verdict,warnings,writers_lane,writers_roles" \
+    "config,failed,fleet_width,limit_behavior,marker,max_concurrent,max_depth,ok,pinned,sampling_limit,verdict,warnings,writers_lane,writers_roles" \
     "${keys}"
 
   verdict="$(printf '%s\n' "${stdout}" | python3 -c '
@@ -1699,7 +1702,9 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 
 @test "subagent-check: check_depth reports a depth and stays silent without one" {
   local out="${BATS_TEST_TMPDIR}/depth.out"
-  load_cli_functions profile_table profile_has_table phase note profile_line profile_int check_depth
+  load_cli_functions profile_table profile_has_table profile_carries_marker \
+    profile_line profile_int profile_raw_value report_by_severity phase note \
+    check_depth
 
   CONFIG="${BATS_TEST_TMPDIR}/depth.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
@@ -1805,7 +1810,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   # profile that skipped keys would be priced on the pin findings as well and this
   # test is about the reader surviving the \r, not about the block being thin.
   {
-    printf '# managed-by: evo-t1-coder-stack\r\n[subagents]\r\nenabled = true\r\n# fleet-width: 15\r\nmax_concurrent = 4\r\nmax_depth = 2\r\n\r\n[subagents.models]\r\n'
+    printf '# managed-by: evo-t1-coder-stack\r\n[subagents]\r\nenabled = true\r\n# fleet-width: 15\r\nmax_concurrent = 4\r\nmax_depth = 2\r\nlimit_behavior = "queue"\r\n\r\n[subagents.models]\r\n'
     models_lines agent-swarm $'\r'
   } >"${cfg}"
 
@@ -1825,7 +1830,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
     printf '# managed-by: evo-t1-coder-stack\n'
     printf '[litellm_extra]\nmax_concurrent = 999\n'
     printf '# fleet-width: 100\n'
-    printf '[subagents]\nenabled = true\n# fleet-width: 15\nmax_concurrent = 15\nmax_depth = 2\n'
+    printf '[subagents]\nenabled = true\n# fleet-width: 15\nmax_concurrent = 15\nmax_depth = 2\nlimit_behavior = "queue"\n'
     printf '\n[subagents.models]\n'
     models_lines agent-swarm
   } >"${cfg}"
@@ -3420,7 +3425,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
 
   # The same two profiles through the single-profile path, and the two answers compared.
   cfg="${BATS_TEST_TMPDIR}/huge-fleet.toml"
-  write_profile "${cfg}" 4 99999999999999999999 agent-swarm 1 -
+  write_profile "${cfg}" 4 99999999999999999999 agent-swarm 1 2
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   solo_a="$(printf '%s\n' "${output}" | grep '^warning: ')"
@@ -3428,7 +3433,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
     "${sweep_a}" "${solo_a}"
 
   cfg="${BATS_TEST_TMPDIR}/huge-width.toml"
-  write_profile "${cfg}" 99999999999999999999 15 agent-swarm 1 -
+  write_profile "${cfg}" 99999999999999999999 15 agent-swarm 1 2
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   solo_b="$(printf '%s\n' "${output}" | grep '^warning: ')"
@@ -3479,7 +3484,8 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
 @test "subagent-check: the six sweep functions each answer for one row" {
   local out rc=0 jsonf="${BATS_TEST_TMPDIR}/sweep.json" errf="${BATS_TEST_TMPDIR}/sweep.err"
   use_sweep_stubs
-  load_cli_functions profile_table profile_has_table profile_line profile_int \
+  load_cli_functions profile_table profile_has_table profile_carries_marker \
+    profile_line profile_int \
     profile_fleet_width profile_raw_value session_width fleet_stream_count \
     over_fleet_finding host_guard workspace_rows read_profile judge_width \
     sweep_workspaces sweep_finish
@@ -3677,4 +3683,182 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   assert_not_match "and no summary stands where a report never ran" 'summary: ' "${output}"
   assert_eq "the daemon was never addressed at all" "" \
     "$(cat "${STUB_LOG}/docker" 2>/dev/null || true)"
+}
+
+# -- the depth phase: may a child spawn, and is an over-wide wave held? ----------
+
+# depth_verdicts <output> - the verdict lines the depth phase printed, with the
+# phase header and the summary cut off. A test that only counts the summary cannot
+# tell a phase that stayed silent from one that found the defect and called it a
+# note, and those two states ask the operator for opposite actions.
+depth_verdicts() {
+  printf '%s\n' "$1" |
+    awk '/^-> the depth$/ { inside = 1; next }
+         /^summary: / { inside = 0 }
+         inside && /^(error|warning|note): / { print }'
+}
+
+@test "subagent-check: a stack-managed profile missing max_depth is a failure naming the spawn tool" {
+  local cfg="${BATS_TEST_TMPDIR}/nodepth.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 -
+  run_check "${cfg}"
+  [ "${status}" -eq 1 ]
+  assert_eq "the depth phase's whole verdict is the error and its remedy" \
+    "$(printf '%s\n' \
+      'error: max_depth absent - the manual defaults it differently by route, and where that default is 1 a child never gets the spawn tool at all, so every mapper read comes back through the parent' \
+      'note: var.grok_subagent_max_depth renders the key, and the contributor seed passes the same figure')" \
+    "$(depth_verdicts "${output}")"
+  assert_not_match "the healthy note does not stand beside a missing ceiling" \
+    'a depth-2 child holds a fleet stream too' "${output}"
+}
+
+@test "subagent-check: the same missing ceiling is a warning in a profile the render does not own" {
+  local cfg="${BATS_TEST_TMPDIR}/nodepth-unowned.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 0 -
+  run_check "${cfg}"
+  assert_eq "one sentence, the severity that matches who owns the file" \
+    "warning: $(printf '%s' \
+      'max_depth absent - the manual defaults it differently by route, and where that default is 1 a child never gets the spawn tool at all, so every mapper read comes back through the parent')" \
+    "$(depth_verdicts "${output}" | head -n 1)"
+  assert_not_match "and an operators own profile is never refused over it" \
+    '^error: max_depth absent' "${output}"
+}
+
+@test "subagent-check: max_depth = 1 warns about the round trip and does not fail the run" {
+  local cfg="${BATS_TEST_TMPDIR}/depth1.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 1
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_eq "the ceiling is named, the cost is named, the remedy is the variable" \
+    "$(printf '%s\n' \
+      'warning: max_depth = 1 - only this session may spawn, so a reviewer or tester cannot run its own mappers and each of its reads pays a parent round trip' \
+      'note: var.grok_subagent_max_depth=2 is what the render writes and what the spawner roles assume')" \
+    "$(depth_verdicts "${output}")"
+}
+
+@test "subagent-check: a zero and a stringified ceiling are two different findings" {
+  local cfg="${BATS_TEST_TMPDIR}/zero.toml"
+  write_raw_profile "${cfg}" '# managed-by: evo-t1-coder-stack
+[subagents]
+max_concurrent = 15
+max_depth = 0
+limit_behavior = "queue"
+'
+  run_check "${cfg}"
+  [ "${status}" -eq 1 ]
+  assert_match "a zero is read as the clamp the manual says it gets" \
+    '^error: max_depth = 0 is not a positive integer - the manual says the ceiling is clamped to at least 1, and at 1 a child never gets the spawn tool$' \
+    "${output}"
+
+  write_raw_profile "${cfg}" '# managed-by: evo-t1-coder-stack
+[subagents]
+max_concurrent = 15
+max_depth = "2"
+limit_behavior = "queue"
+'
+  run_check "${cfg}"
+  [ "${status}" -eq 1 ]
+  assert_match "a quoted ceiling is no ceiling, and says so in its own words" \
+    '^error: max_depth = "2" is not an integer, so the ceiling this session runs under is not the one the file appears to set$' \
+    "${output}"
+  assert_match "and the remedy names the variable that owns the key" \
+    '^note: var.grok_subagent_max_depth renders the key, and only a positive integer reaches it$' "${output}"
+}
+
+@test "subagent-check: a profile with no subagents table gets no depth finding" {
+  local cfg="${BATS_TEST_TMPDIR}/no-table.toml"
+  write_raw_profile "${cfg}" '# managed-by: evo-t1-coder-stack
+[ui]
+theme = "evo"
+'
+  run_check "${cfg}"
+  assert_eq "the phase line is the whole of it" "" "$(depth_verdicts "${output}")"
+}
+
+@test "subagent-check: a missing limit_behavior is a failure that refuses to guess the fallback" {
+  local cfg="${BATS_TEST_TMPDIR}/noqueue.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2 -
+  run_check "${cfg}"
+  [ "${status}" -eq 1 ]
+  assert_match "the finding names the value the render writes" \
+    '^error: limit_behavior absent - the render writes "queue" and this run cannot tell what an unrendered profile falls back to$' \
+    "${output}"
+  assert_match "and the remedy says what queue buys" \
+    '^note: a wave wider than the fleet is refused either way; "queue" is what holds the overflow instead of losing it$' \
+    "${output}"
+}
+
+@test "subagent-check: limit_behavior fail is refused even in an unowned profile" {
+  local cfg="${BATS_TEST_TMPDIR}/failqueue.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 0 2 fail
+  run_check "${cfg}"
+  assert_match "the cap is the finding, not the marker" \
+    '^error: limit_behavior = fail - an over-wide wave is refused rather than queued, so the widest wave a plan can prove dispatches is the one that dies at the cap$' \
+    "${output}"
+
+  write_profile "${cfg}" 15 15 agent-swarm 1 2 sometimes
+  run_check "${cfg}"
+  assert_match "and a value outside the pair is its own finding" \
+    '^error: limit_behavior = sometimes is neither queue nor fail, so the behaviour at the cap is undefined$' \
+    "${output}"
+}
+
+@test "subagent-check: --json answers limit_behavior beside max_depth" {
+  local cfg="${BATS_TEST_TMPDIR}/json-depth.toml" answer
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  answer="$(check_stdout_only "${cfg}" --json |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d["max_depth"], d["limit_behavior"]))')"
+  assert_eq "the shipped pair answers both depth and overflow policy" "2|queue" "${answer}"
+
+  write_profile "${cfg}" 15 15 agent-swarm 1 - -
+  answer="$(check_stdout_only "${cfg}" --json |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d["max_depth"], d["limit_behavior"]))')"
+  assert_eq "and two absent keys are two nulls, not two zeros" "None|None" "${answer}"
+}
+
+@test "subagent-check: report_by_severity says one sentence at either severity" {
+  local out="${BATS_TEST_TMPDIR}/severity.out"
+  load_cli_functions report_by_severity
+  SUMMARY_OK=0
+  SUMMARY_WARN=0
+  SUMMARY_FAIL=0
+  SUMMARY_FAIL_ITEMS=""
+  # Each call writes to a file rather than through a command substitution: a subshell
+  # would print the line and lose the counter, which is the half of this contract a
+  # caller actually reads off the summary.
+  report_by_severity warning 'the same words' >"${out}" 2>&1
+  assert_eq "a warning is the report vocabulary's own line" "warning: the same words" "$(head -n 1 "${out}")"
+  report_by_severity error 'the same words' >"${out}" 2>&1
+  assert_eq "and an error is the same words at the other severity" "error: the same words" "$(head -n 1 "${out}")"
+  report_by_severity 'nonsense' 'the same words' >"${out}" 2>&1
+  assert_eq "a severity nobody meant lands on the loud side" "error: the same words" "$(head -n 1 "${out}")"
+  assert_eq "and the counters followed the three printouts" "1 2" \
+    "${SUMMARY_WARN} ${SUMMARY_FAIL}"
+}
+
+@test "subagent-check: profile_carries_marker answers both ways and reads nothing else" {
+  local owned="${BATS_TEST_TMPDIR}/owned.toml" bare="${BATS_TEST_TMPDIR}/bare.toml"
+  load_cli_functions profile_carries_marker
+  write_profile "${owned}" 15 15 agent-swarm 1 2
+  write_profile "${bare}" 15 15 agent-swarm 0 2
+  CONFIG="${owned}"
+  profile_carries_marker
+  assert_eq "the comment the render writes is ownership" "0" "$?"
+  printf '__evoT1Stack = true\n' >"${bare}"
+  CONFIG="${bare}"
+  profile_carries_marker
+  assert_eq "so is the TOML key that survives a hand edit" "0" "$?"
+  : >"${bare}"
+  CONFIG="${bare}"
+  if profile_carries_marker; then
+    assert_eq "an empty profile carries no marker" "0" "1"
+  else
+    assert_eq "an empty profile carries no marker" "1" "1"
+  fi
+  CONFIG=""
+  if profile_carries_marker; then
+    assert_eq "and no path at all is no marker" "0" "1"
+  else
+    assert_eq "and no path at all is no marker" "1" "1"
+  fi
 }

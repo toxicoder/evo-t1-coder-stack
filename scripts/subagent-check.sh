@@ -291,6 +291,12 @@ WRITERS_LANE=""
 # single writers_lane value, which stays general-purpose's own lane.
 WRITERS_ROLES_JSON=""
 MAX_DEPTH=""
+# LIMIT_BEHAVIOR carries the one value the depth phase calls healthy, "queue", and
+# stays empty for every other state, including an absent key. It is a global rather
+# than a local because the phase that judges it and a later report both read the
+# same answer, and an empty value is the statement "this profile does not hold its
+# overflow", which is a finding rather than a missing number.
+LIMIT_BEHAVIOR=""
 # SWEEP_* hold the workspace the current sweep row is about. They are globals
 # rather than arguments because every profile reader the sweep reuses is
 # CONFIG-driven, and judge_width and sweep_finish both need the same row.
@@ -313,7 +319,7 @@ SWEEP_JSON=""
 # Globals:
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
 #   MARKER_JSON, PINNED_JSON, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH,
-#   WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH
+#   WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH, LIMIT_BEHAVIOR
 # Arguments:
 #   None
 # Outputs:
@@ -326,12 +332,12 @@ finish() {
     local verdict="ok"
     [ "${SUMMARY_WARN:-0}" -gt 0 ] && verdict="warning"
     [ "${SUMMARY_FAIL:-0}" -gt 0 ] && verdict="error"
-    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"max_depth":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
+    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"max_depth":%s,"limit_behavior":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
       "$(json_escape "${CONFIG}")" "${MARKER_JSON:-null}" \
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${SAMPLING_LIMIT}")" \
       "$(json_value "${FLEET_WIDTH}")" \
       "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
-      "$(json_value "${MAX_DEPTH}")" "${verdict}" \
+      "$(json_value "${MAX_DEPTH}")" "$(json_value "${LIMIT_BEHAVIOR}")" "${verdict}" \
       "${SUMMARY_OK:-0}" "${SUMMARY_WARN:-0}" "${SUMMARY_FAIL:-0}"
   fi
   if [ "${SUMMARY_FAIL:-0}" -gt 0 ]; then
@@ -485,6 +491,27 @@ profile_has_table() {
     }
   ' "${CONFIG}" 2>/dev/null)" || found=""
   [ "${found}" = "y" ]
+}
+
+# @function profile_carries_marker
+# Print nothing and answer whether the profile still carries either stack marker, so
+# every phase that grades a file by who owns it asks one question instead of
+# restating the grep. The two spellings are the comment the render writes and the
+# TOML key a hand-edited file keeps after the comment is lost, and a file with
+# neither is one the render never touches again, which is why the profile phase calls
+# that a failure while a missing key inside it is only a warning: a restart restores
+# one and cannot reach the other.
+# Globals:
+#   CONFIG, STACK_MARKER, STACK_MARKER_TOML
+# Arguments:
+#   None
+# Outputs:
+#   None
+# Returns:
+#   0 when either marker is present, 1 when the file holds neither or cannot be read
+profile_carries_marker() {
+  [ -n "${CONFIG}" ] &&
+    grep -qsF -e "${STACK_MARKER}" -e "${STACK_MARKER_TOML}" "${CONFIG}"
 }
 
 # @function profile_line
@@ -728,7 +755,7 @@ check_profile() {
     fail_item "${CONFIG} is not readable by this user - fix its mode, a restart cannot"
     return 1
   fi
-  if grep -qsF -e "${STACK_MARKER}" -e "${STACK_MARKER_TOML}" "${CONFIG}"; then
+  if profile_carries_marker; then
     MARKER_JSON=true
     ok "stack-managed (the startup render still owns this file)"
   else
@@ -1059,23 +1086,114 @@ check_pins() {
   return 0
 }
 
-# @function check_depth
-# The depth phase: how deep a spawn tree may go. Reported, never judged - a
-# depth-2 child is read-only by policy but holds a fleet stream like any other
-# spawn, so it counts against the same width the width phase just measured.
+# @function report_by_severity
+# Print one finding at the severity a caller chose, so a phase whose verdict depends
+# on who owns the file says the same sentence once instead of twice. common.sh has
+# warn and fail_item and no way to pick between them by name, and a phase that
+# hand-wrote both arms drifted into printing two slightly different sentences for
+# the same defect - which is what makes an operator's fix depend on which line they
+# happened to read. Only the two words the report vocabulary already prints are
+# accepted; anything else is a caller bug and lands on the error path, because a
+# finding nobody printed is worse than one printed too loudly.
 # Globals:
-#   CONFIG, MAX_DEPTH
+#   SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL
+# Arguments:
+#   $1 - "error" or "warning"; any other value is treated as error
+#   $* - the finding text
+# Outputs:
+#   The finding on stdout through the report vocabulary, at the chosen severity
+# Returns:
+#   0, always (the counters decide the exit code)
+report_by_severity() {
+  local severity="${1:-error}"
+  shift
+  case "${severity}" in
+    warning) warn "${*}" ;;
+    *) fail_item "${*}" ;;
+  esac
+  return 0
+}
+
+# @function check_depth
+# The depth phase: whether a child may spawn at all, and whether an over-wide wave
+# is held or refused. These two keys decide how much of the fleet a session can
+# reach, and they sit off the width path this CLI was written for, so a profile
+# whose max_depth is gone or set to 1 still reads as a healthy 15-wide session
+# while no child can run a mapper of its own and every read pays a parent round
+# trip. The manual gives max_depth two defaults by route, deep on one and one on
+# the other, so an absent key is a finding rather than a pass, and its severity
+# follows who owns the file: the render writes both keys, an operator's own profile
+# is theirs to set. A depth-2 child is read-only by policy but holds a fleet stream
+# like any other spawn, so it counts against the width phase's number too.
+# Globals:
+#   CONFIG, MAX_DEPTH, LIMIT_BEHAVIOR
 # Arguments:
 #   None
 # Outputs:
-#   The phase line, and the depth note when the profile states one
+#   The phase line, the depth note when a ceiling is readable, and one finding per
+#   key that drifted from what the render writes, each with its remedy
 # Returns:
-#   0, always
+#   0, always (the counters decide the exit code)
 check_depth() {
+  # The docstring above sits at the far edge of doc_coverage.sh's 30-line marker
+  # window: one more prose line there and the gate calls this function
+  # undocumented, so any lengthening belongs below the brace.
   phase "the depth"
-  MAX_DEPTH="$(profile_int max_depth)"
-  if [ -n "${MAX_DEPTH}" ]; then
+  profile_has_table subagents || return 0
+  local raw ceiling behavior owned sev
+  MAX_DEPTH=""
+  LIMIT_BEHAVIOR=""
+  raw="$(profile_raw_value max_depth)"
+  ceiling="$(profile_int max_depth)"
+  behavior="$(profile_raw_value limit_behavior)"
+  owned=0
+  if profile_carries_marker; then
+    owned=1
+  fi
+  # One severity for both keys: a gap the render cannot leave is an error in a file
+  # the render owns, and the operator's own choice in a file it does not.
+  if [ "${owned}" -eq 1 ]; then
+    sev="error"
+  else
+    sev="warning"
+  fi
+  if [ -z "${raw}" ]; then
+    report_by_severity "${sev}" \
+      "max_depth absent - the manual defaults it differently by route, and where that default is 1 a child never gets the spawn tool at all, so every mapper read comes back through the parent"
+    note "var.grok_subagent_max_depth renders the key, and the contributor seed passes the same figure"
+  elif [[ ${raw} =~ ^0+$ ]]; then
+    report_by_severity "${sev}" \
+      "max_depth = ${raw} is not a positive integer - the manual says the ceiling is clamped to at least 1, and at 1 a child never gets the spawn tool"
+    note "var.grok_subagent_max_depth renders the key"
+  elif [ -z "${ceiling}" ]; then
+    report_by_severity error \
+      "max_depth = ${raw} is not an integer, so the ceiling this session runs under is not the one the file appears to set"
+    note "var.grok_subagent_max_depth renders the key, and only a positive integer reaches it"
+  elif [ "${ceiling}" -eq 1 ]; then
+    warn "max_depth = 1 - only this session may spawn, so a reviewer or tester cannot run its own mappers and each of its reads pays a parent round trip"
+    note "var.grok_subagent_max_depth=2 is what the render writes and what the spawner roles assume"
+  else
+    MAX_DEPTH="${ceiling}"
     note "max_depth = ${MAX_DEPTH} (a depth-2 child holds a fleet stream too)"
+  fi
+  # The second key decides what an over-wide wave costs: held, or refused outright.
+  # queue is the shipped value and earns no line; the manual lists the pair queue
+  # and fail and prints no default, so an absent key is reported as unknown rather
+  # than guessed at, and any other value is a hard finding whatever owns the file.
+  behavior="${behavior%\"}"
+  behavior="${behavior#\"}"
+  if [ -z "${behavior}" ]; then
+    report_by_severity "${sev}" \
+      'limit_behavior absent - the render writes "queue" and this run cannot tell what an unrendered profile falls back to'
+    note 'a wave wider than the fleet is refused either way; "queue" is what holds the overflow instead of losing it'
+  elif [ "${behavior}" = "queue" ]; then
+    LIMIT_BEHAVIOR="queue"
+  elif [ "${behavior}" = "fail" ]; then
+    fail_item "limit_behavior = fail - an over-wide wave is refused rather than queued, so the widest wave a plan can prove dispatches is the one that dies at the cap"
+    note 'the render writes limit_behavior = "queue"; an explicit --var grok_subagent_max_concurrent still owns the width itself'
+  else
+    fail_item "limit_behavior = ${behavior} is neither queue nor fail, so the behaviour at the cap is undefined"
+    note 'the render writes limit_behavior = "queue"'
   fi
   return 0
 }
@@ -1216,7 +1334,7 @@ judge_width() {
   MAX_CONCURRENT=""
   SAMPLING_LIMIT=""
   FLEET_WIDTH=""
-  if ! grep -qsF -e "${STACK_MARKER}" -e "${STACK_MARKER_TOML}" "${CONFIG}"; then
+  if ! profile_carries_marker; then
     warn "${label} carries neither stack marker"
     SWEEP_VERDICT="warning"
     return 0
