@@ -74,6 +74,11 @@
 # group with a deployment on each box has a fallbacks entry, every hop names a group the
 # file actually declares, and no chain comes back around on itself.
 #
+# And it pins the width prose: no comment may type a literal admission count next to
+# PARALLEL, because that count belongs to the box recipe rather than to this file, and
+# the sentence that dropped it has to name where it is kept instead of leaving the next
+# reader to re-derive it by hand.
+#
 # Usage: bazelisk test //tests:bats_litellm_config_test   (from any cwd)
 # Safety: reads litellm/config.yaml, litellm/compaction_router.py, docker-compose.yml
 # and the two template dirs; writes nothing.
@@ -356,6 +361,52 @@ router_settings_block() {
     assert_eq "${group} opts out exactly once" "1" "${hits}"
     hits="$(printf '%s\n' "${block}" | grep -c -- "${group}" || true)"
     assert_eq "${group} is named only by its own three lane-scoped keys" "3" "${hits}"
+  done
+}
+
+# The per-box admission count is the box recipe's, not this file's: recipe_parallel
+# (scripts/lib/spark_recipe.sh) reads it off the recipe scripts/spark-configure.sh
+# writes onto each box, and bazelisk run //scripts:subagent-check is the CLI that
+# prints it. Both fan-out preambles name that recipe and that CLI the way the file's
+# own header and the README do, so the day the recipe moves this config cannot start
+# lying. A comment is the only place this file could carry the figure, so the gate
+# reads the comment stream with its leading "#" stripped, and flattens that stream
+# onto one line the way the retired-width gate in tests/bats/grok-subagent-slots.bats
+# flattens its pages: this prose is hard-wrapped, so "PARALLEL," and the number it
+# counts can sit on two source lines. Both patterns refuse adjacency only -- the
+# fleet's derived product, "PARALLEL on each reachable box - 15 across three", sits
+# many words from the word and stays this file's to state. The dot in each pattern's
+# edge keeps a tag like v1.102.1, which this prose quotes, from reading as a count.
+@test "prose: no comment types a literal per-box admission count" {
+  local flat pattern name
+  local -a banned=(
+    'PARALLEL[^[:alnum:]_]{0,3}[0-9]+([^[:alnum:]_.]|$)'
+    '(^|[^[:alnum:]_.])[0-9]+[^[:alnum:]_]{0,3}PARALLEL'
+  )
+  flat="$(grep -E '^[[:space:]]*#' "${CONFIG}" |
+    sed -e 's/^[[:space:]]*#[[:space:]]*//' | tr '\n' ' ' | tr -s ' ')"
+  [ -n "${flat}" ] || {
+    echo "litellm/config.yaml carries no comment line to read" >&2
+    return 1
+  }
+  for pattern in "${banned[@]}"; do
+    if printf '%s' "${flat}" | grep -qE -- "${pattern}"; then
+      echo "a comment types an admission count next to PARALLEL (${pattern})" >&2
+      printf '%s' "${flat}" | grep -oE -- ".{0,60}${pattern}.{0,60}" | head -1 >&2
+      echo "  the figure belongs to the recipe: recipe_parallel reads it and" >&2
+      echo "  bazelisk run //scripts:subagent-check prints it" >&2
+      return 1
+    fi
+  done
+  # Reworded rather than deleted: a sentence that stopped naming the number has to
+  # say where the number lives, or the next reader re-derives it by hand and types
+  # it back in.
+  for name in recipe_parallel spark-configure subagent-check; do
+    run grep -F -- "${name}" "${CONFIG}"
+    [ "${status}" -eq 0 ] || {
+      echo "no comment names ${name}, which is where the count is kept" >&2
+      return 1
+    }
   done
 }
 

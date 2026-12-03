@@ -300,9 +300,11 @@ model_list:
   # shows up under parallelism. Every call of a workspace, the parent loop and
   # each of its subagents alike, carries that workspace's one x-litellm-session-id,
   # so a whole fan-out resolves to the SAME deployment and shares that one box's
-  # admission slots - PARALLEL, 5 full-length streams by default, set in
-  # scripts/spark-configure.sh. A fan-out of six then waits on five slots while the
-  # other two boxes sit reachable and under-offered.
+  # admission slots - the PARALLEL full-length streams that recipe_parallel
+  # (scripts/lib/spark_recipe.sh) reads off the recipe scripts/spark-configure.sh
+  # writes onto each box, and that bazelisk run //scripts:subagent-check prints. A
+  # fan-out wider than that count then waits on those slots while the other two
+  # boxes sit reachable and under-offered.
   #
   # `agent-swarm` asks the fleet instead of the box. model_group_affinity_config
   # (router_settings, below) gives this group an empty flag list, which at v1.102.1
@@ -376,10 +378,11 @@ model_list:
   # every one of those calls under the SAME x-litellm-session-id, which is exactly
   # the shape agent-swarm exists for. A fan-out of six pinned children waits on one
   # box's admission slots while the other two boxes sit reachable and under-offered:
-  # those slots are PARALLEL, 5 full-length streams by default, set in
-  # scripts/spark-configure.sh. Lift the pin and the same fan-out costs PARALLEL on
-  # each reachable box - 15 across three - with no cap added in the proxy to get
-  # there.
+  # those slots are the PARALLEL full-length streams that recipe_parallel
+  # (scripts/lib/spark_recipe.sh) reads off the recipe scripts/spark-configure.sh
+  # writes onto each box, and that bazelisk run //scripts:subagent-check prints.
+  # Lift the pin and the same fan-out costs PARALLEL on each reachable box - 15
+  # across three - with no cap added in the proxy to get there.
   #
   # The baked level is the only thing that separates the two lanes: an explore child
   # is a lookup, so it takes low and answers fast; a review child is the check that
