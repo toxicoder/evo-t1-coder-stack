@@ -595,7 +595,8 @@ Add the fixture lane to the search helper and cover it.
 ## Dispatch
 - lane: agent-swarm
 - slots: 2
-- review: T03
+- cap source: [subagents] max_concurrent in ~/.grok/config.toml
+- review: T03, T90, T91
 - parent keeps: tests/BUILD.bazel
 
 ## Lanes
@@ -636,12 +637,34 @@ Add the fixture lane to the search helper and cover it.
 - done: results/T03.md quotes each producer's own done command and its result
 - report: results/T03.md
 
+### T90 -- proof angle, re-runs each producer's done check
+- lane: map
+- role: explore
+- owns: -
+- reads: L0, L1-map
+- needs: T01, T02
+- calls: 6
+- done: results/T90.md quotes each producer's own done command and its result
+- report: results/T90.md
+
+### T91 -- adversary angle, breaks the change
+- lane: map
+- role: explore
+- owns: -
+- reads: L0, L1-map
+- needs: T01, T02
+- calls: 6
+- done: results/T91.md names the edge state the change leaves broken
+- report: results/T91.md
+
 ## Ledger
 | task | state | wave | slot | result | verified |
 |---|---|---|---|---|---|
 | T01 | ready | - | - | - | no |
 | T02 | ready | - | - | - | no |
 | T03 | ready | - | - | - | no |
+| T90 | ready | - | - | - | no |
+| T91 | ready | - | - | - | no |
 
 ## Not doing
 - no change to the LiteLLM config and no new model deployment
@@ -681,8 +704,74 @@ class PlanCheckTest(HelperTestCase):
         code, out, err = self.check(self.plan(), "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
-        self.assertIn("summary: 3 tasks | 2 lanes | 2 slots | wave width 2 | "
+        self.assertIn("summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
                       "0 errors, 0 warnings", out)
+
+    def test_a_one_angle_review_panel_is_refused(self) -> None:
+        # The panel is the point here: this is the clean plan with two of its three
+        # skeptics taken out of `review:`.
+        panel = "- review: T03, T90, T91\n"
+        narrow = VALID_PLAN.replace(panel, "- review: T03\n")
+        code, out, err = self.check(self.plan(narrow))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("Dispatch `review:` names 1 angle (T03)", out)
+        self.assertIn("a panel is 3 angles", out)
+        # Listing one skeptic three times is still one opinion to read the change.
+        dupes = VALID_PLAN.replace(panel, "- review: T03, T03, T03\n")
+        code, out, err = self.check(self.plan(dupes))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("names 1 angle (T03); a panel is 3 angles", out)
+
+    def test_a_wrapped_review_key_still_fires_the_panel_floor(self) -> None:
+        # A key that drops out of the parse reads as no panel at all, which is the one
+        # outcome the mandatory review phase cannot be allowed to produce quietly.
+        panel = "- review: T03, T90, T91\n"
+        for spelling in ("- `review`: T03\n", '- "review": T03\n',
+                         "- **Review**: T03\n", "- REVIEW: T03\n"):
+            with self.subTest(spelling=spelling):
+                code, out, err = self.check(self.plan(VALID_PLAN.replace(panel, spelling)))
+                self.assertEqual(code, 1, out + err)
+                self.assertIn("names 1 angle (T03)", out)
+        # The same key wrapped the same way, with all three angles named, is still a
+        # panel: the plan checks clean rather than losing its skeptics to the parse.
+        wrapped = VALID_PLAN.replace(panel, "- `Review`: T03, T90, T91\n")
+        code, out, err = self.check(self.plan(wrapped), "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_prose_bullet_in_dispatch_is_never_read_as_a_key(self) -> None:
+        # The word bound is what keeps a sentence typed under Dispatch out of the key
+        # set, so a plan can explain a decision there without the checker mistaking the
+        # bullet for a dispatch field it has to price.
+        body = VALID_PLAN.replace(
+            "- parent keeps: tests/BUILD.bazel\n",
+            "- parent keeps: tests/BUILD.bazel\n"
+            "- The fleet rides the swarm lane because every writer is unpinned: "
+            "see the run\n",
+        )
+        code, out, err = self.check(self.plan(body), "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+
+    def test_the_mandatory_panel_takes_no_seat_in_the_opening_wave(self) -> None:
+        # Three skeptics that need every producer cannot be dispatched before wave 1
+        # lands, so counting them against the opening width refuses a split that is
+        # already as wide as the session can send. Slots sit above the producer count
+        # here on purpose: that is the shape the panel used to be punished for.
+        body = VALID_PLAN.replace("- slots: 2\n", "- slots: 5\n")
+        code, out, err = self.check(self.plan(body), "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertNotIn("wave 1 is", out)
+
+        # The producers are still counted. Hiding one behind the other is the same
+        # narrow wave as ever, which is what keeps this from being a waiver.
+        narrow = body.replace(
+            "- owns: scripts/lib/fixture-lane.sh\n- reads: L0, L1-src\n- needs: none\n",
+            "- owns: scripts/lib/fixture-lane.sh\n- reads: L0, L1-src\n- needs: T01\n",
+        )
+        code, out, err = self.check(self.plan(narrow), "--ready")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("wave 1 is 1 tasks wide against 5 slots", out)
 
     def test_ready_prints_only_the_dispatchable_ids(self) -> None:
         code, out, err = self.check(self.plan(), "--ready")
@@ -701,11 +790,11 @@ class PlanCheckTest(HelperTestCase):
         code, out, err = self.check(self.plan(), "--ready", "--json")
         self.assertEqual(code, 0, out + err)
         record, tail = load_json_prefix(out, "plan --json")
-        self.assertEqual(as_int(record["tasks"], "tasks"), 3)
+        self.assertEqual(as_int(record["tasks"], "tasks"), 5)
         self.assertEqual(as_int(record["lanes"], "lanes"), 2)
         self.assertEqual(as_int(record["slots"], "slots"), 2)
         self.assertEqual(record["slots_source"], "plan")
-        # T03 still needs T01 and T02, so two tasks are dispatchable, not three.
+        # The three skeptics still need T01 and T02, so two tasks dispatch.
         self.assertEqual(as_int(record["ready_count"], "ready_count"), 2)
         self.assertEqual(as_int(record["wave"], "wave"), 2)
         self.assertEqual(as_int(record["cost"], "cost"), 2)
@@ -762,10 +851,16 @@ class PlanCheckTest(HelperTestCase):
         self.assertIn("budgets 30 calls; split it", out)
 
     def test_an_opening_wave_narrower_than_the_slots_is_refused(self) -> None:
+        # A wave is only narrow against work it could have sent, so T02 waits on T01:
+        # two producers exist and the opening wave can be one task deep at four slots.
         broken = VALID_PLAN.replace("- slots: 2\n", "- slots: 4\n")
+        broken = broken.replace(
+            "- owns: scripts/lib/fixture-lane.sh\n- reads: L0, L1-src\n- needs: none\n",
+            "- owns: scripts/lib/fixture-lane.sh\n- reads: L0, L1-src\n- needs: T01\n",
+        )
         code, out, err = self.check(self.plan(broken))
         self.assertEqual(code, 1, out + err)
-        self.assertIn("wave 1 is 2 tasks wide against 4 slots", out)
+        self.assertIn("wave 1 is 1 tasks wide against 4 slots", out)
 
     def test_a_task_that_needs_a_unknown_id_is_refused(self) -> None:
         broken = VALID_PLAN.replace("- needs: T01, T02\n", "- needs: T01, T99\n")
@@ -789,7 +884,9 @@ class PlanCheckTest(HelperTestCase):
         broken = VALID_PLAN.replace("- parent keeps: tests/BUILD.bazel\n", "")
         code, out, err = self.check(self.plan(broken))
         self.assertEqual(code, 0, out + err)
-        self.assertIn("warning:", out)
+        self.assertIn("warning: Dispatch lists no `parent keeps:`", out)
+        # A clean plan carries no warning, so this is the only one --strict promotes.
+        self.assertIn("0 errors, 1 warnings", out)
         code, out, err = self.check(self.plan(broken), "--strict")
         self.assertEqual(code, 1, out + err)
 

@@ -175,7 +175,18 @@ SUBAGENT_ROLE_RE = re.compile(r'^"?(?P<key>[a-z_-]+)"?\s*=\s*"(?P<value>[^"]+)"'
 
 TASK_RE = re.compile(r"^###\s+(T\d+)\s+(?:--|-{1,2})\s+(.*)$")
 KEY_RE = re.compile(r"^-\s+([a-z]+)\s*:\s*(.*)$")
-DISPATCH_RE = re.compile(r"^-\s+([a-z][a-z -]*[a-z])\s*:\s*(.*)$")
+# The key is read through the wrapping a hand-typed plan puts around it. Matching only
+# the bare lowercase spelling let a backticked, quoted, bold, or capitalised `review:`
+# all drop out of the parse, and the plan then looked like it carried no panel at all:
+# the three-angle floor never fired and the run reported zero errors, which is the one
+# outcome a mandatory review phase cannot be allowed. The key itself stays bounded to
+# three words, which is every key the checker reads (parent keeps, cap source, narrow
+# waves ok) and no more, so a prose bullet that happens to carry a colon cannot arrive
+# as a key of its own.
+DISPATCH_RE = re.compile(
+    r"""^-\s*["'`*_]*\s*([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,2})"""
+    r"""\s*["'`*_]*\s*:\s*(.*)$"""
+)
 TABLE_RE = re.compile(r"^\|(.*)\|\s*$")
 
 
@@ -225,12 +236,24 @@ def parse_table(lines):
     return rows
 
 
+def normalize_dispatch_key(key):
+    """Fold the ways one Dispatch key is typed onto the one the checker reads.
+
+    Backticks, quotes, bold markers, and a capital first letter are how a key copied out
+    of prose arrives; none of them changes what the line means. A reader that matched the
+    bare lowercase spelling alone lost the key entirely, and for `review:` that loss was
+    a panel that quietly stopped being mandatory rather than a loud finding.
+    """
+    key = key.strip().strip("`\"'*_").strip().lower()
+    return re.sub(r"\s+", " ", key)
+
+
 def parse_dispatch(lines):
     dispatch = {}
     for line in lines:
         match = DISPATCH_RE.match(line.strip())
         if match:
-            dispatch[match.group(1).strip().lower()] = match.group(2).strip()
+            dispatch[normalize_dispatch_key(match.group(1))] = match.group(2).strip()
     return dispatch
 
 
@@ -1060,6 +1083,29 @@ def narrow_waves_waived(dispatch):
     return waiver
 
 
+def panel_ids(dispatch):
+    """The ids `## Dispatch` names as the skeptic panel, as a set.
+
+    One reading of the key, shared by both width rules, so the opening wave and the
+    level forecast can never disagree about who is a skeptic. A panel task needs every
+    producer, so it is never in the opening wave and never fills a seat there: counting
+    one against a wave's width asked a plan to fill the very seats its own review phase
+    had promised to sit in, which refused the mandatory three-angle panel out of the
+    same checker that demands it.
+    """
+    return set(split_list(dispatch.get("review")))
+
+
+def producers_of(tasks, panel):
+    """The tasks that are not on the panel -- the work a wave can fill slots with.
+
+    Consulted by both width rules, the way `narrow_waves_waived` is read once: a width
+    is worth holding a plan to only when the plan could have grown it, and a skeptic
+    waiting on every producer is not work a split could have put in wave 1.
+    """
+    return [task for task in tasks if task["id"] not in panel]
+
+
 def check_level_width(tasks, states, dispatch, slots, fleet, report):
     """Warn about a later level whose wave cannot fill the session's slots.
 
@@ -1090,7 +1136,7 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
     """
     if not tasks:
         return
-    reviewers = set(split_list(dispatch.get("review")))
+    panel = panel_ids(dispatch)
     waiver = narrow_waves_waived(dispatch)
     by_id = {task["id"]: task for task in tasks}
     grouped = {}
@@ -1099,11 +1145,7 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
     # How deep real work goes. A `review:` panel sits one level past every producer, so
     # the deepest raw level is usually just the skeptics: counting them as work waiting
     # behind a level would warn on every plan whose producer graph is two levels deep.
-    productive = [
-        depth
-        for depth in grouped
-        if any(task["id"] not in reviewers for task in grouped[depth])
-    ]
+    productive = [depth for depth in grouped if producers_of(grouped[depth], panel)]
     deepest = max(productive) if productive else 0
     for depth in sorted(grouped):
         if depth == 0:
@@ -1115,7 +1157,7 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
             # would fire on every short plan and teach a parent to ignore the rule.
             continue
         at_level = [task for task in grouped[depth] if pending_task(task, states)]
-        producers = [task for task in at_level if task["id"] not in reviewers]
+        producers = producers_of(at_level, panel)
         if len(producers) < 2:
             continue
         if all(thin_task(task) for task in at_level):
@@ -1387,15 +1429,30 @@ def main():
     started = any(states.get(t["id"], "ready") != "ready" for t in tasks)
     initial_tasks = [task for task in tasks if not task["_needs"]]
     if tasks and not started:
-        initial_ready = [
-            task for task in initial_tasks if states.get(task["id"], "ready") == "ready"
-        ]
+        # Both sides of this comparison count producers, through the same exclusion
+        # `check_level_width` uses. The width is what a wave could fill slots with; the
+        # ceiling is the widest wave this plan could ever have sent, which is its own
+        # producer count capped by the slots. Counting the `review:` panel on either
+        # side refused the panel the rulebook makes mandatory: twelve producers with
+        # the three required skeptics named read as a wave of 12 held against a target
+        # of 15, and 15 was the task count including three tasks that cannot go out
+        # until wave 1 lands.
+        panel = panel_ids(dispatch)
+        producers = producers_of(tasks, panel)
+        initial_ready = producers_of(
+            [
+                task
+                for task in initial_tasks
+                if states.get(task["id"], "ready") == "ready"
+            ],
+            panel,
+        )
         # The same waiver the level forecast honours, read the same way: a plan that
         # recorded why its opening wave is narrow has already justified the dispatch
         # `--ready` is about to print, and refusing it here makes the parent re-litigate
         # a sentence it wrote. With no reason on the page the rule still refuses.
         opening_waived = narrow_waves_waived(dispatch)
-        if len(initial_ready) < min(slots, len(tasks)) and not opening_waived:
+        if len(initial_ready) < min(slots, len(producers)) and not opening_waived:
             report.error(
                 "wave 1 is %d tasks wide against %d slots; the fleet idles, so "
                 "split the coarse tasks further" % (len(initial_ready), slots)
