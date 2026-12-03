@@ -45,14 +45,16 @@ setup() {
     "${REPO_ROOT}/docs/litellm-routing.md"
     "${REPO_ROOT}/docs/config-updates.md")
   # The pages a width gets copied from: the operator front door, the two guides that
-  # explain the lanes, the two runbooks an operator follows when a fleet misbehaves, the
-  # Hermes routing skill a chat assistant reads, the proxy config's own comments, and
-  # both coder.tf twins' variable descriptions. Every one of them is already in this
-  # suite's runfiles through //:entry_docs, //docs:content, and //:stack_data.
+  # explain the lanes, the template reference whose variable table restates both widths,
+  # the two runbooks an operator follows when a fleet misbehaves, the Hermes routing skill
+  # a chat assistant reads, the proxy config's own comments, and both coder.tf twins'
+  # variable descriptions. Every one of them is already in this suite's runfiles through
+  # //:entry_docs, //docs:content, and //:stack_data.
   WIDTH_DOCS=("${REPO_ROOT}/README.md"
     "${REPO_ROOT}/docs/litellm-routing.md"
     "${REPO_ROOT}/docs/grok-build-and-agents.md"
     "${REPO_ROOT}/docs/config-updates.md"
+    "${REPO_ROOT}/docs/coder-templates.md"
     "${REPO_ROOT}/docs/troubleshooting.md"
     "${REPO_ROOT}/hermes/skills/model-routing/SKILL.md"
     "${REPO_ROOT}/litellm/config.yaml"
@@ -62,15 +64,17 @@ setup() {
   # The rest of the set is globbed rather than listed, because these are the files a
   # remembered figure gets written back into. Both main.tf twins and both grok-config
   # twins carry the fan-out sizing comment in their own prose, and templates/common holds
-  # the skill seeds, role definitions, persona overlays, and coder_script bodies that
-  # every workspace boots with -- a figure copied into one of those is seeded into every
+  # the skill seeds, role definitions, persona overlays, coder_script bodies, and the
+  # workflow modules scripts/lib/config_seed.sh seeds into ~/.grok/workflows, that every
+  # workspace boots with -- a figure copied into one of those is seeded into every
   # ~/.grok and outlives every operator page above. Globbing them means a third twin or a
   # twenty-second seed is scanned the day it lands, with no list here to update. The
   # rulebook is named by hand because it is one file rather than a kind, and the suite
   # already holds it in RULEBOOK.
   local seed_glob
   for seed_glob in '*/main.tf' '*/grok-config.toml.tftpl' 'common/*.SKILL.md' \
-    'common/*.AGENT.md' 'common/*.PERSONA.toml' 'common/*.sh.tftpl'; do
+    'common/*.AGENT.md' 'common/*.PERSONA.toml' 'common/*.sh.tftpl' \
+    'common/*.workflow.js'; do
     for file in "${REPO_ROOT}"/templates/${seed_glob}; do
       if [[ -e "${file}" ]]; then
         WIDTH_DOCS+=("${file}")
@@ -688,14 +692,53 @@ fleet_source_ready() {
   }
 }
 
-# fleet_stream_count <litellm-config> <subagent-check> - print the fleet's own width:
-# the deployments the agent-swarm alias places a fan-out over, times the PARALLEL one
-# box serves. Non-zero when either factor is missing, so a comparison that multiplied
-# by nothing cannot report agreement.
+# @function swarm_deployment_count
+# Print how many deployments the pin-lifted agent-swarm alias places a fan-out over:
+# the same `id: agent-swarm-spark-*` list scripts/lib/spark_recipe.sh's
+# fleet_stream_count multiplies the recipe's PARALLEL by. Counted here as its own
+# reader so a fleet row can name the box factor it priced against, and so the recipe's
+# own host list has an independent figure to be held to.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the proxy config holding the deployment list
+# Outputs:
+#   The count on stdout, zero when the config names no such deployment
+# Returns:
+#   0 always, so a list with nothing in it reads as a count and not as a failure
+swarm_deployment_count() {
+  grep -c '^[[:space:]]*id: agent-swarm-spark-' "${1}" || true
+}
+
+# @function fleet_stream_count
+# Print the fleet's own width: the deployments the agent-swarm alias places a fan-out
+# over, times the PARALLEL one box serves. Both factors are the ones production prices
+# the fleet on -- recipe_parallel, sourced out of scripts/lib/spark_recipe.sh, answers
+# the per-box figure off the recipe scripts/spark-configure.sh writes with --apply, and
+# swarm_deployment_count counts the deployments that same reader multiplies it by -- so
+# a recipe that retunes a box or a proxy config that loses a deployment moves every
+# fleet row below together, not the single row that happened to open that file. No
+# per-box figure is read off a CLI's own fallback: DEFAULT_PARALLEL is what a caller
+# answers for a recipe it cannot reach, and a suite agreeing with a remembered figure
+# is the gate this replaces. Non-zero when either factor is missing, so a comparison
+# that multiplied by nothing cannot report agreement.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the checkout whose scripts/lib/spark_recipe.sh is sourced
+#   $2 - the proxy config holding the deployment list (optional: <repo-root>/litellm/config.yaml)
+#   $3 - the recipe holding the PARALLEL one box serves (optional: <repo-root>/scripts/spark-configure.sh)
+# Outputs:
+#   The product on stdout
+# Returns:
+#   0 when both factors read, 1 when either factor is missing
 fleet_stream_count() {
+  local repo_root="${1}"
+  local config="${2:-${1}/litellm/config.yaml}"
+  local recipe="${3:-${1}/scripts/spark-configure.sh}"
   local boxes parallel
-  boxes="$(grep -c '^[[:space:]]*id: agent-swarm-spark-' "${1}" || true)"
-  parallel="$(sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${2}")"
+  boxes="$(swarm_deployment_count "${config}")"
+  parallel="$(spark_recipe_parallel "${repo_root}" "${recipe}" || true)"
   [[ "${boxes}" =~ ^[1-9][0-9]*$ ]] || return 1
   [[ "${parallel}" =~ ^[1-9][0-9]*$ ]] || return 1
   printf '%s' "$((boxes * parallel))"
@@ -749,15 +792,17 @@ require_fleet_width() {
   # cap, and the operator only sees the queue. Each is compared against the derived
   # product rather than a literal, so the three agree with each other by passing
   # through the same arithmetic //scripts:subagent-check already does.
-  local checker litellm subagent_check file derived
+  local checker litellm spark lib file derived
   checker="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
   litellm="${REPO_ROOT}/litellm/config.yaml"
-  subagent_check="${REPO_ROOT}/scripts/subagent-check.sh"
+  spark="${REPO_ROOT}/scripts/spark-configure.sh"
+  lib="${REPO_ROOT}/scripts/lib/spark_recipe.sh"
   fleet_source_ready "${checker}" || return 1
   fleet_source_ready "${litellm}" || return 1
-  fleet_source_ready "${subagent_check}" || return 1
-  derived="$(fleet_stream_count "${litellm}" "${subagent_check}")" || {
-    echo "cannot derive the fleet width from ${litellm} and ${subagent_check}" >&2
+  fleet_source_ready "${spark}" || return 1
+  fleet_source_ready "${lib}" || return 1
+  derived="$(fleet_stream_count "${REPO_ROOT}")" || {
+    echo "cannot derive the fleet width from ${litellm}'s deployments and ${spark}'s recipe PARALLEL" >&2
     return 1
   }
   require_fleet_width 'FLEET_DEFAULT' "${checker}" \
@@ -774,15 +819,19 @@ require_fleet_width() {
   # the last resort -- the constant a run that reaches no checkout prints, and the
   # per-box figure behind it -- and each has to be the fleet's own number or the
   # fallback reads to a contributor as a measurement of a fleet that is not there.
-  local seed litellm subagent_check derived
+  local seed litellm spark lib subagent_check derived
   seed="${REPO_ROOT}/scripts/seed-dev-env.sh"
   litellm="${REPO_ROOT}/litellm/config.yaml"
+  spark="${REPO_ROOT}/scripts/spark-configure.sh"
+  lib="${REPO_ROOT}/scripts/lib/spark_recipe.sh"
   subagent_check="${REPO_ROOT}/scripts/subagent-check.sh"
   fleet_source_ready "${seed}" || return 1
   fleet_source_ready "${litellm}" || return 1
+  fleet_source_ready "${spark}" || return 1
+  fleet_source_ready "${lib}" || return 1
   fleet_source_ready "${subagent_check}" || return 1
-  derived="$(fleet_stream_count "${litellm}" "${subagent_check}")" || {
-    echo "cannot derive the fleet width from ${litellm} and ${subagent_check}" >&2
+  derived="$(fleet_stream_count "${REPO_ROOT}")" || {
+    echo "cannot derive the fleet width from ${litellm}'s deployments and ${spark}'s recipe PARALLEL" >&2
     return 1
   }
   require_fleet_width 'GROK_SWARM_WIDTH fallback' "${seed}" \
@@ -804,20 +853,24 @@ require_fleet_width() {
   # sources, through the very same readers. Each copy has to read green before it is
   # moved, or the red would only prove the fixture was broken; and each moved value
   # is derived plus one, so no fourth copy of the number is written down to break.
-  local scratch checker tf seed litellm subagent_check derived off
+  local scratch checker tf seed litellm spark lib recipe_copy config_copy derived off
   scratch="$(make_scratch)"
   checker="${scratch}/plan_check.py"
   tf="${scratch}/coder.tf"
   seed="${scratch}/seed-dev-env.sh"
   litellm="${REPO_ROOT}/litellm/config.yaml"
-  subagent_check="${REPO_ROOT}/scripts/subagent-check.sh"
+  spark="${REPO_ROOT}/scripts/spark-configure.sh"
+  lib="${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  recipe_copy="${scratch}/spark-configure.sh"
+  config_copy="${scratch}/config.yaml"
   fleet_source_ready "${litellm}" || return 1
-  fleet_source_ready "${subagent_check}" || return 1
+  fleet_source_ready "${spark}" || return 1
+  fleet_source_ready "${lib}" || return 1
   cp "${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py" "${checker}" || return 1
   cp "${CODER_TWINS[0]}" "${tf}" || return 1
   cp "${REPO_ROOT}/scripts/seed-dev-env.sh" "${seed}" || return 1
-  derived="$(fleet_stream_count "${litellm}" "${subagent_check}")" || {
-    echo "cannot derive the fleet width from ${litellm} and ${subagent_check}" >&2
+  derived="$(fleet_stream_count "${REPO_ROOT}")" || {
+    echo "cannot derive the fleet width from ${litellm}'s deployments and ${spark}'s recipe PARALLEL" >&2
     return 1
   }
   off=$((derived + 1))
@@ -852,6 +905,40 @@ require_fleet_width() {
   if require_fleet_width 'GROK_SWARM_WIDTH fallback' "${seed}" \
     "$(seed_fleet_default "${seed}")" "${derived}"; then
     echo "moving the seed's fleet fallback to ${off} still read as agreement" >&2
+    return 1
+  fi
+
+  # The product's own two factors get the same treatment as the three copies above,
+  # because they are what the product is: moved one at a time in a scratch copy of the
+  # file that holds them, read back through the very reader that row consults, and the
+  # product has to move with them. A derived width nobody could move is the same
+  # remembered literal wearing a function's clothes, and every row above would be
+  # agreeing with it in name only.
+  local parallel last_id
+  parallel="$(spark_recipe_parallel "${REPO_ROOT}" || true)"
+  [[ "${parallel}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "cannot read the per-box PARALLEL from ${spark} through recipe_parallel" >&2
+    return 1
+  }
+  cp "${spark}" "${recipe_copy}" || return 1
+  sed -i 's/^keys="PARALLEL=[1-9][0-9]* /keys="PARALLEL='"$((parallel + 1))"' /' "${recipe_copy}"
+  [[ "$(spark_recipe_parallel "${REPO_ROOT}" "${recipe_copy}")" == "$((parallel + 1))" ]] || {
+    echo "moving the recipe's PARALLEL did not move what recipe_parallel answers" >&2
+    return 1
+  }
+  if [[ "$(fleet_stream_count "${REPO_ROOT}" "${litellm}" "${recipe_copy}")" == "${derived}" ]]; then
+    echo "a recipe serving one more stream a box still priced the fleet at ${derived}" >&2
+    return 1
+  fi
+
+  last_id="$(grep '^[[:space:]]*id: agent-swarm-spark-' "${litellm}" | tail -n 1)"
+  [[ -n "${last_id}" ]] || {
+    echo "${litellm} names no agent-swarm deployment to remove" >&2
+    return 1
+  }
+  grep -v -F -x -- "${last_id}" "${litellm}" >"${config_copy}" || return 1
+  if [[ "$(fleet_stream_count "${REPO_ROOT}" "${config_copy}" "${spark}")" == "${derived}" ]]; then
+    echo "a swarm alias one deployment shorter still priced the fleet at ${derived}" >&2
     return 1
   fi
 }
@@ -979,27 +1066,36 @@ require_session_width() {
 
 # The two figures the rendered [subagents] table carries, and the two vocabularies that
 # name the same definitions on both sides of the seam. Nothing below writes a per-box or
-# fleet-wide number down: the per-box figure and the box count are read out of
-# scripts/spark-configure.sh, the file that both writes the recipe onto a box with
-# --apply and names the hosts a fan-out spreads over, which is the authority L0 pins and
-# the one scripts/lib/spark_recipe.sh's recipe_parallel reads. The role list is read out
-# of the rendered block, so a definition added to the template has to show up in the plan
+# fleet-wide number down: the per-box figure is answered by scripts/lib/spark_recipe.sh's
+# recipe_parallel, which reads the recipe scripts/spark-configure.sh both documents and
+# writes onto a box with --apply, and the box count is the agent-swarm deployment list in
+# litellm/config.yaml that same reader multiplies it by -- the two sources production
+# prices a wave on, with the recipe's own host list pinned to the deployment count below
+# so the two cannot answer "how many boxes" apart. The role list is read out of the
+# rendered block, so a definition added to the template has to show up in the plan
 # checker too rather than ride the parent's model unnoticed.
 
-# spark_recipe_parallel <repo-root> - the PARALLEL one box serves, answered by
+# spark_recipe_parallel <repo-root> [<recipe>] - the PARALLEL one box serves, answered by
 # recipe_parallel itself, sourced out of scripts/lib/spark_recipe.sh: the one reader of
 # that figure, which scripts/subagent-check.sh and scripts/spark-verify.sh both call, so
 # this suite prices a wave off the bytes the operator CLIs price it off rather than off a
-# second copy of its sed. DEFAULT_PARALLEL stays empty on purpose: that fallback is a
-# caller's answer for a recipe it cannot reach, and a suite reading a remembered figure
-# would be agreeing with itself.
+# second copy of its sed. <recipe> points that reader at a copy of the recipe; the reader
+# itself always comes from the checkout named by <repo-root>. DEFAULT_PARALLEL stays empty
+# on purpose: that fallback is a caller's answer for a recipe it cannot reach, and a suite
+# reading a remembered figure would be agreeing with itself. The source runs in a subshell
+# because spark_recipe.sh defines a fleet_stream_count of its own, and the suite's reader
+# of that name has to outlive the call.
 spark_recipe_parallel() {
-  SPARK_RECIPE="${1}/scripts/spark-configure.sh"
-  REPO_ROOT_RESOLVED="${1}"
-  DEFAULT_PARALLEL=""
-  # shellcheck source=/dev/null
-  source "${1}/scripts/lib/spark_recipe.sh"
-  recipe_parallel
+  local repo_root="${1}"
+  local recipe="${2:-${1}/scripts/spark-configure.sh}"
+  (
+    SPARK_RECIPE="${recipe}"
+    REPO_ROOT_RESOLVED="${repo_root}"
+    DEFAULT_PARALLEL=""
+    # shellcheck source=/dev/null
+    source "${repo_root}/scripts/lib/spark_recipe.sh"
+    recipe_parallel
+  )
 }
 
 # spark_box_count <spark-configure> - how many boxes the fleet check names when the
@@ -1008,18 +1104,6 @@ spark_recipe_parallel() {
 spark_box_count() {
   sed -n 's/^[[:space:]]*hosts=(\([^)]*\))$/\1/p' "${1}" \
     | awk '{ n = gsub(/"[^"]*"/, "&"); if (n > max) max = n } END { print max + 0 }'
-}
-
-# spark_fleet_count <repo-root> - the fleet's own stream count: the boxes it checks
-# times the streams one box serves. Non-zero when either factor is missing, so a product
-# that multiplied by nothing cannot report agreement.
-spark_fleet_count() {
-  local boxes parallel
-  boxes="$(spark_box_count "${1}/scripts/spark-configure.sh" || true)"
-  parallel="$(spark_recipe_parallel "${1}" || true)"
-  [[ "${boxes}" =~ ^[1-9][0-9]*$ ]] || return 1
-  [[ "${parallel}" =~ ^[1-9][0-9]*$ ]] || return 1
-  printf '%s' "$((boxes * parallel))"
 }
 
 # tf_variable_block <coder.tf> <variable> - the variable's own declaration, braces
@@ -1134,18 +1218,28 @@ checker_roles() {
   # so neither is the fleet's figure unless something drags it back to the files that
   # decide it. L0 names those: scripts/spark-configure.sh, whose recipe line the box
   # config carries -- read through recipe_parallel, which this suite sources rather than
-  # copies -- and whose host list says how many boxes a fan-out spreads over. The
+  # copies -- and litellm/config.yaml, whose agent-swarm deployments say how many boxes a
+  # fan-out spreads over. The recipe's own host list is held to that deployment count
+  # here, so the fleet carries one box count rather than two that can answer apart. The
   # echo is traced one step further than the width, because its whole diagnostic value is
   # that it renders the fleet's ceiling while max_concurrent renders the session's: it
   # has to arrive from the variable the render treats as the fleet's own.
-  local i cfg tf main spark lib token feed derived
+  local i cfg tf main litellm spark lib token feed derived host_boxes config_boxes
+  litellm="${REPO_ROOT}/litellm/config.yaml"
   spark="${REPO_ROOT}/scripts/spark-configure.sh"
   lib="${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  fleet_source_ready "${litellm}" || return 1
   fleet_source_ready "${spark}" || return 1
   fleet_source_ready "${lib}" || return 1
-  derived="$(spark_fleet_count "${REPO_ROOT}" || true)"
+  derived="$(fleet_stream_count "${REPO_ROOT}" || true)"
   [[ "${derived}" =~ ^[1-9][0-9]*$ ]] || {
-    echo "cannot derive the fleet count from ${spark}'s host list and ${lib}'s recipe PARALLEL" >&2
+    echo "cannot derive the fleet count from ${litellm}'s deployments and ${spark}'s recipe PARALLEL" >&2
+    return 1
+  }
+  host_boxes="$(spark_box_count "${spark}" || true)"
+  config_boxes="$(swarm_deployment_count "${litellm}")"
+  [[ "${host_boxes}" == "${config_boxes}" ]] || {
+    echo "${spark} ships ${host_boxes} hosts while ${litellm} defines ${config_boxes} agent-swarm deployments: the fleet has one box count, not two" >&2
     return 1
   }
   for i in "${!CONFIG_TWINS[@]}"; do
@@ -1316,8 +1410,8 @@ retired_width_rows() {
     'PARALLEL[[:space:]]*\(?5\)?([^0-9]|$)' \
     'PARALLEL (5)'
   printf '%s\t%s\t%s\n' 'fleets-15-streams' \
-    'fleet.{0,3}s[[:space:]]+15[[:space:]]+streams' \
-    "the fleet's 15 streams"
+    'fleet[^.0-9]{0,25}15[[:space:]]+streams' \
+    'the fleet runs 15 streams'
   printf '%s\t%s\t%s\n' 'all-15-streams' \
     'all[[:space:]]+15[[:space:]]+streams' \
     'all 15 streams'
@@ -1562,6 +1656,7 @@ retired_width_planted_finding() {
     "${REPO_ROOT}/templates/common/reviewer.AGENT.md" \
     "${REPO_ROOT}/templates/common/skeptical-reviewer.PERSONA.toml" \
     "${REPO_ROOT}/templates/common/stack-fleet.sh.tftpl" \
+    "${REPO_ROOT}/templates/common/fleet-verify.workflow.js" \
     "${REPO_ROOT}/templates/workspace/main.tf" \
     "${REPO_ROOT}/templates/devcontainer/main.tf" \
     "${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl" \
@@ -1611,7 +1706,7 @@ retired_width_planted_finding() {
   # templates/common tree that never reached the runfiles would leave the loop above
   # reading only the operator pages, and every seed would pass unread. One total count
   # would let four empty kinds ride on the fifth, so each kind answers for itself.
-  local n_skill=0 n_agent=0 n_persona=0 n_body=0 n_seed=0
+  local n_skill=0 n_agent=0 n_persona=0 n_body=0 n_workflow=0 n_seed=0
   for file in "${WIDTH_DOCS[@]}"; do
     case "${file}" in
       "${RULEBOOK}") n_seed=$((n_seed + 1)) ;;
@@ -1619,11 +1714,12 @@ retired_width_planted_finding() {
       "${REPO_ROOT}"/templates/common/*.AGENT.md) n_agent=$((n_agent + 1)) ;;
       "${REPO_ROOT}"/templates/common/*.PERSONA.toml) n_persona=$((n_persona + 1)) ;;
       "${REPO_ROOT}"/templates/common/*.sh.tftpl) n_body=$((n_body + 1)) ;;
+      "${REPO_ROOT}"/templates/common/*.workflow.js) n_workflow=$((n_workflow + 1)) ;;
     esac
   done
-  (( n_seed == 1 && n_skill > 0 && n_agent > 0 && n_persona > 0 && n_body > 0 )) || {
-    printf 'FAIL: the scanned set held rulebook=%s SKILL.md=%s AGENT.md=%s PERSONA.toml=%s sh.tftpl=%s of %s, so the seeded half of this scan would be vacuous\n' \
-      "${n_seed}" "${n_skill}" "${n_agent}" "${n_persona}" "${n_body}" \
+  (( n_seed == 1 && n_skill > 0 && n_agent > 0 && n_persona > 0 && n_body > 0 && n_workflow > 0 )) || {
+    printf 'FAIL: the scanned set held rulebook=%s SKILL.md=%s AGENT.md=%s PERSONA.toml=%s sh.tftpl=%s workflow.js=%s of %s, so the seeded half of this scan would be vacuous\n' \
+      "${n_seed}" "${n_skill}" "${n_agent}" "${n_persona}" "${n_body}" "${n_workflow}" \
       "${REPO_ROOT}/templates/common" >&2
     return 1
   }
