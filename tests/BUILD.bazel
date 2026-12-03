@@ -650,6 +650,11 @@ _SUITE_PAYLOAD = {
         "//:stack_data",
         "//:templates_payload",
     ],
+    # The suite drives the repo-root resolver itself, so it owes the marker file the
+    # resolver walks toward and nothing else.
+    "test-helper-root.bats": [
+        "//:compose_file",
+    ],
     "test-in-image.bats": [
         "//images/dev:dockerfile",
     ],

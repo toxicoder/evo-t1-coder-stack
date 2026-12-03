@@ -24,10 +24,12 @@ source "${BATS_TEST_DIRNAME?}/../test_helpers.sh"
 # Where the deterministic tool stubs live (override for unusual runtimes).
 STUB_BIN_DIR="${STUB_BIN_DIR:-${BATS_TEST_DIRNAME?}/tool_stubs}"
 
-# bats_canonical_repo_root — print the repo root for this run: the nearest
-# ancestor of the cwd holding docker-compose.yml, then the same probe under
-# /repo (the Bazel runfiles convention). Non-zero when neither matches.
-bats_canonical_repo_root() {
+# bats_repo_root_from_cwd -- print the nearest ancestor of the CALLER's cwd holding
+# docker-compose.yml. This is the one resolver that reads the cwd, and it exists for a
+# suite that plants its own marker in a scratch tree and wants that tree named: a gate
+# that proves a program under test is NOT cwd-resolved has to be able to build the decoy.
+# Production suites call bats_canonical_repo_root instead.
+bats_repo_root_from_cwd() {
   local dir="${PWD}"
   while [ -n "${dir}" ] && [ "${dir}" != "/" ]; do
     if [ -f "${dir}/docker-compose.yml" ]; then
@@ -36,10 +38,38 @@ bats_canonical_repo_root() {
     fi
     dir="$(dirname "${dir}")"
   done
+  return 1
+}
+
+# bats_canonical_repo_root -- print the repo root for this run.
+#
+# Anchored on this helper's own bytes rather than on the cwd, because a cwd walk grades
+# whatever tree the invocation happens to sit in: a suite driven from outside the
+# checkout resolved to that other tree, read its payload, and printed all-ok over a
+# broken repo. The helper's own location cannot lie about which checkout sourced it, so
+# it decides first. Two documented fallbacks follow -- /repo (the container convention
+# bats_runner.sh names) and the cwd walk -- each demanding a real checkout marker plus a
+# tests/bats directory, so a scratch decoy cannot satisfy them and a runtime the anchor
+# does not cover still resolves rather than skipping a whole suite away.
+bats_canonical_repo_root() {
+  local here dir
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || here=""
+  if [ -n "${here}" ] && [ -f "${here}/docker-compose.yml" ] && [ -d "${here}/tests/bats" ]; then
+    printf '%s' "${here}"
+    return 0
+  fi
   if [ -f "/repo/docker-compose.yml" ]; then
     printf '%s' "/repo"
     return 0
   fi
+  dir="${PWD}"
+  while [ -n "${dir}" ] && [ "${dir}" != "/" ]; do
+    if [ -f "${dir}/docker-compose.yml" ] && [ -d "${dir}/tests/bats" ]; then
+      printf '%s' "${dir}"
+      return 0
+    fi
+    dir="$(dirname "${dir}")"
+  done
   return 1
 }
 

@@ -1779,7 +1779,7 @@ print("|".join(str(d[k]) for k in
   [[ -x ${bats_bin} ]] || skip "no bats binary reachable to drive the nested run"
 
   local walked
-  walked="$(cd "${foreign}" && bats_canonical_repo_root)"
+  walked="$(cd "${foreign}" && bats_repo_root_from_cwd)"
   assert_eq "the decoy really is a root a cwd walk-up would stop at" \
     "${foreign}" "${walked}"
 
