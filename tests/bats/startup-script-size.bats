@@ -339,7 +339,7 @@ load_production_guard() {
     # this file's own budget: the kernel refuses a single argument past the 131072
     # pinned above, and the earlier 16 KiB reserve was a taste number set while the
     # twin was far smaller. How far either twin sits under that wall is what
-    # scripts/lib/startup_size.awk prints against that twin's own main.tf, so no
+    # scripts/push-template.sh warns with, against that twin's own main.tf, so no
     # composed total is copied here - that body still grows. What has to stay true is
     # that a whole documentation-sized payload still fits - not that the reserve keeps
     # a round size.

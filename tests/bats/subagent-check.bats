@@ -3816,6 +3816,42 @@ theme = "evo"
   assert_eq "and two absent keys are two nulls, not two zeros" "None|None" "${answer}"
 }
 
+@test "subagent-check: --json keeps a broken key apart from an absent one" {
+  # null is the answer a profile that never carried the line gives. A profile that
+  # carried a value the CLI cannot use has to answer with that value, or the machine
+  # channel says "nothing to say" about the two states that need opposite repairs:
+  # re-render the file, versus edit the line an operator typed.
+  local cfg="${BATS_TEST_TMPDIR}/json-broken.toml" answer
+  write_raw_profile "${cfg}" '# managed-by: evo-t1-coder-stack
+[subagents]
+max_concurrent = 15
+max_depth = "2"
+limit_behavior = "fail"
+'
+  answer="$(check_stdout_only "${cfg}" --json |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d["max_depth"], d["limit_behavior"]))')"
+  assert_eq "a quoted ceiling and a refused policy come back as what they are" '"2"|fail' "${answer}"
+
+  write_raw_profile "${cfg}" '# managed-by: evo-t1-coder-stack
+[subagents]
+max_concurrent = 15
+max_depth = 0
+limit_behavior = sometimes
+'
+  answer="$(check_stdout_only "${cfg}" --json |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d["max_depth"], d["limit_behavior"]))')"
+  assert_eq "a clamped zero stays a zero, not a null" "0|sometimes" "${answer}"
+
+  write_raw_profile "${cfg}" '# managed-by: evo-t1-coder-stack
+[subagents]
+max_concurrent = 15
+max_depth = 2
+'
+  answer="$(check_stdout_only "${cfg}" --json |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d["max_depth"], d["limit_behavior"]))')"
+  assert_eq "and only the line that is truly gone reads as null" "2|None" "${answer}"
+}
+
 @test "subagent-check: report_by_severity says one sentence at either severity" {
   local out="${BATS_TEST_TMPDIR}/severity.out"
   load_cli_functions report_by_severity
@@ -3834,6 +3870,23 @@ theme = "evo"
   assert_eq "a severity nobody meant lands on the loud side" "error: the same words" "$(head -n 1 "${out}")"
   assert_eq "and the counters followed the three printouts" "1 2" \
     "${SUMMARY_WARN} ${SUMMARY_FAIL}"
+}
+
+@test "subagent-check: json_ceiling keeps an absent key apart from an unusable one" {
+  local token
+  load_cli_functions json_ceiling json_escape
+  token="$(json_ceiling '')"
+  assert_eq "no line at all is the only null" "null" "${token}"
+  token="$(json_ceiling '15')"
+    assert_eq "a usable ceiling stays a bare number" "15" "${token}"
+  token="$(json_ceiling '0')"
+  assert_eq "a clamped zero stays a zero the reader can see" "0" "${token}"
+  token="$(json_ceiling '"2"')"
+  assert_eq "a ceiling typed as a string comes back as that text, quoted" '"\"2\""' "${token}"
+  token="$(json_ceiling 'sometimes')"
+  assert_eq "and a policy outside the pair comes back as its own word" '"sometimes"' "${token}"
+  printf '%s' "$(json_ceiling 'a"b')" | python3 -m json.tool >/dev/null
+  assert_eq "a value carrying a quote still leaves the object parseable" "0" "$?"
 }
 
 @test "subagent-check: profile_carries_marker answers both ways and reads nothing else" {

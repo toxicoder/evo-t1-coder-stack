@@ -291,11 +291,12 @@ WRITERS_LANE=""
 # single writers_lane value, which stays general-purpose's own lane.
 WRITERS_ROLES_JSON=""
 MAX_DEPTH=""
-# LIMIT_BEHAVIOR carries the one value the depth phase calls healthy, "queue", and
-# stays empty for every other state, including an absent key. It is a global rather
-# than a local because the phase that judges it and a later report both read the
-# same answer, and an empty value is the statement "this profile does not hold its
-# overflow", which is a finding rather than a missing number.
+# LIMIT_BEHAVIOR carries the overflow policy the profile states, verbatim, and stays
+# empty for the one state the machine channel must not have to guess at: no line at all.
+# A profile that says "fail" answers "fail" rather than null, because null is the answer
+# a profile that says nothing gives too, and a script reading the object cannot tell a
+# refused wave from an undecided one otherwise. It is a global rather than a local
+# because the phase that judges it and the JSON channel both read the same answer.
 LIMIT_BEHAVIOR=""
 # SWEEP_* hold the workspace the current sweep row is about. They are globals
 # rather than arguments because every profile reader the sweep reuses is
@@ -319,7 +320,7 @@ SWEEP_JSON=""
 # Globals:
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
 #   MARKER_JSON, PINNED_JSON, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH,
-#   WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH, LIMIT_BEHAVIOR
+#   WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH, LIMIT_BEHAVIOR, JSON_ESCAPE_SED
 # Arguments:
 #   None
 # Outputs:
@@ -337,7 +338,7 @@ finish() {
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${SAMPLING_LIMIT}")" \
       "$(json_value "${FLEET_WIDTH}")" \
       "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
-      "$(json_value "${MAX_DEPTH}")" "$(json_value "${LIMIT_BEHAVIOR}")" "${verdict}" \
+      "$(json_ceiling "${MAX_DEPTH}")" "$(json_ceiling "${LIMIT_BEHAVIOR}")" "${verdict}" \
       "${SUMMARY_OK:-0}" "${SUMMARY_WARN:-0}" "${SUMMARY_FAIL:-0}"
   fi
   if [ "${SUMMARY_FAIL:-0}" -gt 0 ]; then
@@ -1086,6 +1087,35 @@ check_pins() {
   return 0
 }
 
+# @function json_ceiling
+# Print one profile key as a JSON token that keeps the two states a reader has to
+# separate: the line the render never wrote, and the line an operator typed that this
+# CLI cannot use. json_value answers null for both, because it answers null for every
+# empty string, and the two repairs are opposite - re-render the file, or edit the line.
+# So an absent key stays null, a usable non-negative integer stays a bare number, and
+# anything else is the file's own text as an escaped string, quotes and all, which is
+# what makes a ceiling typed as a string readable as one.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the value the depth phase carried, or nothing for "the line is absent"
+# Outputs:
+#   null, a bare integer, or one quoted and escaped JSON string
+# Returns:
+#   0, always
+json_ceiling() {
+  local value="${1:-}"
+  if [ -z "${value}" ]; then
+    printf 'null'
+    return 0
+  fi
+  if [[ ${value} =~ ^[0-9]+$ ]]; then
+    printf '%s' "${value}"
+    return 0
+  fi
+  printf '"%s"' "$(json_escape "${value}" 0)"
+}
+
 # @function report_by_severity
 # Print one finding at the severity a caller chose, so a phase whose verdict depends
 # on who owns the file says the same sentence once instead of twice. common.sh has
@@ -1176,6 +1206,12 @@ check_depth() {
     MAX_DEPTH="${ceiling}"
     note "max_depth = ${MAX_DEPTH} (a depth-2 child holds a fleet stream too)"
   fi
+  # A ceiling the machine channel cannot use still has to be distinguishable from no
+  # ceiling, so the unusable text is carried through: null means the render never wrote
+  # the line, and anything else is the file's own value read back.
+  if [ -z "${MAX_DEPTH}" ] && [ -n "${raw}" ]; then
+    MAX_DEPTH="${raw%%[[:space:]]*}"
+  fi
   # The second key decides what an over-wide wave costs: held, or refused outright.
   # queue is the shipped value and earns no line; the manual lists the pair queue
   # and fail and prints no default, so an absent key is reported as unknown rather
@@ -1189,9 +1225,11 @@ check_depth() {
   elif [ "${behavior}" = "queue" ]; then
     LIMIT_BEHAVIOR="queue"
   elif [ "${behavior}" = "fail" ]; then
+    LIMIT_BEHAVIOR="fail"
     fail_item "limit_behavior = fail - an over-wide wave is refused rather than queued, so the widest wave a plan can prove dispatches is the one that dies at the cap"
     note 'the render writes limit_behavior = "queue"; an explicit --var grok_subagent_max_concurrent still owns the width itself'
   else
+    LIMIT_BEHAVIOR="${behavior}"
     fail_item "limit_behavior = ${behavior} is neither queue nor fail, so the behaviour at the cap is undefined"
     note 'the render writes limit_behavior = "queue"'
   fi
