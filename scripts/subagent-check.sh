@@ -17,6 +17,15 @@
 # reads that pair, the writers' lane in [subagents.models], and the depth, and
 # answers what the fan-out of a session started from this profile would get.
 #
+# That comment is a record of the fleet as the render saw it, not a measurement of
+# the fleet there now: a retuned recipe or a swarm deployment taken out of
+# litellm/config.yaml leaves `# fleet-width: 15` certifying a ten-stream fleet
+# forever. So where the comment is present and fleet_stream_count disagrees with it,
+# the derived count is authoritative - the comment is called stale by name, both
+# numbers are printed, the remedy is named, and the width is priced against the
+# derived figure. A run whose fleet facts are unreachable has no second opinion and
+# judges against the render's own line, as it always did.
+#
 # Two numbers decide the session's own width, not one. sampling_limit is the cap
 # that would otherwise drift, and it defaults to max_concurrent only while the key
 # is absent (docs/grok-build-and-agents.md), so a profile carrying both is priced
@@ -319,6 +328,14 @@ MAX_CONCURRENT=""
 # disagree - that disagreement is the drift the width phase prices its verdict on.
 SAMPLING_LIMIT=""
 FLEET_WIDTH=""
+# FLEET_WIDTH_DERIVED carries what the fleet's own facts say its stream count is -
+# fleet_stream_count, the swarm deployments times the recipe's PARALLEL - reported
+# beside FLEET_WIDTH rather than over it, because the pair disagreeing is the
+# finding: the comment the render wrote is a record of the fleet as it was when the
+# template was pushed, and this is the fleet as it is. It stays empty, and so null,
+# wherever the count cannot be reached, which is the state that leaves the run with
+# no second opinion and no stale-render claim to make.
+FLEET_WIDTH_DERIVED=""
 WRITERS_LANE=""
 # WRITERS_ROLES_JSON carries every writer role with the alias it rides, as
 # "role=alias" pairs comma-joined ("general-purpose=agent-swarm,implementer=agent").
@@ -355,8 +372,8 @@ SWEEP_JSON=""
 # Globals:
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
 #   MARKER_JSON, PINNED_JSON, PINNED_CEILING, MAX_CONCURRENT, SAMPLING_LIMIT,
-#   FLEET_WIDTH, WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH, LIMIT_BEHAVIOR,
-#   JSON_ESCAPE_SED
+#   FLEET_WIDTH, FLEET_WIDTH_DERIVED, WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH,
+#   LIMIT_BEHAVIOR, JSON_ESCAPE_SED
 # Arguments:
 #   None
 # Outputs:
@@ -369,10 +386,10 @@ finish() {
     local verdict="ok"
     [ "${SUMMARY_WARN:-0}" -gt 0 ] && verdict="warning"
     [ "${SUMMARY_FAIL:-0}" -gt 0 ] && verdict="error"
-    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"pinned_ceiling":%s,"max_depth":%s,"limit_behavior":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
+    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"fleet_width_derived":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"pinned_ceiling":%s,"max_depth":%s,"limit_behavior":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
       "$(json_escape "${CONFIG}")" "${MARKER_JSON:-null}" \
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${SAMPLING_LIMIT}")" \
-      "$(json_value "${FLEET_WIDTH}")" \
+      "$(json_value "${FLEET_WIDTH}")" "$(json_value "${FLEET_WIDTH_DERIVED}")" \
       "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
       "$(json_value "${PINNED_CEILING}")" \
       "$(json_ceiling "${MAX_DEPTH}")" "$(json_ceiling "${LIMIT_BEHAVIOR}")" "${verdict}" \
@@ -969,6 +986,43 @@ over_fleet_finding() {
   fi
 }
 
+# @function stale_fleet_width_finding
+# Count the one finding a render that no longer describes the fleet earns. The
+# `# fleet-width:` comment is written from var.grok_swarm_width at push time, so it
+# freezes the fleet as of that push; fleet_stream_count reads the deployments and the
+# recipe that exist now. When the two disagree it is the comment that is wrong, and
+# the pair agreeing used to be the ok that certified a shrunken fleet as the shipped
+# state - a width of 15 beside a comment still saying 15 printed as healthy long
+# after the last box was taken out of the swarm alias. The severity is the rule every
+# render-owned key already answers to, taken from the same grep the profile phase
+# asks: under the stack's own marker this is a state the render cannot leave and the
+# file fails on it, while the same pair in a file no marker claims is an operator's
+# own file and stays the warning it was. Both channels call this one body, so the
+# sweep and a single run cannot grade one stale render two ways.
+# Globals:
+#   CONFIG
+# Arguments:
+#   $1 - the "<key> = <width>" label the width phase read, for the sentence
+#   $2 - the figure the '# fleet-width:' comment carries
+#   $3 - the figure fleet_stream_count derived, which outranks it
+# Outputs:
+#   One "error:" or "warning:" line naming both numbers, then one "note:" naming the
+#   re-push and the parameter refresh that clear it
+# Returns:
+#   0, always (the counters decide the exit code)
+stale_fleet_width_finding() {
+  local label="${1:-}" declared="${2:-}" derived="${3:-}" sev=""
+  if profile_carries_marker; then
+    sev="error"
+  else
+    sev="warning"
+  fi
+  report_by_severity "${sev}" \
+    "the '# fleet-width:' this render wrote is stale: it says ${declared} but the fleet's own width is ${derived} (swarm deployments x PARALLEL) - ${label} is priced against the comment, not against the fleet there is now"
+  note "a fleet-width comment that outlived the fleet comes from the template, not the workspace: //scripts:push-template re-pushes it with the fleet width the recipe and the deployments state today, and coder update <workspace> --parameter grok_subagent_max_concurrent=${derived} brings the width itself to the fleet there is. Re-run this check after the restart - the comment moving is the proof."
+  return 0
+}
+
 # @function unusable_cap_finding
 # Count the one verdict a cap that sits in the file and is not a width earns, in the
 # words both channels print so the sweep and the single-profile run cannot call one
@@ -1046,11 +1100,12 @@ subagents_off_finding() {
 # that key is read here, at the one verdict that would otherwise certify a 15-wide
 # session with nothing in it able to spawn.
 # Globals:
-#   CONFIG, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, STRICT
+#   CONFIG, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, FLEET_WIDTH_DERIVED, STRICT
 # Arguments:
 #   None
 # Outputs:
-#   The phase line and the verdict for the pair it read
+#   The phase line and the verdict for the pair it read, plus the remedy note on the
+#   below-width path and the stale-render one
 # Returns:
 #   0, always (the counters decide the exit code)
 check_width() {
@@ -1117,11 +1172,12 @@ check_width() {
     # fleet's own facts may still answer: a width above every stream the fleet holds
     # is a finding whatever the profile forgot to record, and it is the one case the
     # old digit-length test left unanswered (it only ever questioned a run of five
-    # digits, so 99 printed as healthy).
-    local derived=""
-    derived="$(fleet_stream_count)"
-    if [ -n "${derived}" ] && [ "${#width}" -le 4 ] && [ "${width}" -gt "${derived}" ]; then
-      over_fleet_finding "${label}" "${derived}" "the fleet's streams: swarm deployments x PARALLEL"
+    # digits, so 99 printed as healthy). The derived figure goes on the machine
+    # channel here too: this is the one path where it is the only number there is.
+    FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+    if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#width}" -le 4 ] &&
+      [ "${width}" -gt "${FLEET_WIDTH_DERIVED}" ]; then
+      over_fleet_finding "${label}" "${FLEET_WIDTH_DERIVED}" "the fleet's streams: swarm deployments x PARALLEL"
       return 0
     fi
     warn "no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize"
@@ -1135,8 +1191,23 @@ check_width() {
     warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
     return 0
   fi
-  if [ "${width}" -lt "${FLEET_WIDTH}" ]; then
-    warn "${label} is below the fleet width ${FLEET_WIDTH}"
+  # The render's own line is a record of the fleet as of the push that wrote it, and
+  # fleet_stream_count is a measurement of the fleet there now. When the two disagree
+  # the comment is the stale one, so it gets the finding and the width is priced
+  # against the derived figure - judging a width against a comment no box agrees with
+  # is how a shrunken fleet kept printing the ok for its old width. An unreachable
+  # count is not a disagreement: with no second opinion the render's line stands.
+  local fleet_ref="${FLEET_WIDTH}"
+  local fleet_src="the '# fleet-width:' line this render wrote"
+  FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+  if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#FLEET_WIDTH_DERIVED}" -le 4 ] &&
+    [ "${FLEET_WIDTH}" != "${FLEET_WIDTH_DERIVED}" ]; then
+    stale_fleet_width_finding "${label}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}"
+    fleet_ref="${FLEET_WIDTH_DERIVED}"
+    fleet_src="the fleet's streams: swarm deployments x PARALLEL"
+  fi
+  if [ "${width}" -lt "${fleet_ref}" ]; then
+    warn "${label} is below the fleet width ${fleet_ref}"
     # <workspace> stays a placeholder: this CLI cannot know which workspace the
     # profile came from, and on the stack host one run addresses many. The width is
     # a Coder parameter, so the CLI flag is --parameter; --var belongs to
@@ -1144,9 +1215,9 @@ check_width() {
     # workspace's or the template version's default - is not visible from inside
     # the container, so the note says where to look and makes the next run of this
     # check the proof, rather than promising an effect it cannot observe.
-    note "a rendered width below fleet-width is a value that outlived its template - on the stack host: coder start <workspace> --parameter grok_subagent_max_concurrent=${FLEET_WIDTH} starts it wide once, and coder update <workspace> --parameter ... or the Variables tab keeps it there; if the number is the template version's own default, //scripts:push-template re-pushes it without one, since that script passes no fan-out width of its own. Re-run this check after the restart - the number moving is the proof."
-  elif [ "${width}" -gt "${FLEET_WIDTH}" ]; then
-    over_fleet_finding "${label}" "${FLEET_WIDTH}" "the '# fleet-width:' line this render wrote"
+    note "a rendered width below fleet-width is a value that outlived its template - on the stack host: coder start <workspace> --parameter grok_subagent_max_concurrent=${fleet_ref} starts it wide once, and coder update <workspace> --parameter ... or the Variables tab keeps it there; if the number is the template version's own default, //scripts:push-template re-pushes it without one, since that script passes no fan-out width of its own. Re-run this check after the restart - the number moving is the proof."
+  elif [ "${width}" -gt "${fleet_ref}" ]; then
+    over_fleet_finding "${label}" "${fleet_ref}" "${fleet_src}"
   else
     ok "${label}, the fleet's own width"
   fi
@@ -1751,12 +1822,13 @@ read_profile() {
 # healthy and the other a fault.
 # Globals:
 #   CONFIG, STACK_MARKER, STACK_MARKER_TOML, SWEEP_WORKSPACE, SWEEP_OWNER,
-#   SWEEP_CONTAINER, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, SWEEP_VERDICT,
-#   SWEEP_REMEDY, STRICT
+#   SWEEP_CONTAINER, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH,
+#   FLEET_WIDTH_DERIVED, SWEEP_VERDICT, SWEEP_REMEDY, STRICT
 # Arguments:
 #   $1 - the label for this container's verdict line, its container name
 # Outputs:
-#   Exactly one verdict line, plus the remedy note on the below-width path
+#   Exactly one verdict line, plus the remedy note on the below-width path and the
+#   stale-render one
 # Returns:
 #   0, always: one odd profile must not abort the sweep, and the counters
 #   decide the exit code
@@ -1767,6 +1839,7 @@ judge_width() {
   MAX_CONCURRENT=""
   SAMPLING_LIMIT=""
   FLEET_WIDTH=""
+  FLEET_WIDTH_DERIVED=""
   if ! profile_carries_marker; then
     warn "${label} carries neither stack marker"
     SWEEP_VERDICT="warning"
@@ -1778,7 +1851,7 @@ judge_width() {
   # The same three shapes the single-profile phase refuses to call healthy, judged
   # here with the same readers: a cap that is present but is not a positive integer,
   # a session capped twice, and a width above every stream the fleet holds.
-  local raw_max="" raw_sampling="" junk="" pair="" width="" key="" wlabel=""
+  local raw_max="" raw_sampling="" junk="" pair="" width="" key="" wlabel="" stale=0
   raw_max="$(profile_raw_value max_concurrent)"
   raw_sampling="$(profile_raw_value sampling_limit)"
   if [ -n "${raw_max}" ] && ! [[ ${raw_max} =~ ^0*[1-9][0-9]*$ ]]; then
@@ -1840,10 +1913,10 @@ judge_width() {
     warn "the profile caps this session twice: max_concurrent = ${MAX_CONCURRENT} and sampling_limit = ${SAMPLING_LIMIT} - pricing the verdict on the smaller, ${wlabel}"
   fi
   if [ -z "${FLEET_WIDTH}" ]; then
-    local derived=""
-    derived="$(fleet_stream_count)"
-    if [ -n "${derived}" ] && [ "${#width}" -le 4 ] && [ "${width}" -gt "${derived}" ]; then
-      over_fleet_finding "${wlabel}" "${derived}" "the fleet's streams: swarm deployments x PARALLEL"
+    FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+    if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#width}" -le 4 ] &&
+      [ "${width}" -gt "${FLEET_WIDTH_DERIVED}" ]; then
+      over_fleet_finding "${wlabel}" "${FLEET_WIDTH_DERIVED}" "the fleet's streams: swarm deployments x PARALLEL"
       SWEEP_VERDICT="warning"
       return 0
     fi
@@ -1851,29 +1924,45 @@ judge_width() {
     SWEEP_VERDICT="warning"
     return 0
   fi
-  if [ "${width}" -lt "${FLEET_WIDTH}" ]; then
-    warn "${wlabel} is below the fleet width ${FLEET_WIDTH}"
+  # The render's line is a record of the fleet as of its push and fleet_stream_count
+  # is the fleet there now, so where they disagree the comment is the stale one: it
+  # gets the finding and the width is priced against the derived figure. Only a
+  # marker-carrying row reaches here - the row carrying neither was judged and
+  # returned above - which is why this is the failure the render-owned file gets, and
+  # why the row keeps that verdict whatever the comparison below then says.
+  local fleet_ref="${FLEET_WIDTH}"
+  local fleet_src="the '# fleet-width:' line this render wrote"
+  FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+  if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#FLEET_WIDTH_DERIVED}" -le 4 ] &&
+    [ "${FLEET_WIDTH}" != "${FLEET_WIDTH_DERIVED}" ]; then
+    stale_fleet_width_finding "${wlabel}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}"
+    stale=1
+    fleet_ref="${FLEET_WIDTH_DERIVED}"
+    fleet_src="the fleet's streams: swarm deployments x PARALLEL"
+  fi
+  if [ "${width}" -lt "${fleet_ref}" ]; then
+    warn "${wlabel} is below the fleet width ${fleet_ref}"
     # The width is a Coder parameter, so the flag is --parameter; --var belongs
     # to `coder templates push` alone. This prints the command and stops: like
     # scripts/branch-hygiene.sh, the report is the deliverable and nothing here
     # touches the workspace. Re-running this sweep after the update is the proof.
     if [ -n "${SWEEP_OWNER}" ]; then
-      SWEEP_REMEDY="coder update ${SWEEP_OWNER}/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${FLEET_WIDTH}"
+      SWEEP_REMEDY="coder update ${SWEEP_OWNER}/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${fleet_ref}"
       note "${SWEEP_REMEDY}"
     else
       # `coder update /ws` is not a target, so an absent coder.owner label leaves
       # the sweep no owner to name. It prints the flag it knows and leaves the
       # target to the operator rather than emitting a command that cannot run;
       # the JSON channel carries null for the same reason.
-      note "no coder.owner label on ${SWEEP_CONTAINER} - run coder update <owner>/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${FLEET_WIDTH}"
+      note "no coder.owner label on ${SWEEP_CONTAINER} - run coder update <owner>/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${fleet_ref}"
     fi
     SWEEP_VERDICT="warning"
-  elif [ "${width}" -gt "${FLEET_WIDTH}" ]; then
+  elif [ "${width}" -gt "${fleet_ref}" ]; then
     # The same finding the single-profile phase counts, in the same words, so the
     # two channels cannot call one number healthy and the other an offender. It was
     # a note counted with the oks, which is how a workspace wider than every stream
     # the fleet holds came to close a sweep clean.
-    over_fleet_finding "${wlabel}" "${FLEET_WIDTH}" "the '# fleet-width:' line this render wrote"
+    over_fleet_finding "${wlabel}" "${fleet_ref}" "${fleet_src}"
     if [ "${STRICT}" = "1" ]; then
       SWEEP_VERDICT="error"
     else
@@ -1883,6 +1972,10 @@ judge_width() {
     ok "${wlabel}, the fleet's own width"
     SWEEP_VERDICT="ok"
   fi
+  # A row whose render no longer describes the fleet is an error row whatever the
+  # width comparison made of the width itself: the ok says the width matches the
+  # fleet, and the stale comment is the finding this row exists to print.
+  [ "${stale}" = "1" ] && SWEEP_VERDICT="error"
   return 0
 }
 
@@ -1965,6 +2058,7 @@ sweep_workspaces() {
     MAX_CONCURRENT=""
     SAMPLING_LIMIT=""
     FLEET_WIDTH=""
+    FLEET_WIDTH_DERIVED=""
     rc=0
     if [ "${state}" = "running" ]; then
       SWEEP_RUNNING=true
