@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""Unit tests for the one seeded helper no other suite runs.
+
+`//tests:py_coverage` bills a statement only when the interpreter reports it
+executed, and it discovers its suites from `tests/python/test_*.py`
+(tests/coverage/py_cov.sh). Bats bills nothing to it, so a helper program that
+only a `.bats` file drives sits in py_report.py's "never executed by any suite"
+bucket and fails the per-module floor the moment its directory joins the
+`--expect` chain.
+
+Five of the six helpers under templates/common/ are driven by
+tests/python/test_skill_helpers.py. This module drives the sixth,
+reflect-and-evolve.session_signals.py, the session-friction ranker the
+/reflect-and-evolve skill ships. It is driven the way a workspace invokes it --
+`main(argv)`, and once through its `__main__` guard -- plus the pure readers
+that fold one session's two JSON documents into one ranked row.
+
+Two seams are left alone on purpose. The program reads only `summary.json` and
+`signals.json` and never a transcript, so every fixture here is two files in a
+scratch store; and `run()` is handed its `now`, so the age column and the
+`--since` window are pinned to a clock the test owns rather than to this
+machine. Anything dated against that clock is built by iso(), never written as
+a literal, or the window would drift with the calendar.
+
+Run: bazelisk test //tests:py_coverage
+(or: python3 -m unittest discover -s tests/python -p 'test_*.py' -t .)
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import types
+import unittest
+from datetime import datetime, timedelta, timezone
+from typing import Union
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+HELPERS = REPO_ROOT / "templates" / "common"
+
+PROGRAM = "reflect-and-evolve.session_signals.py"
+MODULE_NAME = "reflect_session_signals"
+
+# The payload group //tests:py_coverage has to carry for this file to arrive in
+# the runfiles tree at all. An absent helper under `bazelisk test` is that
+# missing data edge, not a broken program, so it fails there and names the
+# label; out of Bazel the same tree may simply lack the payload, and that is a
+# skip. The same rule tests/python/test_skill_helpers.py applies to its five.
+PAYLOAD_LABEL = "//templates/common:payload"
+
+# Every helper the payload ships, and the suite that drives it. The floor is
+# decided per directory, so a seventh .py has to be driven by one of these two
+# suites before templates/common can join py_cov.sh's --expect chain.
+SHIPPED_HELPERS = {
+    "ez-bazel-first.glob_budget.py": "test_skill_helpers.py",
+    "ez-bazel-first.owned_files_check.py": "test_skill_helpers.py",
+    "ez-code-index.code_index.py": "test_skill_helpers.py",
+    "ez-micro-plan.plan_check.py": "test_skill_helpers.py",
+    "ez-strong-types.type_baseline.py": "test_skill_helpers.py",
+    PROGRAM: "test_templates_common.py",
+}
+
+# A store fixture the program can be pointed at without touching anyone's
+# profile home. The escaped directory name is spelled out here so the layout
+# this suite writes is asserted, not produced by the function under test.
+FIXTURE_REPO = "/fixture/repo"
+FIXTURE_STORE_NAME = "%2Ffixture%2Frepo"
+
+JsonValue = Union["JsonDict", "JsonArray", str, int, float, bool, None]
+JsonDict = dict[str, "JsonValue"]
+JsonArray = list["JsonValue"]
+
+# The clock every age and window assertion is taken against.
+NOW = datetime(2026, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def iso(moment: datetime) -> str:
+    """One timestamp in the shape the store writes, which the parser must accept."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load_program() -> types.ModuleType:
+    """Import the helper by path, as the CLI that runs it would."""
+    path = HELPERS / PROGRAM
+    if not path.is_file():
+        message = ("%s is not in the tree; //tests:py_coverage needs data = [%s]"
+                   % (PROGRAM, PAYLOAD_LABEL))
+        if os.environ.get("TEST_TMPDIR"):
+            # py_cov.sh only sets TEST_TMPDIR under `bazelisk test`. A skip there
+            # would bill nothing and still print ok, which is the gate that
+            # measures nothing; out of Bazel the tree may simply lack the payload.
+            raise RuntimeError(message)
+        raise unittest.SkipTest(message)
+    spec = importlib.util.spec_from_file_location(MODULE_NAME, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load %s" % path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[MODULE_NAME] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_as_cli(argv: list[str]) -> tuple[int, str, str]:
+    """Run the file the way `python3 reflect-and-evolve.session_signals.py` does.
+
+    `__name__` is `"__main__"`, so the module's own guard body runs and its
+    `sys.exit(main(sys.argv[1:]))` is the status the process leaves behind. The
+    module is deliberately not registered under the `"__main__"` name: that slot
+    belongs to whoever started the interpreter.
+    """
+    path = HELPERS / PROGRAM
+    if not path.is_file():
+        raise RuntimeError("%s is not in the tree; //tests:py_coverage needs "
+                           "data = [%s]" % (PROGRAM, PAYLOAD_LABEL))
+    spec = importlib.util.spec_from_file_location("__main__", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load %s" % path)
+    module = importlib.util.module_from_spec(spec)
+    return exec_under_cli_argv(spec.loader, module, list(argv))
+
+
+def exec_under_cli_argv(loader: importlib.machinery.SourceFileLoader,
+                        module: types.ModuleType,
+                        argv: list[str]) -> tuple[int, str, str]:
+    """Execute one module body under the CLI's argv, and report its exit status."""
+    saved = (sys.argv, sys.stdout, sys.stderr)
+    out, err = io.StringIO(), io.StringIO()
+    sys.argv = [PROGRAM, *argv]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                loader.exec_module(module)
+                code = 0
+            except SystemExit as exc:  # the guard body, or a parser.error refusal
+                # CPython turns a SystemExit that carries a message into status 1.
+                code = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv, sys.stdout, sys.stderr = saved
+    return code, out.getvalue(), err.getvalue()
+
+
+def call_main(module: types.ModuleType, argv: list[str]) -> tuple[int, str, str]:
+    """Run the program's `main(argv)`, returning (exit code, stdout, stderr)."""
+    saved = (sys.argv, sys.stdout, sys.stderr)
+    out, err = io.StringIO(), io.StringIO()
+    sys.argv = [PROGRAM, *argv]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = int(module.main(argv))
+            except SystemExit as exc:  # parser.error refuses a bad flag
+                code = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv, sys.stdout, sys.stderr = saved
+    return code, out.getvalue(), err.getvalue()
+
+
+def call_run(module: types.ModuleType, home: str, repo: str,
+             **flags) -> tuple[int, str, str]:
+    """Drive `run()` on its own clock, which is what pins the age column."""
+    limit = flags.pop("limit", 20)
+    since_days = flags.pop("since", 90)
+    as_json = flags.pop("as_json", False)
+    now = flags.pop("now", NOW)
+    if flags:
+        raise AssertionError("unknown flags: %s" % sorted(flags))
+    out, err = io.StringIO(), io.StringIO()
+    code = module.run(home, repo, limit, since_days, as_json, out, err, now)
+    return int(code), out.getvalue(), err.getvalue()
+
+
+def documents(summary: JsonDict | None = None,
+              signals: JsonDict | None = None) -> dict[str, str]:
+    """The two JSON documents of one session, each absent unless it was given.
+
+    Absent and unparsable are different skips the program answers differently, so
+    a fixture has to be able to leave a file out rather than write an empty one.
+    """
+    written: dict[str, str] = {}
+    if summary is not None:
+        written["summary.json"] = json.dumps(summary)
+    if signals is not None:
+        written["signals.json"] = json.dumps(signals)
+    return written
+
+
+def error_lines(*texts: str) -> list[str]:
+    """The `error:` lines the run printed, which is what its exit code answers to."""
+    return [line for text in texts for line in text.splitlines()
+            if line.startswith("error:")]
+
+
+def warning_lines(*texts: str) -> list[str]:
+    """The `warning:` lines, one per session the sweep skipped."""
+    return [line for text in texts for line in text.splitlines()
+            if line.startswith("warning:")]
+
+
+class SessionSignalsTest(unittest.TestCase):
+    """One scratch profile home per test, so no run reads a real session store."""
+
+    module: types.ModuleType
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.module = load_program()
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="evo-t1-session-signals-")
+        self.addCleanup(self._tmp.cleanup)
+        self.home = pathlib.Path(self._tmp.name) / "home"
+        self.home.mkdir()
+
+    def scratch_file(self, name: str, body: str) -> pathlib.Path:
+        path = pathlib.Path(self._tmp.name) / name
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def store(self) -> pathlib.Path:
+        store = self.home / "sessions" / FIXTURE_STORE_NAME
+        store.mkdir(parents=True, exist_ok=True)
+        return store
+
+    def add(self, sid: str, summary: JsonDict | None = None,
+            signals: JsonDict | None = None,
+            extra: dict[str, str] | None = None) -> pathlib.Path:
+        """Create one session directory from the documents the caller named."""
+        session = self.store() / sid
+        session.mkdir(parents=True, exist_ok=True)
+        for filename, body in {**documents(summary, signals), **(extra or {})}.items():
+            (session / filename).write_text(body, encoding="utf-8")
+        return session
+
+    def cli(self, *argv: str) -> tuple[int, str, str]:
+        return call_main(self.module, ["--home", str(self.home),
+                                       "--repo", FIXTURE_REPO, *argv])
+
+    def sweep(self, **flags) -> tuple[int, str, str]:
+        return call_run(self.module, str(self.home), FIXTURE_REPO, **flags)
+
+    # -- the table and its ranking -------------------------------------------
+
+    def test_the_frictioniest_session_is_ranked_first(self) -> None:
+        self.add("aaaa1111-deadbeef",
+                 {"generated_title": "wire the lane", "num_messages": 4,
+                  "last_active_at": iso(NOW - timedelta(minutes=30))},
+                 {"turnCount": 9, "toolCallCount": 12, "toolFailureCount": 3,
+                  "errorCount": 1, "regenerationCount": 1, "compactionCount": 2,
+                  "contextWindowUsage": 42})
+        self.add("bbbb2222-deadbeef",
+                 {"generated_title": "quiet run",
+                  "last_active_at": iso(NOW - timedelta(minutes=5))},
+                 {"turnCount": 2, "toolCallCount": 1})
+        code, out, err = self.sweep()
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        lines = out.splitlines()
+        self.assertEqual("== session signals ==", lines[0])
+        # score = 2*toolfail + 2*errors + regen + compaction, so 12 against 0.
+        self.assertTrue(lines[1].startswith("aaaa1111"), lines[1])
+        self.assertTrue(lines[2].startswith("bbbb2222"), lines[2])
+        self.assertIn("wire the lane", lines[1])
+        self.assertIn("42%", lines[1])
+        self.assertIn("30m", lines[1], "half an hour on the pinned clock")
+        self.assertIn("summary: 2 ok, 0 warnings, 0 failed", out)
+
+    def test_the_limit_keeps_the_top_rows_and_notes_the_rest(self) -> None:
+        for index in range(3):
+            self.add("f000000%d-deadbeef" % index,
+                     {"last_active_at": iso(NOW - timedelta(minutes=index))},
+                     {"toolFailureCount": index})
+        code, out, err = self.sweep(limit=2)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(2, len([line for line in out.splitlines()
+                                 if line.startswith("f000000")]), out)
+        self.assertIn("note: showing 2 of 3 sessions; raise --limit for the rest", out)
+        self.assertNotIn("f0000000", out, "the frictionless session is the one cut")
+
+    def test_json_mode_keeps_stdout_machine_readable(self) -> None:
+        self.add("cccc3333-deadbeef",
+                 {"generated_title": "one",
+                  "last_active_at": iso(NOW - timedelta(hours=5))},
+                 {"turnCount": 3, "toolCallCount": 4, "toolFailureCount": 1})
+        self.add("dddd4444-deadbeef")  # neither document: skipped, and it says so
+        code, out, err = self.sweep(as_json=True)
+        self.assertEqual(code, 0, out + err)
+        record = json.loads(out)
+        self.assertEqual("cccc3333", record["sid"])
+        self.assertEqual(3, record["turns"])
+        self.assertEqual(1, record["toolfail"])
+        self.assertIsNone(record["ctx%"])
+        self.assertEqual("5h", record["age"])
+        # The prose moves to stderr so stdout stays one object per line.
+        self.assertIn("summary: 1 ok, 1 warnings, 0 failed", err)
+        self.assertIn("warning: dddd4444 has no readable summary.json or "
+                      "signals.json, skipped", err)
+        self.assertNotIn("== session signals ==", out)
+
+    def test_a_store_that_does_not_exist_is_a_note_not_a_failure(self) -> None:
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("note: no sessions for %s" % FIXTURE_REPO, out)
+        self.assertNotIn("== session signals ==", out, "no rows, so no table")
+        self.assertIn("summary: 0 ok, 0 warnings, 0 failed", out)
+
+    def test_a_store_that_cannot_be_read_fails_the_run(self) -> None:
+        (self.home / "sessions").mkdir()
+        (self.home / "sessions" / FIXTURE_STORE_NAME).write_text(
+            "not a directory\n", encoding="utf-8")
+        code, out, err = self.sweep()
+        # A store that exists and will not open is a failure of that store, not
+        # of the run, which is what read it and answered for it.
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue(error_lines(out, err), out + err)
+        self.assertIn("cannot read", out)
+        self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out)
+
+    def test_the_cli_guard_is_the_status_the_process_leaves_behind(self) -> None:
+        self.add("eeee5555-deadbeef", {"generated_title": "guard"},
+                 {"turnCount": 1})
+        code, out, err = load_as_cli(["--home", str(self.home),
+                                      "--repo", FIXTURE_REPO, "--json"])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual("guard", json.loads(out)["title"])
+        self.assertIn("summary: 1 ok, 0 warnings, 0 failed", err)
+        code, out, err = load_as_cli(["--home", str(self.home), "--limit", "0"])
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("--limit must be at least 1", err)
+
+    def test_a_limit_below_one_is_a_usage_error(self) -> None:
+        code, out, err = self.cli("--limit", "0")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("--limit must be at least 1", err)
+
+    def test_a_negative_window_is_a_usage_error(self) -> None:
+        code, out, err = self.cli("--since", "-1")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("--since must be 0 or more days", err)
+
+    def test_the_store_is_found_under_grok_home_and_the_cwd_by_default(self) -> None:
+        # No --home and no --repo: the profile home comes from $GROK_HOME and the
+        # repository from the working directory, which is the invocation the skill
+        # documents, so it is the one a fixture has to prove.
+        saved = (os.getcwd(), os.environ.get("GROK_HOME"))
+        os.chdir(self._tmp.name)
+        os.environ["GROK_HOME"] = str(self.home)
+        self.addCleanup(lambda: (os.chdir(saved[0]),
+                                 os.environ.pop("GROK_HOME", None)
+                                 if saved[1] is None
+                                 else os.environ.__setitem__("GROK_HOME", saved[1])))
+        cwd = os.getcwd()
+        store = (self.home / "sessions" / cwd.replace("/", "%2F")
+                 / "ffff6666-deadbeef")
+        store.mkdir(parents=True)
+        (store / "summary.json").write_text(
+            json.dumps({"generated_title": "found by default"}), encoding="utf-8")
+        (store / "signals.json").write_text(
+            json.dumps({"turnCount": 1}), encoding="utf-8")
+        code, out, err = call_main(self.module, [])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("found by default", out)
+        self.assertIn("summary: 1 ok, 0 warnings, 0 failed", out)
+
+    # -- the readers that fold two documents into one row ---------------------
+
+    def test_a_document_that_is_not_a_json_object_is_no_document(self) -> None:
+        load = self.module.load_json_object
+        self.assertEqual(load(str(self.scratch_file("object.json", '{"a": 1}'))),
+                         {"a": 1})
+        for body in ("[1, 2]", '{"a"}', "42", "not json at all", ""):
+            with self.subTest(body=body):
+                self.assertIsNone(
+                    load(str(self.scratch_file("bad.json", body))))
+        self.assertIsNone(load(str(self.home / "absent.json")))
+
+    def test_a_document_that_cannot_be_opened_is_a_failed_session(self) -> None:
+        # A directory where a document belongs is an OSError, which the reader
+        # refuses instead of reporting a session with nothing in it.
+        unreadable = self.home / "signals.json"
+        unreadable.mkdir()
+        with self.assertRaises(self.module.ReadError):
+            self.module.load_json_object(str(unreadable))
+
+    def test_a_counter_that_is_not_a_plain_number_reads_as_zero(self) -> None:
+        doc = {"flag": True, "count": 7, "whole": 3.0, "half": 2.5,
+               "text": "9", "nothing": None}
+        as_int = self.module.as_int
+        self.assertEqual(as_int(doc, "flag"), 0, "a bool is not a counter")
+        self.assertEqual(as_int(doc, "count"), 7)
+        self.assertEqual(as_int(doc, "whole"), 3)
+        self.assertEqual(as_int(doc, "half"), 0)
+        self.assertEqual(as_int(doc, "text"), 0)
+        self.assertEqual(as_int(doc, "nothing"), 0)
+        self.assertEqual(as_int(doc, "absent"), 0)
+
+    def test_a_number_that_cannot_be_a_finite_float_is_rejected(self) -> None:
+        as_number = self.module.as_number
+        self.assertIsNone(as_number(True))
+        self.assertIsNone(as_number("12"))
+        self.assertIsNone(as_number(None))
+        self.assertIsNone(as_number(float("nan")))
+        self.assertIsNone(as_number(float("inf")))
+        self.assertIsNone(as_number(float("-inf")))
+        self.assertIsNone(as_number(10 ** 400), "float() overflows on a wide int")
+        self.assertEqual(as_number(12), 12.0)
+        self.assertEqual(as_number(3.5), 3.5)
+
+    def test_the_context_percent_prefers_the_stored_percent(self) -> None:
+        as_pct = self.module.as_pct
+        key = "contextWindowUsage"
+        self.assertEqual(as_pct({key: 42.4}, key), 42)
+        self.assertIsNone(as_pct({key: "wide"}, key))
+        self.assertIsNone(as_pct({key: -3}, key))
+
+    def test_the_context_percent_falls_back_to_the_token_pair(self) -> None:
+        as_pct = self.module.as_pct
+        self.assertEqual(as_pct({"contextTokensUsed": 30000,
+                                 "contextWindowTokens": 120000},
+                                "contextWindowUsage"), 25)
+        for doc in ({}, {"contextTokensUsed": 1}, {"contextWindowTokens": 1},
+                    {"contextTokensUsed": 0, "contextWindowTokens": 1},
+                    {"contextTokensUsed": 1, "contextWindowTokens": 0},
+                    {"contextTokensUsed": "x", "contextWindowTokens": 1}):
+            with self.subTest(doc=doc):
+                self.assertIsNone(as_pct(doc, "contextWindowUsage"))
+        self.assertIsNone(
+            as_pct({"contextTokensUsed": 1e308, "contextWindowTokens": 1.0},
+                   "contextWindowUsage"),
+            "a percent that overflows the row is a gap in the data, not a number")
+
+    def test_every_timestamp_shape_the_store_writes_is_parsed(self) -> None:
+        parse_time = self.module.parse_time
+        self.assertIsNone(parse_time(""))
+        self.assertIsNone(parse_time("   "))
+        self.assertIsNone(parse_time("not a time"))
+        for raw in ("2026-01-15T11:30:00.000Z", "2026-01-15T11:30:00z",
+                    "2026-01-15T11:30:00", "2026-01-15T11:30", "2026-01-15",
+                    "2026-01-15 11:30:00", "2026-01-15T11:30:00+02:00"):
+            with self.subTest(raw=raw):
+                when = parse_time(raw)
+                self.assertIsNotNone(when)
+                self.assertIsNotNone(when.tzinfo, "a naive row is read as UTC")
+        # A shape that carries no offset becomes UTC; a stored offset is kept.
+        self.assertEqual(parse_time("2026-01-15 11:30:00").utcoffset(),
+                         timedelta(0))
+        self.assertEqual(parse_time("2026-01-15T11:30:00+02:00").utcoffset(),
+                         timedelta(hours=2))
+
+    def test_the_age_column_uses_the_coarsest_unit_that_fits(self) -> None:
+        age_text = self.module.age_text
+        self.assertEqual(age_text(None, NOW), "-")
+        self.assertEqual(age_text(NOW - timedelta(minutes=30), NOW), "30m")
+        self.assertEqual(age_text(NOW - timedelta(hours=5), NOW), "5h")
+        self.assertEqual(age_text(NOW - timedelta(days=3), NOW), "3d")
+        self.assertEqual(age_text(NOW + timedelta(minutes=5), NOW), "0m",
+                         "a store clock ahead of this one is not a negative age")
+
+    def test_a_title_loses_control_characters_and_is_capped(self) -> None:
+        clean_title = self.module.clean_title
+        self.assertEqual(clean_title("wire\tthe\nlane"), "wire the lane")
+        self.assertEqual(clean_title("  \x07\x7f  "), "-")
+        self.assertEqual(clean_title(""), "-")
+        long_title = clean_title("x" * 60)
+        self.assertEqual(len(long_title), self.module.TITLE_MAX + 2)
+        self.assertTrue(long_title.endswith(".."))
+
+    def test_the_store_path_escapes_every_slash_in_the_repo(self) -> None:
+        self.assertEqual(self.module.sessions_dir("/home/coder/.grok", "/a/b/c"),
+                         "/home/coder/.grok/sessions/%2Fa%2Fb%2Fc")
+
+    def test_a_row_scores_friction_and_falls_back_to_the_message_count(self) -> None:
+        row = self.module.row_for(
+            "ffff6666-deadbeef",
+            {"num_messages": 11, "last_active_at": iso(NOW - timedelta(hours=1))},
+            {"toolFailureCount": 2, "errorCount": 1, "regenerationCount": 3,
+             "compactionCount": 4},
+            NOW)
+        self.assertEqual(row.sid, "ffff6666")
+        self.assertEqual(row.turns, 11, "no turnCount, so num_messages stands in")
+        self.assertEqual(row.score, 2 * 2 + 2 * 1 + 3 + 4)
+        self.assertEqual(row.age, "1h")
+        self.assertIsNone(row.ctx_pct, "neither the percent nor the token pair is there")
+        bare = self.module.row_for("gggg7777-x", {}, {}, NOW)
+        self.assertEqual(bare.turns, 0)
+        self.assertEqual(bare.score, 0)
+        self.assertEqual(bare.title, "-")
+        self.assertEqual(bare.age, "-")
+
+    def test_an_undated_session_sorts_after_a_dated_one_at_the_same_score(self) -> None:
+        self.add("aaaa1111", {"last_active_at": iso(NOW - timedelta(days=2))},
+                 {"toolFailureCount": 1})
+        self.add("bbbb2222", {}, {"toolFailureCount": 1})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertLess(out.index("aaaa1111"), out.index("bbbb2222"),
+                        "no timestamp sorts last at an equal score, not first")
+
+    # -- what the sweep skips, and what it refuses to read --------------------
+
+    def test_a_session_with_unreadable_documents_is_skipped_with_a_warning(self) -> None:
+        self.add("aaaa1111")  # neither document present
+        self.add("bbbb2222", {"generated_title": "signals only"})
+        self.add("cccc3333", None, {"turnCount": 2})
+        self.add("dddd4444", None, {}, extra={"summary.json": "{truncated"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(len(warning_lines(out, err)), 4, out + err)
+        self.assertIn("aaaa1111 has no readable summary.json or signals.json", out)
+        self.assertIn("bbbb2222 has no readable signals.json", out)
+        self.assertIn("cccc3333 has no readable summary.json", out)
+        self.assertIn("dddd4444 has no readable summary.json", out,
+                      "truncated JSON is that session's problem, not the run's")
+        self.assertIn("summary: 0 ok, 4 warnings, 0 failed", out)
+
+    def test_a_session_whose_file_cannot_be_opened_fails_that_session(self) -> None:
+        # A directory where signals.json belongs is an OSError on open, which is
+        # a failure of the run rather than a session missing its data.
+        session = self.add("aaaa1111", {"generated_title": "one"}, {"turnCount": 1})
+        (session / "signals.json").unlink()
+        (session / "signals.json").mkdir()
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("error: aaaa1111 could not be read:", out)
+        self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out)
+
+    def test_a_plain_file_and_a_hidden_directory_are_not_sessions(self) -> None:
+        store = self.store()
+        (store / "stray.json").write_text("{}", encoding="utf-8")
+        (store / ".checkpoint").mkdir()
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("note: no sessions for %s" % FIXTURE_REPO, out)
+        self.assertEqual([], warning_lines(out, err), out + err)
+
+    def test_a_session_past_the_window_is_dropped_unless_there_is_no_window(self) -> None:
+        self.add("aaaa1111", {"last_active_at": iso(NOW - timedelta(days=1))},
+                 {"turnCount": 1})
+        self.add("bbbb2222", {"last_active_at": "2020-01-01T00:00:00Z"},
+                 {"turnCount": 1})
+        self.add("cccc3333", {}, {"turnCount": 1})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("aaaa1111", out)
+        self.assertIn("cccc3333", out, "an undated session is kept: it may name a stall")
+        self.assertNotIn("bbbb2222", out, "100 days old is past the 90-day window")
+        # A negative window is no window. run() documents since=None as "keep
+        # everything", which the CLI's own --since floor cannot reach.
+        code, out, err = self.sweep(since=-1)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("bbbb2222", out)
+
+    # -- the columns themselves ------------------------------------------------
+
+    def test_a_row_wider_than_the_line_cap_is_cut_not_wrapped(self) -> None:
+        row = self.module.row_for("hhhh8888-x", {}, {"turnCount": 10 ** 200}, NOW)
+        line = self.module.render_row(row)
+        self.assertGreater(len(str(row.turns)), self.module.LINE_MAX)
+        self.assertLessEqual(len(line), self.module.LINE_MAX)
+        self.assertTrue(line.endswith(".."))
+
+    def test_the_json_row_keys_are_the_column_names(self) -> None:
+        row = self.module.row_for("iiii9999-x", {"generated_title": "one"},
+                                  {"turnCount": 2, "contextWindowUsage": 8}, NOW)
+        record = self.module.json_row(row)
+        self.assertEqual(list(record), ["sid", "title", "turns", "tools", "toolfail",
+                                        "errors", "regen", "compaction", "ctx%",
+                                        "age"])
+        self.assertEqual(record["ctx%"], 8)
+        self.assertEqual(record["age"], "-")
+
+    def test_templates_common_ships_exactly_the_helpers_the_suites_drive(self) -> None:
+        shipped = sorted(path.name for path in HELPERS.glob("*.py"))
+        self.assertEqual(shipped, sorted(SHIPPED_HELPERS),
+                         "a new helper needs a suite that executes it before "
+                         "templates/common can join py_cov.sh's --expect chain")
+
+
+if __name__ == "__main__":
+    unittest.main()
