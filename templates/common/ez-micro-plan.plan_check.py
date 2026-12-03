@@ -44,12 +44,12 @@ The session's real slot count is read from the rendered Grok Build config instea
 being taken from the plan: the smaller of `[subagents] max_concurrent` and `[subagents]
 sampling_limit` where a profile carries both, the one key where it carries only one, and
 the shipped default where it carries neither -- the same number
-scripts/subagent-check.sh's `session_width` prices on, so the two tools never answer with
-two widths for one profile. That path defaults to ~/.grok/config.toml
-and `--config PATH` or EVO_T1_GROK_CONFIG moves it -- the environment variable is what
-lets the Bats suite drive the resolution without opening this machine's own home. A
-config that is missing, unreadable, or carries neither key is not an error: the default
-answers and the plan still checks clean, which is the laptop case. Precedence is
+scripts/subagent-check.sh's `session_width` prices on, so the two answer alike while
+every width key reads as a positive integer; a cap only one reads splits them -- that
+CLI refuses the profile, this checker prices on the key that read. That path defaults to
+~/.grok/config.toml and `--config PATH` or EVO_T1_GROK_CONFIG moves it (the latter is how
+the Bats suite drives it). A config that is missing, unreadable, or carries neither key is
+not an error: the default answers and the plan still checks clean. Precedence is
 `--slots`, then the plan's `slots:`, then the resolved count, and a plan that declares
 no `slots:` inherits that count silently. That same file's `[subagents.models]` block
 is what decides where the writer roles ride, so it is the witness for the plan's
@@ -67,8 +67,7 @@ With --json the figures the stderr mirror prints ride in the object as
 row still has in flight. `slots_source` names where the `slots` figure came from
 (`cli`, `plan`, `plan+config`, `config`, or `default`) and `slots_configured` is the
 count the session's own config answered, or the default it fell back to.
-`--ready --json` prints the object first and the bare ids after it, so a caller that
-wants only one of the two asks for one flag.
+`--ready --json` prints the object first and the bare ids after it.
 """
 
 import argparse
