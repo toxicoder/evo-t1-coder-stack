@@ -1302,3 +1302,233 @@ EVO_RENDER_REPO_BODY
   printf '%s\n' "${out}" | grep -qF -- "stack-repo-commands SKILL.md into" || {
     printf 'FAIL: the boot log never named the copy it wrote:\n%s\n' "${out}" >&2; return 1; }
 }
+
+# @function lane_key_set
+# Print the [subagents.models] keys one lane variable of the seeder lands in, one key
+# per line. The sets are disjoint on purpose: each lane is its own rollback, so
+# stepping the writers around a proxy that has not reloaded an alias must not move the
+# reader, the planner or the skeptic with them. Both spellings of each role are listed
+# because a spawn can name either the built-in or the .grok/agents/ definition.
+# Globals:
+#   None
+# Arguments:
+#   $1 - writer | mapper | skeptic | planner
+# Outputs:
+#   One [subagents.models] key per line on stdout
+# Returns:
+#   0 for a named set; 1 for any other name, with the name printed
+lane_key_set() {
+  case "${1:-}" in
+    writer) printf '%s\n' general-purpose implementer documenter tester ;;
+    mapper) printf '%s\n' explore explorer ;;
+    skeptic) printf '%s\n' reviewer security-auditor ;;
+    planner) printf '%s\n' plan architect ;;
+    *)
+      printf 'FAIL: lane_key_set: unknown lane set [%s]\n' "${1:-}" >&2
+      return 1
+      ;;
+  esac
+}
+
+# @function lane_key_value
+# Print the alias <key> carries in the rendered [subagents.models] table, unquoted. An
+# absent key prints nothing, and the caller fails on the empty string: a key that
+# silently left the table rides the parent's own model, which is the one thing this
+# block was added to prevent.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the rendered config.toml
+#   $2 - the [subagents.models] key
+# Outputs:
+#   The alias on stdout, or nothing when the key is absent
+# Returns:
+#   0 always, so an absent key is an assertion the caller reads rather than a status
+lane_key_value() {
+  sed -n 's/^[[:space:]]*'"${2}"'[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "${1}" |
+    head -n 1
+}
+
+# @function served_model_aliases
+# Print every alias the proxy actually serves, one per line, read off the model_name
+# rows of the checked-in litellm config. A lane default that is not in this list is a
+# model id no deployment answers, so the seeder's regex guard cannot catch it and only
+# this cross-check can.
+# Globals:
+#   None
+# Arguments:
+#   $1 - path to litellm/config.yaml
+# Outputs:
+#   Each distinct model_name on stdout
+# Returns:
+#   0 always; an unreadable or alias-free file prints nothing and the caller fails
+served_model_aliases() {
+  sed -n \
+    's/^[[:space:]]*-[[:space:]]*model_name:[[:space:]]*\([^[:space:]]*\)[[:space:]]*$/\1/p' \
+    "${1}" 2>/dev/null | sort -u
+}
+
+@test "seed-dev-env: the writer lane default is the pin-lifted fan-out alias" {
+  # This is the default that decides whether a session fans out at all: the four
+  # writer roles are what a wave of parallel children pays for, and a session-pinned
+  # alias here admits the whole wave to one box's streams. The twins in coder.tf carry
+  # the same default and //tests:bats_grok_subagent_slots_test pins them; nothing but
+  # the four tests below pins this seeder, which is the other path to a ~/.grok
+  # /config.toml (a contributor laptop and every CI session come through here).
+  load_seed_api
+  local scratch out tpl key
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+
+  # The seeder's own default expression, so a one-word retune is caught at the line
+  # that made it rather than only in the render that followed.
+  assert_fixed "the writer lane default expression" "${SCRIPT}" \
+    'lane="${GROK_SUBAGENTS_LANE:-agent-swarm}"'
+
+  seed_render_grok_config "${tpl}" "${out}"
+  while IFS= read -r key; do
+    assert_eq "default writer lane for ${key}" "agent-swarm" \
+      "$(lane_key_value "${out}" "${key}")"
+  done < <(lane_key_set writer)
+
+  # The aliases that keep a session on the box its parent conversation sits on: the
+  # pinned parent model, the three baked-thinking aliases that keep that pin, and the
+  # fast-compaction twin of the parent's lane. Stated, not implied -- those five read
+  # like lane names, and only the pin-lifted aliases spread a wave, so a fallback onto
+  # any of them here is the regression this test exists to refuse.
+  local -a pin_keeping_aliases=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast)
+  local alias
+  while IFS= read -r key; do
+    for alias in "${pin_keeping_aliases[@]}"; do
+      if [ "$(lane_key_value "${out}" "${key}")" = "${alias}" ]; then
+        printf 'FAIL: %s: the %s role defaults to the pinned alias %s, so a wave of writers queues behind one box - restore the writer lane default in %s to the pin-lifted fan-out alias and keep the pin for the parent conversation only\n' \
+          "${key}" "${key}" "${alias}" "${SCRIPT}" >&2
+        return 1
+      fi
+    done
+  done < <(lane_key_set writer)
+}
+
+@test "seed-dev-env: every lane default names an alias the proxy serves" {
+  # Each lane default is a model id the CLI hands straight to the proxy, and the
+  # seeder's guard only asks whether it looks like a token -- so agent-explore spelled
+  # agent-explorer, or an alias retired from litellm/config.yaml, renders a TOML that
+  # parses, seeds clean, and fails every spawn of that role at runtime. Cross-check all
+  # eleven keys against the model_name rows the proxy actually serves.
+  load_seed_api
+  local scratch out tpl set key value aliases litellm_config
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+  litellm_config="${REPO_ROOT}/litellm/config.yaml"
+  [ -f "${litellm_config}" ] || skip "no litellm/config.yaml in this tree"
+
+  aliases="$(served_model_aliases "${litellm_config}")"
+  [ -n "${aliases}" ] || fail "no model_name row read from ${litellm_config}"
+
+  seed_render_grok_config "${tpl}" "${out}"
+  for set in writer mapper skeptic planner; do
+    while IFS= read -r key; do
+      value="$(lane_key_value "${out}" "${key}")"
+      if [ -z "${value}" ]; then
+        printf 'FAIL: %s: %s has no [%s] key, so that role rides the parent model instead of the %s lane - restore the key in %s\n' \
+          "${set}" "${out}" "${key}" "${set}" "${tpl}" >&2
+        return 1
+      fi
+      if ! printf '%s\n' "${aliases}" | grep -Fxq -- "${value}"; then
+        printf 'FAIL: %s: the %s lane default [%s] is no model_name in %s - point the default in %s at an alias the proxy serves, or add that alias to litellm/config.yaml\n' \
+          "${key}" "${set}" "${value}" "${litellm_config}" "${SCRIPT}" >&2
+        return 1
+      fi
+    done < <(lane_key_set "${set}")
+  done
+}
+
+@test "seed-dev-env: a malformed writer lane falls back to the fan-out alias and says so" {
+  # A refused value is a note, never a die, so the only thing that separates this path
+  # from a silent one is the note itself. Assert its exact shipped text -- including the
+  # alias it names -- so neither the note nor its fallback can be dropped or retuned
+  # without a red test, and so a fallback quietly moved onto a pinned alias fails here
+  # rather than quietly costing every CI session its fan-out.
+  load_seed_api
+  local scratch out tpl notes
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+
+  notes="$(GROK_SUBAGENTS_LANE='two words' seed_render_grok_config "${tpl}" "${out}" 2>&1)"
+  assert_match "the note names the bad value and the alias it fell back to" \
+    "GROK_SUBAGENTS_LANE='two words' is not a model id - using agent-swarm" "${notes}"
+  # The same text read off the script: the note lives there, and a render that fell
+  # back silently while the note line was deleted would pass the check above.
+  assert_fixed "the note is the seeder's own line" "${SCRIPT}" \
+    "is not a model id - using agent-swarm"
+  assert_fixed "the guard's own fallback is the fan-out alias" "${SCRIPT}" \
+    'lane="agent-swarm"'
+
+  assert_fixed "the fallback lands in the render" "${out}" \
+    'general-purpose = "agent-swarm"'
+  assert_not_fixed "the refused value never reaches the render" "${out}" 'two words'
+}
+
+@test "seed-dev-env: each lane variable lands in its own key set and moves nothing else" {
+  # The four knobs are four rollbacks, and the disjoint key sets are what make that
+  # true: naming one has to reach its own roles and no others, so an operator who steps
+  # one role around a proxy that has not reloaded its aliases does not reroute the
+  # reader, the planner and the skeptic with it. Each set is asserted at a value no
+  # other set takes, so a key that followed the wrong variable fails rather than
+  # agreeing by coincidence.
+  load_seed_api
+  local scratch out tpl set key value
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+
+  local -a sets=(writer mapper planner skeptic)
+  local -a lane_values=(agent-swarm agent-low agent-medium agent-xhigh)
+  local -a lane_envs=(GROK_SUBAGENTS_LANE GROK_EXPLORE_LANE GROK_PLAN_LANE GROK_REVIEW_LANE)
+  local -a lane_defaults=(agent-swarm agent-explore agent agent-review)
+
+  # Every lane named at once, each set held to its own value.
+  export GROK_SUBAGENTS_LANE="${lane_values[0]}" GROK_EXPLORE_LANE="${lane_values[1]}" \
+    GROK_PLAN_LANE="${lane_values[2]}" GROK_REVIEW_LANE="${lane_values[3]}"
+  seed_render_grok_config "${tpl}" "${out}"
+  local i
+  for i in 0 1 2 3; do
+    while IFS= read -r key; do
+      assert_eq "${lane_envs[i]} into ${key}" "${lane_values[i]}" \
+        "$(lane_key_value "${out}" "${key}")"
+    done < <(lane_key_set "${sets[i]}")
+  done
+
+  # One role rolled back on its own: the writers come off the fan-out lane, and the
+  # other three sets have to stay exactly where the defaults put them. Their defaults
+  # are asserted here rather than the override values above, so a set that had followed
+  # the writer lane in the render above would have to fail this pass too.
+  unset GROK_EXPLORE_LANE GROK_PLAN_LANE GROK_REVIEW_LANE
+  export GROK_SUBAGENTS_LANE="agent"
+  seed_render_grok_config "${tpl}" "${out}"
+  for i in 0 1 2 3; do
+    if [ "${i}" -eq 0 ]; then
+      value="agent"
+    else
+      value="${lane_defaults[i]}"
+    fi
+    while IFS= read -r key; do
+      assert_eq "solo ${lane_envs[0]} rollback leaves ${key} on its ${sets[i]} lane" \
+        "${value}" "$(lane_key_value "${out}" "${key}")"
+    done < <(lane_key_set "${sets[i]}")
+  done
+
+  # And the reverse: with nothing named at all, each set lands on its own default,
+  # which is what a contributor who never sets the env gets.
+  unset GROK_SUBAGENTS_LANE
+  seed_render_grok_config "${tpl}" "${out}"
+  for i in 0 1 2 3; do
+    while IFS= read -r key; do
+      assert_eq "default ${sets[i]} lane for ${key}" "${lane_defaults[i]}" \
+        "$(lane_key_value "${out}" "${key}")"
+    done < <(lane_key_set "${sets[i]}")
+  done
+}
