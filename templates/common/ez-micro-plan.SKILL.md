@@ -260,11 +260,17 @@ rides one of the two read-only ones and its mappers ride `explorer`.
 
 #### The review panel
 
-In `## Dispatch`, `review:` is optional and names the review panel: a comma list of
-skeptics (`review: T08, T09, T10`) dispatched together in one turn once every producer has
-landed. The panel is three angles, not one task, and the checker refuses a `review:` that
-names fewer than three -- a plan with a single skeptic has not planned a review, it has
-asked the producer's own question again. Give each of the three its own attack angle:
+In `## Dispatch`, `review:` names the review panel: a comma list of skeptics
+(`review: T08, T09, T10`) dispatched together in one turn once every producer has
+landed. It is not optional for a change that ships files: where any task block's `owns`
+is anything but `-`, the checker refuses a plan that names no panel, because the
+mandatory independent review is the phase a plan must not be able to forget and no flag
+on the checker's command line turns it back on. A plan whose tasks all read is the one
+shape that may leave the key out, and takes a warning for it. Which three angles you
+name is your choice; that there are three is not -- the checker refuses a `review:`
+naming fewer than three distinct skeptics, since a plan with a single skeptic has not
+planned a review, it has asked the producer's own question again. Give each of the three
+its own attack angle:
 
 - requirements (every acceptance check kept or broken)
 - proof (re-runs the producers' own `done:` commands)
@@ -274,9 +280,10 @@ Each of the three owns no file, needs every task that owns one, and is spawned n
 skeptic `subagent_type` -- `reviewer` or `security-auditor` -- because the pin that puts a
 skeptic on the review lane is matched on that value alone.
 
-The check enforces the same contract on each id once you write the key, and warns about
-the whole key when you leave it out: every reviewer owns nothing and needs every task that
-owns a file.
+The check enforces the same contract on each id once you write the key: every reviewer
+owns nothing and needs every task that owns a file. The key's absence is a finding of its
+own, and its severity follows what the plan ships -- an error over a plan with any
+file-owning task, a warning only over one where every task reads.
 
 #### Recording the lane the render gave you
 
@@ -459,6 +466,8 @@ It errors on:
 - a reviewer that owns a file or skips a producer
 - a `review:` that names fewer than the three panel angles, which is the review phase
   shrinking to one opinion instead of three
+- a plan that ships files and names no `review:` panel at all: the mandatory independent
+  review is not a key a plan may forget
 - a task that names one of the four writer keys and owns no file, warned rather than
   refused as `T<nn> is <role> but owns no file; the writer roles ride grok_subagents_lane,
   so a read pays a writer's placement`: that child takes a writer's seat and a writer's
