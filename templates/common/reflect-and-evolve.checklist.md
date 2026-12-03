@@ -41,11 +41,22 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   the sweep exits 1, because a row it could not read is a failed run, not a clean one.
   That `note: reading store <path>` line goes out on every run and confirms the `--repo` you passed
   swept the repository you meant, but it leads nothing: the rows are written as they render and the
-  prose waits for one flush. Measured, a default-mode run prints line 1 `== session signals ==`,
-  lines 2-4 the ranked rows, and line 5 `note: reading store ...`, and from a seeded skill home the
-  `warning: this run is a seeded copy at ...` line sits in front of it on both streams. That warning
-  is about the copy answering, not about your store: it says the seed laid this file only when
-  absent and it may sit behind the tracked source, and it leaves the run at 0.
+  prose waits for one flush, so where the prose starts is where the rows stop. Measured over the
+  store this repository ships for it --
+  `python3 templates/common/reflect-and-evolve.session_signals.py --home tests/bats/fixtures/reflect-and-evolve-skill --repo /r`
+  -- a table run that keeps every row prints, line 1 `== session signals ==`, then
+  lines 2-7 the six ranked rows, and line 8 `note: reading store ...`, line 9 the one `warning:`
+  for the session whose `signals.json` does not parse, lines 10-12 the three fleet notes quoted
+  below, and line 13 the `summary:` line. A `--since` that ages rows out adds one more note ahead
+  of those three, and prints it only when the window really dropped something:
+  `note: dropping N session directories outside the --since window of D days; raise --since for the
+  rest`, because those directories stay in the closing line's denominator and sit in none of the
+  three figures beside it. Without that note a store of nothing but aged-out sessions closes on
+  `summary: 0 ok, 0 warnings, 0 failed (of 8 session directories considered store-wide)` and reads
+  like an empty one. And from a seeded skill home the
+  `warning: this run is a seeded copy at ...` line sits in front of that store note on both streams.
+  That warning is about the copy answering, not about your store: it says the seed laid this file
+  only when absent and it may sit behind the tracked source, and it leaves the run at 0.
   Before it closes, the run prints the two fleet lines in the order it prints them: the one the
   store cannot answer, then the one it can.
   `note: spawn calls: not measured; summary.json and signals.json record the tool set

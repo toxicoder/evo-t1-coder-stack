@@ -925,7 +925,7 @@ def sort_key(row: Row) -> Tuple[int, int, float, str]:
 
 
 class Sweep(NamedTuple):
-    """One store read: the rows to rank, and two facts about the store itself.
+    """One store read: the rows to rank, and three facts about the store itself.
 
     `attributed` is a fact about the store, not about the rows that survived `--since` and
     `--limit`, so it is carried rather than recomputed: a filter that hides the one session that
@@ -938,11 +938,17 @@ class Sweep(NamedTuple):
     produced no line at all -- a name this run could not lstat, a plain file where a directory
     belongs -- sits in neither total. The closing summary needs `read` to say so, or its row count
     and its warning count read as two halves of one total when they are two different populations.
+    `dropped` is the part of `read` the `--since` window aged out: directories this run opened,
+    evaluated and then threw away, so they sit in `read` and in no count the run prints. The
+    closing line keeps them in its denominator, which is why the run names them in a note of their
+    own -- without that number the three counts cannot be added back up to the population beside
+    them, and a store of nothing but aged-out sessions reads exactly like an empty one.
     """
 
     rows: List[Row]
     attributed: bool
     read: int = 0
+    dropped: int = 0
 
 
 def collect(
@@ -982,6 +988,7 @@ def collect(
 
     rows: List[Row] = []
     seen = 0
+    dropped = 0
     attributed = False
     for name in names:
         session = os.path.join(store, name)
@@ -1042,6 +1049,10 @@ def collect(
             and row.last_active is not None
             and now - row.last_active > since
         ):
+            # Counted on the way out, not left in `seen` alone: this directory cost the run the
+            # same read as one that stayed, and nothing else in the output can say how many of
+            # them the window threw away. See the note `run` hangs on this count.
+            dropped += 1
             continue
         rows.append(row)
 
@@ -1050,7 +1061,7 @@ def collect(
     # Stable on purpose: the names arrive sorted, so a tie that reaches the id leg keeps
     # the sessions in that order rather than in whatever order the directory came back in.
     rows.sort(key=sort_key)
-    return Sweep(rows, attributed, seen)
+    return Sweep(rows, attributed, seen, dropped)
 
 
 def render_row(row: Row) -> str:
@@ -1166,6 +1177,18 @@ def run(
         report.note(
             "showing %d of %d sessions read; raise --limit for the rest"
             % (limit, len(rows))
+        )
+    # The window's clip is the other half of the same disclosure, and it is the half no number on
+    # the closing line carries: `read` keeps the directories the window aged out, none of them is
+    # an ok, a warning or a failure, and a run that dropped eight of eight used to close on
+    # "summary: 0 ok, 0 warnings, 0 failed (of 8 ...)" and a fan-out counting zero -- the figures
+    # short of their own denominator and the silence reading exactly like a store with nothing in
+    # it. Same shape as the line above, both modes, the stream that carries the prose, and only on
+    # a clip that actually dropped something: a run that aged nothing owes the reader no such line.
+    if swept.dropped:
+        report.note(
+            "dropping %d session directories outside the --since window of %d days;"
+            " raise --since for the rest" % (swept.dropped, since_days)
         )
 
     # The unmeasured per-call half goes out first, so the fan-out line stays the last word the run

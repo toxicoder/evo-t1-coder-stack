@@ -69,9 +69,15 @@
 # planted three-spawn wave that leaves nothing on either stream and stays unopened, and the children
 # the sweep opened rolled up by the type each of their own summaries names them as - in the store
 # that holds a mix of them, in the one that holds none, and in a worktree-keyed store where the
-# edge the note states does not apply.
+# edge the note states does not apply, the documented default window swept by a run naming no
+# --since at all, and the checklist's measured line map read back against the run it claims to
+# describe, then the three that rest on a line of the sweeper and are pinned the way the others
+# are: that roll-up counting the rows the window kept while the table printed a slice of them, the
+# whole-store refusal an unreadable store directory has to answer with rather than the empty
+# store's own quiet zero, and the note naming the directories a --since window aged out, which is
+# what lets the closing figures add back up to the population they were drawn from.
 #
-# Each of those last nine claims is pinned twice: once against the shipped sweeper and once against
+# Each of those last twelve claims is pinned twice: once against the shipped sweeper and once against
 # a scratch copy with that fix's own lines taken back out (prechange_sweeper below), so an
 # assertion the fix is what makes true cannot pass on a fixture that never exercised it.
 #
@@ -220,7 +226,9 @@ main_block() {
 # to <dir>/out and <dir>/err, and print its exit status. Every call in this suite points
 # --home at a tree this suite ships or a per-test scratch directory, never at a real profile.
 # A caller that does not name --since gets WINDOW, so no sweep can ever fall back to the
-# 90-day default and empty the table as the fixture's fixed dates age out.
+# 90-day default and empty the table as the fixture's fixed dates age out. A caller that sets
+# SWEEP_NO_SINCE gets that fallback on purpose: no --since at all, which is the only way the
+# documented default window is ever swept, and only safe on a store built from the clock.
 sweep() {
   local dir="${1}" home="${2}" arg has_since=0
   shift 2
@@ -231,6 +239,9 @@ sweep() {
       has_since=1
     fi
   done
+  if [[ -n "${SWEEP_NO_SINCE:-}" ]]; then
+    has_since=1
+  fi
   ((has_since)) || set -- "$@" --since "${WINDOW}"
   # A caller that sets SWEEP_TIMEOUT gets the run wrapped in coreutils timeout, so a store entry
   # that blocks (a FIFO standing where a signals.json belongs) fails with 124 instead of wedging
@@ -275,6 +286,24 @@ make_unreadable() {
   if [[ -r "${path}" ]]; then
     rm -f "${path}"
     mkdir "${path}"
+  fi
+}
+
+# make_store_unreadable <path> - leave the store directory <path> where the process cannot list it.
+# The mode bits are the realistic case (a store key left on the shared per-owner volume by another
+# workspace); a privileged run ignores them, so the directory becomes a plain file there instead,
+# which os.listdir refuses for any uid. Either way the run reaches the same OSError arm, and only
+# the errno text in its refusal line differs.
+make_store_unreadable() {
+  local path="${1}"
+  chmod 000 "${path}"
+  if [[ -r "${path}" ]]; then
+    if [[ -d "${path}" ]]; then
+      find "${path}" -type f -delete
+      find "${path}" -depth -mindepth 1 -type d -exec rmdir {} +
+      rmdir "${path}"
+    fi
+    : >"${path}"
   fi
 }
 
@@ -407,6 +436,36 @@ REVERSALS = {
         'SEEDED_SKILL_SUBDIRS = ((".agents", "skills"), (".coder", "skills"))',
         'SEEDED_SKILL_SUBDIRS = ()',
     )],
+    # since-clip-note takes the window's own disclosure back out. That is the state where the
+    # directories a --since clip aged out stayed in the closing line's denominator and joined none
+    # of the three figures beside it, so the numbers could not be added together and a store of
+    # nothing but aged-out sessions read exactly like an empty one.
+    "since-clip-note": [(
+        '    if swept.dropped:\n'
+        '        report.note(\n'
+        '            "dropping %d session directories outside the --since window of %d days;"\n'
+        '            " raise --since for the rest" % (swept.dropped, since_days)\n'
+        '        )\n',
+        '',
+    )],
+    # rollup-kept-slice puts the child roll-up back onto the --limit slice the table printed, which
+    # is the state where the roll-up's denominator moved every time a reader raised --limit and a
+    # run that printed no child at all reported a store holding none.
+    "rollup-kept-slice": [(
+        '    children = [row for row in rows if row.child]',
+        '    children = [row for row in kept if row.child]',
+    )],
+    # silent-store-refusal takes the refusal line out of the arm that could not list the store at
+    # all, leaving the bare return: the state where a store this run was refused closed on the same
+    # zero-ok summary, on the same quiet streams, and at the same exit 0 as a store with nothing in
+    # it, so nothing a caller reads could tell the two apart.
+    "silent-store-refusal": [(
+        '    except OSError as exc:\n'
+        '        report.fail_run("cannot read %s: %s" % (store, exc))\n'
+        '        return Sweep([], False, 0)',
+        '    except OSError:\n'
+        '        return Sweep([], False, 0)',
+    )],
 }
 
 # A pair that hands the program a linked home the way it took one before the realpath fix has to
@@ -449,11 +508,16 @@ assert_ascii() {
 # fail when the three counts do not add back up to the population they were drawn from. The exact
 # numbers are pinned by the test that plants the store; this pins the identity those numbers have to
 # satisfy, so a store that produces an outcome no directory held -- a warning billed to a population
-# that never counted the entry -- is caught whatever the store looks like. It is a claim about an
-# unclipped run: --limit cuts `ok` down to the printed slice, so a caller that passes --limit pins
-# its own numbers instead of calling this.
+# that never counted the entry -- is caught whatever the store looks like. The one outcome none of
+# the three counts carries is a --since clip: those directories stay in the closing line's
+# denominator and join no figure beside it, so the helper takes that number off the run's own
+# `note: dropping N session directories ...` line and adds it back. A window that aged rows out and
+# said nothing leaves the four numbers short of the population they name and fails here, which is
+# what makes that note part of the contract rather than decoration. It stays a claim about a run
+# whose table was not cut down: --limit cuts `ok` to the printed slice, so a caller that passes
+# --limit pins its own numbers instead of calling this.
 assert_summary_reconciles() {
-  local file="${1}" line counts ok warnings failed population
+  local file="${1}" line counts ok warnings failed population aged term
   line="$(tail -n 1 "${file}")"
   counts="$(sed -n \
     's/^summary: \([0-9][0-9]*\) ok, \([0-9][0-9]*\) warnings, \([0-9][0-9]*\) failed (of \([0-9][0-9]*\) session directories considered store-wide.*$/\1 \2 \3 \4/p' \
@@ -463,9 +527,18 @@ assert_summary_reconciles() {
     return 1
   }
   read -r ok warnings failed population <<<"${counts}"
-  ((ok + warnings + failed == population)) || {
-    echo "'${line}' does not reconcile: ${ok} ok + ${warnings} warnings + ${failed} failed is" \
-      "$((ok + warnings + failed)), not the ${population} session directories it names" >&2
+  # The clip is whatever the run disclosed, not what the caller believes it clipped: a note that
+  # named the wrong N would land the sum off the population just as a missing one does.
+  aged="$(awk '$0 ~ /^note: dropping [0-9]+ session directories outside the --since window of / {
+      sub(/^note: dropping /, ""); sub(/ .*/, ""); print; exit }' "${file}")"
+  aged="${aged:-0}"
+  term=""
+  if ((aged)); then
+    term=" + ${aged} aged out by the window"
+  fi
+  ((ok + warnings + failed + aged == population)) || {
+    echo "'${line}' does not reconcile: ${ok} ok + ${warnings} warnings + ${failed} failed${term} is" \
+      "$((ok + warnings + failed + aged)), not the ${population} session directories it names" >&2
     return 1
   }
 }
@@ -712,6 +785,75 @@ RFE_FRONTMATTER_CHECK
   last="${lines[-1]:-}"
   [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: the checklist's measured line map is the run's real line map" {
+  local scratch rc line i row
+  # The page tells a reader which line carries what, and it claimed the ranked rows sat at lines
+  # 2-4 with `note: reading store ...` at line 5. The store this repo ships holds six readable
+  # sessions, so the run puts a data row on line 5 and starts its prose only where the rows stop --
+  # a reader who took the page at its word greps a row for the line that names the store the rows
+  # came from. Both sides are read here: what the shipped program prints over the shipped store,
+  # and the sentence the page prints about it.
+  scratch="$(make_scratch)"
+  rc="$(sweep "${scratch}" "${FIXTURE}" --repo /r --since "${WINDOW}")"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the fixture sweep exited ${rc}" >&2
+    cat "${scratch}/err" >&2
+    return 1
+  }
+  # The map below is the unclipped one the page describes; say so rather than pin a shape the run
+  # did not take. A --since clip would push the prose down a line and make the page wrong again.
+  if grep -q '^note: dropping ' "${scratch}/out"; then
+    echo "the run over the shipped fixture clipped its own store, so this map is not the one the" \
+      "page describes:" >&2
+    cat "${scratch}/out" >&2
+    return 1
+  fi
+  line="$(sed -n '1p' "${scratch}/out")"
+  [[ "${line}" == "== session signals ==" ]] || {
+    echo "line 1 is '${line}', expected the table header" >&2
+    return 1
+  }
+  for i in 0 1 2 3 4 5; do
+    row="$(sed -n "$((i + 2))p" "${scratch}/out")"
+    [[ "${row}" == "${ROW_SIDS[i]} ${ROW_TITLES[i]}"* ]] || {
+      echo "line $((i + 2)) is '${row}', expected the ranked row '${ROW_SIDS[i]} ${ROW_TITLES[i]}'" >&2
+      return 1
+    }
+  done
+  # The prose starts at line 8: the first note the run makes is the one that names its store.
+  line="$(sed -n '8p' "${scratch}/out")"
+  [[ "${line}" == note:* ]] || {
+    echo "line 8 is '${line}', expected the run's prose to start where the six rows stop" >&2
+    cat "${scratch}/out" >&2
+    return 1
+  }
+  # The page's claim, in the two fragments the run above pins. Grep rather than a positional read:
+  # the page wraps its prose, and a fragment the test reads has to sit inside one line of it.
+  grep -qF -- 'lines 2-7 the six ranked rows' "${CHECKLIST}" || {
+    echo "the checklist does not put the six ranked rows at lines 2-7:" >&2
+    grep -n 'lines 2-' "${CHECKLIST}" >&2
+    return 1
+  }
+  grep -qF -- 'line 8 `note: reading store' "${CHECKLIST}" || {
+    echo "the checklist does not put the store note at line 8:" >&2
+    grep -n 'note: reading store' "${CHECKLIST}" >&2
+    return 1
+  }
+  # And the claim this test exists to keep out: a page that sends the reader to a data row.
+  if grep -qF -- 'lines 2-4 the ranked rows' "${CHECKLIST}"; then
+    echo "the checklist still claims the ranked rows stop at line 4:" >&2
+    grep -n 'lines 2-4' "${CHECKLIST}" >&2
+    return 1
+  fi
+  # The clip note the page promises, spelled the way the program spells it.
+  grep -qF -- 'note: dropping N session directories outside the --since window of D days' \
+    "${CHECKLIST}" || {
+    echo "the checklist does not name the window's clip note:" >&2
+    grep -n 'note: dropping' "${CHECKLIST}" >&2
     return 1
   }
 }
@@ -2275,6 +2417,155 @@ RFE_AGED_PIN
     cat "${BATS_TEST_TMPDIR}/aged-run/err" >&2
     return 1
   fi
+  # The same run owes the arithmetic, too. Two directories were considered, one row survived the
+  # window, and nothing else on either stream accounts for the other -- the hand-pinned summary
+  # alone let this pass with the four numbers short of the population beside them, so the closing
+  # line is checked against the identity here rather than against a number this file believes.
+  assert_summary_reconciles "${BATS_TEST_TMPDIR}/aged-run/err"
+}
+
+@test "reflect_and_evolve_skill: a --since clip names the directories it aged out" {
+  local tree scratch rc last pre rc2 i sid old
+  # --limit says when it cut the table down; --since used to age rows out of the run in silence.
+  # Eight sessions 400 days old under a 90-day window closed on "summary: 0 ok, 0 warnings, 0
+  # failed (of 8 session directories considered store-wide)" and "note: fan-out: 0 of 0 sessions
+  # read spawned a subagent", with no line anywhere saying eight directories had left the window:
+  # the three figures could not be added back up to the denominator beside them, and a store of
+  # nothing but aged-out sessions read exactly like a repository with no sessions at all.
+  tree="${BATS_TEST_TMPDIR}/aged-window"
+  scratch="$(make_scratch)"
+  old="$(date -u -d '400 days ago' +%Y-%m-%dT%H:%M:%S.000000Z)"
+  for i in 1 2 3 4 5 6 7 8; do
+    sid="$(printf '01a1d%03d' "${i}")"
+    make_session "${tree}" "${sid}" "aged session ${i}" 4 9 0 0 0 0 20 "${old}" >/dev/null
+  done
+  rc="$(sweep "${scratch}/clip" "${tree}" --repo /r --since 90)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the clipped run exited ${rc}" >&2
+    cat "${scratch}/clip/err" >&2
+    return 1
+  }
+  grep -qxF -- 'note: dropping 8 session directories outside the --since window of 90 days; raise --since for the rest' \
+    "${scratch}/clip/out" || {
+    echo "a window that aged all eight directories out named none of them:" >&2
+    grep -n '^note: ' "${scratch}/clip/out" >&2
+    return 1
+  }
+  # The clip is a clip, not a claim: the directories stay in the closing denominator, which is the
+  # only reason the note has to exist, and the run stays a clean read at 0.
+  last="$(tail -n 1 "${scratch}/clip/out")"
+  [[ "${last}" == "summary: 0 ok, 0 warnings, 0 failed (of 8 session directories considered store-wide)" ]] || {
+    echo "the clipped run closed with '${last}', expected the eight it considered" >&2
+    return 1
+  }
+  assert_summary_reconciles "${scratch}/clip/out"
+  # A note about a clip is owed only by a run that clipped: widen the window over the same store
+  # and the line has to go, or every run reads as though it had dropped something.
+  rc="$(sweep "${scratch}/wide" "${tree}" --repo /r --since 900)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the unclipped run exited ${rc}" >&2
+    cat "${scratch}/wide/err" >&2
+    return 1
+  }
+  if grep -q '^note: dropping ' "${scratch}/wide/out"; then
+    echo "a window that aged nothing out still printed the clip note:" >&2
+    grep -n '^note: ' "${scratch}/wide/out" >&2
+    return 1
+  fi
+  [[ "$(grep -c '^01a1' "${scratch}/wide/out")" -eq 8 ]] || {
+    echo "--since 900 did not keep all eight sessions" >&2
+    return 1
+  }
+  # Both streams, like the truncation note beside it: a --json reader holds the objects and the
+  # summary and has the same right to know what the window threw away.
+  rc="$(sweep "${scratch}/json" "${tree}" --repo /r --since 90 --json)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the clipped --json run exited ${rc}" >&2
+    cat "${scratch}/json/err" >&2
+    return 1
+  }
+  grep -qF -- 'note: dropping 8 session directories outside the --since window of 90 days' \
+    "${scratch}/json/err" || {
+    echo "the clipped --json run named no window clip on the prose stream:" >&2
+    grep -n '^note: ' "${scratch}/json/err" >&2
+    return 1
+  }
+  if grep -q '^note: ' "${scratch}/json/out"; then
+    echo "the clip note landed on the machine-readable stream:" >&2
+    grep -n '^note: ' "${scratch}/json/out" >&2
+    return 1
+  fi
+  # The pair: with the note taken back out the same run says nothing about the eight it dropped,
+  # and its four closing figures no longer add up -- which is the reader-side defect, not a line of
+  # prose missing.
+  pre="${scratch}/pre-fix.py"
+  prechange_sweeper "${pre}" since-clip-note || return 1
+  local SWEEPER="${pre}"
+  rc2="$(sweep "${scratch}/pre" "${tree}" --repo /r --since 90)"
+  [[ "${rc2}" -eq 0 ]] || {
+    echo "the pre-change clipped run exited ${rc2}, expected the same 0" >&2
+    cat "${scratch}/pre/out" "${scratch}/pre/err" >&2
+    return 1
+  }
+  if grep -q '^note: dropping ' "${scratch}/pre/out"; then
+    echo "the pre-change run already disclosed the clip, so the claim above proves nothing:" >&2
+    grep -n '^note: dropping ' "${scratch}/pre/out" >&2
+    return 1
+  fi
+  if assert_summary_reconciles "${scratch}/pre/out" 2>/dev/null; then
+    echo "the pre-change run's closing figures still added up without naming what the window" \
+      "dropped, so the note above is decoration:" >&2
+    tail -n 1 "${scratch}/pre/out" >&2
+    return 1
+  fi
+  assert_ascii "${scratch}/clip/out"
+  assert_ascii "${scratch}/json/err"
+}
+
+@test "reflect_and_evolve_skill: the documented default window is swept by a run naming no --since" {
+  local tree scratch rc last recent aged
+  # Every sweep in this file pins --since, because the shipped fixture's dates are fixed and would
+  # otherwise rot the suite on the calendar -- and the cost was that the window the program
+  # advertises, the 90 days a person actually gets when they type nothing, was never swept by
+  # anything here. This store is built from the clock instead, so the run keeps the fresh row and
+  # ages the other one out whatever day the suite runs, and a default that drifted either way shows
+  # up as a wrong row or a wrong clip count rather than as silence.
+  tree="${BATS_TEST_TMPDIR}/default-window"
+  scratch="$(make_scratch)"
+  recent="$(date -u -d 'yesterday' +%Y-%m-%dT%H:%M:%S.000000Z)"
+  aged="$(date -u -d '400 days ago' +%Y-%m-%dT%H:%M:%S.000000Z)"
+  make_session "${tree}" 01a1k001 "inside the default window" 4 9 0 0 0 0 20 "${recent}" >/dev/null
+  make_session "${tree}" 01a1k002 "outside the default window" 6 12 1 0 0 0 20 "${aged}" >/dev/null
+  local SWEEP_NO_SINCE=1
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the unwindowed run exited ${rc}" >&2
+    cat "${scratch}/run/err" >&2
+    return 1
+  }
+  grep -q '^01a1k001 ' "${scratch}/run/out" || {
+    echo "the default window dropped a session from yesterday, so it is not the 90 days --help" \
+      "advertises:" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  if grep -q '^01a1k002 ' "${scratch}/run/out"; then
+    echo "the default window kept a session 400 days old, so no window was applied:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  fi
+  grep -qF -- 'note: dropping 1 session directories outside the --since window of 90 days' \
+    "${scratch}/run/out" || {
+    echo "the unwindowed run aged one directory out and named none:" >&2
+    grep -n '^note: ' "${scratch}/run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the unwindowed run closed with '${last}', expected one row kept of the two directories" >&2
+    return 1
+  }
+  assert_summary_reconciles "${scratch}/run/out"
 }
 
 @test "reflect_and_evolve_skill: a folded label unescapes back to what the store held" {
@@ -3455,6 +3746,9 @@ RFE_LANES_STORE
       " (of 1 session directories considered store-wide)'" >&2
     return 1
   }
+  # The other half of that line: the one directory the window kept nothing of is disclosed by the
+  # clip note, and without it these four numbers do not add up. Pinned by this test, balanced here.
+  assert_summary_reconciles "${scratch}/aged/out"
   assert_ascii "${scratch}/aged/out"
 }
 
@@ -5681,6 +5975,104 @@ RFE_CHILDZERO_STORE
   }
 }
 
+@test "reflect_and_evolve_skill: the child roll-up counts the window it swept, not the rows it printed" {
+  local tree scratch rc pre rc2 want prewant
+  # The roll-up is a claim about the store, so it reads every row the --since window kept -- the
+  # same population the fan-out counts -- and not the --limit slice the table happened to print.
+  # Counted off the printed rows, its denominator would move every time a reader raised --limit, and
+  # the run below, whose two highest-scoring rows are both parents, would report a store holding no
+  # child at all while five children sat in the same directory unread by the table.
+  tree="${BATS_TEST_TMPDIR}/rollup-clipped"
+  scratch="$(make_scratch)"
+  python3 - "${tree}" <<'RFE_ROLLUP_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+# sid, title, session_kind, agent_name, toolfail, errors, spawned. The two parents carry the two
+# highest scores, so --limit 2 prints them and no child at all; the five children all score zero
+# and all sit inside the window.
+SPEC = [
+    ("01a1n001", "the parent that fanned out", None, None, 3, 1, True),
+    ("01a1n002", "the other parent", None, None, 3, 1, True),
+    ("01a1n003", "child on a named definition", "subagent", "implementer", 0, 0, False),
+    ("01a1n004", "child on another definition", "subagent", "tester", 0, 0, False),
+    ("01a1n005", "child on a third definition", "subagent", "reviewer", 0, 0, False),
+    ("01a1n006", "child naming nothing", "subagent", None, 0, 0, False),
+    ("01a1n007", "child on the store default", "subagent", "general-purpose", 0, 0, False),
+]
+for sid, title, kind, name, toolfail, errors, spawned in SPEC:
+    sess = os.path.join(store, "%s-0000-7000-8000-000000000000" % sid)
+    os.makedirs(sess, exist_ok=True)
+    summary = {"generated_title": title,
+               "last_active_at": "2026-11-18T09:00:00.000000Z",
+               "num_messages": 4, "current_model_id": "agent-swarm", "git_root_dir": "/r"}
+    if kind is not None:
+        summary["session_kind"] = kind
+    if name is not None:
+        summary["agent_name"] = name
+    with open(os.path.join(sess, "summary.json"), "w", encoding="utf-8") as fh:
+        json.dump(summary, fh)
+    with open(os.path.join(sess, "signals.json"), "w", encoding="utf-8") as fh:
+        json.dump({"turnCount": 4, "toolCallCount": 9, "toolFailureCount": toolfail,
+                   "errorCount": errors, "regenerationCount": 0, "compactionCount": 0,
+                   "contextWindowUsage": 20, "primaryModelId": "agent-swarm",
+                   "toolsUsed": ["spawn_subagent"] if spawned else ["read_file"]}, fh)
+RFE_ROLLUP_STORE
+  want='note: child types: 3 named a type, 2 named none (of 5 subagent sessions read);'
+  want="${want} children in a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep"
+  rc="$(sweep "${scratch}/cut" "${tree}" --repo /r --limit 2)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the clipped roll-up run exited ${rc}" >&2
+    cat "${scratch}/cut/err" >&2
+    return 1
+  }
+  # The probe has to have been cut, or the claim below is the ordinary one the other two roll-up
+  # tests already make: the table prints the two parents and none of the five children.
+  [[ "$(grep -c '^01a1' "${scratch}/cut/out")" -eq 2 ]] || {
+    echo "--limit 2 printed $(grep -c '^01a1' "${scratch}/cut/out") rows, expected the two parents" >&2
+    cat "${scratch}/cut/out" >&2
+    return 1
+  }
+  if grep -qE '^01a1n00[34567] ' "${scratch}/cut/out"; then
+    echo "a child reached the printed slice, so the roll-up below could be reading the table:" >&2
+    cat "${scratch}/cut/out" >&2
+    return 1
+  fi
+  grep -qxF -- "${want}" "${scratch}/cut/out" || {
+    echo "the roll-up did not count the five children the window kept:" >&2
+    grep -n '^note: child types' "${scratch}/cut/out" >&2
+    return 1
+  }
+  # The pair: counted off the printed slice, the same run over the same store reports a store with
+  # no child in it, because the two rows it printed are both parents.
+  pre="${scratch}/pre-fix.py"
+  prechange_sweeper "${pre}" rollup-kept-slice || return 1
+  local SWEEPER="${pre}"
+  rc2="$(sweep "${scratch}/pre" "${tree}" --repo /r --limit 2)"
+  [[ "${rc2}" -eq 0 ]] || {
+    echo "the pre-change clipped run exited ${rc2}, expected the same 0" >&2
+    cat "${scratch}/pre/out" "${scratch}/pre/err" >&2
+    return 1
+  }
+  if grep -qxF -- "${want}" "${scratch}/pre/out"; then
+    echo "the pre-change run already counted the whole window, so the claim above proves nothing:" >&2
+    grep -n '^note: child types' "${scratch}/pre/out" >&2
+    return 1
+  fi
+  prewant='note: child types: 0 named a type, 0 named none (of 0 subagent sessions read);'
+  prewant="${prewant} children in a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep"
+  grep -qxF -- "${prewant}" "${scratch}/pre/out" || {
+    echo "the pre-change roll-up is not the printed-slice count this pair is about:" >&2
+    grep -n '^note: child types' "${scratch}/pre/out" >&2
+    echo "expected: ${prewant}" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/cut/out"
+  assert_ascii "${scratch}/cut/err"
+}
+
 @test "reflect_and_evolve_skill: a linked component above the store is refused and named" {
   local base tree other scratch planted rc rc2 last want pre
   # One level up from the store directory the sibling test above refuses, and the cheaper link to
@@ -5770,6 +6162,77 @@ RFE_CHILDZERO_STORE
   }
   assert_ascii "${scratch}/run/out"
   assert_ascii "${scratch}/run/err"
+}
+
+@test "reflect_and_evolve_skill: a store the run cannot list is refused by name and exits 1" {
+  local home store scratch rc last pre rc2
+  # The store-level refusals each name the directory they could not open and move the run to 1. A
+  # linked store and a linked component above it have their own tests; this arm is the plain one --
+  # a store directory the process cannot list, which is what a sibling workspace on the shared
+  # per-owner sessions volume can leave behind. Nothing here reached it: taken back to a bare
+  # return, the run closed on the same `summary: 0 ok, ... (of 0 ...)` at the same exit 0 as a
+  # repository with no sessions, so the one thing a caller reads could not tell a refused store from
+  # an empty one, and a reflection run reported a store it was never given.
+  home="${BATS_TEST_TMPDIR}/unreadable-store"
+  store="${home}/sessions/%2Fr"
+  mkdir -p "${store}"
+  make_session "${home}" 01a1m001 "the session behind the refusal" 4 9 0 0 0 0 20 \
+    "$(date -u -d 'yesterday' +%Y-%m-%dT%H:%M:%S.000000Z)" >/dev/null
+  make_store_unreadable "${store}"
+  scratch="$(make_scratch)"
+  # The mode goes back on straight after each run, before any assertion can bail out and leave the
+  # runner a directory it cannot remove.
+  rc="$(sweep "${scratch}/run" "${home}" --repo /r)"
+  chmod 755 "${store}"
+  [[ "${rc}" -eq 1 ]] || {
+    echo "the unreadable store exited ${rc}, expected 1, the reported-failure status" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  # Named by the directory it refused, so the reader knows which key on the shared volume to repair.
+  # The errno text is the two shapes' only difference and is not pinned here.
+  grep -qE '^error: cannot read .*sessions/%2Fr: .+' "${scratch}/run/out" || {
+    echo "the refusal did not name the store it could not list:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  }
+  # Refused, not swept: no table, no row, and no per-session line out of the directory behind it.
+  if grep -qE '== session signals ==|^01a1|^warning: 01a1' "${scratch}/run/out"; then
+    echo "the run swept the store it said it could not read:" >&2
+    cat "${scratch}/run/out" >&2
+    return 1
+  fi
+  # Counted as a line about the run, not as a failure of a directory: the population beside these
+  # figures is empty, because the run never got as far as counting one.
+  last="$(tail -n 1 "${scratch}/run/out")"
+  [[ "${last}" == "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide; 1 line about this run)" ]] || {
+    echo "the refusal closed with '${last}', expected the store's own zeroes and the run clause" >&2
+    return 1
+  }
+  # The pair: silent, the same store reads as an empty repository, at the status a chain tests.
+  pre="${scratch}/pre-fix.py"
+  prechange_sweeper "${pre}" silent-store-refusal || return 1
+  local SWEEPER="${pre}"
+  make_store_unreadable "${store}"
+  rc2="$(sweep "${scratch}/pre" "${home}" --repo /r)"
+  chmod 755 "${store}"
+  [[ "${rc2}" -eq 0 ]] || {
+    echo "the pre-change refusal exited ${rc2}, expected the 0 that made it indistinguishable from" \
+      "an empty store" >&2
+    cat "${scratch}/pre/out" "${scratch}/pre/err" >&2
+    return 1
+  }
+  if grep -qE '^error: cannot read ' "${scratch}/pre/out"; then
+    echo "the pre-change run still refused out loud, so the pair isolates nothing:" >&2
+    grep -n '^error: ' "${scratch}/pre/out" >&2
+    return 1
+  fi
+  [[ "$(tail -n 1 "${scratch}/pre/out")" == "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide)" ]] || {
+    echo "the pre-change silent refusal did not close like an empty store:" >&2
+    tail -n 1 "${scratch}/pre/out" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/run/out"
 }
 
 @test "reflect_and_evolve_skill: a run from a seeded skill home says so and the print cap keeps it" {
