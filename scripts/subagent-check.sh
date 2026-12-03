@@ -4,9 +4,12 @@
 #
 # The stack renders [subagents] in every workspace's ~/.grok/config.toml from
 # var.grok_subagent_max_concurrent, which ships 15 outright on every lane. A
-# --parameter given to `coder start`/`coder update`, or a --var pinned on the
-# template, outlives the run that passed it: it persists in the Coder database,
-# every later start reuses it, and no agent inside the workspace can clear it.
+# --parameter given to `coder start`/`coder update` for a key that really is a
+# `coder_parameter`, or a --var pinned on the template, outlives the run that
+# passed it: it persists in the Coder database, every later start reuses it, and
+# no agent inside the workspace can clear it. The width judged here is no such
+# key - it is a plain Terraform variable in templates/workspace/coder.tf, so
+# --var on `coder templates push` is the only flag that binds it.
 # The render then carries a
 # max_concurrent below the fleet's stream count, a fan-out queues behind one
 # parent's slots, and nothing in the workspace says so.
