@@ -130,6 +130,50 @@ missing one fails the push before the CLI runs.
   own rather than the one above for the reason that body exists at all: see "The
   one-argument ceiling".
 
+  - Why the three are seeded at all: `/reflect-and-evolve` is a stack-written runbook with
+  no upstream counterpart, the Coder Agents chat reads the `~/.coder` copy and the Grok
+  Build CLI reads the `~/.agents` copy, and the two homes never dedupe each other. The
+  twin is always a `cp` of the managed `~/.coder` copy, never a second inline body, or the
+  two drift and first-match-wins dedupe decides which one the CLI actually runs.
+  [grok-build-and-agents.md](grok-build-and-agents.md).
+
+  - "Holds bytes" is part of that absent-only contract, not a tightening of it, and the
+  verdict on each of the six writes sits in a read-back rather than in silencing an error.
+  The read-back asks for a regular file AND bytes, because `-s` alone is true for a
+  directory (its `st_size` is the block size) and a target that pre-exists as a directory
+  makes the `cat` die with "Is a directory" while no file exists. No bytes is absent
+  either: a 0-byte file is what a boot killed mid-write leaves behind, and no operator
+  authored the sweeper that way -- the runbook execs it and it answers nothing with exit 0.
+  So each arm rewrites what it manages and leaves a copy that carries content exactly as
+  it stands. Only the `mkdir` runs with its errors quieted; the `cat` keeps its stderr, so
+  a write the home refused is on the boot log beside the `warning:` that counts it.
+
+  - Each arm refuses a link ahead of those tests, because `-f`, `-s` and `cmp` all follow
+  one: the guard would otherwise read a foreign file as the operator's own copy, or the
+  `cat` would write the payload through the link and land it where none yet exists. A twin
+  arm refuses the coder copy behind it in the same breath, because `cmp` follows a link
+  exactly as `cp` does, so a twin written through one satisfies the read-back while the CLI
+  home ends up running whatever the link names. Each refusal is one counted `error:` -- a
+  body that refused a write it was asked to make has to close with that write failed.
+
+  - Above the leaf, each stage walks its own managed path with `link_free` before anything
+  is written: `$HOME/.coder`, its `skills` dir, and every directory below those, then the
+  same under `$HOME/.agents`. The leaf arms cannot see a link sitting above their own last
+  element, and `mkdir -p` walks straight through one, so a linked `~/.coder` or
+  `~/.coder/skills` sent all six payloads to the far end of the link and the log still
+  closed at `summary: 6 ok, 0 warnings, 0 failed`. The walk stops at `$HOME`, which this
+  seed does not own either -- the same line `boot_ensure_dir` draws -- and it names the
+  shallowest linked component, the way `first_linked_component` in
+  `reflect-and-evolve.session_signals.py` names the one component the operator has to
+  repair. It is `stack-advisors.sh.tftpl`'s shape too: that body leaves its whole family
+  alone at a linked skill home, and this one prints `boot_summary` and exits 0 ahead of the
+  arms it can no longer honour. The stage-2 walk runs after the coder copies landed, so a
+  link in the CLI home alone still leaves the chat home seeded.
+
+  - That rationale lives here and not beside the guard because every comment in that body
+  is a byte in the one argument the agent execs; see the measurement at the end of "Measured
+  sizes of the composed bodies".
+
 #### The rulebook body and the repository-conversion family
 
 - `agents-seed.sh.tftpl` is the `coder_script "agents_seed"` body that writes
@@ -409,6 +453,14 @@ growth. Each body now stands alone: `coder_script.stack_skills` composes to 7456
 clear) and `coder_script.reflect_and_evolve` to 56847 (66033 clear), and neither startup
 twin moved. The bound did not move either; the family did, the way `/trunk-refactor` did
 above.
+
+Measured again on 2026-12-03 with the same reader, after the reflection body took one
+symlink refusal per managed copy and one directory walk per stage:
+`coder_script.reflect_and_evolve` composes to 122717 bytes, 163 clear of the budget - the
+tightest body in the stack by a wide margin, because the sweeper payload alone is 69307 of
+those bytes and the other two payloads are 21059 and 18752. The rationale for those guards
+used to sit in that body's own comments; it sits in this file now, which is the only place
+a comment costs nothing.
 
 #### Escape hatches when a body outgrows the bound
 

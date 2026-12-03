@@ -1190,6 +1190,287 @@ reflect_run_seed() {
     '^summary: 0 ok, 0 warnings, 0 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
 }
 
+# The four plants an adversary drive put under this body, each reproduced in a scratch
+# home: a managed path handed to the boot as a link. cat and cp both follow a link and so
+# do -f, -s and cmp, so every one of these printed ok: (or the note that stands in for it)
+# while the bytes landed outside the two skill homes this body owns. The refusal is one
+# counted error: per arm, ahead of any -f/-s test, mirroring the "%s is a symlink" refusal
+# the sweeper makes at a session file it is handed as a link.
+
+@test "reflect seed: a coder target aimed at a foreign file is refused, not written through" {
+  # The planted link, aimed at a file outside both homes that holds no bytes. The guard
+  # that asked -f and -s first read that empty file as a write that never landed and
+  # rewrote it: the boot printed 'ok: reflect-and-evolve SKILL.md written into the coder
+  # skills home', closed at 'summary: 6 ok, 0 warnings, 0 failed', and the file this body
+  # does not own grew to the size of the runbook.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside last
+  home="${BATS_TEST_TMPDIR}/link-zero"
+  outside="${BATS_TEST_TMPDIR}/victim-zero.md"
+  mkdir -p "${home}/.coder/skills/reflect-and-evolve"
+  : >"${outside}"
+  ln -s "${outside}" "${home}/.coder/skills/reflect-and-evolve/SKILL.md"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a refused write must not take the boot down (status ${status}): ${output}"
+  [[ ! -s "${outside}" ]] ||
+    fail "the body wrote through a planted link: ${outside} holds $(wc -c <"${outside}") bytes"
+  assert_not_match "the coder write is not claimed over a link" \
+    '^ok: reflect-and-evolve SKILL\.md written into the coder skills home' "${output}"
+  assert_not_match "and no twin is claimed out of a managed copy that is a link" \
+    '^ok: reflect-and-evolve twin copied into the agents skills home' "${output}"
+  assert_match "the refusal says the path is a symlink" \
+    '^error: reflect-and-evolve SKILL\.md in the coder skills home is a symlink' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts both refusals this plant earns" \
+    '^summary: 4 ok, 0 warnings, 2 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: a dangling link at a coder target creates nothing outside the homes" {
+  # Same plant with nothing at the other end: -f and -s both answered absent, so the guard
+  # ran and the cat CREATED the file the link named. A payload landing outside the home is
+  # the whole finding here, so the file has to still be absent afterwards.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside last
+  home="${BATS_TEST_TMPDIR}/link-dangling"
+  outside="${BATS_TEST_TMPDIR}/victim-dangling.md"
+  mkdir -p "${home}/.coder/skills/reflect-and-evolve/references"
+  ln -s "${outside}" "${home}/.coder/skills/reflect-and-evolve/references/checklist.md"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a dangling link took the boot down (status ${status}): ${output}"
+  [[ ! -e "${outside}" ]] ||
+    fail "a dangling link was written through: ${outside} holds $(wc -c <"${outside}") bytes"
+  assert_not_match "the checklist write is not claimed over a dangling link" \
+    '^ok: reflect-and-evolve checklist\.md written into the coder skills home' "${output}"
+  assert_not_match "and neither is its twin" \
+    '^ok: reflect-and-evolve checklist\.md twin copied into the agents skills home' "${output}"
+  assert_match "the refusal names the checklist it refused to land" \
+    '^error: reflect-and-evolve checklist\.md in the coder skills home is a symlink' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts both refusals this plant earns" \
+    '^summary: 4 ok, 0 warnings, 2 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: an agents twin aimed outside is refused before the cp" {
+  # The twin side, which the read-back could never catch: cp follows the link and cmp
+  # follows it right after, so a cp that landed the managed bytes outside satisfied cmp
+  # exactly as an honest twin does and the boot printed 'ok: ... twin copied'. The twin is
+  # planted over one the first pass landed, so the managed copy this one copies from is a
+  # regular file and only the destination is linked.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside last
+  home="${BATS_TEST_TMPDIR}/link-twin"
+  outside="${BATS_TEST_TMPDIR}/victim-twin.py"
+  mkdir -p "${home}"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a first install failed (status ${status}): ${output}"
+  rm -f "${home}/.agents/skills/reflect-and-evolve/scripts/session_signals.py"
+  ln -s "${outside}" "${home}/.agents/skills/reflect-and-evolve/scripts/session_signals.py"
+  reflect_run_seed "${home}" || fail "the second render failed"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a refused twin took the boot down (status ${status}): ${output}"
+  [[ ! -e "${outside}" ]] ||
+    fail "the cp wrote through the twin link: ${outside} holds $(wc -c <"${outside}") bytes"
+  assert_not_match "the twin is not claimed over a link cmp cannot see through" \
+    '^ok: session_signals\.py twin copied into the agents skills home' "${output}"
+  assert_match "the refusal names the twin it did not copy" \
+    '^error: session_signals\.py twin, or the coder copy behind it, is a symlink' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts the one refusal, the five notes claim nothing" \
+    '^summary: 0 ok, 0 warnings, 1 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: a link to a foreign file is never the operator's own copy" {
+  # The note that lied. -f and -s both answered through the link, so the guard called the
+  # path content the operator wrote and printed 'note: ... left alone, the coder copy is
+  # the operator's own' while no regular file for that payload existed in the home at all.
+  # Nothing this body manages can arrive as a link, so a link is never the operator's own.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside last
+  home="${BATS_TEST_TMPDIR}/link-foreign"
+  outside="${BATS_TEST_TMPDIR}/victim-foreign.md"
+  mkdir -p "${home}/.coder/skills/reflect-and-evolve"
+  printf 'a file this body does not own\n' >"${outside}"
+  ln -s "${outside}" "${home}/.coder/skills/reflect-and-evolve/SKILL.md"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a foreign file behind a link took the boot down (status ${status}): ${output}"
+  [[ "$(cat "${outside}")" == 'a file this body does not own' ]] ||
+    fail "the body wrote through a planted link: ${outside} holds $(cat "${outside}")"
+  [[ -L "${home}/.coder/skills/reflect-and-evolve/SKILL.md" ]] ||
+    fail "the boot replaced the planted link instead of leaving it as it found it"
+  assert_not_match "a link is not content the operator wrote" \
+    'SKILL\.md left alone, the coder copy is the operator.s own' "${output}"
+  assert_not_match "and the payload is not claimed as written beside it" \
+    '^ok: reflect-and-evolve SKILL\.md written into the coder skills home' "${output}"
+  assert_match "the refusal names the link" \
+    '^error: reflect-and-evolve SKILL\.md in the coder skills home is a symlink' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts both refusals this plant earns" \
+    '^summary: 4 ok, 0 warnings, 2 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+# The plants one level up: a linked DIRECTORY above a managed file. -L asks the last
+# element and nothing else, so each of these four walked past the leaf guards, let mkdir -p
+# create the tree at the far end of the link, and closed at 'summary: 6 ok, 0 warnings,
+# 0 failed' with every payload sitting outside the two homes this body owns. link_free
+# walks every component below $HOME and refuses the shallowest link it finds, which is the
+# one component the operator has to repair.
+
+@test "reflect seed: a linked home dot-coder lays no byte beside the link it refused" {
+  # ~/.coder itself handed to the boot as a link: all three coder writes and all three
+  # twins went through it, and the far end of the link came back holding the runbook, the
+  # checklist and the sweeper this workspace was supposed to own.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside last
+  home="${BATS_TEST_TMPDIR}/link-coder"
+  outside="${BATS_TEST_TMPDIR}/outside-coder"
+  mkdir -p "${home}" "${outside}"
+  ln -s "${outside}" "${home}/.coder"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a linked home directory took the boot down (status ${status}): ${output}"
+  assert_eq "nothing was created at the far end of the link" "" \
+    "$(find "${outside}" -mindepth 1 -print -quit)"
+  assert_eq "and this home holds no payload either" "0" \
+    "$(find "${home}" -type f 2>/dev/null | wc -l | tr -d ' ')"
+  assert_not_match "no coder write is claimed through the link" \
+    '^ok: .*(SKILL\.md|session_signals\.py|checklist\.md) written into the coder skills home' \
+    "${output}"
+  assert_not_match "and no twin is claimed out of a home that is one link" \
+    '^ok: .*twin copied into the agents skills home' "${output}"
+  assert_match "the refusal names the linked component, not the file it guards" \
+    '^error: .*/\.coder is a symlink; nothing is written through it$' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts the one refusal the walk made" \
+    '^summary: 0 ok, 0 warnings, 1 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: a linked coder skills dir is refused before the first mkdir" {
+  # ~/.coder/skills as a link, one level deeper and the same escape: the leaf guards ask
+  # their own last element, so nothing between here and a payload was ever lstat'd. The
+  # mkdir is what made the tree at the far end, so it has to stay unmade.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside last
+  home="${BATS_TEST_TMPDIR}/link-coder-skills"
+  outside="${BATS_TEST_TMPDIR}/outside-coder-skills"
+  mkdir -p "${home}/.coder" "${outside}"
+  ln -s "${outside}" "${home}/.coder/skills"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a linked skills dir took the boot down (status ${status}): ${output}"
+  assert_eq "no mkdir ran through the link" "" \
+    "$(find "${outside}" -mindepth 1 -print -quit)"
+  assert_not_match "no coder arm claims a write through the link" \
+    '^ok: .* written into the coder skills home' "${output}"
+  assert_not_match "and no twin arm either" \
+    '^ok: .*twin copied into the agents skills home' "${output}"
+  assert_match "the refusal names skills as the linked component" \
+    '^error: .*/\.coder/skills is a symlink; nothing is written through it$' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts the one refusal the walk made" \
+    '^summary: 0 ok, 0 warnings, 1 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: a linked agents home seeds the chat home and copies through nothing" {
+  # The CLI home alone: the three coder writes are honest and have to land, so the walk
+  # must refuse the twin stage and nothing before it. A cp that went through this link
+  # passed cmp as cleanly as an honest twin, which is how the CLI home came to run whatever
+  # the link named while the log read 'summary: 6 ok'.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside last
+  home="${BATS_TEST_TMPDIR}/link-agents"
+  outside="${BATS_TEST_TMPDIR}/outside-agents"
+  mkdir -p "${home}" "${outside}"
+  ln -s "${outside}" "${home}/.agents"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a linked agents home took the boot down (status ${status}): ${output}"
+  assert_eq "no twin was copied to the far end of the link" "" \
+    "$(find "${outside}" -mindepth 1 -print -quit)"
+  assert_not_match "no twin is claimed for a destination behind the link" \
+    '^ok: .*twin copied into the agents skills home' "${output}"
+  assert_eq "the coder home seeded regardless" "3" \
+    "$(printf '%s\n' "${output}" | grep -c '^ok: .* written into the coder skills home$' || true)"
+  assert_match "the refusal names the linked component" \
+    '^error: .*/\.agents is a symlink; nothing is written through it$' "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary claims the three writes it made and counts the refusal" \
+    '^summary: 3 ok, 0 warnings, 1 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: a linked scripts dir is refused over a foreign sweeper behind it" {
+  # The component the leaf guards cannot reach at all: only the two nested dirs sit below
+  # reflect-and-evolve, and a link at one of them aimed at a file of the attacker's own
+  # made the twin cp read THAT file into the CLI home and cmp agree with it. The walk
+  # covers the nested dirs, so neither the payload nor the foreign bytes move.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local home outside foreign last
+  home="${BATS_TEST_TMPDIR}/link-scripts"
+  outside="${BATS_TEST_TMPDIR}/outside-scripts"
+  foreign="${outside}/scripts/session_signals.py"
+  mkdir -p "${home}/.coder/skills/reflect-and-evolve" "${outside}/scripts"
+  printf 'a sweeper this body does not own\n' >"${foreign}"
+  ln -s "${outside}/scripts" "${home}/.coder/skills/reflect-and-evolve/scripts"
+  reflect_run_seed "${home}" || fail "the reflection body could not be rendered"
+  [[ "${status}" -eq 0 ]] ||
+    fail "a linked scripts dir took the boot down (status ${status}): ${output}"
+  [[ "$(cat "${foreign}")" == 'a sweeper this body does not own' ]] ||
+    fail "the body wrote through the planted link: ${foreign} holds $(cat "${foreign}")"
+  assert_eq "the far end holds only the plant" "2" \
+    "$(find "${outside}" -mindepth 1 | wc -l | tr -d ' ')"
+  assert_not_match "the sweeper write is not claimed through the link" \
+    '^ok: session_signals\.py written into the coder skills home' "${output}"
+  assert_not_match "and no twin copied the foreign bytes into the CLI home" \
+    '^ok: session_signals\.py twin copied into the agents skills home' "${output}"
+  assert_match "the refusal names the nested dir as the linked component" \
+    '^error: .*/reflect-and-evolve/scripts is a symlink; nothing is written through it$' \
+    "${output}"
+  last="$(printf '%s\n' "${output}" | tail -n 1)"
+  assert_match "the summary counts the one refusal the walk made" \
+    '^summary: 0 ok, 0 warnings, 1 failed \([+][0-9]+s, reflection runbook\)$' "${last}"
+}
+
+@test "reflect seed: both stages walk their managed path before they write anything" {
+  # The shape of the walk, pinned where the leaf refusals above are pinned: one helper,
+  # called once per stage, each call bailing the body with its own summary rather than
+  # writing past a link. $HOME is where the walk stops -- the seed does not own the agent's
+  # home, and the boot log lib writes under it.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local n
+  n="$(grep -cE '^link_free\(\) \{$' "${REFLECT_SEED}" || true)"
+  assert_eq "one helper walks the managed path" "1" "${n}"
+  assert_contains_file "the walk lstats each component and counts the refusal" "${REFLECT_SEED}" \
+    '^      \[ -L "\$_lf_d" \] && \{$'
+  assert_contains_file "the walk refuses through boot_err" "${REFLECT_SEED}" \
+    '^        boot_err "\$_lf_d is a symlink; nothing is written through it"$'
+  assert_contains_file "the walk climbs one component at a time" "${REFLECT_SEED}" \
+    '^      _lf_d="\$\$\{_lf_d%/\*\}"$'
+  assert_contains_file "and it stops at the home it does not own" "${REFLECT_SEED}" \
+    '^    while \[ "\$_lf_d" != "\$HOME" \]; do$'
+  for n in coder agents; do
+    assert_contains_file "the ${n} stage walks its nested dirs" "${REFLECT_SEED}" \
+      '^if ! link_free "\$HOME/\.('"${n}"')/skills/reflect-and-evolve/scripts" \\$'
+    assert_contains_file "and both of them before the first write" "${REFLECT_SEED}" \
+      '^  "\$HOME/\.('"${n}"')/skills/reflect-and-evolve/references"; then$'
+  done
+  n="$(grep -cE '^  boot_summary$' "${REFLECT_SEED}" || true)"
+  assert_eq "each walk closes the log it opened" "2" "${n}"
+  n="$(grep -cE '^  exit 0$' "${REFLECT_SEED}" || true)"
+  assert_eq "and each leaves the boot running" "2" "${n}"
+}
+
 @test "reflect seed: the body seeds all three payloads into the coder home only while absent" {
   # The same takeover contract as the shared body: a file that exists WITH bytes belongs
   # to the operator, so a boot must never write over one, and the second line of each
@@ -1203,8 +1484,13 @@ reflect_run_seed() {
     target="${REFLECT_TARGETS[i]//[.]/\\.}"
     dir="$(dirname "${REFLECT_TARGETS[i]}")"
     dir="${dir//[.]/\\.}"
+    # A planted link is refused ahead of both absence tests: -f and -s follow it, so a
+    # guard that asked them first could write the payload through the link or call a
+    # foreign file the operator's own.
+    assert_contains_file "reflect ${REFLECT_TARGETS[i]} coder link refusal" "${REFLECT_SEED}" \
+      '^if \[ -L "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} coder guard" "${REFLECT_SEED}" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/'"${target}"'" \] \|\|$'
+      '^elif \[ ! -f "\$HOME/\.coder/skills/'"${target}"'" \] \|\|$'
     # No bytes is absent too: a 0-byte file is what a boot killed mid-write leaves, and
     # the operator cannot have authored it, so the guard asks for bytes before it calls
     # the copy the operator's own.
@@ -1258,8 +1544,15 @@ reflect_run_seed() {
     target="${REFLECT_TARGETS[i]//[.]/\\.}"
     dir="$(dirname "${REFLECT_TARGETS[i]}")"
     dir="${dir//[.]/\\.}"
+    assert_contains_file "reflect ${REFLECT_TARGETS[i]} agents link refusal" "${REFLECT_SEED}" \
+      '^if \[ -L "\$HOME/\.agents/skills/'"${target}"'" \] \|\|$'
+    # The twin is a cp of the managed copy, so a managed copy that is itself a link is
+    # refused with it: cp and cmp both follow it, and the CLI home would run whatever the
+    # link names while the log claimed the copy had landed.
+    assert_contains_file "reflect ${REFLECT_TARGETS[i]} coder source link refusal" "${REFLECT_SEED}" \
+      '^  \[ -L "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} agents guard" "${REFLECT_SEED}" \
-      '^if \[ ! -f "\$HOME/\.agents/skills/'"${target}"'" \] \|\|$'
+      '^elif \[ ! -f "\$HOME/\.agents/skills/'"${target}"'" \] \|\|$'
     assert_contains_file "reflect ${REFLECT_TARGETS[i]} agents guard reads no bytes as absent" \
       "${REFLECT_SEED}" \
       '^  \[ ! -s "\$HOME/\.agents/skills/'"${target}"'" \]; then$'
@@ -1276,8 +1569,18 @@ reflect_run_seed() {
   # Six guards, one per write, and an else branch on each that says so in the boot log:
   # the cp runs with its errors quieted, so a seed that did nothing has to be readable
   # as a note rather than as a silence.
-  n="$(grep -cE '^if \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${REFLECT_SEED}" || true)"
+  n="$(grep -cE '^elif \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${REFLECT_SEED}" || true)"
   assert_eq "both copies of every payload sit behind their own absent guard" \
+    "$((2 * ${#REFLECT_TARGETS[@]}))" "${n}"
+  # And ahead of each of those six, one link refusal, counted through boot_err rather
+  # than printed and forgotten: a body that refused a write it was asked to make has to
+  # close with that write failed.
+  n="$(grep -cE '^if \[ -L "\$HOME/\.(coder|agents)/skills/' "${REFLECT_SEED}" || true)"
+  assert_eq "both copies of every payload are refused as a link" \
+    "$((2 * ${#REFLECT_TARGETS[@]}))" "${n}"
+  n="$(grep -cE '^  boot_err "[^"]*is a symlink; nothing is (written|copied) through it"$' \
+    "${REFLECT_SEED}" || true)"
+  assert_eq "every link refusal is one counted error:" \
     "$((2 * ${#REFLECT_TARGETS[@]}))" "${n}"
   n="$(grep -cE 'boot_note "[^"]*left alone, the coder copy is the operator' "${REFLECT_SEED}" || true)"
   assert_eq "every coder write says the operator's copy is left alone" \
