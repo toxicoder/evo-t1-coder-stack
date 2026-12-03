@@ -45,6 +45,36 @@ runner_targets() {
        inside && NF { gsub(/^[[:space:]]*|["[:space:]]*$/, ""); print }' "${RUNNER}"
 }
 
+# runner_covers <path> - 0 when the runner's own array names <path> or a directory above it.
+# The completeness claim is read off the array rather than a second list spelled here, so
+# a file the gate starts checking stops looking like a stray the moment it is checked.
+runner_covers() {
+  local rel="${1}"
+  while [ -n "${rel}" ] && [ "${rel}" != "." ]; do
+    if runner_targets | grep -qxF -- "${rel}"; then
+      return 0
+    fi
+    if [[ "${rel}" != */* ]]; then
+      break
+    fi
+    rel="${rel%/*}"
+  done
+  return 1
+}
+
+# untyped_seeded_helpers — the seeded helpers still outside the type gate, one per line.
+# Debt, recorded rather than hidden. The repo's own mypy profile reports 78 findings in
+# ez-micro-plan.plan_check.py, 16 in ez-bazel-first.owned_files_check.py, 8 in
+# ez-strong-types.type_baseline.py, and 4 in ez-bazel-first.glob_budget.py; each one
+# retires with the chore: that annotates it and moves its path into the runner's array.
+untyped_seeded_helpers() {
+  printf '%s\n' \
+    templates/common/ez-bazel-first.glob_budget.py \
+    templates/common/ez-bazel-first.owned_files_check.py \
+    templates/common/ez-micro-plan.plan_check.py \
+    templates/common/ez-strong-types.type_baseline.py
+}
+
 # ── the profile is the rule ─────────────────────────────────────────────────
 
 @test "mypy.ini is the strict profile, named option by option" {
@@ -133,15 +163,19 @@ runner_targets() {
   # Completeness, the other direction: a new .py that lands outside the runner's
   # list is unchecked Python that looks gated. tests/bats/fixtures is the one
   # sanctioned exclusion - that tree is scaffold payload typed in the repository
-  # it is copied into.
+  # it is copied into - and so is anything git ignores, because a local
+  # `npm install` under docs-site drags vendored Python into the walk that the
+  # gate's own runfiles never ship.
   local f rel
   local -a strays=()
   while IFS= read -r f; do
     rel="${f#"${REPO_ROOT}"/}"
-    case "${rel}" in
-      scripts/lib/*.py|tests/bazel_deps.py|tests/extract_fn.py|tests/coverage/*.py|tests/python/*.py|docs-site/scripts/gen_nav.py|docs-site/test_gen_nav.py) ;;
-      *) strays+=("${rel}") ;;
-    esac
+    if git -C "${REPO_ROOT}" check-ignore -q -- "${rel}" 2>/dev/null; then
+      continue
+    fi
+    if ! runner_covers "${rel}"; then
+      strays+=("${rel}")
+    fi
   done < <(find "${REPO_ROOT}/scripts" "${REPO_ROOT}/tests" "${REPO_ROOT}/docs-site" \
               -name '*.py' -type f ! -path '*/tests/bats/*' ! -path '*/__pycache__/*' 2>/dev/null | sort)
   if [ "${#strays[@]}" -gt 0 ]; then
@@ -166,12 +200,70 @@ runner_targets() {
       # is the payload pair the compose file bind-mounts, so the runner owes nobody
       # the YAML beside the one module it opens.
       litellm/*) covered=1 ;;
+      # The seeded skill helpers ship whole through //templates/common:payload, the
+      # same group //lints:mypy now carries: the body lays all of them down and the
+      # runner names the typed ones, so shipping one without the others would leave
+      # the completeness walk above reading a partial directory.
+      templates/common/*) covered=1 ;;
     esac
     [ "${covered}" -eq 1 ] || { printf 'FAIL: target %s is under no declared data group\n' "${t}" >&2; return 1; }
   done < <(runner_targets)
 }
 
 # ── the rule holds on the code, not just the config ─────────────────────────
+
+@test "no seeded skill helper hides from the type gate" {
+  # The blind spot this pins: templates/common holds the Python a workspace actually
+  # runs -- the reflection sweeper, the planner's checker, the code indexer -- and the
+  # completeness assertion above walks scripts, tests and docs-site only, so a helper
+  # could grow a thousand lines and no gate would ever read them. Every file in that
+  # directory has to be either checked by the runner or named here as debt with the
+  # error count it owes, which is what turns "nobody looked" into a number that has to
+  # go down. An empty debt list is the goal; a new helper absent from both lists is a
+  # failure, and so is a debt row whose file has since gone clean.
+  local f rel
+  local -a strays=() walked=() stale=() gone=()
+  while IFS= read -r f; do
+    rel="${f#"${REPO_ROOT}"/}"
+    walked+=("${rel}")
+    if ! runner_targets | grep -qxF -- "${rel}" \
+      && ! untyped_seeded_helpers | grep -qxF -- "${rel}"; then
+      strays+=("${rel}")
+    fi
+  done < <(find -L "${REPO_ROOT}/templates/common" -name '*.py' -type f 2>/dev/null | sort)
+  # The walk itself has to be real: //templates/common:payload is this suite's declared
+  # read, and a group that stopped shipping the helpers would turn every assertion
+  # below into a pass over an empty list.
+  if [ "${#walked[@]}" -eq 0 ]; then
+    printf 'FAIL: templates/common holds no .py under the runfiles, so the walk proved nothing\n' >&2
+    return 1
+  fi
+  if [ "${#strays[@]}" -gt 0 ]; then
+    printf 'FAIL: seeded helper under no type gate and unlisted as debt: %s\n' \
+      "${strays[*]}" >&2
+    return 1
+  fi
+  # Two ways a debt row goes stale, and both have to fail: the runner taking the file
+  # over (the list then overstates the work left), and the file going away (the list
+  # then names something nobody can go and finish).
+  while IFS= read -r rel; do
+    if runner_targets | grep -qxF -- "${rel}"; then
+      stale+=("${rel}")
+    fi
+    if [ ! -e "${REPO_ROOT}/${rel}" ]; then
+      gone+=("${rel}")
+    fi
+  done < <(untyped_seeded_helpers)
+  if [ "${#stale[@]}" -gt 0 ]; then
+    printf 'FAIL: listed as untyped debt but already checked by the runner: %s\n' \
+      "${stale[*]}" >&2
+    return 1
+  fi
+  if [ "${#gone[@]}" -gt 0 ]; then
+    printf 'FAIL: listed as untyped debt but no longer in the tree: %s\n' "${gone[*]}" >&2
+    return 1
+  fi
+}
 
 @test "no first-party Python under the gate reaches for Any" {
   # mypy already refuses this; the grep is the second, independent look that keeps
