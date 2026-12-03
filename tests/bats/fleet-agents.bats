@@ -1741,3 +1741,482 @@ CITE_DENY=(
   fi
   return "${missing}"
 }
+
+# ---------------------------------------------------------------------------
+# The routing-wording contract.
+#
+# A subagent's lane is decided by the `subagent_type` value its spawn passes:
+# [subagents.models] in the rendered ~/.grok/config.toml is matched on that value
+# alone, so a seeded instruction that asks for a child and names no type lands that
+# child on `general-purpose` and on whatever the operators pinned that key to -- not
+# on the lane the sentence meant. Five seeds carried such an instruction and four
+# more said the child rides "the parent's own lane", which is true only while that
+# key happens to hold the parent's model; the operators pin it with its own
+# variable. The three scans below are what keeps that wording from coming back: a
+# dispatch instruction that names no type, a `subagent_type` value that is a
+# built-in type name rather than one of the seven seeded definitions, and the
+# retired attribution used as the destination of an unnamed spawn.
+#
+# GROK_BUILD_AGENTS.md is out of both globs on purpose: it is the rulebook, it is
+# another owner's file here, and the rulebook scans at the foot of this suite
+# already read it.
+# ---------------------------------------------------------------------------
+
+# The seven seeded definitions, which are the only legal `subagent_type` values.
+# There is no `explore`, `plan` or `general-purpose` definition to pin: those are
+# built-in type names, and the third is what an unnamed spawn falls back to.
+SEEDED_TYPES=(explorer architect implementer documenter tester reviewer security-auditor)
+
+# @function seed_instruction_units
+# Print the instruction units of one seeded payload, one per line, as
+# "<file>:<line>\t<sentence>". A payload whose very first line is a bare --- opens
+# frontmatter -- the CLI's own metadata, not prose a reader follows -- and the text
+# after its closer is the body, the same reading body_width_offences makes. The body
+# is then cut into instructions: a blank line, a heading, a list item, a table row, a
+# quote or a fence opens a new unit, a line that ends the sentence it wrapped does
+# too, and a joined unit splits again at every ". ", "! " or "? ", so one instruction
+# is one sentence. The sentence is the unit the routing contract is written in: a
+# type named in one sentence routes no child another sentence asked for.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One "<file>:<line>\t<sentence>" line per instruction, on stdout
+# Returns:
+#   0 always, so a payload that holds no instruction is never read as a failure
+seed_instruction_units() {
+  awk -v file="${1}" '
+    function sentence(text, base,   k, ln) {
+      if (text == "") return
+      ln = flines[1]
+      for (k = 1; k <= nl; k++)
+        if (lstart[k] <= base) ln = flines[k]
+      printf "%s:%d\t%s\n", file, ln, text
+    }
+    function flush(   rest, base, cut, c, p, skip, piece) {
+      if (buf == "") return
+      rest = buf
+      base = 1
+      while (length(rest) > 0) {
+        # The earliest ". ", "! " or "? " ends the sentence. index, not match, so
+        # nothing here disturbs the RSTART a caller reads back.
+        cut = 0
+        for (c = 1; c <= 3; c++) {
+          p = index(rest, substr(".!?", c, 1) " ")
+          if (p > 0 && (cut == 0 || p < cut)) cut = p
+        }
+        if (cut == 0) {
+          sentence(rest, base)
+          break
+        }
+        piece = substr(rest, 1, cut)
+        sentence(piece, base)
+        skip = cut + 1
+        while (substr(rest, skip + 1, 1) == " ") skip++
+        base += skip
+        rest = substr(rest, skip + 1)
+      }
+      buf = ""
+      nl = 0
+    }
+    BEGIN { fm = 0; body = 0; buf = ""; nl = 0 }
+    FNR == 1 { if ($0 ~ /^---[[:space:]]*$/) { fm = 1; next } body = 1 }
+    fm && !body && /^---[[:space:]]*$/ { body = 1; next }
+    !body { next }
+    /^[[:space:]]*$/ { flush(); next }
+    /^[[:space:]]*([-*][[:space:]]|#+|```|\||>)/ { flush() }
+    {
+      line = $0
+      sub(/^[[:space:]]*[-*][[:space:]]+/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line == "") next
+      if (buf == "") { buf = line; nl = 1; lstart[1] = 1; flines[1] = FNR }
+      else { nl++; lstart[nl] = length(buf) + 2; flines[nl] = FNR; buf = buf " " line }
+      if (line ~ /[.?!:]$/) flush()
+    }
+    END { flush() }
+  ' "${1}"
+}
+
+# @function unnamed_dispatch_offences
+# Print one "<file>:<line>\t<instruction>" line per instruction of a payload that
+# orders the reader to put a child on a lane while naming no `subagent_type` in that
+# same instruction. The dispatch verb set is narrow and closed -- spawn, dispatch,
+# delegate, send, fan out, in the imperative or third-person forms -- and it has to
+# be a verb: the word ends there (so `spawner` and `dispatchable` are not verbs), it
+# is not inside a code span (so the plan key `spawns:` is not one), it is not one
+# member of a comma series ("you decompose, dispatch, merge, and verify"), and no
+# subordinator opens its clause ("before you dispatch a mapper child" presumes the
+# dispatch rather than ordering it). The verb has to govern a child noun -- child,
+# children, mapper, mappers, wave, waves -- within 44 characters of itself, in the
+# same clause, with no coordinator or subject between, which is what tells an order
+# to run mappers from a sentence that merely reports what a spawn does. Two
+# exemptions close it: the instruction names `subagent_type`, which is the thing
+# asked for, and the sentence states permission rather than an order ("A depth-1
+# child may spawn `spawn_subagent` for read-only mappers only"), the capability form
+# every spawner body opens with.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per unnamed dispatch instruction, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+unnamed_dispatch_offences() {
+  seed_instruction_units "${1}" | awk -F'\t' '
+    BEGIN {
+      verbs = "spawn|spawns|spawned|spawning|dispatch|dispatches|dispatched|" \
+        "dispatching|delegate|delegates|delegated|delegating|send|sends|sending|fan out|fans out"
+      nouns = "children|child|mappers|mapper|waves|wave"
+      stop_words = "and but that which who it this there so is was were because"
+      subord = "^(before|after|when|whenever|while|if|unless|that|which|who|since|" \
+        "so|because|once|as)[^a-z]"
+      window = 44
+      capwindow = 30
+    }
+    function mask(text,   out, i, ch, incode) {
+      out = ""
+      incode = 0
+      for (i = 1; i <= length(text); i++) {
+        ch = substr(text, i, 1)
+        if (ch == "`") { incode = !incode; out = out " "; continue }
+        out = out (incode ? " " : ch)
+      }
+      return out
+    }
+    function clause_head(text, vpos,   t, i, ch, start) {
+      t = substr(text, 1, vpos - 1)
+      start = 0
+      for (i = length(t); i >= 1; i--) {
+        ch = substr(t, i, 1)
+        if (ch == "," || ch == ";" || ch == ":") { start = i; break }
+      }
+      return substr(text, start + 1, 24)
+    }
+    function governed(mid,   w, n) {
+      n = split(stop_words, stop, " ")
+      for (w = 1; w <= n; w++)
+        if (index(mid, " " stop[w] " ") > 0) return 0
+      return 1
+    }
+    {
+      instruction = $2
+      low = mask(tolower(instruction))
+      rest = low
+      off = 1
+      hit = 0
+      while (match(rest, verbs)) {
+        vpos = off + RSTART - 1
+        vlen = RLENGTH
+        vend = vpos + vlen
+        off = vend
+        rest = substr(low, off)
+        # A verb that runs on into a letter is a noun (`spawner`, `dispatchable`),
+        # and a verb followed by a comma is one member of a series, not an order.
+        if (substr(low, vend, 1) ~ /[a-z,]/) continue
+        win = substr(low, vpos, window + 8)
+        cut = 0
+        for (c = 1; c <= 5; c++) {
+          p = index(win, substr(".!?:;", c, 1))
+          if (p > 0 && (cut == 0 || p < cut)) cut = p
+        }
+        if (cut == 0) cut = length(win) + 1
+        npos = 0
+        if (match(substr(win, 1, cut - 1), nouns)) npos = RSTART
+        if (npos < 1 || npos > window) continue
+        if (!governed(substr(win, vlen + 1, npos - vlen - 1))) continue
+        # "before you dispatch a mapper child" presumes the dispatch rather than
+        # ordering it: a clause a subordinator opens is a report, not an order.
+        if (clause_head(low, vpos) ~ subord) continue
+        hit = 1
+        break
+      }
+      if (!hit) next
+      if (instruction ~ /subagent_type/) next
+      low = tolower(instruction)
+      if (match(low, /(^|[^a-z])(may|can|cannot|could|might)[^a-z]/)) {
+        cap = RSTART
+        if (match(substr(low, cap), /spawn/) && RSTART <= capwindow) next
+      }
+      printf "%s\t%s\n", $1, instruction
+    }
+  '
+}
+
+# @function spawn_type_offences
+# Print one "<file>:<line>\t<instruction>" line per instruction of a payload that
+# gives `subagent_type` a value outside the seven seeded definitions. Only an
+# assignment counts: the parameter name has to be followed by a colon or an equals
+# sign and then the value, so the prose that discusses the `subagent_type` key, or
+# the ez-micro-plan checker that still accepts the built-ins as a plan `role:`, is
+# not a value and is not refused. A value is legal when it names one of the seven
+# definitions and nothing else; `explore`, `plan` and `general-purpose` are built-in
+# type names with no definition behind them, and a spawn that passes one is matched
+# against no pin.
+# Globals:
+#   SEEDED_TYPES
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per value that names no seeded definition, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+spawn_type_offences() {
+  local names
+  names="$(printf '%s\n' "${SEEDED_TYPES[@]}")"
+  seed_instruction_units "${1}" |
+    awk -F'\t' -v legal="${names}" '
+      BEGIN { n = split(legal, names, "\n") }
+      function seeded(value,   i) {
+        for (i = 1; i <= n; i++)
+          if (names[i] == value) return 1
+        return 0
+      }
+      {
+        low = tolower($2)
+        rest = low
+        off = 1
+        while (match(rest, /subagent_type/)) {
+          vpos = off + RSTART - 1
+          vlen = RLENGTH
+          tail = substr(low, vpos + vlen, 40)
+          i = 1
+          ch = substr(tail, 1, 1)
+          assigns = 0
+          while (ch == " " || ch == ":" || ch == "=" || ch == "`" || ch == "\"" || ch == "\047") {
+            if (ch == ":" || ch == "=") assigns = 1
+            i++
+            ch = substr(tail, i, 1)
+          }
+          value = ""
+          while (ch ~ /[a-z-]/) {
+            value = value ch
+            i++
+            ch = substr(tail, i, 1)
+          }
+          if (assigns && value != "" && !seeded(value)) {
+            printf "%s\t%s\n", $1, $2
+            break
+          }
+          off = vpos + 13
+          rest = substr(low, off)
+        }
+      }
+    '
+}
+
+# @function parent_lane_offences
+# Print one "<file>:<line>\t<instruction>" line per instruction that puts an unnamed
+# spawn on "the parent's own lane" (or "the parent's lane") without also naming the
+# key whose pin actually routes it. That attribution is only true while
+# `general-purpose` happens to hold the parent's model, and the operators pin it with
+# its own variable, so the sentence hides where a lost type really sends the child.
+# The correct statement -- the one every seed now carries -- names that key and its
+# pin, so an instruction that does both is not refused.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per retired attribution that names no pin, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+parent_lane_offences() {
+  seed_instruction_units "${1}" | awk -F'\t' '
+    {
+      low = tolower($2)
+      if (low !~ /parent.s own lane/ && low !~ /parent.s lane/) next
+      if (low ~ /general-purpose/ && low ~ /pin/) next
+      printf "%s\t%s\n", $1, $2
+    }
+  '
+}
+
+# @function seed_prose_planted
+# Prove one prose scan bites, or spares, on a sentence planted into a copy. Copy
+# <file> to scratch, require the copy reads clean before anything is planted -- a
+# copy that already offended is refused for a reason this function did not create --
+# then append <plant> as the copy's own last sentence and run <scan> again. "refused"
+# asks for the plant to come back by path and line; "clean" asks for the copy to stay
+# silent, which is the half that keeps a scan from passing by refusing everything.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the scan function to run
+#   $2 - the payload to copy into scratch
+#   $3 - the sentence to plant
+#   $4 - refused or clean
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the copy behaved as asked, 1 otherwise
+seed_prose_planted() {
+  local scan="${1}" file="${2}" plant="${3}" expect="${4}"
+  local scratch probe hits last want
+  [[ -f "${file}" ]] || {
+    printf 'FAIL: no payload to copy for the %s probe at %s\n' "${scan}" "${file}" >&2
+    return 1; }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/seed-prose.XXXXXX")"
+  probe="${scratch}/planted-prose"
+  cp "${file}" "${probe}"
+  # A payload with no final newline would weld the plant onto its own last sentence
+  # and move the finding off the line this function has to name.
+  [[ -z "$(tail -c 1 "${probe}")" ]] || printf '\n' >>"${probe}"
+  hits="$("${scan}" "${probe}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: %s was refused by %s before anything was planted, so the finding is the payload and not the plant: %s\n' \
+      "${file}" "${scan}" "${hits}" >&2
+    return 1; }
+  printf '\n%s\n' "${plant}" >>"${probe}"
+  hits="$("${scan}" "${probe}")"
+  if [[ "${expect}" == "refused" ]]; then
+    last="$(wc -l <"${probe}")"
+    last="${last//[[:space:]]/}"
+    want="${probe}:${last}"$'\t'
+    [[ "${hits}" == "${want}"* && "${hits}" == *"${plant}"* ]] || {
+      printf 'FAIL: the plant in a copy of %s was not refused by %s with its path and line: %s\n' \
+        "${file}" "${scan}" "${hits}" >&2
+      return 1; }
+  else
+    [[ -z "${hits}" ]] || {
+      printf 'FAIL: the legal plant in a copy of %s was refused by %s: %s\n' \
+        "${file}" "${scan}" "${hits}" >&2
+      return 1; }
+  fi
+}
+
+@test "seed prose: every dispatch instruction names the type on the same instruction" {
+  # The five seeds this scan exists for told the reader to "spawn one child per
+  # hypothesis" and left the role to the prompt text, which is no routing at all:
+  # the child is a `general-purpose` one and the pin on that key decides its lane.
+  # Naming the value on the instruction that asks for the child is the whole fix, so
+  # that is the only thing asked here -- and the capability sentence every spawner
+  # body opens with stays legal, because it states what a child may do rather than
+  # ordering a wave.
+  local f hits all=""
+  local n_agent=0 n_skill=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md; do
+    [[ -e "${f}" ]] || continue
+    if [[ "${f}" == *.AGENT.md ]]; then
+      n_agent=$((n_agent + 1))
+    else
+      n_skill=$((n_skill + 1))
+    fi
+    hits="$(unnamed_dispatch_offences "${f}")"
+    [[ -z "${hits}" ]] || all+="${hits}"$'\n'
+  done
+  # Both kinds answer for themselves: a tree that shipped the definitions and lost
+  # every skill would leave this scan reading exactly as green as the wide one.
+  ((n_agent > 0 && n_skill > 0)) || {
+    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_agent}" "${n_skill}" >&2
+    return 1; }
+  [[ -z "${all}" ]] || {
+    printf 'FAIL: a seeded instruction asks for a child and names no subagent_type on the same instruction:\n%s' \
+      "${all}" >&2
+    return 1; }
+}
+
+@test "seed prose: the dispatch scan bites on an order and spares the capability line" {
+  # The two sides of the claim above, on copies. The order form is the sentence the
+  # fix commits removed; the capability form is the one the same bodies still open
+  # with, and a scan that refused it would be answered by deleting the scan.
+  local payload="${COMMON}/skeptical-review.SKILL.md"
+  seed_prose_planted unnamed_dispatch_offences "${payload}" \
+    'Then spawn one child per hypothesis, each with its own question.' refused || return 1
+  seed_prose_planted unnamed_dispatch_offences "${payload}" \
+    'Spawn one read-only child per area and take back path:line for each.' refused || return 1
+  seed_prose_planted unnamed_dispatch_offences "${payload}" \
+    'A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it ships no file of its own.' clean || return 1
+  seed_prose_planted unnamed_dispatch_offences "${payload}" \
+    'A session shows that it spawned and never how many children went out at once.' clean || return 1
+}
+
+@test "seed prose: no seed hands subagent_type a value with no definition behind it" {
+  # The enum the spawn tool takes is exactly the seven seeded definitions, and
+  # [subagents.models] is matched on that value alone. `explore`, `plan` and
+  # `general-purpose` are built-in type names with no seeded body to pin, so a seed
+  # that hands the parameter one teaches a wave that rides no lane anyone set --
+  # which is what one of them said, as `subagent_type: "explore"`, until recently.
+  local f hits all=""
+  local n_agent=0 n_skill=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md; do
+    [[ -e "${f}" ]] || continue
+    if [[ "${f}" == *.AGENT.md ]]; then
+      n_agent=$((n_agent + 1))
+    else
+      n_skill=$((n_skill + 1))
+    fi
+    hits="$(spawn_type_offences "${f}")"
+    [[ -z "${hits}" ]] || all+="${hits}"$'\n'
+  done
+  ((n_agent > 0 && n_skill > 0)) || {
+    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_agent}" "${n_skill}" >&2
+    return 1; }
+  [[ -z "${all}" ]] || {
+    printf 'FAIL: a seed gives subagent_type a value that names none of the seven definitions (%s):\n%s' \
+      "${SEEDED_TYPES[*]}" "${all}" >&2
+    return 1; }
+}
+
+@test "seed prose: the type scan bites on each built-in name and spares the seven" {
+  # The three built-ins are refused wherever they sit as a value, and every legal
+  # value is clean on the same copy -- a scan that refused them all would pass the
+  # first half while teaching nobody the enum.
+  local payload="${COMMON}/skeptical-review.SKILL.md" built
+  for built in explore plan general-purpose; do
+    seed_prose_planted spawn_type_offences "${payload}" \
+      "Dispatch it with \`subagent_type: \"${built}\"\`." refused || return 1
+  done
+  for built in "${SEEDED_TYPES[@]}"; do
+    seed_prose_planted spawn_type_offences "${payload}" \
+      "Dispatch it with \`subagent_type: \"${built}\"\`." clean || return 1
+  done
+  seed_prose_planted spawn_type_offences "${payload}" \
+    'Name `subagent_type` on every spawn, and the `subagent_type` key is what the pin matches.' clean || return 1
+}
+
+@test "seed prose: no seed sends an unnamed spawn to the parent's own lane" {
+  # Four seeds said an unnamed spawn rides "the parent's own lane", which is true
+  # only while `general-purpose` happens to hold the parent's model; the operators
+  # pin that key with its own variable, so the sentence named the wrong destination
+  # for the one failure the whole contract exists to prevent. The correct statement
+  # names that key's pin, so an instruction that does both reads clean.
+  local f hits all=""
+  local n_agent=0 n_skill=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md; do
+    [[ -e "${f}" ]] || continue
+    if [[ "${f}" == *.AGENT.md ]]; then
+      n_agent=$((n_agent + 1))
+    else
+      n_skill=$((n_skill + 1))
+    fi
+    hits="$(parent_lane_offences "${f}")"
+    [[ -z "${hits}" ]] || all+="${hits}"$'\n'
+  done
+  ((n_agent > 0 && n_skill > 0)) || {
+    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_agent}" "${n_skill}" >&2
+    return 1; }
+  [[ -z "${all}" ]] || {
+    printf 'FAIL: a seed sends an unnamed spawn to the parent'"'"'s own lane and names no pin that routes it:\n%s' \
+      "${all}" >&2
+    return 1; }
+}
+
+@test "seed prose: the lane scan bites on the retired attribution and spares the pin" {
+  # The retired sentence, planted on a copy, has to come back with its path and
+  # line; the corrected one, which names the key and its pin, has to stay silent.
+  # Without the second half the first is satisfied by a scan that refuses the word
+  # "parent" outright.
+  local payload="${COMMON}/skeptical-review.SKILL.md"
+  seed_prose_planted parent_lane_offences "${payload}" \
+    'An unnamed spawn lands a `general-purpose` child on the parent'"'"'s own lane.' refused || return 1
+  seed_prose_planted parent_lane_offences "${payload}" \
+    'A wave that names none is a wave of `general-purpose` children queued behind the parent'"'"'s lane.' refused || return 1
+  seed_prose_planted parent_lane_offences "${payload}" \
+    'An unnamed spawn lands a `general-purpose` child on that key'"'"'s own pin.' clean || return 1
+}
