@@ -114,6 +114,16 @@
 # says this: the sweep prints exactly one verdict line per workspace, so its own
 # contract stays the width it was handed.
 #
+# A writer set whose every key names a session-pinned alias is the one lane state the
+# render cannot leave behind: its own grok_subagents_lane default is agent-swarm, so a
+# profile the stack still owns that pins all four writer keys drifted from that render
+# rather than answering an operator. When its declared width is also past what the one
+# box a session id resolves to can serve - the same PARALLEL the pinned verdict names -
+# the width can never be filled, so that pair is a failure naming the --var that lifts
+# the pin and the render's own default. A profile the render does not own keeps the
+# warning, because there a pinned fan-out is an operator's choice; and a width inside
+# one box's streams stays a warning under the render too, because that one is reachable.
+#
 # Related: scripts/mcp-check.sh (the same profile-read shape and the same two
 #   stack markers), scripts/spark-configure.sh (the PARALLEL recipe the --parallel
 #   default is read from), litellm/config.yaml (the deployments the swarm alias
@@ -277,6 +287,10 @@ STRICT=0
 # the same two questions the prose verdicts answered.
 MARKER_JSON=""
 PINNED_JSON=""
+# PINNED_CEILING carries the per-box figure a pinned writer set is bounded by - the
+# same PARALLEL the pinned verdict prints - so the machine channel answers the question
+# that verdict was priced on. It stays empty, and so null, wherever the writers spread.
+PINNED_CEILING=""
 MAX_CONCURRENT=""
 # SAMPLING_LIMIT carries the second cap, the one that defaults to max_concurrent
 # only while the key is absent. It is reported beside max_concurrent instead of
@@ -319,8 +333,9 @@ SWEEP_JSON=""
 # the exit code that answers the same question both printouts just answered.
 # Globals:
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
-#   MARKER_JSON, PINNED_JSON, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH,
-#   WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH, LIMIT_BEHAVIOR, JSON_ESCAPE_SED
+#   MARKER_JSON, PINNED_JSON, PINNED_CEILING, MAX_CONCURRENT, SAMPLING_LIMIT,
+#   FLEET_WIDTH, WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH, LIMIT_BEHAVIOR,
+#   JSON_ESCAPE_SED
 # Arguments:
 #   None
 # Outputs:
@@ -333,11 +348,12 @@ finish() {
     local verdict="ok"
     [ "${SUMMARY_WARN:-0}" -gt 0 ] && verdict="warning"
     [ "${SUMMARY_FAIL:-0}" -gt 0 ] && verdict="error"
-    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"max_depth":%s,"limit_behavior":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
+    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"pinned_ceiling":%s,"max_depth":%s,"limit_behavior":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
       "$(json_escape "${CONFIG}")" "${MARKER_JSON:-null}" \
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${SAMPLING_LIMIT}")" \
       "$(json_value "${FLEET_WIDTH}")" \
       "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
+      "$(json_value "${PINNED_CEILING}")" \
       "$(json_ceiling "${MAX_DEPTH}")" "$(json_ceiling "${LIMIT_BEHAVIOR}")" "${verdict}" \
       "${SUMMARY_OK:-0}" "${SUMMARY_WARN:-0}" "${SUMMARY_FAIL:-0}"
   fi
@@ -393,6 +409,12 @@ sampling_limit, because sampling_limit only defaults to max_concurrent while the
 key is absent, and it questions a width above the fleet's streams in either
 direction: below is the persisted --var, above queues the extra spawns in LiteLLM,
 and a width that is 0, negative, or not a number admits no subagent at all.
+
+The lanes phase fails a profile the stack still owns when every writer key names a
+session-pinned alias and the declared width sits past the one box's PARALLEL that
+alias can serve - the render's own grok_subagents_lane default is agent-swarm, the
+pin-lifted alias that places a fan-out on every box. The same writer set in a profile
+the render does not own, or a width inside one box's streams, stays a warning.
 
 Exit: 0 clean or warned, 1 on any failure (or a warning under --strict),
 2 on a usage error.
@@ -940,6 +962,47 @@ check_width() {
   return 0
 }
 
+# @function pinned_writer_finding
+# The one verdict a writer set riding session-pinned aliases earns. Every pinned path
+# used to print a warning here; the profile's owner and its own width now decide which
+# of the two lines it is. A profile the stack does not own is an operator's own file,
+# so the warning is the whole finding, and a width inside the one box a session id
+# resolves to is reachable, so it stays one under the render as well. Both numbers come
+# from elsewhere: the width is the pair the width phase already read, and the per-box
+# figure is the PARALLEL the caller put in the clause, so a recipe retune moves this
+# verdict with no edit here.
+# Globals:
+#   CONFIG, PARALLEL, MAX_CONCURRENT, SAMPLING_LIMIT
+# Arguments:
+#   $1 - the verdict clause, printed verbatim on either path
+#   $2 - 1 when every writer key names a session-pinned alias, 0 otherwise
+# Outputs:
+#   One warning:, or one error: naming the width that cannot be reached, the --var that
+#   lifts the pin, and the alias the render writes by default
+# Returns:
+#   0, always (the counters decide the exit code)
+pinned_writer_finding() {
+  local clause="${1:-}" all_pinned="${2:-0}" pair="" width="" key=""
+  if [ "${all_pinned}" != "1" ] || ! profile_carries_marker; then
+    warn "${clause}"
+    return 0
+  fi
+  pair="$(session_width "${MAX_CONCURRENT}" "${SAMPLING_LIMIT}")"
+  if [ -z "${pair}" ]; then
+    warn "${clause}"
+    return 0
+  fi
+  width="${pair%%$'\t'*}"
+  key="${pair#*$'\t'}"
+  # The same digit ceiling the width phase holds its own comparisons to: past four
+  # digits the number is a typo or a corrupted file and check_width said so already.
+  if [ "${#width}" -gt 4 ] || [ "${width}" -le "${PARALLEL}" ]; then
+    warn "${clause}"
+    return 0
+  fi
+  fail_item "${clause} - ${key} = ${width} cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default"
+}
+
 # @function check_lanes
 # The lanes phase: what every writer role of a fan-out rides. The pin-lifted
 # aliases are placed over the least-busy box, so the fleet's streams are the
@@ -948,9 +1011,13 @@ check_width() {
 # writer set gets the short verdict; a split names which roles sit on which alias,
 # because the half-spread render is the state that reads as healthy while it
 # queues three of its four writers behind one box's streams.
+# A writer set with no unkeyed role at all and every key pinned is the drift the
+# render's own default rules out, so pinned_writer_finding may raise that verdict to a
+# failure on the width. A role with no key is left to check_pins, which calls the
+# missing key a failure already; this phase speaks only about the aliases it can read.
 # Globals:
-#   CONFIG, PARALLEL, PINNED_JSON, WRITERS_LANE, WRITERS_ROLES_JSON,
-#   WRITER_ROLES, UNKEYED_LABEL
+#   CONFIG, PARALLEL, PINNED_JSON, PINNED_CEILING, WRITERS_LANE, WRITERS_ROLES_JSON,
+#   WRITER_ROLES, UNKEYED_LABEL, MAX_CONCURRENT, SAMPLING_LIMIT
 # Arguments:
 #   None
 # Outputs:
@@ -961,7 +1028,7 @@ check_lanes() {
   phase "the lanes"
   local groups="" alias="" group_roles="" role="" line_count=0
   local pinned_count=0 first_alias="" first_roles="" listing="" mapping=""
-  local pinned_roles="" pair="" ordered=""
+  local pinned_roles="" pair="" ordered="" all_pinned=0 unkeyed_count=0
   WRITERS_LANE="$(profile_writers_lane)"
   WRITERS_ROLES_JSON=""
   groups="$(writers_lane_groups)"
@@ -976,6 +1043,9 @@ check_lanes() {
       mapping="${mapping}${mapping:+,}${role}=${alias}"
     done
     listing="${listing}${listing:+, }${alias} (${group_roles//,/ })"
+    if [ "${alias}" = "${UNKEYED_LABEL}" ]; then
+      unkeyed_count=$((unkeyed_count + 1))
+    fi
     if [ "${alias}" != "${UNKEYED_LABEL}" ] && is_unpinned_lane "${alias}"; then
       continue
     fi
@@ -992,8 +1062,15 @@ check_lanes() {
     done
   done
   WRITERS_ROLES_JSON="${ordered}"
+  # Every writer key naming a session-pinned alias, with no role left unkeyed (that
+  # gap is check_pins' failure to call), is the state the render's own default rules
+  # out - so the pinned verdict below may be the width cannot be reached.
+  if [ "${line_count}" -gt 0 ] && [ "${pinned_count}" -eq "${line_count}" ] &&
+    [ "${unkeyed_count}" -eq 0 ]; then
+    all_pinned=1
+  fi
   if [ "${line_count}" -eq 1 ] && [ "${first_alias}" = "${UNKEYED_LABEL}" ]; then
-    PINNED_JSON=true
+    PINNED_JSON=true PINNED_CEILING="${PARALLEL}"
     warn "writers ride the parent's model (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)"
     note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
     return 0
@@ -1004,8 +1081,8 @@ check_lanes() {
     return 0
   fi
   if [ "${line_count}" -eq 1 ]; then
-    PINNED_JSON=true
-    warn "writers ride ${first_alias} (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)"
+    PINNED_JSON=true PINNED_CEILING="${PARALLEL}"
+    pinned_writer_finding "writers ride ${first_alias} (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)" "${all_pinned}"
     note "every writer role rides it: ${first_roles//,/ }"
     note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
     return 0
@@ -1015,8 +1092,8 @@ check_lanes() {
     ok "writers split across ${line_count} pin-lifted aliases: ${listing} (least-busy still places every writer on a box)"
     return 0
   fi
-  PINNED_JSON=true
-  warn "writers split across lanes: ${listing} - ${pinned_roles} ride a pinned alias or no key at all, so one box's PARALLEL ${PARALLEL} is their width"
+  PINNED_JSON=true PINNED_CEILING="${PARALLEL}"
+  pinned_writer_finding "writers split across lanes: ${listing} - ${pinned_roles} ride a pinned alias or no key at all, so one box's PARALLEL ${PARALLEL} is their width" "${all_pinned}"
   note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
   return 0
 }

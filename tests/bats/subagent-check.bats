@@ -16,9 +16,12 @@
 # implementer, documenter, tester - the keys var.grok_subagents_lane drives, with
 # general-purpose alone behind the writers_lane field), every one of the ten types
 # both twins route carries a key there (writers and skeptics, so a gap in either is
-# a failure naming its --var; mappers, so a gap there warns), the exit code
-# answers the same question the printout does (a failure is 1, a warning is 1 only
-# under --strict, a usage error is its own code), and --json reports the thirteen
+# a failure naming its --var; mappers, so a gap there warns), a writer set whose every
+# key names a session-pinned alias fails a profile the render still owns once its
+# declared width passes the one box's PARALLEL that alias can serve (and stays the
+# warning it was in a file no marker claims, or at a width the box can fill), the exit
+# code answers the same question the printout does (a failure is 1, a warning is 1 only
+# under --strict, a usage error is its own code), and --json reports the fifteen
 # keys the prose just answered with. The proxy config that count is derived from
 # defaults to the resolved root's own file, so that default is pinned too - with the
 # variable unset, with it exported, and with nothing readable under the root. Nothing
@@ -220,8 +223,8 @@ load_cli_functions() {
   done
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
   JSON_MODE="" STRICT=0 PARALLEL=5
-  MARKER_JSON="" PINNED_JSON="" MAX_CONCURRENT="" SAMPLING_LIMIT="" FLEET_WIDTH=""
-  WRITERS_LANE="" WRITERS_ROLES_JSON="" MAX_DEPTH=""
+  MARKER_JSON="" PINNED_JSON="" PINNED_CEILING="" MAX_CONCURRENT=""
+  SAMPLING_LIMIT="" FLEET_WIDTH="" WRITERS_LANE="" WRITERS_ROLES_JSON="" MAX_DEPTH=""
 }
 
 # -- the report an operator reads, end to end ------------------------------------
@@ -651,7 +654,10 @@ load_cli_functions() {
   assert_eq "and a directory is no recipe either" "${fallback}" "$(recipe_parallel)"
 
   # End to end: the same figure the recipe states is the number in the warning.
-  write_profile "${cfg}" 15 15 agent 1 2
+  # The width sits at that figure, so the verdict stays the pinned warning this
+  # test reads the number out of: a width past the box the writers ride is the
+  # failure the drift tests below judge.
+  write_profile "${cfg}" 3 3 agent 1 2
   export SPARK_RECIPE="${scratch}"
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
@@ -840,8 +846,11 @@ enabled = true
 }
 
 @test "subagent-check: writers on a pinned alias warn, with the fan-out remedy" {
+  # The width sits inside one box's streams, which is the reachable state: the
+  # pinned lane is then a choice the report only has to name, not a width no
+  # fan-out can ever fill. The unreachable pair is the failure below.
   local cfg="${BATS_TEST_TMPDIR}/pinned.toml"
-  write_profile "${cfg}" 15 15 agent 1 2
+  write_profile "${cfg}" 5 5 agent 1 2
 
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
@@ -854,8 +863,10 @@ enabled = true
 }
 
 @test "subagent-check: --parallel is the number a pinned lane is measured against" {
+  # The width equals the flag's figure, so this stays the verdict that prints the
+  # number: the pair that cannot be reached is the failure the drift tests judge.
   local cfg="${BATS_TEST_TMPDIR}/pinned.toml"
-  write_profile "${cfg}" 15 15 agent 1 2
+  write_profile "${cfg}" 4 4 agent 1 2
 
   run_check "${cfg}" --parallel 4
   [ "${status}" -eq 0 ]
@@ -955,8 +966,10 @@ enabled = true
 }
 
 @test "subagent-check: every writer role on one pinned alias names the roles and the alias" {
+  # Reachable width on purpose (one box's PARALLEL 5): this test is about which
+  # roles and which alias the verdict names, not about whether the width fits.
   local cfg="${BATS_TEST_TMPDIR}/all-pinned.toml"
-  write_profile "${cfg}" 15 15 agent 1 2
+  write_profile "${cfg}" 5 5 agent 1 2
 
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
@@ -967,6 +980,139 @@ enabled = true
     'note: every writer role rides it: general-purpose implementer documenter tester' \
     "${output}"
   assert_match "one warning" '1 warnings' "${output}"
+}
+
+# A writer set whose every key names a session-pinned alias is the state the render
+# cannot leave behind: grok_subagents_lane defaults to agent-swarm in both coder.tf
+# twins (templates/workspace/coder.tf, variable "grok_subagents_lane"), so under the
+# render it is drift rather than an operator's rollback. The width decides the
+# severity: a declared width past the one box that session id resolves to can never be
+# filled, and the per-box figure it is priced against is the CLI's own PARALLEL, never
+# a literal written down here.
+@test "subagent-check: a stack-managed profile whose pinned writers cannot fill their width fails" {
+  local cfg="${BATS_TEST_TMPDIR}/drift.toml"
+  write_profile "${cfg}" 15 15 agent 1 2
+
+  run_check "${cfg}"
+  assert_eq "the pair the report used to call a warning is a failure" "1" "${status}"
+  assert_match "it keeps the pinned clause and names the width that cannot be reached" \
+    'error: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\) - max_concurrent = 15 cannot be reached' \
+    "${output}"
+  assert_match "it names the --var that lifts the pin" \
+    '--var grok_subagents_lane=agent-swarm puts a fan-out on every box' "${output}"
+  assert_match "and says that alias is the render's own default" \
+    'agent-swarm is what the render writes by default' "${output}"
+  assert_match "the width phase still judges its own pair, and the lanes phase counts once" \
+    '2 ok, 0 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: the same drift is a warning only in a profile the stack does not own" {
+  # No marker means no render owns the file, so a pinned writer set is a choice this
+  # CLI may name and not a drift it may fail. The one failure in the summary is the
+  # profile phase's own ownership finding, not the lanes verdict.
+  local cfg="${BATS_TEST_TMPDIR}/drift-foreign.toml"
+  write_profile "${cfg}" 15 15 agent 0 2
+
+  run_check "${cfg}"
+  assert_match "the lanes verdict stays the warning" \
+    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\)' \
+    "${output}"
+  assert_not_match "and says nothing about a width no render wrote" 'cannot be reached' "${output}"
+  assert_match "one warning from the lanes, the marker's own failure beside it" \
+    '1 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: a pin-lifted writer set is no finding whatever the declared width" {
+  local cfg="${BATS_TEST_TMPDIR}/spread-wide.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  assert_eq "the fleet's width on the least-busy lane is clean" "0" "${status}"
+  assert_match "the writers are an ok" 'ok: writers ride agent-swarm \(unpinned' "${output}"
+  assert_not_match "no width finding for a fan-out every box can place" 'cannot be reached' "${output}"
+  assert_match "and nothing is counted against it" '3 ok, 0 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: one writer role still pin-lifted keeps the split a warning" {
+  # Every writer key pinned is what promotes the verdict. With one role left on the
+  # swarm lane this is the half-spread render, which the split warning already owns.
+  local cfg="${BATS_TEST_TMPDIR}/mostly-pinned.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" implementer agent
+  pin_role "${cfg}" documenter agent-medium
+  pin_role "${cfg}" tester agent-medium
+
+  run_check "${cfg}"
+  assert_eq "a mixed writer set is still only a warning" "0" "${status}"
+  assert_match "and it is still reported, naming every alias and the roles on each" \
+    'warning: writers split across lanes: agent-swarm \(general-purpose\), agent \(implementer\), agent-medium \(documenter tester\)' \
+    "${output}"
+  assert_not_match "the width finding is not the mixed set's" 'cannot be reached' "${output}"
+}
+
+@test "subagent-check: every writer key pinned over two pinned aliases cannot reach its width either" {
+  # The pin is per conversation, so agent and agent-medium are one box each: a writer
+  # set split between two pinned aliases is no wider than either of them.
+  local cfg="${BATS_TEST_TMPDIR}/two-pinned.toml"
+  write_profile "${cfg}" 15 15 agent 1 2
+  pin_role "${cfg}" tester agent-medium
+
+  run_check "${cfg}"
+  assert_eq "the split path reaches the same failure" "1" "${status}"
+  assert_match "the split clause carries the width that cannot be reached" \
+    'error: writers split across lanes:.*is their width - max_concurrent = 15 cannot be reached' \
+    "${output}"
+  assert_match "and it names the render's own default too" \
+    'agent-swarm is what the render writes by default' "${output}"
+}
+
+@test "subagent-check: the ceiling that failure is priced on is the run's own figure" {
+  # Both numbers come from elsewhere: the recipe or --parallel owns the per-box
+  # figure, the profile owns the width. A box wide enough for the declared width puts
+  # the verdict back to the warning, which is what proves the comparison is a
+  # comparison and not a remembered number.
+  local cfg="${BATS_TEST_TMPDIR}/drift.toml"
+  write_profile "${cfg}" 15 15 agent 1 2
+
+  run_check "${cfg}" --parallel 3
+  assert_eq "a box serving three streams cannot fill fifteen slots" "1" "${status}"
+  assert_match "the failure prints the figure this run was given" \
+    'error: writers ride agent \(session-pinned: one box.s PARALLEL 3 is the useful width\) - max_concurrent = 15 cannot be reached' \
+    "${output}"
+
+  run_check "${cfg}" --parallel 15
+  assert_eq "a box serving all fifteen streams reaches the width" "0" "${status}"
+  assert_match "so the verdict is the pinned warning again" \
+    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 15 is the useful width\)' \
+    "${output}"
+  assert_not_match "and nothing calls the width unreachable" 'cannot be reached' "${output}"
+}
+
+@test "subagent-check: --json carries the ceiling a pinned writer set is priced against" {
+  local cfg="${BATS_TEST_TMPDIR}/drift.toml" spread json pair
+
+  write_profile "${cfg}" 15 15 agent 1 2
+  json="$(check_stdout_only "${cfg}" --json)" || true
+  printf '%s\n' "${json}" | python3 -m json.tool >/dev/null
+  pair="$(printf '%s\n' "${json}" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print("%s|%s|%s|%s|%d" % (
+    d["marker"], d["pinned"], d["pinned_ceiling"], d["verdict"], d["failed"]))')"
+  assert_eq "stack-managed, pinned, the per-box figure, the error verdict, one failure" \
+    "True|True|5|error|1" "${pair}"
+
+  # A writer set that spreads is bounded by no single box, so the field is the same
+  # never-measured null every other unread field answers with.
+  spread="${BATS_TEST_TMPDIR}/spread.toml"
+  write_profile "${spread}" 15 15 agent-swarm 1 2
+  json="$(check_stdout_only "${spread}" --json)"
+  pair="$(printf '%s\n' "${json}" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print("%s|%s|%s|%d" % (d["pinned"], d["pinned_ceiling"], d["verdict"], d["failed"]))')"
+  assert_eq "not pinned, no ceiling, clean, nothing failed" \
+    "False|None|ok|0" "${pair}"
 }
 
 @test "subagent-check: writer roles spread over two pin-lifted aliases still spread" {
@@ -1257,7 +1403,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
 
 # -- the machine-readable channel --------------------------------------------------
 
-@test "subagent-check: --json is exactly one object carrying the fourteen pinned keys" {
+@test "subagent-check: --json is exactly one object carrying the fifteen pinned keys" {
   local cfg="${BATS_TEST_TMPDIR}/narrow.toml" stdout lines keys verdict
 
   write_profile "${cfg}" 4 15 agent-swarm 1 2
@@ -1271,18 +1417,18 @@ import json, sys
 d = json.load(sys.stdin)
 print(",".join(sorted(d)))')"
   assert_eq "the key set is exactly the contract's, with nothing beside it" \
-    "config,failed,fleet_width,limit_behavior,marker,max_concurrent,max_depth,ok,pinned,sampling_limit,verdict,warnings,writers_lane,writers_roles" \
+    "config,failed,fleet_width,limit_behavior,marker,max_concurrent,max_depth,ok,pinned,pinned_ceiling,sampling_limit,verdict,warnings,writers_lane,writers_roles" \
     "${keys}"
 
   verdict="$(printf '%s\n' "${stdout}" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 flat = all(not isinstance(v, (dict, list)) for v in d.values())
-print("%s|%s|%s|%s|%s|%s|%s|%s" % (
+print("%s|%s|%s|%s|%s|%s|%s|%s|%s" % (
     flat, d["marker"], d["max_concurrent"], d["sampling_limit"], d["fleet_width"],
-    d["writers_lane"], d["pinned"], d["verdict"]))')"
-  assert_eq "flat object, the two booleans, the two integers, the lane, the verdict" \
-    "True|True|4|None|15|agent-swarm|False|warning" "${verdict}"
+    d["writers_lane"], d["pinned"], d["pinned_ceiling"], d["verdict"]))')"
+  assert_eq "flat object, the two booleans, the two integers, the lane, no ceiling, the verdict" \
+    "True|True|4|None|15|agent-swarm|False|None|warning" "${verdict}"
 }
 
 @test "subagent-check: --json counts are the counts the prose printed" {
@@ -1389,8 +1535,10 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 }
 
 @test "subagent-check: options are accepted in any order and after the config" {
+  # The width sits at the --parallel 3 the run passes below, so the lanes verdict
+  # stays the warning this test needs strict to promote: two warnings either way.
   local cfg="${BATS_TEST_TMPDIR}/narrow.toml"
-  write_profile "${cfg}" 4 15 agent 1 2
+  write_profile "${cfg}" 3 15 agent 1 2
 
   run bash "${SCRIPT}" --strict --config "${cfg}" --parallel 3
   [ "${status}" -eq 1 ]
@@ -1668,36 +1816,64 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   assert_eq "the smaller one beside it" "4" "${SAMPLING_LIMIT}"
 }
 
-@test "subagent-check: check_lanes sets the pinned flag the object answers with" {
+@test "subagent-check: check_lanes sets the pinned flag and ceiling the object answers with" {
   local out="${BATS_TEST_TMPDIR}/lanes.out"
-  load_cli_functions profile_table profile_has_table phase ok warn note profile_role_lane \
-    profile_writers_lane writers_lane_groups is_unpinned_lane check_lanes
+  load_cli_functions profile_table profile_has_table phase ok warn note fail_item \
+    profile_role_lane profile_writers_lane writers_lane_groups is_unpinned_lane \
+    profile_carries_marker profile_line profile_int profile_raw_value \
+    profile_fleet_width session_width over_fleet_finding check_width \
+    pinned_writer_finding check_lanes
 
+  # The width phase records the pair pinned_writer_finding prices its verdict on, so
+  # the unit run drives both phases the way main does.
   CONFIG="${BATS_TEST_TMPDIR}/pinned.toml"
   write_profile "${CONFIG}" 15 15 agent 1 2
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
   check_lanes >"${out}" 2>&1
-  assert_contains_file "a pinned lane is a warning" "${out}" \
-    'warning: writers ride agent \(session-pinned'
+  assert_contains_file "a width past the box the writers ride is a failure" "${out}" \
+    'error: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\) - max_concurrent = 15 cannot be reached'
   assert_eq "and the object says pinned" "true" "${PINNED_JSON}"
-  assert_eq "one warning" "1" "${SUMMARY_WARN}"
+  assert_eq "with the per-box figure that verdict was priced on" "5" "${PINNED_CEILING}"
+  assert_eq "one failure, counted once" "1" "${SUMMARY_FAIL}"
+  assert_eq "and no warning beside it" "0" "${SUMMARY_WARN}"
 
-  SUMMARY_WARN=0
+  PINNED_JSON="" PINNED_CEILING=""
+  CONFIG="${BATS_TEST_TMPDIR}/pinned-narrow.toml"
+  write_profile "${CONFIG}" 4 4 agent 1 2
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
+  check_lanes >"${out}" 2>&1
+  assert_contains_file "a width inside the box the writers ride stays a warning" "${out}" \
+    'warning: writers ride agent \(session-pinned'
+  assert_eq "and the object still says pinned" "true" "${PINNED_JSON}"
+  assert_eq "still with the figure the warning names" "5" "${PINNED_CEILING}"
+  assert_eq "one warning" "1" "${SUMMARY_WARN}"
+  assert_eq "no failure" "0" "${SUMMARY_FAIL}"
+
+  PINNED_JSON="" PINNED_CEILING=""
   CONFIG="${BATS_TEST_TMPDIR}/swarm.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
   check_lanes >"${out}" 2>&1
   assert_contains_file "an unpinned lane is an ok" "${out}" \
     'ok: writers ride agent-swarm \(unpinned'
   assert_eq "and the object says not pinned" "false" "${PINNED_JSON}"
+  assert_eq "and measured against no box" "" "${PINNED_CEILING}"
   assert_eq "nothing counted as a warning" "0" "${SUMMARY_WARN}"
   assert_eq "the lane it read is the lane it prints" "agent-swarm" "${WRITERS_LANE}"
 
-  SUMMARY_WARN=0
+  PINNED_JSON="" PINNED_CEILING=""
   CONFIG="${BATS_TEST_TMPDIR}/no-models.toml"
   write_profile "${CONFIG}" 15 15 - 1 2
+  check_width >/dev/null 2>&1
+  SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
   check_lanes >"${out}" 2>&1
   assert_contains_file "no pin at all is pinned, because the writers inherit the parent" "${out}" \
     "warning: writers ride the parent's model"
   assert_eq "and the object says pinned" "true" "${PINNED_JSON}"
+  assert_eq "with the figure that model is bounded by" "5" "${PINNED_CEILING}"
 }
 
 @test "subagent-check: check_depth reports a depth and stays silent without one" {
