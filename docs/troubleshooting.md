@@ -1929,21 +1929,42 @@ note: a rendered width below fleet-width is a value that outlived its template -
   figure instead:
 
 ```text
-error: the '# fleet-width:' this render wrote is stale: it says <declared> but the fleet's own width is <derived> (swarm deployments x PARALLEL) - max_concurrent = <n> is priced against the comment, not against the fleet there is now
+error: the '# fleet-width:' this render wrote is stale: it says <declared> but the fleet's own width is <derived> (swarm deployments x PARALLEL) - max_concurrent = <n> is priced against the comment, not against the fleet there is now - a render that claims more streams than the fleet holds admits a wave nobody serves
 note: a fleet-width comment that outlived the fleet comes from the template, not the workspace: //scripts:push-template re-pushes it with the fleet width the recipe and the deployments state today, and coder update <workspace> --parameter grok_subagent_max_concurrent=<derived> brings the width itself to the fleet there is. Re-run this check after the restart - the comment moving is the proof.
 ```
 
-  `stale_fleet_width_finding` (`scripts/subagent-check.sh:1013`) grades it the way every
+  Which way the two lean decides both the words and the severity. A comment claiming FEWER
+  streams than the fleet holds is the documented fleet-shrink - fewer `SPARKn_HOST` entries
+  in the environment, which the derived count follows while the pushed comment cannot - and
+  it is safe to run, so its tail says so and it stays a warning whoever owns the file:
+
+```text
+warning: the '# fleet-width:' this render wrote is stale: it says <declared> but the fleet's own width is <derived> (swarm deployments x PARALLEL) - max_concurrent = <n> is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry
+```
+
+  `stale_fleet_width_finding` (`scripts/subagent-check.sh:1165`) is the one body both
+  channels call, so the sweep and a single run cannot grade one stale render two ways, and
+  it grades the two directions apart. The over-claiming comment is graded the way every
   other render-owned key is graded: an `error:` counted in the summary, and a run that
   exits 1, on a profile the stack marker claims, and the same sentence as a `warning:` in
-  a profile no marker claims. A pair that agrees is no longer an ok on its own - that
+  a profile no marker claims. The conservative one is a `warning:` in either file, because
+  a fan-out narrower than the fleet could carry is nobody's fault. A pair that agrees is no
+  longer an ok on its own - that
   agreement used to be the verdict that certified a shrunken fleet as the shipped state.
   The refresh is the template, not the workspace, because the comment is written from
   `var.grok_swarm_width` at push time: `bazelisk run //scripts:push-template` re-renders
   it from the fleet the recipe and the deployments state today, and `coder update
   <workspace> --parameter grok_subagent_max_concurrent=<derived>` brings the width itself
   to the same fleet. A count that cannot be read is not a disagreement: with no second
-  opinion the render's own line stands and this claim is not made.
+  opinion the render's own line stands and this claim is not made, and the run says which
+  figure it could not get. A recipe this run cannot reach leaves the per-box count an
+  assumption, and a `--parallel` the operator typed is a figure the fleet was never asked
+  to agree to, so neither convicts a comment:
+
+```text
+note: the '# fleet-width:' line says 15 and the deployments on this host would make it 10, but the two are not compared here: no recipe was reachable, so the per-box figure is 5 by fallback and not a measurement - the render's own line stands as the fleet's width
+note: the '# fleet-width:' line says 15 and the deployments on this host would make it 15, but the two are not compared here: --parallel supplied the per-box figure, which is a number this run was told rather than one the fleet states - the render's own line stands as the fleet's width
+```
 
   #### The near-misses read differently
 
@@ -1960,7 +1981,16 @@ note: a fleet-width comment that outlived the fleet comes from the template, not
   - A profile that answers `warning: no '# fleet-width:'
   line above max_concurrent - this profile predates it; restart the workspace to
   re-materialize` has no ceiling to compare against yet, so that one is a restart
-  too.
+  too - but that answer is only for a comment the render never wrote at all. A
+  `# fleet-width:` line that sits there and carries no number is a comment somebody
+  wrote, and it is judged the way a comment that disagrees with the fleet is:
+  `error: the '# fleet-width:' this render wrote carries no width this CLI can read
+  (the line above max_concurrent is that comment and names no number) - the fleet's
+  own width is <derived> (swarm deployments x PARALLEL)`, an `error:` under the stack
+  marker and the same sentence as a `warning:` in a profile no marker claims, because
+  nothing in the file can be shown to be the conservative kind. Its remedy is the
+  template re-push the finding's own note names, not the restart order this CLI
+  prints for the missing line.
   - A cap that is present and is not a width is no near-miss: `0`, a negative, and a
   quoted value each admit no subagent at all, so the run fails and says the comparison
   was refused rather than skipped - `error: the cap this session is given is not a width
@@ -2041,10 +2071,27 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
                   means the render never wrote the line
                   verdict is ok, warning, or error; ok, warnings, and failed are the same
                   three counts the summary line closes with
-                  --all --json prints one flat object per workspace instead, with
-                  workspace, owner, container, running, max_concurrent, fleet_width,
-                  verdict, remedy; a width or a running flag the sweep could not read is
-                  null, and so is remedy whenever the sweep has no command to name - a
+                  --all --json prints one flat object per workspace instead, the nine
+                  keys in the order the row prints them: workspace, owner, container,
+                  running, max_concurrent, fleet_width, fleet_width_derived, verdict,
+                  remedy. workspace, owner and container name the row the daemon listed,
+                  owner coming from that container's coder.owner label; running is the
+                  daemon's own flag; max_concurrent is the width read off that container's
+                  own profile and fleet_width the '# fleet-width:' comment it carries, so
+                  the pair disagreeing is that row's stale render; fleet_width_derived is
+                  what fleet_stream_count in scripts/lib/spark_recipe.sh measures on this
+                  host now, the same figure the single-profile object carries; verdict is
+                  ok, warning, or error, and is the very word the width phase graded that
+                  row's finding with, so a sweep row and a single run of the same profile
+                  cannot read differently; remedy is the one coder update command that
+                  clears a stored parameter. A width or a running flag the sweep could not
+                  read is null, and so is fleet_width_derived wherever this run could not
+                  count the fleet - an unreadable LITELLM_CONFIG, a config that names no
+                  id: agent-swarm-spark- deployment, or a row the width phase sent away
+                  before it derived anything (an unusable cap, the fan-out switched off, a
+                  table with no max_concurrent line, a digit run too long to be a width) -
+                  and so is remedy whenever the sweep
+                  has no command to name - a
                   workspace that needs nothing, a stopped one, and a below-width one whose
                   coder.owner label is empty
 ```
