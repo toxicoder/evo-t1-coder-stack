@@ -1884,22 +1884,30 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
 
 #### Where the number can sit
 
-- It can sit in two places, and they clear differently:
-  - the **template**, from a raw `coder templates push --var grok_subagent_max_concurrent=4`.
-    `//scripts:push-template` passes no fan-out `--var` of its own - its only `grok_*` one
-    is `grok_profile_mode` (`scripts/push-template.sh:528`) - so a template-level value is
-    somebody's raw push, the same shape as the lane rollback above, and re-pushing clears it
-    to the variable's own shipped `15` rather than to the fleet's number;
-  - the **workspace**, from `coder start <workspace> --parameter ...`, from
-    `coder update <workspace> --parameter ...`, or from the Variables tab in the
-    dashboard. (`coder start` takes `--parameter name=value`; `--var` is a
-    `coder templates push` flag and that pair has no `--var` to give it - on
-    Coder v2.36.6 `coder start --help` lists `--parameter`, `--parameter-default`,
-    `--rich-parameter-file`, `--use-parameter-defaults` and `--no-wait`, and no
-    `--var`.)
-    - A workspace value survives every template push and is re-applied on every
-    start, which is how a number typed in for one experiment months ago still caps a
-    fan-out today.
+- It sits on the template and nowhere else, and a push is the only way to move it.
+  `grok_subagents_lane` and `grok_subagent_max_concurrent` are plain Terraform `variable`
+  blocks (`templates/workspace/coder.tf:13` and `:64`, same in the devcontainer twin
+  `templates/devcontainer/coder.tf`), not `coder_parameter` blocks, and `--parameter` is
+  documented for `coder_parameter` fields: `coder start --parameter`,
+  `coder update --parameter`, and the Variables tab have nothing to bind to here, so a
+  command that offers one of those sets nothing and still exits 0.
+
+  The one form that works is the push: `coder templates push --var
+  grok_subagent_max_concurrent=<n>`, or `--var grok_subagents_lane=<alias>` for the lane,
+  on the template name. This repo's own front door for that push is
+  `bazelisk run //scripts:push-template` (`scripts/push-template.sh`), which passes no
+  fan-out `--var` of its own - its only `grok_*` one is `grok_profile_mode`
+  (`scripts/push-template.sh:528`) - so re-pushing through it clears a width somebody
+  pinned by raw push back to the variable's own shipped `15`, not to the fleet's derived
+  number.
+
+  - A value read here is a template version's value, so **an existing workspace does not
+    pick a pushed lane or width up from the push alone**: push, then build that workspace
+    on the new template version (`coder update <owner>/<workspace>`, or the dashboard's
+    Update button), then start it, because the start re-renders `config.toml` from the
+    version the workspace's current build points at. One left on the old version prints
+    the old number every start, which is how a value pushed for one experiment months ago
+    still caps a fan-out today. A workspace created after the push needs no step at all.
 
 #### Read it from inside the workspace
 
@@ -1916,10 +1924,16 @@ warning: max_concurrent = <n> is below the fleet width <fleet>
 note: a rendered width below fleet-width is a value that outlived its template - on the stack host: coder start <workspace> --parameter grok_subagent_max_concurrent=<fleet> starts it wide once, and coder update <workspace> --parameter ... or the Variables tab keeps it there; if the number is the template version's own default, //scripts:push-template re-pushes it without one, since that script passes no fan-out width of its own. Re-run this check after the restart - the number moving is the proof.
 ```
 
-  The note offers both remedies because the check cannot tell them apart from
-  inside the container: a workspace value and a template version's default live in
-  the same database on the host, and neither is readable over the agent token. The
-  second run of the check is what settles it, which is why the note asks for it.
+  The note prints two orders because the check cannot tell, from inside the container,
+  which template version holds the number: every version's values live in the Coder
+  database on the host and none of them answers the agent token. Read its
+  `coder start ... --parameter ...` and "Variables tab" half as the CLI's own wording
+  (`scripts/subagent-check.sh:1423`), not as this page's advice - the width is a
+  `variable` block, so that half binds to nothing. The order that moves the number is the
+  one the first half names: `bazelisk run //scripts:push-template`, or a raw
+  `coder templates push --var grok_subagent_max_concurrent=<n>`, and then a build of that
+  workspace on the pushed template version. The second run of the check is what settles
+  it, which is why the note asks for it.
 
   That comparison runs against two figures now, not one. `# fleet-width:` is the fleet as
   of the push that wrote it, and `fleet_stream_count` in `scripts/lib/spark_recipe.sh` -
@@ -1951,15 +1965,19 @@ warning: the '# fleet-width:' this render wrote is stale: it says <declared> but
   a fan-out narrower than the fleet could carry is nobody's fault. A pair that agrees is no
   longer an ok on its own - that
   agreement used to be the verdict that certified a shrunken fleet as the shipped state.
-  The refresh is the template, not the workspace, because the comment is written from
-  `var.grok_swarm_width` at push time: `bazelisk run //scripts:push-template` re-renders
-  it from the fleet the recipe and the deployments state today, and `coder update
-  <workspace> --parameter grok_subagent_max_concurrent=<derived>` brings the width itself
-  to the same fleet. A count that cannot be read is not a disagreement: with no second
-  opinion the render's own line stands and this claim is not made, and the run says which
-  figure it could not get. A recipe this run cannot reach leaves the per-box count an
-  assumption, and a `--parallel` the operator typed is a figure the fleet was never asked
-  to agree to, so neither convicts a comment:
+  The refresh is the template, not the workspace, because both numbers are written at push
+  time: the comment from `var.grok_swarm_width` and the width from the same push's
+  `grok_subagent_max_concurrent`. `bazelisk run //scripts:push-template` re-renders the
+  comment from the fleet the recipe and the deployments state today, a raw `coder templates
+  push --var grok_subagent_max_concurrent=<derived>` sets the width to that same fleet, and
+  the workspace needs a build on that template version before its profile says so. A count
+  that cannot be read is not a disagreement: with no second opinion the render's own line
+  stands and this claim is not made, and the run says which figure it could not get.
+  `fleet_width_is_derivable` (`scripts/subagent-check.sh:1124`) is the guard that abstains,
+  and it abstains on two states: a `--parallel` the operator typed, which is a figure the
+  fleet was never asked to agree to, and a per-box count that came from the fallback default
+  because no recipe was reachable, which is an assumption rather than a measurement. Neither
+  convicts a comment:
 
 ```text
 note: the '# fleet-width:' line says 15 and the deployments on this host would make it 10, but the two are not compared here: no recipe was reachable, so the per-box figure is 5 by fallback and not a measurement - the render's own line stands as the fleet's width
@@ -2083,8 +2101,15 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
                   host now, the same figure the single-profile object carries; verdict is
                   ok, warning, or error, and is the very word the width phase graded that
                   row's finding with, so a sweep row and a single run of the same profile
-                  cannot read differently; remedy is the one coder update command that
-                  clears a stored parameter. A width or a running flag the sweep could not
+                  cannot read differently; remedy is the coder update command the row
+                  assembles (scripts/subagent-check.sh:2037, :2216) and it is printed as the
+                  CLI writes it, so it carries --parameter - a flag that binds to a
+                  coder_parameter field and reaches neither grok_subagents_lane nor
+                  grok_subagent_max_concurrent, both of which are variable blocks
+                  (templates/workspace/coder.tf:13, :64). The command that moves either one
+                  is coder templates push --var <name>=<value>, and the workspace then needs
+                  a build on that template version. A width or a running flag the sweep
+                  could not
                   read is null, and so is fleet_width_derived wherever this run could not
                   count the fleet - an unreadable LITELLM_CONFIG, a config that names no
                   id: agent-swarm-spark- deployment, or a row the width phase sent away
@@ -2111,30 +2136,27 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
 ```bash
 bazelisk run //scripts:push-template    # stack host; no fan-out --var, so the re-push takes
                                         # the variable's own shipped 15
-coder restart <workspace>
+coder update <owner>/<workspace>        # a new build on the template version just pushed
+coder start <workspace>                 # that start re-renders config.toml from it
 ```
 
-  Every start re-renders `config.toml` from the template, so the push only clears a
-  template-level value. When the number sits on the workspace, put the variable's own
-  shipped `15` back there instead:
+  To set a width rather than clear one, name it on that same push: `coder templates push
+  --var grok_subagent_max_concurrent=<n>`, or `--var grok_subagents_lane=<alias>` for the
+  lane. There is no workspace-level form of either name - both are `variable` blocks
+  (`templates/workspace/coder.tf:13`, `:64`), while `coder start --parameter`,
+  `coder update --parameter`, and the Variables tab act only on `coder_parameter` fields -
+  so a `--parameter` line run against this fault changes nothing and reports success.
 
-```bash
-coder start <workspace> --parameter grok_subagent_max_concurrent=15
-```
-
-  `coder start` takes `--parameter name=value` and has no `--var`; `--var` belongs to
-  `coder templates push`, which is the command above.
-
-  The start itself re-renders
-  `config.toml`, so that one line is enough to see the number move; it is also one-shot, so
-  clear the stored value with `coder update <workspace> --parameter
-  grok_subagent_max_concurrent=15` or the Variables tab, or the next start narrows it again.
+  An existing workspace picks a pushed value up only once it is built on the template
+  version that carries it, which is what the middle command above is for; a workspace
+  created after the push needs no such step. A restart on its own is never the fix: the
+  start re-renders `config.toml` from the version the current build already points at.
 
   That `15` is the variable's own shipped default, and the shipped recipe makes it the
   fleet's ceiling too - the `id: agent-swarm-spark-` deployments in `litellm/config.yaml`
   times the `PARALLEL` that `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off
   the recipe `scripts/spark-configure.sh` writes, which is the product
-  `fleet_stream_count` in `scripts/subagent-check.sh` prints - so the two numbers agree
+  `fleet_stream_count` in `scripts/lib/spark_recipe.sh` prints - so the two numbers agree
   only while nobody shrinks the fleet. `--var grok_swarm_width` on the
   push moves the ceiling line alone now, so set `grok_subagent_max_concurrent` in the same
   push, or a session sized for the old ceiling meets `NoRoom` on a smaller fleet.
@@ -2275,12 +2297,17 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
   `null`, because the sweep has read no number to fill the command with.
 
   - What clears a
-  width that has sat stale for weeks is the same update every other offender takes,
-  `coder update <owner>/<workspace> --parameter grok_subagent_max_concurrent=<n>`, and you
-  compose that line yourself - `<n>` is the width you want that workspace to boot with, the
+  width that has sat stale for weeks is the push every other offender takes. The sweep
+  prints `coder update <owner>/<workspace> --parameter grok_subagent_max_concurrent=<n>`
+  because that is the string it assembles (`scripts/subagent-check.sh:2037`), and you
+  compose the `<n>` yourself - the width you want that workspace to boot with, the
   variable's own shipped `15` unless you shrank the fleet on purpose, and neither that
-  number nor the `# fleet-width:` beside it is readable through a stopped container.
-  Start it and the next sweep reads the profile and prints the line for you.
+  number nor the `# fleet-width:` beside it is readable through a stopped container. But
+  that printed line updates nothing: the width is a `variable` block, not a
+  `coder_parameter`. Run `coder templates push --var grok_subagent_max_concurrent=<n>`
+  (or `bazelisk run //scripts:push-template` to take the `coder.tf` default back), then
+  build that workspace on the pushed template version. Start it and the next sweep reads
+  the profile and prints its own line for you.
 
   - A running container that carries no `coder.owner` label is the other case where the sweep
   hands you the command: `coder update /<workspace> --parameter ...` is not a target, and a
@@ -2356,12 +2383,17 @@ warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a
 
 #### Clear the stored parameter
 
-- The stored parameter is the thing to clear. Every start re-renders `config.toml`, so a
-  restart on its own re-applies the same stored number; what moves it is
-  `coder update <owner>/<workspace> --parameter grok_subagent_max_concurrent=<n>`, or the
-  Variables tab. The sweep prints that line per offender with the owner and the
-  `# fleet-width:` it read off that profile already filled in, which is why reading the
-  fleet is the part worth scripting and the update is the part you run by hand.
+- The number to clear is the one the workspace's template version carries. Every start
+  re-renders `config.toml` from that version, so a restart on its own re-applies the same
+  number; what moves it is `bazelisk run //scripts:push-template` - which sends no fan-out
+  `--var`, so a re-push takes the `coder.tf` default - or a raw `coder templates push --var
+  grok_subagent_max_concurrent=<n>`, followed by a build of that workspace on the pushed
+  version. `coder update <owner>/<workspace> --parameter ...` and the Variables tab bind to
+  a `coder_parameter` field and there is none for this width
+  (`templates/workspace/coder.tf:64`). The sweep prints that `--parameter` line per offender
+  with the owner and the `# fleet-width:` it read off that profile already filled in, which
+  is why reading the fleet is the part worth scripting and the push is the part you run by
+  hand.
 
 #### Where it refuses to run
 
