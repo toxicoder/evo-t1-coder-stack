@@ -740,7 +740,8 @@ while the managed block is intact.
 
 - A parent session and every subagent it spawns
   carry the same `x-litellm-session-id`, so on a pinned lane the whole fan-out resolves
-  to one deployment and competes for that box's `PARALLEL` streams - 5 by default, set in
+  to one deployment and competes for the `PARALLEL` streams that `recipe_parallel` in
+  `scripts/lib/spark_recipe.sh` counts on that box - 5 by default, set in
   `scripts/spark-configure.sh` - so the width that is useful on one box is about 4: that
   box's `PARALLEL` minus the parent's own stream, which is why an operator who pins
   everything to one box narrows the queue by setting `grok_subagent_max_concurrent`
@@ -777,8 +778,10 @@ while the managed block is intact.
   it costs the
   fleet is one model stream, so a tree is budgeted by summing the in-flight `1 + spawns`
   over every task and keeping that total at or below the fleet's stream count (`fleet:` in
-  the plan, 15 by default, `templates/common/ez-micro-plan.plan_check.py`'s
-  `FLEET_DEFAULT`). That total is a separate number from the session cap above, which counts
+  the plan, 15 by default as `FLEET_DEFAULT`, the plan checker's own constant in
+  `templates/common/ez-micro-plan.plan_check.py`, which follows `fleet_stream_count` in
+  `scripts/lib/spark_recipe.sh`). That total is a separate number from the session cap
+  above, which counts
   one parent's own children.
 
   `max_depth = 1` is the rollback to no nesting, and it restores the behaviour the fleet
@@ -1087,8 +1090,8 @@ The same comparison runs at every start, in stage 6 of
 startup log and a wider one prints nothing. Neither value can be cleared from inside the
 workspace, because both sit in the Coder database on the host. So shrinking a shared fleet
 is a two-knob job: dropping `grok_swarm_width` moves the ceiling alone, and
-`grok_subagent_max_concurrent` has to go with it in the same push, or a 15-wide session
-meets `NoRoom` on a 10-stream fleet.
+`grok_subagent_max_concurrent` has to go with it in the same push, or a session still
+sized for the old ceiling meets `NoRoom` on a 10-stream fleet.
 
 ### Lane choice and the review panel
 
@@ -1098,11 +1101,13 @@ decides placement, not size: the in-flight width comes from
 workspace that sets it to `null` on purpose takes the width from `grok_swarm_width` instead
 (its validation accepts any whole number 1..32 plus that explicit null).
 
-That 15 is the fleet's arithmetic rather than taste.
+That width is the fleet's arithmetic rather than taste, and `scripts/lib/spark_recipe.sh`
+prints it as `fleet_stream_count`.
 
 A parent and every child it spawns carry the same `x-litellm-session-id`, so a pinned lane
-places the whole fan-out on one box and the useful width is that box's `PARALLEL` - 5 by
-default, from `scripts/spark-configure.sh` - minus the parent's own stream; past that, extra
+places the whole fan-out on one box and the useful width there is that box's `PARALLEL`,
+which `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off
+`scripts/spark-configure.sh`, minus the parent's own stream; past that, extra
 slots are LiteLLM queue depth. Which of the two a workspace is actually in is a property of
 its render, so `## Dispatch` records the alias the pins name beside the lane the parent
 assumes, and the fix for a fan-out that cannot fill its slots there is `grok_subagents_lane`

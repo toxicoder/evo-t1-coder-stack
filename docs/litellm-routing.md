@@ -233,20 +233,22 @@ The two levers that actually move load off a shedding box:
      `grok_subagent_max_concurrent = null` on purpose. So an operator who shares the
      fleet shrinks it with two knobs, not one: `grok_swarm_width` moves the ceiling and
      `grok_subagent_max_concurrent` moves the width. Drop the first alone and the session
-     still ships 15, and 15 streams over a 10-stream fleet is refused by the box with
-     `NoRoom`.
+     still ships its own `max_concurrent` width, and a width past the fleet's stream count
+     is refused by the box with `NoRoom`.
    - The two reader lanes spread the same way, and each group counts its own in-flight
      requests, but the box's `PARALLEL` streams are one pool that every alias arriving on it
      shares. Past the fleet's stream count the boxes have no streams left to give, whatever
      the lane - `bazelisk run //scripts:subagent-check` prints that count beside the width's
      verdict.
-   - The same 15 is the budget of a whole tree, because `max_depth` (rendered from
+   - That same stream count is the budget of a whole tree, because `max_depth` (rendered from
      `grok_subagent_max_depth`, default 2, validated 1..3) lets a child spawn.
      - `reviewer`, `security-auditor` and `tester` name `spawn_subagent` in their `tools`,
        and every mapper such a child raises holds a stream the same way its parent does, so
        a parent sums the in-flight `1 + spawns` over every task and keeps that total at or
-       below the fleet's stream count (`fleet:` in the plan, 15 by default,
-       `templates/common/ez-micro-plan.plan_check.py`'s `FLEET_DEFAULT`).
+       below the fleet's stream count (`fleet:` in the plan, 15 by default as `FLEET_DEFAULT`,
+       the plan checker's own constant in
+       `templates/common/ez-micro-plan.plan_check.py`, which follows `fleet_stream_count`
+       in `scripts/lib/spark_recipe.sh`).
      - That checker refuses a wave whose cost passes the fleet, and the sum is a separate
        figure from the session cap `[subagents] max_concurrent` sets, because a grandchild
        opens its own session.

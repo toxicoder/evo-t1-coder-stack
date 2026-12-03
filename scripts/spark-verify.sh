@@ -62,8 +62,9 @@
 #      streams.max, the CONTEXT window, the image tag and the KV dtype are collected for
 #      every box that answered and compared with each other. Any key that comes back
 #      with two different values is a FAIL (exit 1). A mixed fleet — two boxes on
-#      tensorfold/decode-native:0.6.1-cu130 and one on another tag, or PARALLEL 5 beside
-#      PARALLEL 4 — is exactly what this exists to catch: the three boxes sit behind one
+#      tensorfold/decode-native:0.6.1-cu130 and one on another tag, or one box on the
+#      recipe's PARALLEL beside a box on another value — is exactly what this exists to
+#      catch: the three boxes sit behind one
 #      `agent` model group whose session pins ride on top of `least-busy` and
 #      have no `order:` tier, so a differently-configured box is not shunned:
 #      its pinned workspaces keep riding on it and new sessions still land on
@@ -583,7 +584,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   [ -n "${ssh_note}" ] || ssh_note="no ssh session — probed over the LAN only"
 
   # ── the four checks, in the order the header comment lists them ──────────────
-  # 1 and 2: the exact served id, then a green /health with room for five streams.
+  # 1 and 2: the exact served id, then a green /health with room for the recipe's PARALLEL.
   # The served id, taken out of the body and compared as a whole string: "exactly the
   # id" means the id and nothing around it, which a substring search cannot express
   # (one body may list several ids, and a prefix of the right one would pass there).
@@ -769,8 +770,9 @@ done
 # Compare each of the drift keys across every host that was measured, and fail when one
 # of them comes back with more than one value. Comparing what was MEASURED is what
 # makes this a fleet check instead of three host checks: two boxes on
-# tensorfold/decode-native:0.6.1-cu130 beside one on anything else, or PARALLEL 5
-# beside PARALLEL 4, is the drift this script exists to catch. A host that never
+# tensorfold/decode-native:0.6.1-cu130 beside one on anything else, or one box on the
+# recipe's PARALLEL beside a box on another value, is the drift this script exists to
+# catch. A host that never
 # answered contributes nothing here — see the header comment.
 drift=""
 for key in ${drift_keys}; do

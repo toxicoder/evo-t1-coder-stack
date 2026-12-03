@@ -916,8 +916,8 @@ The two knobs are also independent going the other way: `grok_swarm_width` is wh
 the extra spawn with `NoRoom`, so shrinking a shared fleet is a two-knob job:
 
 - drop `grok_swarm_width`
-- move `grok_subagent_max_concurrent` in the same push, or a 15-wide session meets a
-  10-stream fleet
+- move `grok_subagent_max_concurrent` in the same push, or a session still sized for the
+  old ceiling meets `NoRoom` on the smaller fleet
 
 The profile keeps both numbers side by side: `[subagents]` carries `# fleet-width: 15`
 directly above `max_concurrent` (`templates/workspace/grok-config.toml.tftpl`, fed from

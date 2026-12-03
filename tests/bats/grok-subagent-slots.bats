@@ -74,7 +74,7 @@ setup() {
   local seed_glob
   for seed_glob in '*/main.tf' '*/grok-config.toml.tftpl' 'common/*.SKILL.md' \
     'common/*.AGENT.md' 'common/*.PERSONA.toml' 'common/*.sh.tftpl' \
-    'common/*.workflow.js'; do
+    'common/*.workflow.js' 'common/*.py'; do
     for file in "${REPO_ROOT}"/templates/${seed_glob}; do
       if [[ -e "${file}" ]]; then
         WIDTH_DOCS+=("${file}")
@@ -1380,7 +1380,8 @@ checker_roles() {
   done
 }
 
-# The seven remembered widths the operator pages used to carry beside the derived one.
+# The remembered widths and box counts the operator pages used to carry beside the
+# derived one.
 # The fleet's serveable width is one product - the deployments the swarm alias places a
 # wave over, times the PARALLEL one box serves - and scripts/lib/spark_recipe.sh answers
 # it, so no page restates 5 or 15 by hand: a page that does re-ties the fleet to a box
@@ -1424,6 +1425,25 @@ retired_width_rows() {
   printf '%s\t%s\t%s\n' 'across-the-15-slots' \
     'across[[:space:]]+the[[:space:]]+15[[:space:]]+slots' \
     'across the 15 slots'
+  # The forms that hid behind a rewording rather than a missing file: a figure dressed
+  # up as a shipped default, a session described by its width, the product named as the
+  # fleet itself, the per-box width given as a default, and the box count typed out
+  # without its x PARALLEL tail. Each still honours the one exemption above.
+  printf '%s\t%s\t%s\n' 'fleet-figure-by-default' \
+    '(fleet|wave|limit|stream|plan)[^.0-9]{0,25}15[[:space:]]+by[[:space:]]+default' \
+    'the wave caps at 15 by default'
+  printf '%s\t%s\t%s\n' 'fifteen-wide-session' \
+    '(^|[^0-9A-Za-z])15[[:space:]]*-wide[[:space:]]+session' \
+    'a 15-wide session'
+  printf '%s\t%s\t%s\n' 'fifteen-is-the-fleet' \
+    '[0-9]+[[:space:]]+is[[:space:]]+the[[:space:]]+fleet' \
+    'that 15 is the fleet width'
+  printf '%s\t%s\t%s\n' 'parallel-box-defaulted' \
+    'PARALLEL[^0-9]{0,15}[0-9]+[[:space:]]+by[[:space:]]+default' \
+    'one box PARALLEL - 5 by default'
+  printf '%s\t%s\t%s\n' 'spark-boxes-typed' \
+    '(^|[^0-9])3[[:space:]]+Spark[[:space:]]+boxes' \
+    'all 3 Spark boxes'
 }
 
 # @function retired_width_reader_re
@@ -1642,6 +1662,26 @@ retired_width_planted_finding() {
   retired_width_case 'across-the-15-slots'
 }
 
+@test "retired fleet width: a 15 quoted as a default is refused and its reader is legal" {
+  retired_width_case 'fleet-figure-by-default'
+}
+
+@test "retired fleet width: a 15-wide session is refused and its reader is legal" {
+  retired_width_case 'fifteen-wide-session'
+}
+
+@test "retired fleet width: 15 named as the fleet is refused and its reader is legal" {
+  retired_width_case 'fifteen-is-the-fleet'
+}
+
+@test "retired fleet width: a PARALLEL quoted as 5 by default is refused and its reader is legal" {
+  retired_width_case 'parallel-box-defaulted'
+}
+
+@test "retired fleet width: the 3 Spark boxes typed bare is refused and its reader is legal" {
+  retired_width_case 'spark-boxes-typed'
+}
+
 @test "retired fleet width: a planted figure is refused in every payload kind the scan newly reached" {
   # The scan above is only as good as the set it walks, and most of that set now arrives
   # by glob, so each kind is proved on its own: one real payload copied to scratch, one
@@ -1657,6 +1697,7 @@ retired_width_planted_finding() {
     "${REPO_ROOT}/templates/common/skeptical-reviewer.PERSONA.toml" \
     "${REPO_ROOT}/templates/common/stack-fleet.sh.tftpl" \
     "${REPO_ROOT}/templates/common/fleet-verify.workflow.js" \
+    "${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py" \
     "${REPO_ROOT}/templates/workspace/main.tf" \
     "${REPO_ROOT}/templates/devcontainer/main.tf" \
     "${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl" \
@@ -1706,7 +1747,7 @@ retired_width_planted_finding() {
   # templates/common tree that never reached the runfiles would leave the loop above
   # reading only the operator pages, and every seed would pass unread. One total count
   # would let four empty kinds ride on the fifth, so each kind answers for itself.
-  local n_skill=0 n_agent=0 n_persona=0 n_body=0 n_workflow=0 n_seed=0
+  local n_skill=0 n_agent=0 n_persona=0 n_body=0 n_workflow=0 n_seed=0 n_py=0
   for file in "${WIDTH_DOCS[@]}"; do
     case "${file}" in
       "${RULEBOOK}") n_seed=$((n_seed + 1)) ;;
@@ -1715,11 +1756,13 @@ retired_width_planted_finding() {
       "${REPO_ROOT}"/templates/common/*.PERSONA.toml) n_persona=$((n_persona + 1)) ;;
       "${REPO_ROOT}"/templates/common/*.sh.tftpl) n_body=$((n_body + 1)) ;;
       "${REPO_ROOT}"/templates/common/*.workflow.js) n_workflow=$((n_workflow + 1)) ;;
+      "${REPO_ROOT}"/templates/common/*.py) n_py=$((n_py + 1)) ;;
     esac
   done
-  (( n_seed == 1 && n_skill > 0 && n_agent > 0 && n_persona > 0 && n_body > 0 && n_workflow > 0 )) || {
-    printf 'FAIL: the scanned set held rulebook=%s SKILL.md=%s AGENT.md=%s PERSONA.toml=%s sh.tftpl=%s workflow.js=%s of %s, so the seeded half of this scan would be vacuous\n' \
+  (( n_seed == 1 && n_skill > 0 && n_agent > 0 && n_persona > 0 && n_body > 0 && n_workflow > 0 && n_py > 0 )) || {
+    printf 'FAIL: the scanned set held rulebook=%s SKILL.md=%s AGENT.md=%s PERSONA.toml=%s sh.tftpl=%s workflow.js=%s py=%s of %s, so the seeded half of this scan would be vacuous\n' \
       "${n_seed}" "${n_skill}" "${n_agent}" "${n_persona}" "${n_body}" "${n_workflow}" \
+      "${n_py}" \
       "${REPO_ROOT}/templates/common" >&2
     return 1
   }

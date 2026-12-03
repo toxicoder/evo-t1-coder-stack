@@ -28,14 +28,14 @@ behind that one base URL — never bypass it.
 | Alias | Runs on | Tool calls | Use for |
 | --- | --- | --- | --- |
 | `agent` | Spark boxes, TensorFold `/v1` (3 deployments) | real `tool_calls` | the default; anything that runs tools |
-| `agent-low` | same 3 Spark boxes, own group, effort baked to `low` | real `tool_calls` | an explicit low thinking level |
-| `agent-medium` | same 3 Spark boxes, own group, effort baked to `medium` | real `tool_calls` | an explicit medium thinking level |
-| `agent-xhigh` | same 3 Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | an explicit xhigh level — what `agent` already bakes |
-| `agent-swarm` | same 3 Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | a fan-out that should spread over all three boxes at once |
-| `agent-xhigh-fast` | same 3 Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | not this session: a Grok Build thread on xhigh whose summary the proxy answers on the Arc |
-| `agent-swarm-fast` | same 3 Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out whose summary the proxy answers on the Arc |
-| `agent-explore` | same 3 Spark boxes, own group, effort baked to `low`, no session pin | real `tool_calls` | not this session: the read-only mapper lane of a Grok Build fleet |
-| `agent-review` | same 3 Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: the independent-review lane of a Grok Build fleet |
+| `agent-low` | same Spark boxes, own group, effort baked to `low` | real `tool_calls` | an explicit low thinking level |
+| `agent-medium` | same Spark boxes, own group, effort baked to `medium` | real `tool_calls` | an explicit medium thinking level |
+| `agent-xhigh` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | an explicit xhigh level — what `agent` already bakes |
+| `agent-swarm` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | a fan-out that should spread over all three boxes at once |
+| `agent-xhigh-fast` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | not this session: a Grok Build thread on xhigh whose summary the proxy answers on the Arc |
+| `agent-swarm-fast` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out whose summary the proxy answers on the Arc |
+| `agent-explore` | same Spark boxes, own group, effort baked to `low`, no session pin | real `tool_calls` | not this session: the read-only mapper lane of a Grok Build fleet |
+| `agent-review` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: the independent-review lane of a Grok Build fleet |
 | `coder` | Arc, `qwen2.5-coder:32b` | **plain text** | chat about code, summarising diffs |
 | `coder-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | cheap and quick, same limit |
 | `chat` | Arc, `qwen2.5:7b` | real `tool_calls` | agent work while the Sparks are down |

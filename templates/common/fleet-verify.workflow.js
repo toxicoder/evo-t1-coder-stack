@@ -3,7 +3,7 @@
  * name: fleet-verify
  * description: Map a change with parallel read-only explorers, implement it on the swarm lane, then have a panel of three independent skeptics on agent-review try to disprove the result
  * when_to_use: When one request needs a survey of the code, an edit, and an independent check that the edit actually holds - and you want the three phases placed on the local Spark lanes the stack pins rather than left on the session model.
- * phase: Map -- One read-only explorer per survey angle on agent-explore, the wave capped by args.limit (15 by default)
+ * phase: Map -- One read-only explorer per survey angle on agent-explore, the wave capped by args.limit (15 by default, from fleet_stream_count in scripts/lib/spark_recipe.sh)
  * phase: Implement -- One writer lands the change on the swarm lane
  * phase: Verify -- A panel of three skeptics (requirements, proof, adversary) is dispatched together on agent-review and reports each claim kept or broken
  * ---

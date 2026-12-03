@@ -113,7 +113,7 @@ OWNS_SOFT_MAX = 3
 # A task at or under this budget with one file and no children has nothing left that
 # splitting could produce; see thin_task.
 THIN_CALLS_MAX = 5
-# The tree-wide stream ceiling: 3 Spark boxes x PARALLEL 5, scripts/spark-configure.sh.
+# The tree-wide stream ceiling: fleet_stream_count in scripts/lib/spark_recipe.sh.
 FLEET_DEFAULT = 15
 # The session's own ceiling when no rendered profile answers: the width
 # scripts/seed-dev-env.sh ships for [subagents] max_concurrent, which is what both a

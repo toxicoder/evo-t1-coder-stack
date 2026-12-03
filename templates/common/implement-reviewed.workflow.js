@@ -3,7 +3,7 @@
  * name: implement-reviewed
  * description: Map a change with parallel read-only explorers, implement it on the swarm lane, have a panel of three independent skeptics on agent-review try to disprove the result, then run one bounded fix round
  * when_to_use: When a change should land checked rather than trusted - survey, bounded diff, a skeptic that re-runs the producer's own proof command, one repair round. Without args.verify the writer names the proof and the skeptic challenges that choice.
- * phase: Map -- One read-only explorer per survey angle on agent-explore, the wave capped by args.limit (15 by default)
+ * phase: Map -- One read-only explorer per survey angle on agent-explore, the wave capped by args.limit (15 by default, from fleet_stream_count in scripts/lib/spark_recipe.sh)
  * phase: Implement -- One writer lands the change on the swarm lane
  * phase: Verify -- A panel of three skeptics (requirements, proof, adversary) is dispatched together on agent-review and reports each claim kept or broken
  * phase: Fix -- One writer repairs the broken findings and the panel runs once more, capped at one round

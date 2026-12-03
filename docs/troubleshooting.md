@@ -2137,7 +2137,7 @@ coder start <workspace> --parameter grok_subagent_max_concurrent=15
   `fleet_stream_count` in `scripts/subagent-check.sh` prints - so the two numbers agree
   only while nobody shrinks the fleet. `--var grok_swarm_width` on the
   push moves the ceiling line alone now, so set `grok_subagent_max_concurrent` in the same
-  push, or a 15-wide session meets `NoRoom` on a smaller fleet.
+  push, or a session sized for the old ceiling meets `NoRoom` on a smaller fleet.
 
 - A width under the ceiling is not always a fault: it is the queue an operator sets on
   purpose for a session whose writers ride a pinned lane, where one box's `PARALLEL` is the
