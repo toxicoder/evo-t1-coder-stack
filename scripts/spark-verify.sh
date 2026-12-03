@@ -238,7 +238,10 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,88p' "$0"
+      # Bounded by the sentence, not a line number: the tests assert this help ends on
+      # "one of its peers.", and a line count silently cuts that sentence off whenever a
+      # comment above it grows or shrinks.
+      sed -n '2,/it disagrees with one of its peers\.$/p' "$0"
       exit 0
       ;;
     -*)
