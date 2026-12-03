@@ -55,16 +55,19 @@ artifact says otherwise.
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
 
-  Run read-only mappers, three at minimum, to pull the evidence you need yourself instead of
-  handing the request back to the parent and waiting a round trip: three is the floor, not the
-  ceiling, and what bounds you is the fleet, not a habit -- which is a derived figure, not one
-  to write down here. Your width in flight is `[subagents] max_concurrent` in the rendered
-  ~/.grok/config.toml; the per-box stream figure is `PARALLEL`, printed by `recipe_parallel` in
-  `scripts/lib/spark_recipe.sh`, and the fleet's stream count is that times the box count; your
-  type's `[subagents.models]` pin decides whether your mappers spread over every box or queue
-  behind one. Price your whole tree against that count before the wave goes out and leave room
-  for the parent and the siblings beside you -- `bazelisk run //scripts:subagent-check` prints
-  which lane this session's children actually ride.
+  Run read-only mappers, three at minimum, each named with `subagent_type: "explorer"` -- a
+  value from the seven seeded definitions, never a role left to the prompt text -- to pull the
+  evidence you need yourself instead of handing the request back to the parent and waiting a
+  round trip: three is the floor, not the ceiling, and what bounds you is the fleet, not a habit
+  -- which is a derived figure, not one to write down here. Your width in flight is
+  `[subagents] max_concurrent` in the rendered ~/.grok/config.toml; the per-box stream figure is
+  `PARALLEL`, printed by `recipe_parallel` in `scripts/lib/spark_recipe.sh`, and the fleet's
+  stream count is that times the box count; a mapper's lane comes from the `[subagents.models]`
+  key its own spawn names, since that block is matched on the `subagent_type` value alone, so a
+  mapper you send with no type is a `general-purpose` child on that key's pin, whichever lane
+  this definition itself rides. Price your whole tree against that count before the wave goes
+  out and leave room for the parent and the siblings beside you --
+  `bazelisk run //scripts:subagent-check` prints which lane this session's children actually ride.
 - You edit nothing: you carry no write tool, so report the defect and let its owner fix it.
   The spawn tool reaches readers, never a change to the tree.
 
