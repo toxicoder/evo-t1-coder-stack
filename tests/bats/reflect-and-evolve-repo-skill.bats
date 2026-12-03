@@ -30,7 +30,9 @@
 # sweep run off a tree carrying a planted spawn-bearing trace, where it must state the per-call
 # counts as unmeasured and read nothing but its two files, the same sweep rolling the children it
 # opened up by the type each of their own summaries names them as - in a store holding a mix of
-# them and in one holding none - while putting no stored name on either stream; and the docs
+# them and in one holding none - while putting no stored name on either stream; the closing counts
+# adding back up to the store population that same line names, a planted linked session directory
+# counted inside it and a planted plain file left outside it; and the docs
 # citation.
 #
 # There is no fixture and there must not be: the cases that run the sweeper each build their own
@@ -236,6 +238,31 @@ assert_ascii() {
     echo "carriage return in ${file}: $(LC_ALL=C grep -n $'\r' "${file}" | head -n 1)" >&2
     return 1
   fi
+}
+
+# assert_summary_reconciles <out-file> - take the closing line's four numbers off <out-file> and
+# fail when the three counts do not add back up to the population they were drawn from. The exact
+# numbers are pinned by the test that plants the store; this pins the identity those numbers have to
+# satisfy, so a store that produced an outcome no directory held -- a warning billed to a population
+# that never counted the entry -- is caught whatever the store looks like. A claim about an unclipped
+# run: --limit cuts `ok` down to the printed slice, so a caller that passes --limit pins its own
+# numbers instead of calling this.
+assert_summary_reconciles() {
+  local file="${1}" line counts ok warnings failed population
+  line="$(tail -n 1 "${file}")"
+  counts="$(sed -n \
+    's/^summary: \([0-9][0-9]*\) ok, \([0-9][0-9]*\) warnings, \([0-9][0-9]*\) failed (of \([0-9][0-9]*\) session directories considered store-wide.*$/\1 \2 \3 \4/p' \
+    "${file}")"
+  [[ -n "${counts}" ]] || {
+    echo "the closing line of ${file} is not the summary this helper reads: '${line}'" >&2
+    return 1
+  }
+  read -r ok warnings failed population <<<"${counts}"
+  ((ok + warnings + failed == population)) || {
+    echo "'${line}' does not reconcile: ${ok} ok + ${warnings} warnings + ${failed} failed is" \
+      "$((ok + warnings + failed)), not the ${population} session directories it names" >&2
+    return 1
+  }
 }
 
 # make_session <dir> <sid8> <title> <turns> <tools> <toolfail> <errors> <regen> <compaction>
@@ -832,11 +859,80 @@ tracked_source_for() {
     return 1
   }
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)'" >&2
     cat "${out}" >&2
     return 1
   }
+}
+
+@test "reflect_and_evolve_repo_skill: the sweeper's counts reconcile against the population it states" {
+  local tree moved link broken rc last want
+  # The reflection judges a store by this one line, and the line divides its three counts by the
+  # population in its own parenthetical. A linked session directory is the entry that used to fall
+  # outside it -- warned about, never counted -- so the sweep reported an outcome no directory held
+  # and a reader could not add the halves back together. Run on the same program the body hands the
+  # reader, whose path the test above pins.
+  tree="${BATS_TEST_TMPDIR}/reconcile"
+  local row
+  row="$(make_session "${tree}" "${PROBE_SID}" "tighten the compose profiles" 6 14 1 0 1 0 22 \
+    2026-11-19T09:00:00.000000Z)"
+  [[ -s "${row}/summary.json" && -s "${row}/signals.json" ]] || {
+    echo "the probe tree built no readable session under ${row}, so the sweep would be vacuous" >&2
+    return 1
+  }
+  moved="$(make_session "${BATS_TEST_TMPDIR}/reconcile-behind" 01a1fe01 "the linked probe" 4 9 0 0 \
+    0 0 18 2026-11-19T09:00:00.000000Z)"
+  [[ -s "${moved}/signals.json" ]] || {
+    echo "the probe built no session behind the link, so the link half of the store is missing" >&2
+    return 1
+  }
+  link="${tree}/sessions/%2Fr/01a1fe01-0000-7000-8000-000000000000"
+  ln -s "${moved}" "${link}"
+  [[ -L "${link}" ]] || {
+    echo "the probe built no symlinked session directory, so the link is not a link" >&2
+    return 1
+  }
+  broken="$(make_session "${tree}" 01a1fe02 "the unparsable probe" 4 9 0 0 0 0 17 \
+    2026-11-19T09:00:00.000000Z)"
+  printf '"not a session document"\n' >"${broken}/signals.json"
+  [[ -s "${broken}/signals.json" ]] || {
+    echo "the probe planted no unparsable signals.json under ${broken}" >&2
+    return 1
+  }
+  # And one entry that produces no line at all, which stays outside the population it would otherwise
+  # be divided by: a plain file where a session directory belongs is neither a row nor a warning.
+  local stray="${tree}/sessions/%2Fr/not-a-session-directory"
+  printf 'stray\n' >"${stray}"
+  [[ -f "${stray}" && ! -d "${stray}" ]] || {
+    echo "the probe planted no plain file where a session directory belongs under ${stray}" >&2
+    return 1
+  }
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/run" "${tree}" "${SWEEPER}")" || {
+    echo "run_sweeper refused to sweep ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper exited ${rc} on the four-entry store, expected 0 -- a link and an unparsable" \
+      "document are skips, not failures" >&2
+    cat "${BATS_TEST_TMPDIR}/run/out" "${BATS_TEST_TMPDIR}/run/err" >&2
+    return 1
+  }
+  grep -qF -- 'warning: 01a1fe01 is a symlink, skipped' "${BATS_TEST_TMPDIR}/run/out" || {
+    echo "the linked session directory printed no warning naming it:" >&2
+    grep -n '^warning: ' "${BATS_TEST_TMPDIR}/run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${BATS_TEST_TMPDIR}/run/out")"
+  want='summary: 1 ok, 2 warnings, 0 failed (of 3 session directories considered store-wide)'
+  [[ "${last}" == "${want}" ]] || {
+    echo "the closing line is '${last}', expected '${want}'" >&2
+    cat "${BATS_TEST_TMPDIR}/run/out" >&2
+    return 1
+  }
+  assert_summary_reconciles "${BATS_TEST_TMPDIR}/run/out"
+  assert_ascii "${BATS_TEST_TMPDIR}/run/out"
+  assert_ascii "${BATS_TEST_TMPDIR}/run/err"
 }
 
 @test "reflect_and_evolve_repo_skill: the docs page lists the skill in the repo-scoped runbook" {
@@ -1007,9 +1103,9 @@ RFE_REPO_TRACE
   assert_ascii "${out}"
   assert_ascii "${err}"
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed" \
-      "(of 1 session directories opened store-wide)'" >&2
+      "(of 1 session directories considered store-wide)'" >&2
     return 1
   }
   # Under --json the note joins the prose on stderr and the row grows no key for the half that was
@@ -1134,9 +1230,9 @@ RFE_REPO_CHILD_STORE
   # It sits above the fan-out line, which keeps its own bytes and its place as the run's last word
   # about the fleet, above the summary, which keeps its own.
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 session directories opened store-wide)" ]] || {
+  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 5 ok, 0 warnings, 0 failed" \
-      "(of 5 session directories opened store-wide)'" >&2
+      "(of 5 session directories considered store-wide)'" >&2
     return 1
   }
   prev="$(tail -n 2 "${out}" | head -n 1)"
@@ -1253,9 +1349,9 @@ RFE_REPO_CHILDZERO_STORE
     return 1
   }
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories opened store-wide)" ]] || {
+  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed" \
-      "(of 2 session directories opened store-wide)'" >&2
+      "(of 2 session directories considered store-wide)'" >&2
     return 1
   }
   prev="$(tail -n 2 "${out}" | head -n 1)"

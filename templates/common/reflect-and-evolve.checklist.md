@@ -19,8 +19,10 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   Exit codes: 0 for a run that read the store or found none, 1 for a run that refused anything,
   2 for a usage error, and a refusal is one `error:` line, never a traceback. A missing or empty
   store is not a refusal: it prints `note: no sessions for <repo>`, closes with
-  `summary: 0 ok, 0 warnings, 0 failed`, and exits 0 on purpose, because there was nothing there to
-  read and nothing it declined; only an `error:` line moves the run to 1, so a run whose only oddity
+  `summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide)`, and exits
+  0 on purpose, because there was nothing there to read and nothing it declined. That parenthetical
+  is unconditional, so no run ever prints the summary without it, and it carries the population the
+  three figures are divided by; only an `error:` line moves the run to 1, so a run whose only oddity
   is a `warning:` (a session directory skipped for being a symlink) still closes 0.
   `--since` accepts 0 through 999999999 days; past that bound (`MAX_SINCE_DAYS`, the
   `datetime.timedelta` ceiling) it refuses with `error: --since must be 999999999 days or fewer`,
@@ -31,14 +33,19 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   A `--repo` value holding `%` is refused outright (`error: --repo needs a path, not a %-escaped
   store name`): the store key is that path with every slash spelled `%2F`, so a value already
   escaped selects a different repository's store and presents its friction as yours. The
-  `note: reading store <path>` line every run opens with is what lets you catch that, so read
-  it before you believe a row. Pass the working-tree path; the `%2F` form belongs to
+  `note: reading store <path>` line is what lets you catch that, so find it before you believe
+  a row. Pass the working-tree path; the `%2F` form belongs to
   `ls ~/.grok/sessions/`, never to `--repo`.
   And a non-regular file where a `signals.json` belongs (a FIFO, a device node) no longer blocks
   the run: it becomes one `error: <sid8> could not be read:` line, the neighbours still print, and
   the sweep exits 1, because a row it could not read is a failed run, not a clean one.
-  Every run opens with one `note: reading store <path>` line, which is how you confirm the
-  `--repo` you passed swept the repository you meant.
+  That `note: reading store <path>` line goes out on every run and confirms the `--repo` you passed
+  swept the repository you meant, but it leads nothing: the rows are written as they render and the
+  prose waits for one flush. Measured, a default-mode run prints line 1 `== session signals ==`,
+  lines 2-4 the ranked rows, and line 5 `note: reading store ...`, and from a seeded skill home the
+  `warning: this run is a seeded copy at ...` line sits in front of it on both streams. That warning
+  is about the copy answering, not about your store: it says the seed laid this file only when
+  absent and it may sit behind the tracked source, and it leaves the run at 0.
   Before it closes, the run prints the two fleet lines in the order it prints them: the one the
   store cannot answer, then the one it can.
   `note: spawn calls: not measured; summary.json and signals.json record the tool set
@@ -60,10 +67,12 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   (at most 5 lanes named, the rest folded into `N more lanes folded`, the program printing the
   singular `N more lane folded` for exactly one) plus a per-row `"subagents"` flag in `--json` output.
   Divide inside that one line: N counts the sessions this run read that spawned a subagent, and M
-  is the population this same line calls read, so take the share as N over the M printed there,
-  never over the rows the table kept or the `ok` on the closing summary, which count populations of
-  their own; where this line's M and the summary's `of M sessions read` name different numbers, the
-  N and M on one line still belong together, so read a share off one line rather than across two.
+  is the `--since` window this same line calls read, so take the share as N over the M printed
+  there -- never over the rows the table kept, and never over the closing line's
+  `(of N session directories considered store-wide)`, which counts every session directory the
+  sweep considered, the aged-out ones and one skipped for being a symlink included. Three
+  populations, each spelled its own way by the program; the N and M on one line belong together,
+  so read a share off one line rather than across two.
   It counts the exact `spawn_subagent` verb, so the tools that merely name a subagent do not
   inflate it, and it is a flag: `toolsUsed` arrives de-duplicated, so the store says a session
   fanned out and never how wide its widest wave was. A wave's width is `ez-micro-plan`'s

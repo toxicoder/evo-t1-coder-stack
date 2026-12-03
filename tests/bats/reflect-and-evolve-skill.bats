@@ -59,7 +59,12 @@
 # sessions read, a symlinked --home named by the directory it resolves to rather than by the link,
 # a repository path whose newline stays one reversible line, every link shape a sibling can plant
 # named by the errno arm the FileNotFoundError comment now points at, the store-wide population the
-# summary counts were drawn from, the status a run that refused a row exits, beside the clean
+# summary counts were drawn from - that population holding the linked session directory it warned
+# about and adding back up to the three counts beside it, in a store of nothing but links and in one
+# holding a row, a link, an unparsable document and an unreadable one, while a plain file that
+# produced no line stays outside it, and the lines about the run itself carried by their own clause
+# of the same parenthetical rather than billed to the store, the status a run that refused a row
+# exits, beside the clean
 # run and the two usage answers, and the per-call spawn detail reported as unmeasured beside a
 # planted three-spawn wave that leaves nothing on either stream and stays unopened, and the children
 # the sweep opened rolled up by the type each of their own summaries names them as - in the store
@@ -290,9 +295,18 @@ import sys
 # never in --json mode) along with its wording; eloop-naming takes back the errno arm the corrected
 # FileNotFoundError comment now says names every planted link, which is the only behaviour that
 # comment's claim rests on. shared-denominator puts the summary's parenthetical back on the fan-out
-# note's own words, which is the misreading the pair proves closed; linked-component restores the
+# note's own words and on that note's own population -- len(rows), the rows the --since window kept,
+# which is neither the --limit slice on the page nor the directories the store holds: the misreading
+# the denominator pair proves closed. The run clause
+# is left standing in its "before" text so that strip changes only the population it is about.
+# run-counters-shared bills the lines about the run back onto the store's own two counters, which
+# is the state where a seeded copy over an empty store blamed that store for its own warning;
+# link-not-counted moves the count of a linked session directory back below the arm that skips it,
+# which is the state where a store of nothing but links printed its warnings out of zero
+# directories. linked-component restores the
 # leaf-only lstat the component walk replaced, so the linked-component test's refusal is the walk's
-# doing and not the leaf case's; seeded-copy empties the tuple of seeded homes, which is the state
+# doing and not the leaf case's, and keeps the run-level counter so the strip isolates the walk;
+# seeded-copy empties the tuple of seeded homes, which is the state
 # where a stale copy answered quietly.
 REVERSALS = {
     "report-prefixes": [(
@@ -338,36 +352,55 @@ REVERSALS = {
         '        if os.path.islink(path):',
     )],
     "bare-summary": [(
-        '        "summary: %d ok, %d warnings, %d failed (of %d session directories opened store-wide)\\n"\n'
-        '        % (report.ok, report.warnings, report.failed, swept.read)',
+        '        "summary: %d ok, %d warnings, %d failed (of %d session directories considered"\n'
+        '        " store-wide%s)\\n"\n'
+        '        % (report.ok, report.warnings, report.failed, swept.read, run_clause)',
         '        "summary: %d ok, %d warnings, %d failed\\n"\n'
         '        % (report.ok, report.warnings, report.failed)',
     )],
     "always-zero": [(
-        '    return 1 if report.failed else 0',
+        '    return 1 if (report.failed or report.run_failed) else 0',
         '    return 0',
     )],
     "shared-denominator": [(
-        '        "summary: %d ok, %d warnings, %d failed (of %d session directories opened'
-        ' store-wide)\\n"\n'
-        '        % (report.ok, report.warnings, report.failed, swept.read)',
-        '        "summary: %d ok, %d warnings, %d failed (of %d sessions read)\\n"\n'
-        '        % (report.ok, report.warnings, report.failed, swept.read)',
+        '        "summary: %d ok, %d warnings, %d failed (of %d session directories considered"\n'
+        '        " store-wide%s)\\n"\n'
+        '        % (report.ok, report.warnings, report.failed, swept.read, run_clause)',
+        '        "summary: %d ok, %d warnings, %d failed (of %d sessions read%s)\\n"\n'
+        '        % (report.ok, report.warnings, report.failed, len(rows), run_clause)',
+    )],
+    "run-counters-shared": [(
+        '        self.run_warnings += 1',
+        '        self.warnings += 1',
+    ), (
+        '        self.run_failed += 1',
+        '        self.failed += 1',
+    )],
+    "link-not-counted": [(
+        '        if stat.S_ISLNK(entry.st_mode):\n'
+        '            seen += 1\n'
+        '            report.warn("%s is a symlink, skipped" % short_id(name))',
+        '        if stat.S_ISLNK(entry.st_mode):\n'
+        '            report.warn("%s is a symlink, skipped" % short_id(name))',
     )],
     "linked-component": [(
         '        linked = first_linked_component(store)\n'
         '        if linked is not None:\n'
         '            if linked == store:\n'
-        '                report.fail("cannot read %s: the store directory is a symlink" % store)\n'
+        '                report.fail_run(\n'
+        '                    "cannot read %s: the store directory is a symlink" % store\n'
+        '                )\n'
         '            else:\n'
-        '                report.fail(\n'
+        '                report.fail_run(\n'
         '                    "cannot read %s: the store path component %s is a symlink"\n'
         '                    % (store, linked)\n'
         '                )\n'
         '            return Sweep([], False, 0)',
         '        store_entry = os.lstat(store)\n'
         '        if stat.S_ISLNK(store_entry.st_mode):\n'
-        '            report.fail("cannot read %s: the store directory is a symlink" % store)\n'
+        '            report.fail_run(\n'
+        '                "cannot read %s: the store directory is a symlink" % store\n'
+        '            )\n'
         '            return Sweep([], False, 0)',
     )],
     "seeded-copy": [(
@@ -410,6 +443,31 @@ assert_ascii() {
     echo "carriage return in ${file}: $(LC_ALL=C grep -n $'\r' "${file}" | head -n 1)" >&2
     return 1
   fi
+}
+
+# assert_summary_reconciles <out-file> - take the closing line's four numbers off <out-file> and
+# fail when the three counts do not add back up to the population they were drawn from. The exact
+# numbers are pinned by the test that plants the store; this pins the identity those numbers have to
+# satisfy, so a store that produces an outcome no directory held -- a warning billed to a population
+# that never counted the entry -- is caught whatever the store looks like. It is a claim about an
+# unclipped run: --limit cuts `ok` down to the printed slice, so a caller that passes --limit pins
+# its own numbers instead of calling this.
+assert_summary_reconciles() {
+  local file="${1}" line counts ok warnings failed population
+  line="$(tail -n 1 "${file}")"
+  counts="$(sed -n \
+    's/^summary: \([0-9][0-9]*\) ok, \([0-9][0-9]*\) warnings, \([0-9][0-9]*\) failed (of \([0-9][0-9]*\) session directories considered store-wide.*$/\1 \2 \3 \4/p' \
+    "${file}")"
+  [[ -n "${counts}" ]] || {
+    echo "the closing line of ${file} is not the summary this helper reads: '${line}'" >&2
+    return 1
+  }
+  read -r ok warnings failed population <<<"${counts}"
+  ((ok + warnings + failed == population)) || {
+    echo "'${line}' does not reconcile: ${ok} ok + ${warnings} warnings + ${failed} failed is" \
+      "$((ok + warnings + failed)), not the ${population} session directories it names" >&2
+    return 1
+  }
 }
 
 @test "reflect_and_evolve_skill: the canonical body and the repo-tier link are one file" {
@@ -652,8 +710,8 @@ RFE_FRONTMATTER_CHECK
     return 1
   }
   last="${lines[-1]:-}"
-  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -746,7 +804,7 @@ for line in out_lines:
         raise SystemExit("%s: prose reached stdout: %s" % (out_path, line))
 if "warning: 01a1dddd has no readable signals.json, skipped" not in err_text:
     raise SystemExit("%s: the warning for the unparsable session is not on stderr" % err_path)
-if "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)" not in err_text:
+if "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)" not in err_text:
     raise SystemExit("%s: the summary line is not on stderr" % err_path)
 RFE_JSON_CHECK
 }
@@ -1700,7 +1758,7 @@ RFE_ZERO_CHECK
     return 1
   }
   last="$(tail -n 1 "${scratch}/three/out")"
-  [[ "${last}" == "summary: 3 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)" ]] || {
+  [[ "${last}" == "summary: 3 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)" ]] || {
     echo "the --limit run closed with '${last}', expected the count it printed" >&2
     return 1
   }
@@ -1846,7 +1904,7 @@ RFE_TRUNC_CHECK
     cat "${scratch}/empty/out" "${scratch}/empty/err" >&2
     return 1
   }
-  [[ "$(tail -n 1 "${scratch}/empty/out")" == "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories opened store-wide)" ]] || {
+  [[ "$(tail -n 1 "${scratch}/empty/out")" == "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide)" ]] || {
     echo "an absent store did not close with the zero summary line" >&2
     cat "${scratch}/empty/out" >&2
     return 1
@@ -2116,8 +2174,8 @@ RFE_OPEN_CHECK
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2166,8 +2224,8 @@ RFE_DEEP_FIXTURE
     return 1
   }
   last="$(tail -n 1 "${BATS_TEST_TMPDIR}/deep-run/out")"
-  [[ "${last}" == "summary: 1 ok, 1 warnings, 0 failed (of 2 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 0 failed (of 2 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 1 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 0 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2341,8 +2399,8 @@ RFE_UNESCAPE_CHECK
     return 1
   }
   last="$(tail -n 1 "${scratch}/bound/out")"
-  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2419,8 +2477,8 @@ RFE_UNESCAPE_CHECK
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 2 failed (of 3 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 2 failed (of 3 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 2 failed (of 3 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 2 failed (of 3 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2610,8 +2668,8 @@ RFE_LINK_DECOY
     return 1
   fi
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2670,10 +2728,149 @@ RFE_LINK_DECOY
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 1 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 0 failed (of 1 session directories opened store-wide)'" >&2
+  # The link sits inside the denominator: it produced the warning above, so the population the
+  # warning is divided by has to hold the directory that produced it. 1 row + 1 warning = 2.
+  [[ "${last}" == "summary: 1 ok, 1 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 0 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
+}
+
+@test "reflect_and_evolve_skill: a store of nothing but linked session directories reconciles its counters" {
+  local tree scratch other moved sid links rc last want pre preout preerr
+  # The population the closing line divides by has to hold every entry that produced a line. The
+  # link arm warned and skipped while seen was only raised below it, so a store of nothing but
+  # links closed with "0 ok, 2 warnings, 0 failed (of 0 session directories ...)": two outcomes out
+  # of a population of zero, and a reader who added the halves got a number no store held.
+  tree="${BATS_TEST_TMPDIR}/links-only"
+  other="${BATS_TEST_TMPDIR}/behind-the-links"
+  scratch="$(make_scratch)"
+  mkdir -p "${tree}/sessions/%2Fr"
+  local i
+  for i in 1 2 3; do
+    sid="01a1lk0${i}"
+    moved="$(make_session "${other}" "${sid}" "the linked session ${i}" 9 20 4 3 0 0 7 \
+      "2026-11-18T09:00:00.000000Z")"
+    [[ -s "${moved}/signals.json" ]] || {
+      echo "the probe built no session behind link ${sid}, so the link would name nothing" >&2
+      return 1
+    }
+    ln -s "${moved}" "${tree}/sessions/%2Fr/${sid}-0000-7000-8000-000000000000"
+    [[ -L "${tree}/sessions/%2Fr/${sid}-0000-7000-8000-000000000000" ]] || {
+      echo "the probe built no symlinked session directory for ${sid}" >&2
+      return 1
+    }
+  done
+  links="$(find "${tree}/sessions/%2Fr" -mindepth 1 -maxdepth 1 -type l | wc -l)"
+  [[ "${links}" -eq 3 ]] || {
+    echo "the store holds ${links} linked session directories, expected 3" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 0 ]] || {
+    echo "a store of nothing but links exited ${rc}, expected 0 -- a link is a skip, not a failure" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  [[ "$(grep -c 'is a symlink, skipped' "${scratch}/run/out")" -eq 3 ]] || {
+    echo "the store of three links did not produce three warnings:" >&2
+    grep -n '^warning: ' "${scratch}/run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  want='summary: 0 ok, 3 warnings, 0 failed (of 3 session directories considered store-wide)'
+  [[ "${last}" == "${want}" ]] || {
+    echo "the closing line is '${last}', expected '${want}'" >&2
+    return 1
+  }
+  assert_summary_reconciles "${scratch}/run/out"
+  # The pair: with the count taken back below the skip, the same three links are warned about and
+  # then vanish from the population they are divided by.
+  pre="${scratch}/pre-fix.py"
+  prechange_sweeper "${pre}" link-not-counted || return 1
+  preout="${scratch}/pre/out"
+  preerr="${scratch}/pre/err"
+  mkdir -p "${scratch}/pre"
+  # shellcheck disable=SC2086  # the sweeper's own argv, spelled here
+  python3 "${pre}" --home "${tree}" --repo /r --since "${WINDOW}" >"${preout}" 2>"${preerr}" || {
+    echo "the pre-fix run over the link-only store exited $?, expected the same 0" >&2
+    cat "${preout}" "${preerr}" >&2
+    return 1
+  }
+  [[ "$(grep -c 'is a symlink, skipped' "${preout}")" -eq 3 ]] || {
+    echo "the pre-fix run never reached the three links this pair is the negative of:" >&2
+    grep -n '^warning: ' "${preout}" >&2
+    return 1
+  }
+  [[ "$(tail -n 1 "${preout}")" == \
+    "summary: 0 ok, 3 warnings, 0 failed (of 0 session directories considered store-wide)" ]] || {
+    echo "the pre-fix closing line is '$(tail -n 1 "${preout}")', expected the three warnings to be" \
+      "billed to a population of zero, so the assertion above proves nothing:" >&2
+    tail -n 3 "${preout}" >&2
+    return 1
+  }
+  assert_ascii "${scratch}/run/out"
+  assert_ascii "${scratch}/run/err"
+}
+
+@test "reflect_and_evolve_skill: a store of a row, a link, an unparsable file, and an unreadable one reconciles" {
+  local tree scratch other moved rc last want
+  # The four outcomes one sweep can reach for one directory -- a row, a warning, a warning, an error
+  # -- each owe the closing line one field, and all four sit inside the population those fields are
+  # divided by. Pinning one of each is what makes the identity a claim about the sweep rather than
+  # about one fixture shape.
+  tree="${BATS_TEST_TMPDIR}/mixed"
+  other="${BATS_TEST_TMPDIR}/mixed-behind"
+  scratch="$(make_scratch)"
+  local row link broken unread
+  row="$(make_session "${tree}" 01a1mx01 "the readable row" 5 11 0 0 0 0 8 \
+    "2026-11-18T09:00:00.000000Z")"
+  [[ -s "${row}/signals.json" ]] || {
+    echo "the probe built no readable session, so the row half of the store is missing" >&2
+    return 1
+  }
+  moved="$(make_session "${other}" 01a1mx02 "the linked session" 9 20 4 3 0 0 7 \
+    "2026-11-18T09:00:00.000000Z")"
+  [[ -s "${moved}/signals.json" ]] || {
+    echo "the probe built no session behind the link, so the link half of the store is missing" >&2
+    return 1
+  }
+  link="${tree}/sessions/%2Fr/01a1mx02-0000-7000-8000-000000000000"
+  ln -s "${moved}" "${link}"
+  [[ -L "${link}" ]] || {
+    echo "the probe built no symlinked session directory, so the link half is not a link" >&2
+    return 1
+  }
+  broken="$(make_session "${tree}" 01a1mx03 "the unparsable session" 4 9 0 0 0 0 6 \
+    "2026-11-18T09:00:00.000000Z")"
+  printf '"not a session document"\n' >"${broken}/signals.json"
+  [[ -s "${broken}/signals.json" ]] || {
+    echo "the probe planted no unparsable signals.json under ${broken}" >&2
+    return 1
+  }
+  unread="$(make_session "${tree}" 01a1mx04 "the unreadable session" 4 9 0 0 0 0 6 \
+    "2026-11-18T09:00:00.000000Z")"
+  make_unreadable "${unread}/signals.json"
+  [[ ! -r "${unread}/signals.json" ]] || {
+    echo "the probe planted a signals.json under ${unread} this run can still read, so the failure" \
+      "half of the store is missing" >&2
+    return 1
+  }
+  rc="$(sweep "${scratch}/run" "${tree}" --repo /r)"
+  [[ "${rc}" -eq 1 ]] || {
+    echo "the store holding one unreadable session exited ${rc}, expected 1" >&2
+    cat "${scratch}/run/out" "${scratch}/run/err" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${scratch}/run/out")"
+  want='summary: 1 ok, 2 warnings, 1 failed (of 4 session directories considered store-wide)'
+  [[ "${last}" == "${want}" ]] || {
+    echo "the closing line is '${last}', expected '${want}'" >&2
+    return 1
+  }
+  assert_summary_reconciles "${scratch}/run/out"
+  assert_ascii "${scratch}/run/out"
+  assert_ascii "${scratch}/run/err"
 }
 
 @test "reflect_and_evolve_skill: an oversized signals.json is refused by size and the run stays small" {
@@ -2751,8 +2948,8 @@ RFE_BIG_RSS
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2817,8 +3014,8 @@ RFE_BIG_RSS
     return 1
   }
   last="$(tail -n 1 "${scratch}/plain/out")"
-  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed (of 7 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 6 ok, 1 warnings, 0 failed (of 7 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2903,8 +3100,8 @@ RFE_FLOOD
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 25 warnings, 0 failed (of 26 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 25 warnings, 0 failed (of 26 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 25 warnings, 0 failed (of 26 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 25 warnings, 0 failed (of 26 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -2996,8 +3193,8 @@ RFE_FANOUT_ROWS
   assert_ascii "${scratch}/plain/out"
   # It sits after every row and before the summary, which stays the last line and keeps its shape.
   last="$(tail -n 1 "${scratch}/plain/out")"
-  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 5 ok, 0 warnings, 0 failed (of 5 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 5 ok, 0 warnings, 0 failed (of 5 session directories considered store-wide)'" >&2
     return 1
   }
   prev="$(tail -n 2 "${scratch}/plain/out" | head -n 1)"
@@ -3062,8 +3259,8 @@ RFE_ZERO_STORE
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed (of 2 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -3130,8 +3327,8 @@ RFE_HOSTILE_STORE
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/err")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -3188,8 +3385,8 @@ RFE_LANES_STORE
     return 1
   fi
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 9 ok, 0 warnings, 0 failed (of 9 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 9 ok, 0 warnings, 0 failed (of 9 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 9 ok, 0 warnings, 0 failed (of 9 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 9 ok, 0 warnings, 0 failed (of 9 session directories considered store-wide)'" >&2
     return 1
   }
 }
@@ -3226,9 +3423,9 @@ RFE_LANES_STORE
     return 1
   }
   last="$(tail -n 1 "${scratch}/absent/out")"
-  [[ "${last}" == "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories opened store-wide)" ]] || {
+  [[ "${last}" == "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 0 ok, 0 warnings, 0 failed (of 0" \
-      "session directories opened store-wide)'" >&2
+      "session directories considered store-wide)'" >&2
     return 1
   }
   assert_ascii "${scratch}/absent/out"
@@ -3253,9 +3450,9 @@ RFE_LANES_STORE
     return 1
   fi
   last="$(tail -n 1 "${scratch}/aged/out")"
-  [[ "${last}" == "summary: 0 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
+  [[ "${last}" == "summary: 0 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)" ]] || {
     echo "the aged-out closing line is '${last}', expected 'summary: 0 ok, 0 warnings, 0 failed" \
-      " (of 1 session directories opened store-wide)'" >&2
+      " (of 1 session directories considered store-wide)'" >&2
     return 1
   }
   assert_ascii "${scratch}/aged/out"
@@ -3434,7 +3631,10 @@ RFE_SCREEN_ROW
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  want='summary: 0 ok, 0 warnings, 1 failed (of 0 session directories opened store-wide)'
+  # The refusal is a line about the run, not an outcome of any session directory: the store stayed
+  # shut, so its population is zero and the three store fields add back up to that zero. The run
+  # clause carries the refusal, which is also what still exits 1.
+  want='summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide; 1 line about this run)'
   [[ "${last}" == "${want}" ]] || {
     echo "the closing line is '${last}', expected '${want}'" >&2
     return 1
@@ -3448,7 +3648,7 @@ RFE_SCREEN_ROW
   # The note is the only repair a reader meets while staring at an all-empty lane table, and it used
   # to print the bare --force form. Run inside a Coder workspace, which is exactly where a
   # reflection runs, that command looks for a running coder-* container, finds none, prints
-  # "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories opened store-wide)" and exits 0: it reads as done and
+  # "summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide)" and exits 0: it reads as done and
   # reseeds nothing at all.
   # The form that lands names the home, and a host shell is the other place it works.
   scratch="$(make_scratch)"
@@ -3534,8 +3734,8 @@ RFE_SCREEN_ROW
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
   # The close that made this safe is the one under test: forty reads that raise inside the try must
@@ -3659,8 +3859,8 @@ RFE_STORE_NOTE_STORE
     return 1
   fi
   last="$(tail -n 1 "${scratch}/plain/out")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)'" >&2
     return 1
   }
   assert_ascii "${scratch}/plain/out"
@@ -3840,7 +4040,7 @@ RFE_FOLDED_LANE_CROSS
   }
   # The summary is the authority, so the counts are taken off the stream and compared to it.
   last="$(tail -n 1 "${scratch}/run/out")"
-  if [[ "${last}" =~ ^summary:\ ([0-9]+)\ ok,\ ([0-9]+)\ warnings,\ ([0-9]+)\ failed\ \(of\ ([0-9]+)\ session\ directories\ opened\ store-wide\)$ ]]; then
+  if [[ "${last}" =~ ^summary:\ ([0-9]+)\ ok,\ ([0-9]+)\ warnings,\ ([0-9]+)\ failed\ \(of\ ([0-9]+)\ session\ directories\ considered\ store-wide\)$ ]]; then
     errors="${BASH_REMATCH[3]}"
     warnings="${BASH_REMATCH[2]}"
   else
@@ -4108,8 +4308,8 @@ RFE_NAMESPACED_ROW
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  [[ "${last}" == "summary: 1 ok, 1 warnings, 1 failed (of 3 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 1 failed (of 3 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 1 ok, 1 warnings, 1 failed (of 3 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 1 failed (of 3 session directories considered store-wide)'" >&2
     return 1
   }
   assert_ascii "${scratch}/run/out"
@@ -4716,11 +4916,12 @@ RFE_NEWLINE_PRE
 }
 
 @test "reflect_and_evolve_skill: the summary names the store its counts were drawn from" {
-  local tree scratch rc pre rc2 dirs
+  local tree scratch rc pre pre2 rc2 rc3 dirs
   # The three counts on the closing line do not share one population: ok is the slice --limit kept,
-  # while the warnings and failures were counted against every directory the sweep opened. A bare
-  # "20 ok, 52 warnings, 0 failed" off a store of thirteen hundred sessions read as twenty rows that
-  # were nearly clean, so the line has to name the population beside the slice.
+  # while the warnings and failures were counted against every directory the sweep considered, the
+  # links it refused included. A bare "20 ok, 52 warnings, 0 failed" off a store of thirteen hundred
+  # sessions read as twenty rows that were nearly clean, so the line has to name the population
+  # beside the slice -- and name the store's, not the window's the fleet notes divide by.
   tree="${BATS_TEST_TMPDIR}/denominators"
   scratch="$(make_scratch)"
   python3 - "${tree}" <<'RFE_DENOM_STORE' || return 1
@@ -4758,7 +4959,7 @@ RFE_DENOM_STORE
     return 1
   }
   # The slice is five rows; the warnings and the denominator are the whole store's.
-  local last='summary: 5 ok, 20 warnings, 0 failed (of 40 session directories opened store-wide)'
+  local last='summary: 5 ok, 20 warnings, 0 failed (of 40 session directories considered store-wide)'
   [[ "$(tail -n 1 "${scratch}/run/out")" == "${last}" ]] || {
     echo "the closing line is '$(tail -n 1 "${scratch}/run/out")', expected '${last}'" >&2
     return 1
@@ -4768,10 +4969,13 @@ RFE_DENOM_STORE
     grep -c '^01a1y' "${scratch}/run/out" >&2
     return 1
   }
-  # The pair: without the parenthetical the line reads as twenty warnings from the five rows the
-  # reader is looking at, which is the misreading the fix closes.
-  pre="${scratch}/pre-fix.py"
+  # The pairs, taken from the shipped bytes before either copy is made: without the parenthetical the
+  # line reads as twenty warnings from the five rows the reader is looking at, and with the fan-out
+  # note's own words over its own population the line reports the --limit window as the store.
+  pre="${scratch}/pre-bare.py"
+  pre2="${scratch}/pre-window.py"
   prechange_sweeper "${pre}" bare-summary || return 1
+  prechange_sweeper "${pre2}" shared-denominator || return 1
   local SWEEPER="${pre}"
   rc2="$(sweep "${scratch}/pre" "${tree}" --repo /r --limit 5)"
   [[ "${rc2}" -eq 0 ]] || {
@@ -4782,6 +4986,23 @@ RFE_DENOM_STORE
     echo "the pre-fix closing line is '$(tail -n 1 "${scratch}/pre/out")', expected it to name no" \
       "population at all, so the assertion above proves nothing:" >&2
     tail -n 3 "${scratch}/pre/out" >&2
+    return 1
+  }
+  SWEEPER="${pre2}"
+  rc3="$(sweep "${scratch}/pre-window" "${tree}" --repo /r --limit 5)"
+  [[ "${rc3}" -eq 0 ]] || {
+    echo "the second pre-fix --limit run exited ${rc3}, expected the same 0" >&2
+    return 1
+  }
+  # The twenty rows the --since window kept, printed as the population the twenty warnings came out
+  # of -- neither the five rows --limit left on the page nor the forty directories the store holds.
+  # The reader who divides the fan-out note's M by this number gets a store twenty wide.
+  [[ "$(tail -n 1 "${scratch}/pre-window/out")" == \
+    "summary: 5 ok, 20 warnings, 0 failed (of 20 sessions read)" ]] || {
+    echo "the second pre-fix closing line is '$(tail -n 1 "${scratch}/pre-window/out")', expected the" \
+      "window the fleet notes counted to be stated as the population, so the store-wide denominator" \
+      "above proves nothing:" >&2
+    tail -n 3 "${scratch}/pre-window/out" >&2
     return 1
   }
   assert_ascii "${scratch}/run/out"
@@ -4882,7 +5103,7 @@ RFE_SHAPES_STORE
     cat "${scratch}/run/out" >&2
     return 1
   }
-  [[ "$(tail -n 1 "${scratch}/run/out")" == "summary: 1 ok, 0 warnings, 5 failed (of 6 session directories opened store-wide)" ]] || {
+  [[ "$(tail -n 1 "${scratch}/run/out")" == "summary: 1 ok, 0 warnings, 5 failed (of 6 session directories considered store-wide)" ]] || {
     echo "the closing line is '$(tail -n 1 "${scratch}/run/out")', expected the five refusals and" \
       "the one readable row:" >&2
     return 1
@@ -5280,8 +5501,8 @@ RFE_CHILD_STORE
   # The measured half and the unmeasured half stay two lines, and the fan-out stays the run's last
   # word about the fleet with the summary last of all -- each still the bytes its own test pins.
   last="$(tail -n 1 "${scratch}/plain/out")"
-  [[ "${last}" == "summary: 7 ok, 0 warnings, 0 failed (of 7 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 7 ok, 0 warnings, 0 failed (of 7 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 7 ok, 0 warnings, 0 failed (of 7 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 7 ok, 0 warnings, 0 failed (of 7 session directories considered store-wide)'" >&2
     return 1
   }
   prev="$(tail -n 2 "${scratch}/plain/out" | head -n 1)"
@@ -5429,8 +5650,8 @@ RFE_CHILDZERO_STORE
   }
   # Its own zero, and the fan-out's, on two lines that do not contradict each other.
   last="$(tail -n 1 "${scratch}/plain/out")"
-  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories opened store-wide)" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed (of 2 session directories opened store-wide)'" >&2
+  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)'" >&2
     return 1
   }
   prev="$(tail -n 2 "${scratch}/plain/out" | head -n 1)"
@@ -5522,7 +5743,10 @@ RFE_CHILDZERO_STORE
     return 1
   }
   last="$(tail -n 1 "${scratch}/run/out")"
-  want='summary: 0 ok, 0 warnings, 1 failed (of 0 session directories opened store-wide)'
+  # The refusal is a line about the run, not an outcome of any session directory: the store stayed
+  # shut, so its population is zero and the three store fields add back up to that zero. The run
+  # clause carries the refusal, which is also what still exits 1.
+  want='summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide; 1 line about this run)'
   [[ "${last}" == "${want}" ]] || {
     echo "the closing line is '${last}', expected '${want}'" >&2
     return 1
@@ -5630,7 +5854,9 @@ RFE_SEED_FLOOD
     return 1
   }
   last="$(tail -n 1 "${out}")"
-  want="summary: 1 ok, 26 warnings, 0 failed (of 26 session directories opened store-wide)"
+  # The 25 per-session warnings are the store's and reconcile against the 26 directories it holds;
+  # the one line about the run itself rides its own clause, so the store is never charged for it.
+  want="summary: 1 ok, 25 warnings, 0 failed (of 26 session directories considered store-wide; 1 line about this run)"
   [[ "${last}" == "${want}" ]] || {
     echo "the closing line is '${last}', expected '${want}'" >&2
     return 1
@@ -5658,6 +5884,91 @@ RFE_SEED_FLOOD
   grep -qxF -- "note: $((25 - cap)) more warnings folded" "${preout}" || {
     echo "the pre-fix run never reached the flood it is the negative of:" >&2
     grep -n '^note: ' "${preout}" >&2
+    return 1
+  }
+  assert_ascii "${out}"
+  assert_ascii "${err}"
+}
+
+@test "reflect_and_evolve_skill: a seeded copy over an empty store charges the run, not the store" {
+  local base fake home_dir seed_copy tree scratch out err rc last want pre preout preerr prelast
+  # The store population and the lines about the run are two different things, and the closing line
+  # used to divide one by the other: the seeded-copy warning went through the same counter the
+  # store's skips raise, so the runbook's own command over a store holding nothing closed with
+  # "0 ok, 1 warnings, 0 failed (of 0 session directories ...)" -- one outcome out of a population
+  # of zero, and a reader cannot tell a stale copy from a store this program failed to read. The
+  # store's three fields now hold only what its directories produced, and the run's own line rides
+  # the clause at the end of the same parenthetical.
+  base="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
+  fake="${base}/seeded-empty"
+  home_dir="${fake}/.coder/skills/reflect-and-evolve/scripts"
+  seed_copy="${home_dir}/session_signals.py"
+  mkdir -p "${home_dir}"
+  cp "${SWEEPER}" "${seed_copy}" || return 1
+  [[ -s "${seed_copy}" ]] || {
+    echo "the probe planted no seeded copy at ${seed_copy}, so the run would not be a seeded one" >&2
+    return 1
+  }
+  tree="${base}/empty-store"
+  mkdir -p "${tree}/sessions/%2Fr"
+  [[ -d "${tree}/sessions/%2Fr" ]] || {
+    echo "the probe built no empty store directory under ${tree}" >&2
+    return 1
+  }
+  scratch="$(make_scratch)"
+  out="${scratch}/out"
+  err="${scratch}/err"
+  # shellcheck disable=SC2086  # the sweeper's own argv, spelled here
+  HOME="${fake}" python3 "${seed_copy}" --home "${tree}" --repo /r --since "${WINDOW}" \
+    >"${out}" 2>"${err}" || {
+    echo "the seeded copy over an empty store exited $?, expected 0" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+  grep -qF -- "this run is a seeded copy at ${seed_copy}" "${out}" || {
+    echo "the seeded run printed no warning naming its own file:" >&2
+    grep -n '^warning: ' "${out}" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${out}")"
+  want='summary: 0 ok, 0 warnings, 0 failed (of 0 session directories considered store-wide; 1 line about this run)'
+  [[ "${last}" == "${want}" ]] || {
+    echo "the closing line is '${last}', expected '${want}'" >&2
+    return 1
+  }
+  # The store clause reads at zeros whatever the run says about itself, so the identity between the
+  # three store fields and the population they name holds on this run too.
+  assert_summary_reconciles "${out}"
+  # The pair: with the run's own lines billed back onto the store's counters, that single line about
+  # the program is charged to a store holding nothing at all.
+  pre="${scratch}/pre-fix.py"
+  prechange_sweeper "${pre}" run-counters-shared || return 1
+  cp "${pre}" "${home_dir}/pre-fix.py" || return 1
+  [[ -s "${home_dir}/pre-fix.py" ]] || {
+    echo "the probe planted no pre-fix copy in the seeded home, so the pair would be vacuous" >&2
+    return 1
+  }
+  preout="${scratch}/pre.out"
+  preerr="${scratch}/pre.err"
+  # shellcheck disable=SC2086  # the sweeper's own argv, spelled here
+  HOME="${fake}" python3 "${home_dir}/pre-fix.py" --home "${tree}" --repo /r --since "${WINDOW}" \
+    >"${preout}" 2>"${preerr}" || {
+    echo "the pre-fix seeded run over an empty store exited $?, expected the same 0" >&2
+    cat "${preout}" "${preerr}" >&2
+    return 1
+  }
+  grep -qF -- "this run is a seeded copy at ${home_dir}/pre-fix.py" "${preout}" || {
+    echo "the pre-fix run printed no seeded-copy warning, so the line below is not the same line:" >&2
+    grep -n '^warning: ' "${preout}" >&2
+    return 1
+  }
+  prelast="$(tail -n 1 "${preout}")"
+  [[ "${prelast}" == \
+    "summary: 0 ok, 1 warnings, 0 failed (of 0 session directories considered store-wide)" ]] || {
+    echo "the pre-fix closing line is '${prelast}', expected the store to carry the run's own" \
+      "warning out of a population of zero, so the assertion above proves nothing:" >&2
+    tail -n 3 "${preout}" >&2
     return 1
   }
   assert_ascii "${out}"

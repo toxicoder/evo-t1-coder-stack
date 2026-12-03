@@ -222,6 +222,11 @@ class Report:
         self.ok = 0
         self.warnings = 0
         self.failed = 0
+        # Lines about the run itself, counted apart from the two above: the summary divides those
+        # by the session directories the sweep considered, and a line the store owes nothing to
+        # must not be billed to a population that never counted it. See the closing line in `run`.
+        self.run_warnings = 0
+        self.run_failed = 0
         # Printed and folded totals per kind, kept apart from the two counters the summary
         # reports, so folding a flood never costs the run a counted warning or failure.
         self.warn_shown = 0
@@ -237,14 +242,16 @@ class Report:
         else:
             self.warn_folded += 1
 
-    def warn_always(self, line: str) -> None:
-        """Append a warning the flood cap may not fold away; still counted like any other.
+    def warn_run(self, line: str) -> None:
+        """Append a warning about the run itself: unfolded, and counted apart from the store.
 
         `MAX_PRINTED_LINES` bounds the per-session lines, of which a broken store can produce
         twenty thousand. A line about the run itself is not one of those, and a reader who meets
-        it only on a quiet store meets it never.
+        it only on a quiet store meets it never. It is counted apart, too: `warnings` is divided
+        by the session directories this sweep considered, and no directory produced this line, so
+        billing it there made a run report an outcome the stated population could not hold.
         """
-        self.warnings += 1
+        self.run_warnings += 1
         self.lines.append(("warning: %s" % line, False))
 
     def fail(self, line: str) -> None:
@@ -254,6 +261,17 @@ class Report:
             self.lines.append(("error: %s" % line, False))
         else:
             self.fail_folded += 1
+
+    def fail_run(self, line: str) -> None:
+        """Append an error about the run itself: unfolded, and counted apart from the store.
+
+        The store-level refusals name a store this run never opened -- a linked one, an unreadable
+        one -- so no session directory sits behind them and they stay out of `failed`, which the
+        summary divides by the directories it did consider. Such a run is still a failed run: see
+        the status `run` returns.
+        """
+        self.run_failed += 1
+        self.lines.append(("error: %s" % line, False))
 
     def note(self, line: str) -> None:
         self.lines.append(("note: %s" % line, False))
@@ -660,8 +678,8 @@ def fanout_note(fanout: Sequence["Row"], swept: int) -> str:
     that way on purpose: it is every session the store yielded to the window, not the rows the
     table printed, which --limit cuts, and a reader who took M for the row count would divide the
     fan-out by the wrong number. "sessions read" is that window and nothing else in this program's
-    output: the closing summary counts every directory the sweep opened and says so as "session
-    directories opened store-wide", so the two denominators never share a phrase. The lane mix
+    output: the closing summary counts every directory the sweep considered and says so as "session
+    directories considered store-wide", so the two denominators never share a phrase. The lane mix
     counts only the fan-out rows, highest first, with
     the lane name as the tie-break so two stores of the same counts print the same line. Every
     lane label is a folded `clean_label` output (control-free ASCII, capped) and nothing else here
@@ -912,10 +930,14 @@ class Sweep(NamedTuple):
     `attributed` is a fact about the store, not about the rows that survived `--since` and
     `--limit`, so it is carried rather than recomputed: a filter that hides the one session that
     recorded a lane must not make a current payload look stale. `read` is carried for the same
-    reason: it is how many session directories this run actually opened and evaluated, which is
-    the population the warnings and failures were counted against, and neither `--since` nor
-    `--limit` changes it. The closing summary needs it to say so, or its row count and its
-    warning count read as two halves of one total when they are two different populations.
+    reason: it is how many session directories this run considered -- every one it opened and
+    evaluated, plus the links it refused without opening, because a refused link still cost the
+    run the warning it is counted with. That is the population the per-directory warnings and
+    failures were counted against, and neither `--since` nor `--limit` changes it, so on a run
+    that clipped nothing `ok + warnings + failed` comes back equal to `read`. An entry that
+    produced no line at all -- a name this run could not lstat, a plain file where a directory
+    belongs -- sits in neither total. The closing summary needs `read` to say so, or its row count
+    and its warning count read as two halves of one total when they are two different populations.
     """
 
     rows: List[Row]
@@ -941,9 +963,11 @@ def collect(
         linked = first_linked_component(store)
         if linked is not None:
             if linked == store:
-                report.fail("cannot read %s: the store directory is a symlink" % store)
+                report.fail_run(
+                    "cannot read %s: the store directory is a symlink" % store
+                )
             else:
-                report.fail(
+                report.fail_run(
                     "cannot read %s: the store path component %s is a symlink"
                     % (store, linked)
                 )
@@ -953,7 +977,7 @@ def collect(
         report.note("no sessions for %s" % repo)
         return Sweep([], False, 0)
     except OSError as exc:
-        report.fail("cannot read %s: %s" % (store, exc))
+        report.fail_run("cannot read %s: %s" % (store, exc))
         return Sweep([], False, 0)
 
     rows: List[Row] = []
@@ -965,12 +989,20 @@ def collect(
             continue
         # lstat, not isdir: a session directory is one the CLI wrote, so a link planted under the
         # store name points at a tree this run has no claim on, and this store is shared with
-        # every workspace of this owner. A link is skipped the way a bad row is.
+        # every workspace of this owner. A link is skipped the way a bad row is, and counted the
+        # same way too: see the two legs of `seen` below.
         try:
             entry = os.lstat(session)
         except OSError:
             continue
+        # `seen` counts an entry as it produces an outcome, never below the arm that produced it.
+        # The warnings and failures on the closing line are divided by this count, so an entry that
+        # costs the run a line has to sit inside the population those lines came out of; counting
+        # the link only after the skip below let a store of nothing but links report its warnings
+        # out of zero directories. An entry that yields no line at all -- a failed lstat, a plain
+        # file where a directory belongs -- stays outside the population it would be divided by.
         if stat.S_ISLNK(entry.st_mode):
+            seen += 1
             report.warn("%s is a symlink, skipped" % short_id(name))
             continue
         if not stat.S_ISDIR(entry.st_mode):
@@ -1080,10 +1112,12 @@ def run(
     # keeps, and it closes with the same confident `summary:` the tracked source does while ranking
     # the store under rules this file has since changed. The line leads the report because it is a
     # fact about the thing just executed rather than about the store, and it is a warning rather
-    # than a refusal: a stale copy is not a row this run could not read.
+    # than a refusal: a stale copy is not a row this run could not read. Being about the run is
+    # also what decides its counter: no session directory produced this line, so `warn_run` keeps
+    # it out of the store's warnings and the closing line carries it in its own clause.
     seeded = seeded_copy_warning(__file__)
     if seeded is not None:
-        report.warn_always(seeded)
+        report.warn_run(seeded)
     since = timedelta(days=since_days) if since_days >= 0 else None
     store = sessions_dir(home, repo)
     # Which store this run swept has to be checkable from the run itself. --repo is a path a
@@ -1163,25 +1197,43 @@ def run(
     report.emit()
     # Three populations, three windows, and one phrase cannot cover them: `ok` is the slice --limit
     # kept, the two fleet notes count every row the --since window kept, and this parenthetical
-    # counts every session directory the sweep opened, whatever its age or the limit. The runbook
-    # tells a reader to divide the fan-out's N by its M, so the two denominators are spelled apart
-    # rather than made to agree: "sessions read" is the window the notes above counted and is their
-    # words alone, and this line says "session directories opened store-wide" for the wider one, so
-    # no reader takes K for M. A bare "summary: 20 ok, 52 warnings, 0 failed" off a store of
-    # thirteen hundred sessions read as twenty rows that were nearly clean, and the parenthetical
-    # is what stops a reader adding the two halves together. Scoping the warnings down to the kept
-    # slice was the other choice and is the wrong one: a skipped session never becomes a row, so
-    # its warning would vanish from the total the body tells a reader to trust over the folded tail.
+    # counts every session directory the sweep considered, whatever its age or the limit -- the
+    # links it refused without opening included, because a refused link still cost the run the
+    # warning sitting in the second field. So on a run that clipped nothing the three fields add
+    # back up to the stated denominator, which is the identity a reader who adds the halves together
+    # is entitled to get. The runbook tells a reader to divide the fan-out's N by its M, so the two
+    # denominators are spelled apart rather than made to agree: "sessions read" is the window the
+    # notes above counted and is their words alone, and this line says "session directories
+    # considered store-wide" for the wider one, so no reader takes K for M -- and `considered`
+    # rather than `opened` because the wider population holds a directory the sweep skipped for
+    # being a link. A bare "summary: 20 ok, 52 warnings, 0 failed" off a store of thirteen hundred
+    # sessions read as twenty rows that were nearly clean, and the parenthetical is what stops a
+    # reader adding the two halves together. Scoping the warnings down to the kept slice was the
+    # other choice and is the wrong one: a skipped session never becomes a row, so its warning
+    # would vanish from the total the body tells a reader to trust over the folded tail. Lines about
+    # the run itself -- the seeded-copy warning and the store-level refusals in `collect` -- are not
+    # outcomes of any directory either, so they never join those three fields; they ride the clause
+    # at the end of this same parenthetical, and the store's own arithmetic stays clean.
+    run_lines = report.run_warnings + report.run_failed
+    run_clause = ""
+    if run_lines:
+        run_clause = "; %d %s about this run" % (
+            run_lines,
+            "line" if run_lines == 1 else "lines",
+        )
     (err if as_json else out).write(
-        "summary: %d ok, %d warnings, %d failed (of %d session directories opened store-wide)\n"
-        % (report.ok, report.warnings, report.failed, swept.read)
+        "summary: %d ok, %d warnings, %d failed (of %d session directories considered"
+        " store-wide%s)\n"
+        % (report.ok, report.warnings, report.failed, swept.read, run_clause)
     )
     # A run that refused a row did not succeed, whatever it printed: every caller of this
     # sweeper -- a Bats test, a shell && chain, the coder_script boot path -- reads the status
     # and nothing else, so exiting 0 made a store this program could not read look like a store
-    # with nothing wrong in it. 1 is the reported-failure status and stays clear of the 2
+    # with nothing wrong in it. A store this program could not open at all is the same kind of run,
+    # so the run-level refusals count it as failed even though they stay out of the store's own
+    # `failed` field above. 1 is the reported-failure status and stays clear of the 2
     # argparse answers for a usage error; a run that read the store, or found no store, is 0.
-    return 1 if report.failed else 0
+    return 1 if (report.failed or report.run_failed) else 0
 
 
 def main(argv: Sequence[str]) -> int:

@@ -35,7 +35,11 @@ For the agent system that wraps it, use `skills/reflect-and-evolve/references/ch
   rendered from `templates/common/reflect-seed.sh.tftpl`, lays the managed copy of the same program
   at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`
   for a session that is reading it out of its home instead of out of a clone. It is one program
-  shared with `/reflect-and-evolve`, never a second copy under this skill's own name.
+  shared with `/reflect-and-evolve`, never a second copy under this skill's own name. That home is
+  a seeded one, so the first prose line of a run from it is `warning: this run is a seeded copy at
+  ...` -- the seed lays that file only when absent and the copy can sit behind the tracked source.
+  It is a warning about the program, not a refusal, so the run still closes 0; the checkout's own
+  copy above prints no such line.
   It reads the store's summary documents and prints counts and titles; nothing in this page authorizes reading a transcript.
 
 ### The gate baseline, the operator CLIs, and the Bazel graph

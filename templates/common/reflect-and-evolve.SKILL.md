@@ -72,8 +72,10 @@ Collect as much real signal as possible before proposing changes:
       usage error, and each refusal is one `error:` line, never a traceback. Nothing the run
       reports as a `warning:` moves it off 0, so a run that skipped a symlinked session
       directory closes 0. A missing or empty store is not a refusal either: it prints
-      `note: no sessions for <repo>`, closes with `summary: 0 ok, 0 warnings, 0 failed`, and
-      exits 0 on purpose, because there was nothing there to read and nothing it declined
+      `note: no sessions for <repo>`, closes with `summary: 0 ok, 0 warnings, 0 failed (of 0
+      session directories considered store-wide)`, and exits 0 on purpose, because there was
+      nothing there to read and nothing it declined. That parenthetical is unconditional - no
+      run ever prints the summary without it
     - `--since` accepts 0 through 999999999 days; past that bound it refuses with
       `error: --since must be 999999999 days or fewer` (the `timedelta` ceiling), and the
       maximum itself is legal and sweeps the whole store
@@ -94,13 +96,34 @@ Collect as much real signal as possible before proposing changes:
       (`MAX_SIGNAL_BYTES`, 32 MiB) - so a planted huge file costs the run one failure line and
       nothing else (that line is a refusal, so the run closes 1); treat it as a bad row and keep
       reading the table
-    - the two line floods fold: at most 20 `warning:` and 20 `error:` lines print
-      (`MAX_PRINTED_LINES`), each kind then closes with one `note: N more warnings folded` or
-      `note: N more errors folded`, and the closing `summary: N ok, W warnings, F failed` still
-      counts every folded line, so read the summary rather than the tail for the totals
-    - one `note: reading store <path>` line opens every run, on the table stream and on
+    - three lines decline the whole store rather than one row, each with an empty table and exit
+      1: `error: cannot read <store>: the store directory is a symlink`, `error: cannot read
+      <store>: the store path component <x> is a symlink`, and `error: cannot read <store>:
+      <OSError>` - a directory this run cannot list, `[Errno 13] Permission denied` being the
+      usual answer. The path the line names is the thing to repair, and until you do every count
+      on that output describes nothing: the sweep opened no directory at all
+    - the two line floods fold: at most 20 per-session `warning:` and 20 per-session `error:`
+      lines print (`MAX_PRINTED_LINES`), each kind then closes with one `note: N more warnings
+      folded` or `note: N more errors folded`, and the closing summary still counts every folded
+      line, so read the summary rather than the tail for the totals. Lines about the run rather
+      than about a session directory sit outside that cap and are never folded, so a run can
+      print 21 `warning:` lines and the fold tail with them
+    - the one such line every seeded run prints is `warning: this run is a seeded copy at
+      <path>: ... run the checkout's own copy instead -- python3
+      templates/common/reflect-and-evolve.session_signals.py from an evo-t1-coder-stack
+      checkout`, and it leads every prose line the run buffers. Both paths the
+      References section below names, and the one the checklist hands you, are seeded skill
+      homes, so that route prints it on every run and the checkout's own copy never prints it.
+      It is a warning and not a refusal: the run closes 0 and its rows stand, but the copy
+      answering may predate the rules this body documents. Run the checkout's copy, or reseed it
+      with `bazelisk run //scripts:refresh-configs -- --force --home "$HOME"`
+    - one `note: reading store <path>` line goes out on every run, on the table stream and on
       stderr under `--json`, so a `--repo` that resolved to a different repository's key is
-      visible in the output rather than inferred from which friction looked odd
+      visible in the output rather than inferred from which friction looked odd. It leads
+      nothing: the rows are written as they render and the prose waits for one flush, so a
+      default-mode run prints the header, then its rows, then this note - line 5 of a three-row
+      run, after `== session signals ==` and the three rows - and from a seeded copy the warning
+      above sits in front of it on both streams
     - one `note: spawn calls:` line goes out on every run, ahead of the fan-out, and states as
       unmeasured the half these two files cannot answer (`SPAWN_CALLS_NOTE`):
       `note: spawn calls: not measured; summary.json and signals.json record the tool set
@@ -131,11 +154,16 @@ Collect as much real signal as possible before proposing changes:
       `N more lane folded` and any larger count prints the plural. Read it before you write a
       friction row about the fleet: it is the one number in this output that says whether
       parents used the fan-out at all and which lane they rode. Divide inside this one line: N
-      counts the sessions this run read that spawned a subagent, and M is the population this
-      same line calls read, so take the share as N over the M printed here and never over the
-      rows the table kept or the `ok` on the closing summary, which count populations of their
-      own. Where this line's M and the summary's `of M sessions read` name different numbers,
-      the N and M on one line still belong together: read a share off one line, not across two.
+      counts the sessions this run read that spawned a subagent, and M is the `--since` window
+      this same line calls read. Take the share as N over that M -- never over the rows the table
+      kept, and never over the closing line's `(of N session directories considered store-wide)`,
+      which is the wider population: every session directory the sweep considered, the ones the
+      window aged out and a directory it skipped for being a symlink included. Three populations,
+      and the program spells each one differently so no reader divides by the wrong one; the
+      `ok`, `warnings` and `failed` to the left of that parenthetical count the store alone, and
+      a line about the run itself - the seeded-copy warning, a whole-store refusal - is tallied
+      beside them as `; N lines about this run` (`; 1 line about this run` at one). The N and M
+      on one line belong together: read a share off one line, not across two.
       `agent-swarm` sitting far below `agent` means the writers are queued behind one box's
       `PARALLEL`, which is a lane placement you fix with `--var grok_subagents_lane`, not a
       behaviour you fix with prose. A per-row flag also rides the JSON as `"subagents"`,
