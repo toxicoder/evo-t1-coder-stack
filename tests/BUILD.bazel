@@ -650,10 +650,12 @@ _SUITE_PAYLOAD = {
         "//:stack_data",
         "//:templates_payload",
     ],
-    # The suite drives the repo-root resolver itself, so it owes the marker file the
-    # resolver walks toward and nothing else.
+    # The suite loads tests/bats/test_helper.bash and then interrogates the functions it
+    # defines with declare -f, so it owes the group that ships the suites' own directory.
+    # //:compose_file already rides in with _BATS_COMMON, and naming it twice is a
+    # duplicate label in the generated rule's data attribute.
     "test-helper-root.bats": [
-        "//:compose_file",
+        "//tests:all_bats",
     ],
     "test-in-image.bats": [
         "//images/dev:dockerfile",

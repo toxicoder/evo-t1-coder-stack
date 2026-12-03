@@ -617,6 +617,12 @@ _SCRIPT_PAYLOAD_ALLOW = {
     "mcp-check": [
         "//searxng:settings",
     ],
+    # The CLI opens nothing under templates/. The `templates/workspace/coder.tf` hit is
+    # the remedy prose naming where the two fan-out knobs are declared, so an operator
+    # can check the variable's kind before trusting a flag that binds to it.
+    "subagent-check": [
+        "//:templates_payload",
+    ],
     # None of these four CLIs opens a file under skills/. The six strings live in
     # exactly one place in the tree: the destination column of the reflect-pair and
     # trunk-refactor rows of seed_seed_targets in scripts/lib/config_seed.sh, which
