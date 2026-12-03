@@ -32,7 +32,6 @@ find_file() {
     "${RUNFILES}/bats_core/${name}"
     "${RUNFILES}/_main/external/bats_core/${name}"
     "${RUNFILES}/+_repo_rules+bats_core/${name}"
-    "${RUNFILES}/+_repo_rules+bats_core/bin/bats"
   )
   local c
   for c in "${candidates[@]}"; do
