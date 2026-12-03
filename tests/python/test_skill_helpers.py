@@ -700,6 +700,30 @@ class PlanCheckTest(HelperTestCase):
     def check(self, plan: str, *flags: str) -> tuple[int, str, str]:
         return call_main(self.module, [plan, "--config", self.grok_config, *flags])
 
+    def check_at(self, plan: str, config: str, *flags: str) -> tuple[int, str, str]:
+        """The same run against one profile written by the test that asks."""
+        return call_main(self.module, [plan, "--config", config, *flags])
+
+    def profile(self, name: str, body: str) -> str:
+        """One rendered-profile fixture, by the path the checker will be told to read."""
+        path = self.scratch("profiles") / name
+        path.write_text(body, encoding="utf-8")
+        return str(path)
+
+    def set_spawns(self, body: str, role: str, count: int) -> str:
+        """Put `spawns: <count>` on every task block that names `role`."""
+        return body.replace(f"- role: {role}\n", f"- role: {role}\n- spawns: {count}\n")
+
+    def land(self, body: str, *task_ids: str) -> str:
+        """Move Ledger rows to `done`, which is how a test moves a wave along."""
+        return self.set_states(body, **{task_id: "done" for task_id in task_ids})
+
+    def set_states(self, body: str, **states: str) -> str:
+        """Set one Ledger state per task id, which is how a test puts work in flight."""
+        for task_id, state in states.items():
+            body = body.replace(f"| {task_id} | ready |", f"| {task_id} | {state} |")
+        return body
+
     def test_a_valid_plan_checks_clean(self) -> None:
         code, out, err = self.check(self.plan(), "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
@@ -889,6 +913,122 @@ class PlanCheckTest(HelperTestCase):
         self.assertIn("0 errors, 1 warnings", out)
         code, out, err = self.check(self.plan(broken), "--strict")
         self.assertEqual(code, 1, out + err)
+
+    def test_a_tree_over_the_fleet_is_refused_before_it_over_admits(self) -> None:
+        # The `cost:` line has always summed the wave and the streams the Ledger says
+        # `running` still holds, and nothing ever compared that sum to `fleet:`. A plan
+        # whose running rows plus its wave passed the ceiling certified `0 errors, 0
+        # warnings` and printed every id anyway -- and the boxes refuse an over-admitted
+        # stream rather than queue it, so the run the checker just certified is a run
+        # with children that die at spawn.
+        in_flight = self.set_states(VALID_PLAN, T03="running", T90="running",
+                                    T91="running")
+        in_flight = in_flight.replace("- lane: agent-swarm\n",
+                                      "- lane: agent-swarm\n- fleet: 7\n")
+        in_flight = self.set_spawns(in_flight, "explore", 1)
+        code, out, err = self.check(self.plan(in_flight), "--ready")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("cost: 8 streams of 7", err)
+        self.assertIn("the wave plus the work already running holds 8 streams; the "
+                      "fleet holds 7", out)
+        # The same plan one stream wider is the fleet used up, not a wave refused: three
+        # running rows at two streams apiece beside a two-task wave is 8 of 8.
+        code, out, err = self.check(
+            self.plan(in_flight.replace("- fleet: 7\n", "- fleet: 8\n")), "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_panel_whose_fan_out_passes_the_fleet_is_refused(self) -> None:
+        # Priced one task at a time, three skeptics at `spawns: 14` are three clean
+        # tasks, each of which fits the fleet by itself. The rulebook dispatches the
+        # panel in one turn -- a skeptic at a time pays three serial waits for one
+        # verdict -- so all 45 streams land at once, and the per-angle mapper ceiling
+        # the rulebook states was never priced at all. The producers are landed here so
+        # nothing is in flight: the panel's own fan-out is the only finding.
+        landed = self.land(VALID_PLAN, "T01", "T02")
+        code, out, err = self.check(
+            self.plan(self.set_spawns(landed, "explore", 14)), "--ready")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("T03, T90, T91 go out in one turn as the `review:` panel and "
+                      "hold 45 streams; the fleet holds 15", out)
+        # Three angles at four mappers each is 15 streams: the panel the rulebook
+        # describes, sent in one turn, inside the fleet it has to fit.
+        code, out, err = self.check(
+            self.plan(self.set_spawns(landed, "explore", 4)), "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_plan_that_ships_files_names_a_panel_or_is_refused(self) -> None:
+        # The panel is the mandatory independent review, and the documented dispatch
+        # command carries no --strict, so a warn-only absence made the phase optional in
+        # practice: this plan, which ships two files, came back `0 errors, 1 warnings`
+        # at exit 0. Refusing it in the checker is what takes the flag out of the
+        # contract, so no invocation can lose the review again.
+        panel = "- review: T03, T90, T91\n"
+        code, out, err = self.check(self.plan(VALID_PLAN.replace(panel, "")))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("error: Dispatch names no `review:` task", out)
+        self.assertIn("the change ships 2 file-owning tasks", out)
+        # A plan whose every task reads ships nothing, so the absence stays the nudge it
+        # was -- there is no producer whose done check went unchecked.
+        readers = VALID_PLAN.replace(panel, "")
+        for owned in ("scripts/lib/fixture.sh", "scripts/lib/fixture-lane.sh"):
+            readers = readers.replace(
+                f"- role: general-purpose\n- owns: {owned}\n",
+                "- role: explore\n- owns: -\n")
+        code, out, err = self.check(self.plan(readers), "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("warning: Dispatch names no `review:` task", out)
+
+    def test_a_spawner_plan_needs_a_profile_that_lets_a_child_spawn(self) -> None:
+        # The checker read the widths out of [subagents] and never the depth, so this
+        # plan's three spawners were certified against a profile that hands no child the
+        # spawn tool at all. A child at the ceiling never receives it, so the mappers
+        # those tasks promise never go out and every read comes back through the parent.
+        spawns = self.set_spawns(VALID_PLAN, "explore", 1)
+        depth_1 = self.profile(
+            "depth-1.toml",
+            "# managed-by: evo-t1-coder-stack\n[subagents]\nmax_depth = 1\n")
+        plan = self.plan(spawns)
+        code, out, err = self.check_at(plan, depth_1, "--ready")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("T03, T90, T91 spawn children, but [subagents] max_depth in "
+                      f"{depth_1} = 1 leaves no room below the ceiling", out)
+        # The ceiling the render writes is the one that clears them.
+        depth_2 = self.profile(
+            "depth-2.toml",
+            "# managed-by: evo-t1-coder-stack\n[subagents]\nmax_depth = 2\n")
+        code, out, err = self.check_at(plan, depth_2, "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        # An absent key is graded the way scripts/subagent-check.sh grades it, by who
+        # owns the file: the render writes this key, so a profile it owns that lost it
+        # is a refusal, and a profile it never touches is the operator's own business.
+        for name, body, strict in (
+            ("nodepth-managed.toml",
+             "# managed-by: evo-t1-coder-stack\n[subagents]\nenabled = true\n", True),
+            ("nodepth-own.toml", "[subagents]\nenabled = true\n", False),
+        ):
+            with self.subTest(profile=name):
+                path = self.profile(name, body)
+                code, out, err = self.check_at(plan, path, "--ready")
+                self.assertIn("spawn children, but [subagents] max_depth in "
+                              f"{path} is absent", out)
+                if strict:
+                    self.assertEqual(code, 1, out + err)
+                    self.assertIn("error: T03, T90, T91 spawn children", out)
+                else:
+                    self.assertEqual([], error_lines(out, err), out + err)
+                    self.assertEqual(code, 0, out + err)
+                    self.assertIn("warning: T03, T90, T91 spawn children", out)
+        # A plan that never spawns is not this finding's business, however shallow the
+        # profile under it is -- the depth rule speaks only to the children a plan asks
+        # for, and stays out of the way of every plan that asks for none.
+        code, out, err = self.check_at(self.plan(), depth_1, "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("max_depth", out)
 
 
 class CodeIndexTest(HelperTestCase):

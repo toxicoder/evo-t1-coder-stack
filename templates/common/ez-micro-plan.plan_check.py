@@ -51,7 +51,10 @@ answers and the plan still checks clean, which is the laptop case. Precedence is
 no `slots:` inherits that count silently. That same file's `[subagents.models]` block
 is what decides where the writer roles ride, so it is the witness for the plan's
 `writers lane:`; a block that pins no writer role contradicts nobody, exactly as a
-profile naming no width does.
+profile naming no width does. The one `[subagents]` key a spawner plan cannot go unasked
+about is `max_depth`: a child at that ceiling never receives `spawn_subagent` at all, so
+a plan that hands a task `spawns:` under a ceiling with no room below it certifies
+children that can never be spawned.
 
 Exit codes: 0 clean, 1 violations found, 2 usage/environment error.
 
@@ -122,6 +125,20 @@ GROK_CONFIG_DEFAULT = "~/.grok/config.toml"
 # rulebook says one follows the other: sampling_limit stands in when max_concurrent is
 # absent. A hand-narrowed profile can carry either, so both are a real ceiling.
 SUBAGENT_SLOT_KEYS = ("max_concurrent", "sampling_limit")
+# The [subagents] key that decides whether a child may spawn at all. The CLI's own
+# default is documented per route -- 5 on the daemon route, 1 on the shell route -- so
+# an absent key says nothing about the ceiling, and a child already at that ceiling is
+# never handed `spawn_subagent` in the first place. Two is therefore the least ceiling a
+# plan with a `spawns:` task can run under: the parent sits at 1, its child at 2, and the
+# grandchild that child fans out still has to be able to exist.
+SUBAGENT_DEPTH_KEY = "max_depth"
+SUBAGENT_KEYS = SUBAGENT_SLOT_KEYS + (SUBAGENT_DEPTH_KEY,)
+SPAWN_ROOM_MIN_DEPTH = 2
+# The two spellings scripts/subagent-check.sh's profile_carries_marker greps for: the
+# comment the render writes, and the TOML key a hand-edited file keeps after the comment
+# is lost. A file carrying either is one the render owns, which is what makes a key that
+# render should have written a refusal rather than a nudge.
+STACK_MARKERS = ("managed-by: evo-t1-coder-stack", "__evoT1Stack = true")
 
 SUBAGENT_TABLE_RE = re.compile(r"^\[\s*subagents\s*\]\s*(?:#.*)?$")
 # Digits only: a quoted or commented-out width is not a width, which is the same rule
@@ -339,10 +356,10 @@ def owns_paths(task):
 
 
 def read_subagents_widths(path):
-    """The integer width keys of the profile's `[subagents]` table, first value per key.
+    """The integer width and depth keys of `[subagents]`, first value per key.
 
     Parsed by hand the way scripts/subagent-check.sh reads the same block: this checker
-    carries no dependency and the question is two keys inside one table, not a document
+    carries no dependency and the question is three keys inside one table, not a document
     that needs a TOML library. Anything the file cannot answer -- missing, unreadable,
     not a table at all -- answers nothing here rather than raising, because a plan has
     to check clean on a machine that never rendered a profile.
@@ -369,13 +386,46 @@ def read_subagents_widths(path):
         if not entry:
             continue
         key = entry.group("key")
-        if key in SUBAGENT_SLOT_KEYS and key not in widths:
+        if key in SUBAGENT_KEYS and key not in widths:
             value = int(entry.group("value"))
-            # A zero ceiling dispatches nothing, so it is not an answer; the checker's
-            # own floor for a slots figure is one.
+            # A zero ceiling dispatches nothing and spawns nothing, so it is not an
+            # answer; the checker's own floor for a slots figure is one.
             if value >= 1:
                 widths[key] = value
     return widths
+
+
+def subagents_table_present(path):
+    """Whether the profile carries a `[subagents]` table at all.
+
+    The sibling CLI's depth phase answers nothing when the table is gone, and a plan has
+    to check clean on a laptop that never rendered a profile, so a missing table is not
+    the same finding as a table that forgot one key.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if SUBAGENT_TABLE_RE.match(line.strip()):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def profile_is_stack_managed(path):
+    """Whether the profile is one the render owns, which is how its gaps are graded.
+
+    scripts/subagent-check.sh's check_depth holds one severity for the depth keys: hard
+    in a file the render writes and cannot leave missing, the operator's own choice in a
+    file it does not. The same two markers answer it here, so the checker and that CLI
+    call the same profile by the same name.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return False
+    return any(marker in text for marker in STACK_MARKERS)
 
 
 def read_subagents_model_pins(path):
@@ -655,12 +705,23 @@ def check_collisions(tasks, report):
                     )
 
 
-def check_spawns(tasks, fleet, report):
+def check_spawns(tasks, dispatch, fleet, report):
     """A spawner pays for every child it fans out, and ships nothing itself.
 
     `spawns` is optional and a task without it holds the single stream it always
     did. Each child is a session of its own holding a stream too, so a task plus
     its children has to fit the fleet, and a task that spawns is not also a writer.
+
+    One task's fan-out is only half the bill. The rulebook sends the `review:` panel
+    out in a single turn -- three skeptics dispatched one at a time pay three serial
+    waits for one verdict -- so the panel is the one group a plan cannot serialize
+    away, and its `1 + spawns` figures land on the fleet together. Priced per task
+    alone, three angles at `spawns: 14` each certify clean while asking 45 streams of
+    a 15-stream fleet, and the box refuses the over-admitted ones rather than queueing
+    them. No other co-dispatched group owes this: `fill_wave` skips a candidate too
+    heavy for the streams still free and lets the cheaper ones behind it go, so a
+    level's ordinary tasks reach the fleet a wave at a time, which is the behaviour
+    that pin is meant to keep.
     """
     for task in tasks:
         raw = task.get("spawns", "")
@@ -680,25 +741,95 @@ def check_spawns(tasks, fleet, report):
                 "%s and its %d children need %d streams; the fleet holds %d"
                 % (task["id"], task["_spawns"], task_streams(task), fleet)
             )
+    panel = panel_ids(dispatch)
+    members = [task for task in tasks if task["id"] in panel]
+    if len(members) > 1:
+        streams = sum(task_streams(task) for task in members)
+        if streams > fleet:
+            ids = ", ".join(task["id"] for task in members)
+            report.error(
+                f"{ids} go out in one turn as the `review:` panel and hold "
+                f"{streams} streams; the fleet holds {fleet}, and an over-admitted "
+                "stream is refused by the box rather than queued, so the panel's "
+                "fan-out has to fit it"
+            )
+
+
+def check_spawn_depth(tasks, config_path, report):
+    """A plan that spawns owes the profile a ceiling with room under it.
+
+    `[subagents] max_depth` is the key that hands a child `spawn_subagent` or withholds
+    it: a task already sitting at the ceiling never receives the tool, so every mapper a
+    spawner plan promises comes back through the parent instead of going out at all. The
+    checker already reads the widths out of that same table, so the depth is the third
+    key it has to read rather than one a plan can hope nobody asks about.
+
+    The CLI's own default is documented per route -- 5 on the daemon route, 1 on the
+    shell route -- so a plan cannot tell which ceiling an absent key gave, and the
+    severity follows who owns the file the way scripts/subagent-check.sh's check_depth
+    grades it: hard for a profile the render writes the key into, a warning for one it
+    does not. Where that CLI measures the profile, this measures the plan that asked for
+    children, which is why a readable ceiling with no room under it is a refusal here:
+    the plan, not the profile, is the thing that can still be re-cut.
+    """
+    spawners = [task for task in tasks if task.get("_spawns")]
+    if not spawners or not subagents_table_present(config_path):
+        return
+    ids = ", ".join(task["id"] for task in spawners)
+    where = f"[subagents] {SUBAGENT_DEPTH_KEY} in {config_path}"
+    depth = read_subagents_widths(config_path).get(SUBAGENT_DEPTH_KEY)
+    if depth is None:
+        finding = (
+            f"{ids} spawn children, but {where} is absent and the CLI defaults it 5 "
+            "on the daemon route and 1 on the shell route; under the shallow default "
+            "a child never receives spawn_subagent, so none of those children ever "
+            "goes out"
+        )
+        if profile_is_stack_managed(config_path):
+            report.error(finding)
+        else:
+            report.warn(finding)
+        return
+    if depth < SPAWN_ROOM_MIN_DEPTH:
+        report.error(
+            f"{ids} spawn children, but {where} = {depth} leaves no room below the "
+            "ceiling; a child at the ceiling is never handed spawn_subagent, so no "
+            "mapper a spawner promises can go out"
+        )
 
 
 def check_review_task(dispatch, tasks, report):
     """Every named skeptic waits on every producer and ships nothing itself.
 
-    A plan with no `review:` is legal but incomplete, so its absence warns. Once
-    one is named it is a contract: a reviewer that owns a file is its own producer,
-    and one that skips a producer never re-runs that producer's `done` check. The
-    key takes a comma list, and each rule below runs once per named skeptic. The list
-    is a panel before it is a contract: fewer than three distinct ids is a refusal,
-    because a single skeptic reviewing a whole tree checks its own reading rather than
-    somebody else's, which is the review phase that quietly stops happening.
+    The panel is the rulebook's mandatory independent review, so a plan whose tasks ship
+    files and which names no skeptic is refused here, in the checker, rather than warned
+    about and left to whatever flags the parent happened to pass: the documented
+    dispatch line carries no `--strict`, and a mandatory phase that only binds when
+    someone remembers a flag is the phase that quietly stops happening. A plan whose
+    tasks all read is the one shape that still gets the nudge -- there is no producer
+    whose done check went unre-checked. Once a panel is named it is a contract: a
+    reviewer that owns a file is its own producer, and one that skips a producer never
+    re-runs that producer's `done` check. The key takes a comma list, and each rule below
+    runs once per named skeptic. The list is a panel before it is a contract: fewer than
+    three distinct ids is a refusal, because a single skeptic reviewing a whole tree
+    checks its own reading rather than somebody else's, which is the review phase that
+    quietly stops happening.
     """
     reviewers = split_list(dispatch.get("review"))
     if not reviewers:
-        report.warn(
+        finding = (
             "Dispatch names no `review:` task, so nothing re-runs the "
             "producers' own done checks but their own reports"
         )
+        shipped = [task for task in tasks if split_list(task.get("owns"))]
+        if shipped:
+            goods = counted(len(shipped), "file-owning task")
+            report.error(
+                f"{finding}; the change ships {goods}, which is the change the "
+                "mandatory independent review exists to read"
+            )
+        else:
+            report.warn(finding)
         return
     angles = [
         review_id
@@ -1405,7 +1536,8 @@ def main():
     parse_needs(tasks, report)
     check_acyclic(tasks, report)
     check_tasks(tasks, lanes, report)
-    check_spawns(tasks, fleet, report)
+    check_spawns(tasks, dispatch, fleet, report)
+    check_spawn_depth(tasks, config_path, report)
     check_collisions(tasks, report)
     check_review_task(dispatch, tasks, report)
     check_writers_lane(dispatch, tasks, writer_pins, config_path, report)
@@ -1487,19 +1619,30 @@ def main():
         if lane not in used_lanes:
             report.warn("lane %s has no task" % lane)
 
-    failed = bool(report.errors) or (args.strict and bool(report.warnings))
     # The tree, not the wave, is what has to fit the fleet. A task the Ledger says
     # `running` still holds its own stream plus one per child it spawned, and an
     # over-admitted stream is refused rather than queued, so the figure a parent quotes
     # into the wave's dispatch note has to carry the work already in flight beside the
-    # wave this call would send.
+    # wave this call would send. Holding that figure to `fleet` is why it is computed: a
+    # tree that over-pays buys a refusal at the box, not a queue, so the plan is refused
+    # here while the wave can still be narrowed. This speaks after wave 1 too -- the
+    # streams a `running` row holds are being paid right now, which is the one cost the
+    # pre-dispatch rules above cannot see and the parent cannot re-cut.
     in_flight = sum(
         task_streams(task)
         for task in tasks
         if states.get(task["id"], "ready") == "running"
     )
     tree_streams = wave_streams + in_flight
+    if tree_streams > fleet:
+        report.error(
+            f"the wave plus the work already running holds {tree_streams} streams; the "
+            f"fleet holds {fleet}, and an over-admitted stream is refused by the box "
+            "rather than queued, so narrow the wave or land a running task first "
+            f"({wave_streams} streams in the wave + {in_flight} already running)"
+        )
     ready_count = sum(1 for task in tasks if dispatchable(task, states))
+    failed = bool(report.errors) or (args.strict and bool(report.warnings))
     if args.json:
         print(
             json.dumps(

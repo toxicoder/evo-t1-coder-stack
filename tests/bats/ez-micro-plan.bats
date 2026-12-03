@@ -79,8 +79,9 @@ LEDGER_SKIP=""
 LEDGER_EXTRA=""
 LEDGER_STATE=""
 
-# The Dispatch `review:` knob. reset_fixture names the skeptic; the absence test
-# empties it, which is the one plan shape that must warn rather than refuse.
+# The Dispatch `review:` knob. reset_fixture names the three angles the panel needs;
+# the absence test empties it, over a fixture that ships no file, which is the one
+# shape that must warn rather than refuse.
 REVIEW=""
 
 # The Dispatch `narrow waves ok:` knob: the reason a parent gives for a level it
@@ -1062,10 +1063,14 @@ print("|".join(str(d[k]) for k in
 }
 
 @test "a plan with no review: key still passes and warns instead" {
-  # A plan without a skeptic is legal but incomplete, so the absence of the key
-  # is a nudge: an error here would refuse every plan written before it existed.
+  # The nudge survives for the one plan it was always a nudge about: the plan that
+  # ships no file, where no producer's own done check is left un-re-run. So this
+  # empties the key over an all-mapper fixture -- naming a panel here would drop the
+  # subject of the test and leave the warn branch unpinned. The plan that does ship
+  # files is refused for the same absence, and tests/python/test_skill_helpers.py
+  # pins that branch beside this one.
   REVIEW=""
-  write_plan
+  make_plan_read_only
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the missing skeptic was named" \
