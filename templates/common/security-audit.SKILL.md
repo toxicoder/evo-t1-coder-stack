@@ -76,8 +76,10 @@ Sources are anywhere untrusted text enters:
 - command output
 - anything from a socket
 
-Spawn one `explore` child per entry-point family on `agent-explore`, the lane for pure mapping, for
-one table -- file, line, what it accepts, and who controls the bytes.
+Spawn one read-only child per entry-point family, dispatched with `subagent_type: "explorer"` -- a
+value from the seven seeded definitions; `explore` is a built-in type name, not one of them -- on
+`agent-explore`, the lane for pure mapping, for one table -- file, line, what it accepts, and who
+controls the bytes.
 
 ## Step 2 -- inventory the sinks (same lane, up to 4 calls)
 

@@ -129,8 +129,10 @@ Without two known states, map instead:
 - who calls the failing path
 - what the tests around it assert
 
-Delegate that sweep to one read-only child per disjoint area on `agent-explore`, the lane for pure
-mapping, and take back `path:line` evidence -- a child that quotes no line did not read the file.
+Delegate that sweep to one read-only child per disjoint area, dispatched with `subagent_type:
+"explorer"` -- a value from the seven seeded definitions, never a role left to the prompt text --
+on `agent-explore`, the lane for pure mapping, and take back `path:line` evidence -- a child that
+quotes no line did not read the file.
 
 ## Step 3 -- hypotheses, one child each (1 call per hypothesis)
 
