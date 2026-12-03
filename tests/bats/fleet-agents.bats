@@ -1757,20 +1757,32 @@ CITE_DENY=(
 # built-in type name rather than one of the seven seeded definitions, and the
 # retired attribution used as the destination of an unnamed spawn.
 #
-# GROK_BUILD_AGENTS.md is out of both globs and named into the last two scans by
-# hand. The rulebook is the prose a reader follows most, so the type enum and the
-# retired attribution are refused there too; the rulebook scans at the foot of this
-# suite read it for its citations and its roster enumeration, never for its routing
-# wording, which is what left it unguarded. The unnamed-dispatch scan still takes
-# the two globs alone: it reports eight dispatch sentences of the rulebook, which
-# route by the "every spawn names `subagent_type`" rule the book states once for
-# itself rather than per sentence, and clearing those is a separate change.
+# GROK_BUILD_AGENTS.md is out of both globs and named into all three scans by hand.
+# The rulebook is the prose a reader follows most, so the type enum, the retired
+# attribution and the dispatch orders are refused there too; the rulebook scans at
+# the foot of this suite read it for its citations and its roster enumeration, never
+# for its routing wording, which is what left it unguarded. The dispatch scan spares
+# eight sentences of it, and spares them by the book rather than by the sentence:
+# RULEBOOK_SPAWN_RULE below is the one line that tells the reader to name a type on
+# every spawn, so an order inside the book routes without repeating the parameter --
+# and the two tests that own that exemption turn the suite red the moment the book
+# stops stating the rule.
 # ---------------------------------------------------------------------------
 
 # The seven seeded definitions, which are the only legal `subagent_type` values.
 # There is no `explore`, `plan` or `general-purpose` definition to pin: those are
 # built-in type names, and the third is what an unnamed spawn falls back to.
 SEEDED_TYPES=(explorer architect implementer documenter tester reviewer security-auditor)
+
+# The book-level routing rule, stated once in the rulebook for the whole book rather
+# than per sentence: it is the sentence that makes an order like "Spawn a wave's
+# children in one turn." route a child, because the book has already told the reader
+# to name a type on every spawn. unnamed_dispatch_offences grants the rulebook its
+# exemption on this line's presence alone, so a future edit that deletes it turns the
+# eight dispatch orders of the book back into offences -- which the suite asserts
+# rather than hopes. Matched as an ERE, so the rule survives a rewording that keeps
+# "Every spawn ... names `subagent_type`" and dies on one that drops either half.
+RULEBOOK_SPAWN_RULE='Every spawn[^.]*names `subagent_type`'
 
 # @function seed_instruction_units
 # Print the instruction units of one seeded payload, one per line, as
@@ -1861,16 +1873,31 @@ seed_instruction_units() {
 # asked for, and the sentence states permission rather than an order ("A depth-1
 # child may spawn `spawn_subagent` for read-only mappers only"), the capability form
 # every spawner body opens with.
+#
+# A third exemption belongs to a whole file rather than to one sentence, and only
+# the caller may ask for it by passing "rulebook": the seeded rulebook orders waves
+# in eight sentences that name no type, and they route by the book-level rule at
+# RULEBOOK_SPAWN_RULE, which tells the reader to name a type on every spawn. The
+# caller's word does not grant it -- the payload has to carry the rulebook's own name
+# AND state that rule -- so a copy that lost the line is scanned like any other seed,
+# and no skill can claim the book's latitude by asking for it.
 # Globals:
-#   None
+#   RULEBOOK_SPAWN_RULE
 # Arguments:
 #   $1 - the payload to read
+#   $2 - optional; "rulebook" to read $1 as the seeded rulebook, "seed" (the default)
+#        to read it as an ordinary payload with no book-level exemption
 # Outputs:
 #   One offence line per unnamed dispatch instruction, on stdout
 # Returns:
 #   0 always, so a scan that found nothing is never mistaken for a failure
 unnamed_dispatch_offences() {
-  seed_instruction_units "${1}" | awk -F'\t' '
+  local payload="${1}" as="${2:-seed}" exempt=0
+  if [[ "${as}" == "rulebook" && "${payload}" == */GROK_BUILD_AGENTS.md ]] &&
+    grep -qE -- "${RULEBOOK_SPAWN_RULE}" "${payload}"; then
+    exempt=1
+  fi
+  seed_instruction_units "${payload}" | awk -F'\t' -v exempt="${exempt}" '
     BEGIN {
       verbs = "spawn|spawns|spawned|spawning|dispatch|dispatches|dispatched|" \
         "dispatching|delegate|delegates|delegated|delegating|send|sends|sending|fan out|fans out"
@@ -1939,6 +1966,8 @@ unnamed_dispatch_offences() {
         break
       }
       if (!hit) next
+      # The book routes its own orders: found, then spared, by the book-level rule.
+      if (exempt == 1) next
       if (instruction ~ /subagent_type/) next
       low = tolower(instruction)
       if (match(low, /(^|[^a-z])(may|can|cannot|could|might)[^a-z]/)) {
@@ -2053,29 +2082,35 @@ parent_lane_offences() {
 #   $2 - the payload to copy into scratch
 #   $3 - the sentence to plant
 #   $4 - refused or clean
+#   $5 - optional; the role handed to <scan>, so a scan that reads its payload as the
+#        rulebook reads the copy as one too
 # Outputs:
 #   One line per broken side, on stderr
 # Returns:
 #   0 when the copy behaved as asked, 1 otherwise
 seed_prose_planted() {
-  local scan="${1}" file="${2}" plant="${3}" expect="${4}"
+  local scan="${1}" file="${2}" plant="${3}" expect="${4}" as="${5:-}"
   local scratch probe hits last want
+  local -a role=()
+  [[ -n "${as}" ]] && role=("${as}")
   [[ -f "${file}" ]] || {
     printf 'FAIL: no payload to copy for the %s probe at %s\n' "${scan}" "${file}" >&2
     return 1; }
   scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/seed-prose.XXXXXX")"
-  probe="${scratch}/planted-prose"
+  # The copy keeps its source's file name: a scan that decides it is reading the
+  # rulebook from that name would otherwise scan the copy as an ordinary seed.
+  probe="${scratch}/${file##*/}"
   cp "${file}" "${probe}"
   # A payload with no final newline would weld the plant onto its own last sentence
   # and move the finding off the line this function has to name.
   [[ -z "$(tail -c 1 "${probe}")" ]] || printf '\n' >>"${probe}"
-  hits="$("${scan}" "${probe}")"
+  hits="$("${scan}" "${probe}" ${role[@]+"${role[@]}"})"
   [[ -z "${hits}" ]] || {
     printf 'FAIL: %s was refused by %s before anything was planted, so the finding is the payload and not the plant: %s\n' \
       "${file}" "${scan}" "${hits}" >&2
     return 1; }
   printf '\n%s\n' "${plant}" >>"${probe}"
-  hits="$("${scan}" "${probe}")"
+  hits="$("${scan}" "${probe}" ${role[@]+"${role[@]}"})"
   if [[ "${expect}" == "refused" ]]; then
     last="$(wc -l <"${probe}")"
     last="${last//[[:space:]]/}"
@@ -2099,24 +2134,31 @@ seed_prose_planted() {
   # Naming the value on the instruction that asks for the child is the whole fix, so
   # that is the only thing asked here -- and the capability sentence every spawner
   # body opens with stays legal, because it states what a child may do rather than
-  # ordering a wave.
-  local f hits all=""
-  local n_agent=0 n_skill=0
-  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md; do
+  # ordering a wave. The rulebook is in the set now, read as the book: its eight
+  # dispatch orders are genuine and route by the book-level rule the scan checks for,
+  # so a book that stopped stating that rule answers here with all eight.
+  local f hits all="" role
+  local n_agent=0 n_skill=0 n_rulebook=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md "${COMMON}/GROK_BUILD_AGENTS.md"; do
     [[ -e "${f}" ]] || continue
-    if [[ "${f}" == *.AGENT.md ]]; then
-      n_agent=$((n_agent + 1))
-    else
-      n_skill=$((n_skill + 1))
-    fi
-    hits="$(unnamed_dispatch_offences "${f}")"
+    role="seed"
+    case "${f}" in
+      "${COMMON}/GROK_BUILD_AGENTS.md")
+        n_rulebook=$((n_rulebook + 1))
+        role="rulebook"
+        ;;
+      "${COMMON}"/*.AGENT.md) n_agent=$((n_agent + 1)) ;;
+      "${COMMON}"/*.SKILL.md) n_skill=$((n_skill + 1)) ;;
+    esac
+    hits="$(unnamed_dispatch_offences "${f}" "${role}")"
     [[ -z "${hits}" ]] || all+="${hits}"$'\n'
   done
-  # Both kinds answer for themselves: a tree that shipped the definitions and lost
-  # every skill would leave this scan reading exactly as green as the wide one.
-  ((n_agent > 0 && n_skill > 0)) || {
-    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s, so this scan would be vacuous\n' \
-      "${COMMON}" "${n_agent}" "${n_skill}" >&2
+  # All three kinds answer for themselves: a tree that shipped the definitions and
+  # lost every skill, or a set that quietly dropped the book, would leave this scan
+  # reading exactly as green as the wide one.
+  ((n_agent > 0 && n_skill > 0 && n_rulebook > 0)) || {
+    printf 'FAIL: %s held AGENT.md=%s SKILL.md=%s rulebook=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_agent}" "${n_skill}" "${n_rulebook}" >&2
     return 1; }
   [[ -z "${all}" ]] || {
     printf 'FAIL: a seeded instruction asks for a child and names no subagent_type on the same instruction:\n%s' \
@@ -2257,14 +2299,20 @@ seed_prose_planted() {
     'A child that named no type rides the parent'"'"'s lane.' refused || return 1
 }
 
-@test "seed prose: the rulebook reads clean under both widened scans" {
-  # Widening two scans onto a file nobody scanned before is a claim about that file,
-  # and this is the claim: as shipped it offends neither. The legal form of each
-  # plant stays silent on a copy too, so neither scan is passing the test above by
-  # refusing anything that mentions a type or a parent.
+@test "seed prose: the rulebook reads clean under all three widened scans" {
+  # Widening three scans onto a file nobody scanned before is a claim about that
+  # file, and this is the claim: as shipped it offends none of them -- the dispatch
+  # scan included, which reads the book under its book-level exemption. The legal
+  # form of each plant stays silent on a copy too, so no scan is passing the test
+  # above by refusing anything that mentions a type or a parent.
   local rulebook="${COMMON}/GROK_BUILD_AGENTS.md" hits
   [[ -f "${rulebook}" ]] || {
     printf 'FAIL: no rulebook at %s to scan\n' "${rulebook}" >&2
+    return 1; }
+  hits="$(unnamed_dispatch_offences "${rulebook}" rulebook)"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: the rulebook'"'"'s dispatch orders do not read clean under the book-level exemption:\n%s' \
+      "${hits}" >&2
     return 1; }
   hits="$(spawn_type_offences "${rulebook}")"
   [[ -z "${hits}" ]] || {
@@ -2280,4 +2328,88 @@ seed_prose_planted() {
     'Dispatch it with `subagent_type: "implementer"`.' clean || return 1
   seed_prose_planted parent_lane_offences "${rulebook}" \
     'An unnamed spawn lands a `general-purpose` child on that key'"'"'s own pin.' clean || return 1
+}
+
+@test "seed prose: the dispatch scan spares the same order in a copy of the rulebook" {
+  # The book's half of the exemption, on a copy. Both sentences are orders this scan
+  # refuses out of a skill -- the first is the one the fix commits removed from the
+  # five seeds, and it still comes back red from skeptical-review.SKILL.md above --
+  # and both stay silent in a copy of the rulebook, which has told the reader once
+  # and for all to name a type on every spawn. The latitude is the book's and not the
+  # copy's: that same copy read as an ordinary seed answers for its own plant.
+  local rulebook="${COMMON}/GROK_BUILD_AGENTS.md"
+  local scratch probe last hits plant
+  seed_prose_planted unnamed_dispatch_offences "${rulebook}" \
+    'Then spawn one child per hypothesis, each with its own question.' clean rulebook || return 1
+  seed_prose_planted unnamed_dispatch_offences "${rulebook}" \
+    'Dispatch one mapper child per open question.' clean rulebook || return 1
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/rulebook-as-seed.XXXXXX")"
+  probe="${scratch}/${rulebook##*/}"
+  cp "${rulebook}" "${probe}"
+  [[ -z "$(tail -c 1 "${probe}")" ]] || printf '\n' >>"${probe}"
+  plant='Then spawn one child per hypothesis, each with its own question.'
+  printf '\n%s\n' "${plant}" >>"${probe}"
+  last="$(wc -l <"${probe}")"
+  last="${last//[[:space:]]/}"
+  hits="$(unnamed_dispatch_offences "${probe}" seed)"
+  [[ "${hits}" == *$'\n'"${probe}:${last}"$'\t'* ]] || {
+    printf 'FAIL: the same copy read as an ordinary seed did not answer for its own plant at %s:%s, so the latitude is the file'"'"'s and not the book'"'"'s: %s\n' \
+      "${probe}" "${last}" "${hits}" >&2
+    return 1; }
+}
+
+@test "seed prose: the rulebook's dispatch exemption rests on its book-level every-spawn rule" {
+  # The exemption above is worth nothing unless it can be lost. As shipped the
+  # exempted reading of the book is silent and the unexempted reading is not -- that
+  # is what makes the eight orders the exemption's, and not the scan simply finding
+  # nothing. Delete the one line that states the rule from a copy and the exempted
+  # reading becomes the unexempted one, sentence for sentence, and a nameless order
+  # planted into that copy comes back by path and line the way it does from a seed.
+  local rulebook="${COMMON}/GROK_BUILD_AGENTS.md"
+  local scratch stripped spared bare stripped_hits kept plant want last
+  local bare_instructions stripped_instructions
+  [[ -f "${rulebook}" ]] || {
+    printf 'FAIL: no rulebook at %s to scan\n' "${rulebook}" >&2
+    return 1; }
+  spared="$(unnamed_dispatch_offences "${rulebook}" rulebook)"
+  [[ -z "${spared}" ]] || {
+    printf 'FAIL: the rulebook asks for a child and names no subagent_type with its book-level rule in place:\n%s' \
+      "${spared}" >&2
+    return 1; }
+  # The counter this test would rather not need: a book with no dispatch order to
+  # spare makes the equality below true for the wrong reason.
+  bare="$(unnamed_dispatch_offences "${rulebook}" seed)"
+  [[ -n "${bare}" ]] || {
+    printf 'FAIL: the rulebook holds no unnamed dispatch order under the unexempted reading, so the exemption below spares nothing and proves nothing\n' >&2
+    return 1; }
+  kept="$(grep -cE -- "${RULEBOOK_SPAWN_RULE}" "${rulebook}" || true)"
+  ((kept == 1)) || {
+    printf 'FAIL: %s states the book-level every-spawn rule (%s) %s times, not once, so this test cannot delete it cleanly\n' \
+      "${rulebook}" "${RULEBOOK_SPAWN_RULE}" "${kept}" >&2
+    return 1; }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/rulebook-rule.XXXXXX")"
+  stripped="${scratch}/${rulebook##*/}"
+  grep -vE -- "${RULEBOOK_SPAWN_RULE}" "${rulebook}" >"${stripped}"
+  kept="$(grep -cE -- "${RULEBOOK_SPAWN_RULE}" "${stripped}" || true)"
+  ((kept == 0)) || {
+    printf 'FAIL: the book-level every-spawn rule survived the strip in %s\n' "${stripped}" >&2
+    return 1; }
+  stripped_hits="$(unnamed_dispatch_offences "${stripped}" rulebook)"
+  bare_instructions="$(printf '%s\n' "${bare}" | cut -f2-)"
+  stripped_instructions="$(printf '%s\n' "${stripped_hits}" | cut -f2-)"
+  [[ "${stripped_instructions}" == "${bare_instructions}" ]] || {
+    printf 'FAIL: deleting the book-level rule did not reinstate exactly the orders it spares.\nwith the rule:\n%s\nwithout it:\n%s\n' \
+      "${bare}" "${stripped_hits}" >&2
+    return 1; }
+  plant='Spawn a wave'"'"'s children in one turn.'
+  [[ -z "$(tail -c 1 "${stripped}")" ]] || printf '\n' >>"${stripped}"
+  printf '\n%s\n' "${plant}" >>"${stripped}"
+  last="$(wc -l <"${stripped}")"
+  last="${last//[[:space:]]/}"
+  want="${stripped}:${last}"$'\t'"${plant}"
+  stripped_hits="$(unnamed_dispatch_offences "${stripped}" rulebook)"
+  [[ "${stripped_hits}" == *"${want}"* ]] || {
+    printf 'FAIL: a nameless order planted into a copy of the rulebook that lost its book-level rule was not refused by path and line: %s\n' \
+      "${stripped_hits}" >&2
+    return 1; }
 }
