@@ -14,9 +14,13 @@
 # the swarm alias spreads over and the recipe's PARALLEL rather than from a literal
 # written down here, and that derived count outranks a `# fleet-width:` comment that
 # no longer matches the fleet (the comment is then the stale thing, named by both
-# figures with the remedy: an error under the stack's own marker, a warning in a file
-# no marker claims, and no claim of staleness at all where the render wrote no
-# comment), every writer
+# figures with the remedy, and it is the single verdict that width gets in either
+# channel: an error under the stack's own marker and a warning in a file no marker
+# claims when it claims MORE streams than the fleet holds, a warning whoever owns the
+# file when it claims fewer, no claim of staleness at all where the render wrote no
+# comment or where the per-box figure was a fallback or a typed --parallel rather than
+# a read recipe, and the same finding rather than the missing-line word where a comment
+# is present and names no number), every writer
 # role's lane comes from its own key inside [subagents.models] (general-purpose,
 # implementer, documenter, tester - the keys var.grok_subagents_lane drives, with
 # general-purpose alone behind the writers_lane field), every one of the ten types
@@ -33,7 +37,9 @@
 # against nothing, the exit
 # code answers the same question the printout does (a failure is 1, a warning is 1 only
 # under --strict, a usage error is its own code), and --json reports the sixteen
-# keys the prose just answered with. The proxy config that count is derived from
+# keys the prose just answered with, while one --all row reports nine - the comment's
+# own figure, the fleet's derived one, and the command that clears the row. The proxy
+# config that count is derived from
 # defaults to the resolved root's own file, so that default is pinned too - with the
 # variable unset, with it exported, and with nothing readable under the root. Nothing
 # here reads anyone's real profile:
@@ -745,9 +751,9 @@ load_cli_functions() {
     "$(grep -c '^recipe_parallel() {$' "${SCRIPT}")"
   assert_eq "and sources the one copy instead" "1" \
     "$(grep -c 'find_lib spark_recipe.sh' "${SCRIPT}")"
-  assert_eq "the product and the lib together are the two callers" "2" \
+  assert_eq "the lib's product and this CLI's own readers are the only callers" "4" \
     "$(cat "${SCRIPT}" "${RECIPE_LIB}" | grep -cF '$(recipe_parallel)')"
-  assert_eq "and this CLI's own main is one of them" "1" \
+  assert_eq "and this CLI asks that helper three times - main's PARALLEL, the derived product it rescales onto --parallel, and the provenance probe - never its own pattern" "3" \
     "$(grep -cF '$(recipe_parallel)' "${SCRIPT}")"
   assert_eq "the CLI's own literal is named once, as the global's seed" "1" \
     "$(grep -c '${DEFAULT_PARALLEL}' "${SCRIPT}")"
@@ -821,8 +827,14 @@ load_cli_functions() {
     "error: the '# fleet-width:' this render wrote is stale: it says 15" "${output}"
   assert_match "and the fleet's own figure beside it" \
     'but the fleet.s own width is 10 \(swarm deployments x PARALLEL\)' "${output}"
-  assert_match "the width itself is priced against the derived figure, not the comment" \
+  # The finding is the width's single verdict. The ok it used to print beside the
+  # error is the bug this asserts against: one width reading as the shipped state and
+  # a fault in the same run, and the sweep counted that ok in its summary as well.
+  assert_not_match "the stale finding is the width's only verdict, so no ok follows it" \
     "ok: max_concurrent = 10, the fleet's own width" "${output}"
+  assert_eq "and the width phase counted exactly the one failure" \
+    "summary: 2 ok, 0 warnings, 1 failed" \
+    "$(printf '%s\n' "${output}" | grep '^summary: ')"
   assert_match "the remedy names the template re-push" \
     'note: .*//scripts:push-template re-pushes it' "${output}"
   assert_match "and the parameter refresh carries the derived figure" \
@@ -916,9 +928,9 @@ load_cli_functions() {
   local out="${BATS_TEST_TMPDIR}/stale.out" rc=0 owned="" foreign=""
   load_cli_functions phase ok warn note fail_item report_by_severity finish \
     profile_table profile_has_table profile_line profile_int profile_raw_value \
-    profile_fleet_width profile_carries_marker session_width fleet_stream_count \
+    profile_fleet_width profile_carries_marker session_width fleet_stream_count profile_fleet_width_line \
     over_fleet_finding unusable_cap_finding subagents_enabled_state \
-    subagents_fanout_off subagents_off_finding stale_fleet_width_finding check_width
+    subagents_fanout_off subagents_off_finding stale_fleet_width_finding check_width derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state
 
   local cfg="${BATS_TEST_TMPDIR}/stale-owned.toml"
   local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
@@ -949,6 +961,155 @@ load_cli_functions() {
   # findings have to be the same bytes.
   assert_eq "both channels say the identical thing about one stale render" \
     "${owned#error: }" "${foreign#warning: }"
+}
+
+@test "subagent-check: a narrowed fleet leaves the comment that claims fewer streams a warning" {
+  # The documented fleet-shrink: configure fewer SPARKn_HOST entries and the fleet
+  # really is the narrower width, while the derived count greps the swarm deployment
+  # lines this checkout commits and still answers fifteen. The rule that condemned any
+  # disagreement called that render stale under the stack marker and exited 1, which
+  # blocked a supported operator move. Direction is what decides: claiming fewer
+  # streams than the fleet holds queues nothing, so it warns whoever owns the file,
+  # while the profile the test above judges - claiming more - keeps the failure.
+  local cfg="${BATS_TEST_TMPDIR}/narrowed-fleet.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy15.yaml" recipe="${BATS_TEST_TMPDIR}/recipe5.sh"
+  local json="" declared="" derived=""
+  write_profile "${cfg}" 10 10 agent-swarm 1 2
+  write_proxy "${proxy}" 3
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  run_check "${cfg}"
+  assert_eq "the narrowed fleet is a clean run, not the exit 1 the old rule printed" \
+    "0" "${status}"
+  assert_match "the warning names the comment's figure and the fleet's own" \
+    "warning: the '# fleet-width:' this render wrote is stale: it says 10 but the fleet's own width is 15 \(swarm deployments x PARALLEL\)" \
+    "${output}"
+  assert_match "and says why fewer is the direction that stays soft" \
+    'claiming fewer streams than the fleet holds queues nothing' "${output}"
+  assert_not_match "no marker promotes the conservative direction to an error" \
+    "error: the '# fleet-width:'" "${output}"
+  assert_eq "one warning, and it is this finding alone" \
+    "summary: 2 ok, 1 warnings, 0 failed" \
+    "$(printf '%s\n' "${output}" | grep '^summary: ')"
+  json="$(check_stdout_only "${cfg}" --json || true)"
+  declared="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["fleet_width"])')"
+  derived="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["fleet_width_derived"])')"
+  assert_eq "the machine channel keeps both figures apart, as the over-claim does" \
+    "10" "${declared}"
+  assert_eq "and the fleet's own width beside it" "15" "${derived}"
+}
+
+@test "subagent-check: an assumed per-box figure makes no staleness claim at all" {
+  # Both figures have to be ones this run read before a comment may be called stale.
+  # Two states used to convict a correct comment of being wrong with exit 1: the
+  # recipe unreachable, where the per-box figure is DEFAULT_PARALLEL, and --parallel
+  # supplied, where it is a number an operator typed. Each now says which figure it
+  # could not compare and leaves the render's own line standing - and --parallel still
+  # moves the derived figure the machine channel carries, because honouring the flag
+  # and trusting it for a verdict are two different questions.
+  local cfg="${BATS_TEST_TMPDIR}/guessed.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy2.yaml" recipe="${BATS_TEST_TMPDIR}/recipe5.sh"
+  local derived=""
+  write_profile "${cfg}" 7 7 agent-swarm 1 2
+  write_proxy "${proxy}" 2
+  write_recipe "${recipe}" 5
+
+  # Two boxes at the fallback PARALLEL of 5 would be ten, against a comment that says
+  # seven - the disagreement the old rule turned into an error nobody could check.
+  export LITELLM_CONFIG="${proxy}"
+  export SPARK_RECIPE="${BATS_TEST_TMPDIR}/no-such-recipe.sh"
+  run_check "${cfg}"
+  assert_eq "a comment no fleet was measured against is a clean run" "0" "${status}"
+  assert_not_match "and no comment is called stale off an assumed figure" \
+    'is stale' "${output}"
+  assert_match "the run names the figure it could not get and why" \
+    'the two are not compared here: no recipe was reachable, so the per-box figure is 5 by fallback and not a measurement' \
+    "${output}"
+  assert_match "the render's own line stands as the fleet's width" \
+    "ok: max_concurrent = 7, the fleet's own width" "${output}"
+  json="$(check_stdout_only "${cfg}" --json || true)"
+  derived="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["fleet_width_derived"])')"
+  assert_eq "the assumed product still rides the machine channel, unread as a verdict" \
+    "10" "${derived}"
+
+  # The flag outranks the recipe in the product and buys no finding with it.
+  export SPARK_RECIPE="${recipe}"
+  run_check "${cfg}" --parallel 4
+  assert_eq "a run given --parallel over a comment it disagrees with exits clean" \
+    "0" "${status}"
+  assert_not_match "and a typed figure convicts nothing" 'is stale' "${output}"
+  assert_match "the note names the flag as the reason" \
+    '--parallel supplied the per-box figure' "${output}"
+  derived="$(check_stdout_only "${cfg}" --json --parallel 4 | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["fleet_width_derived"])')"
+  assert_eq "two boxes at the supplied 4, not the recipe's 5: the flag is honoured" \
+    "8" "${derived}"
+}
+
+@test "subagent-check: a comment with no number on it is the finding, not a missing line" {
+  # `# fleet-width: ten` is a comment somebody wrote. Answering it with "this profile
+  # predates it" and exit 0 told the operator to restart a workspace whose render had
+  # already run, and the machine channel still carried the derived figure as if the run
+  # had compared something. A comment that exists and cannot be read is judged the way
+  # a comment that disagrees is judged - the marker decides the severity, because
+  # nothing in the file can be shown to be the conservative kind - and the truly
+  # absent line keeps its own sentence, which is what keeps the two states apart.
+  local cfg="${BATS_TEST_TMPDIR}/ten.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy15b.yaml" recipe="${BATS_TEST_TMPDIR}/recipe5b.sh"
+  local json="" declared="" derived=""
+  write_proxy "${proxy}" 3
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  write_profile "${cfg}" 15 ten agent-swarm 1 2
+  run_check "${cfg}"
+  assert_eq "an unreadable comment under the render's marker is a failure" "1" "${status}"
+  assert_match "the finding names the comment it cannot read" \
+    "error: the '# fleet-width:' this render wrote carries no width this CLI can read" \
+    "${output}"
+  assert_match "and carries the fleet's own figure beside it" \
+    'the fleet.s own width is 15 \(swarm deployments x PARALLEL\)' "${output}"
+  assert_not_match "it is never waved through as a profile that predates the line" \
+    "no '# fleet-width:' line" "${output}"
+  assert_not_match "and it is not called stale with a figure it never stated" \
+    'is stale' "${output}"
+  json="$(check_stdout_only "${cfg}" --json || true)"
+  declared="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["fleet_width"])')"
+  derived="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["fleet_width_derived"])')"
+  assert_eq "an unreadable comment is null where an absent one is, on the machine channel" \
+    "None" "${declared}"
+  assert_eq "while the derived figure rides beside it" "15" "${derived}"
+
+  # The same comment in a file no marker claims: the warning the marker rule gives.
+  write_profile "${cfg}" 15 ten agent-swarm 0 2
+  run_check "${cfg}"
+  assert_match "an unowned file gets the same finding one notch down" \
+    "warning: the '# fleet-width:' this render wrote carries no width this CLI can read" \
+    "${output}"
+  assert_not_match "and never as the error the render owns" \
+    "error: the '# fleet-width:'" "${output}"
+
+  # With no deployments to count either, the sentence has to stand on its own: a
+  # dangling "the fleet's own width is" is worse than the finding without it.
+  export LITELLM_CONFIG="${BATS_TEST_TMPDIR}/no-such-proxy-config.yaml"
+  write_profile "${cfg}" 15 ten agent-swarm 1 2
+  run_check "${cfg}"
+  assert_eq "a comment nobody can read fails even with no fleet to measure" "1" "${status}"
+  assert_not_match "and names no fleet figure it does not have" \
+    "the fleet's own width is" "${output}"
+
+  # The absent line keeps its own words, so the two states stay apart.
+  write_profile "${cfg}" 15 - agent-swarm 1 2
+  run_check "${cfg}"
+  assert_match "a table that never carried the line still says it predates it" \
+    "warning: no '# fleet-width:' line above max_concurrent - this profile predates it" \
+    "${output}"
 }
 
 @test "subagent-check: recipe_parallel is the figure a pinned lane is measured against" {
@@ -1634,10 +1795,10 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
   load_cli_functions profile_table profile_has_table phase ok warn note fail_item \
     profile_role_lane profile_writers_lane family_lane_groups writers_lane_groups \
     is_unpinned_lane profile_carries_marker profile_line profile_int profile_raw_value \
-    profile_fleet_width session_width over_fleet_finding \
+    profile_fleet_width session_width over_fleet_finding profile_fleet_width_line \
     unusable_cap_finding subagents_enabled_state subagents_fanout_off \
     subagents_off_finding report_by_severity \
-    check_width pinned_writer_finding pinned_family_finding family_lane_finding \
+    check_width pinned_writer_finding pinned_family_finding family_lane_finding derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state \
     check_family_lanes
 
   CONFIG="${BATS_TEST_TMPDIR}/skeptic-only.toml"
@@ -2206,7 +2367,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 @test "subagent-check: profile_fleet_width reads only the render's own comment" {
   local cfg="${BATS_TEST_TMPDIR}/fleet.toml"
   write_profile "${cfg}" 4 15 agent-swarm 1 2
-  load_cli_functions profile_table profile_has_table profile_fleet_width
+  load_cli_functions profile_table profile_has_table profile_fleet_width profile_fleet_width_line
   CONFIG="${cfg}"
 
   assert_eq "the line the render writes above the width is the fleet width" \
@@ -2235,7 +2396,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   # readers, one verdict: they agree or this goes red.
   local cfg="${BATS_TEST_TMPDIR}/quoted-key.toml"
   load_cli_functions profile_table profile_has_table profile_line profile_int \
-    profile_fleet_width profile_raw_value
+    profile_fleet_width profile_raw_value profile_fleet_width_line
   {
     printf '# managed-by: evo-t1-coder-stack\n'
     printf '[subagents]\n'
@@ -2386,10 +2547,10 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 @test "subagent-check: check_width counts the pair it read" {
   local out="${BATS_TEST_TMPDIR}/width.out"
   load_cli_functions profile_table profile_has_table phase ok warn note profile_line profile_int \
-    profile_fleet_width profile_raw_value session_width fleet_stream_count over_fleet_finding \
+    profile_fleet_width profile_raw_value session_width fleet_stream_count over_fleet_finding profile_fleet_width_line \
     stale_fleet_width_finding \
     unusable_cap_finding subagents_enabled_state subagents_fanout_off \
-    subagents_off_finding report_by_severity check_width
+    subagents_off_finding report_by_severity check_width derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state
 
   CONFIG="${BATS_TEST_TMPDIR}/match.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
@@ -2446,10 +2607,10 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   load_cli_functions profile_table profile_has_table phase ok warn note fail_item \
     profile_role_lane profile_writers_lane family_lane_groups writers_lane_groups \
     is_unpinned_lane profile_carries_marker profile_line profile_int profile_raw_value \
-    profile_fleet_width session_width over_fleet_finding \
+    profile_fleet_width session_width over_fleet_finding profile_fleet_width_line \
     unusable_cap_finding subagents_enabled_state subagents_fanout_off \
     subagents_off_finding report_by_severity \
-    check_width pinned_writer_finding pinned_family_finding check_lanes
+    check_width pinned_writer_finding pinned_family_finding check_lanes derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state
 
   # The width phase records the pair pinned_writer_finding prices its verdict on, so
   # the unit run drives both phases the way main does.
@@ -2661,7 +2822,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 
 @test "subagent-check: profile_line scopes to the table and canonicalises" {
   local cfg="${BATS_TEST_TMPDIR}/scoped.toml"
-  load_cli_functions profile_table profile_has_table profile_line profile_int profile_fleet_width
+  load_cli_functions profile_table profile_has_table profile_line profile_int profile_fleet_width profile_fleet_width_line
 
   {
     printf '# managed-by: evo-t1-coder-stack\n'
@@ -2800,7 +2961,7 @@ boot_hunk_note() {
 
 @test "subagent-check: a padded header and an annotated key read as the render they are" {
   local cfg="${BATS_TEST_TMPDIR}/padded.toml"
-  load_cli_functions profile_table profile_has_table profile_line profile_int profile_fleet_width
+  load_cli_functions profile_table profile_has_table profile_line profile_int profile_fleet_width profile_fleet_width_line
 
   write_raw_profile "${cfg}" '[ subagents ]
 # fleet-width: 15
@@ -2870,7 +3031,7 @@ max_concurrent = 999999999999999999999
 
 @test "subagent-check: the ceiling is read from the one line the render writes" {
   local cfg="${BATS_TEST_TMPDIR}/stray.toml"
-  load_cli_functions profile_table profile_line profile_int profile_fleet_width
+  load_cli_functions profile_table profile_line profile_int profile_fleet_width profile_fleet_width_line
 
   # The same comment, twice: the render's own line above max_concurrent, and a
   # copy the operator left above another key. head -1 over the whole table used to
@@ -3337,11 +3498,11 @@ for line in sys.stdin:
         d = json.loads(line)
         flat = all(not isinstance(v, (dict, list)) for v in d.values())
         print(",".join(d.keys()) + "|" + str(flat))')"
-  assert_eq "every object is flat and carries the eight keys in the pinned order" \
+  assert_eq "every object is flat and carries the nine keys in the pinned order" \
     "$(printf '%s\n' \
-      'workspace,owner,container,running,max_concurrent,fleet_width,verdict,remedy|True' \
-      'workspace,owner,container,running,max_concurrent,fleet_width,verdict,remedy|True' \
-      'workspace,owner,container,running,max_concurrent,fleet_width,verdict,remedy|True')" \
+      'workspace,owner,container,running,max_concurrent,fleet_width,fleet_width_derived,verdict,remedy|True' \
+      'workspace,owner,container,running,max_concurrent,fleet_width,fleet_width_derived,verdict,remedy|True' \
+      'workspace,owner,container,running,max_concurrent,fleet_width,fleet_width_derived,verdict,remedy|True')" \
     "${keys}"
 
   shape="$(printf '%s\n' "${stdout}" | python3 -c '
@@ -3486,6 +3647,55 @@ max_concurrent = 4
   assert_eq "its own count" 'summary: 0 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
 }
 
+@test "subagent-check: --all carries the derived figure and the remedy on the row that needs both" {
+  # The row this CLI exists to surface is the one whose render no longer describes the
+  # fleet, and it used to reach the machine channel with no derived figure at all - an
+  # error naming a number no reader could see - with remedy null on the one row that
+  # has a one-command fix. Both fields are pinned here on the two shapes of that row:
+  # the comment that claims more than the fleet holds, and the comment that names no
+  # number. The prose has to carry the same command the object does, or the operator
+  # reading stdout and the one reading --json are handed different fixes.
+  local rows stdout
+  use_sweep_stubs
+  local proxy="${BATS_TEST_TMPDIR}/sweep-stale-proxy.yaml"
+  local recipe="${BATS_TEST_TMPDIR}/sweep-stale-recipe.sh"
+  write_proxy "${proxy}" 2
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  sweep_home coder-alice-stale 10 15
+  rows="$(sweep_row stale alice coder-alice-stale running)"
+  stdout="$(sweep_stdout "${rows}" --json)" || true
+  assert_eq "the object carries the comment's figure, the fleet's own, and the command" \
+    '{"workspace":"stale","owner":"alice","container":"coder-alice-stale","running":true,"max_concurrent":10,"fleet_width":15,"fleet_width_derived":10,"verdict":"error","remedy":"coder update alice/stale --parameter grok_subagent_max_concurrent=10"}' \
+    "${stdout}"
+  # Three greps, not one alternation: the gate reads these patterns in basic dialect,
+  # where a bare `|` is a literal bar and a one-line count would silently be zero. The
+  # error verdict rides stderr, as every fail_item does, so this reads the run whole.
+  local n_ok=0 n_warn=0 n_fail=0
+  run_sweep "${rows}"
+  n_ok="$(printf '%s\n' "${output}" | grep -c '^ok: ' || true)"
+  n_warn="$(printf '%s\n' "${output}" | grep -c '^warning: ' || true)"
+  n_fail="$(printf '%s\n' "${output}" | grep -c '^error: ' || true)"
+  assert_match "the prose prints the very command the object carries" \
+    'note: coder update alice/stale --parameter grok_subagent_max_concurrent=10' "${output}"
+  assert_eq "and one verdict line, which is the sweep's own contract" "1" \
+    "$((n_ok + n_warn + n_fail))"
+  assert_eq "the row closes the sweep on its one failure" \
+    'summary: 0 ok, 0 warnings, 1 failed' \
+    "$(printf '%s\n' "${output}" | grep '^summary: ')"
+
+  # The comment that names no number, which used to close as a profile predating its
+  # own render: same row shape, same two fields filled in.
+  sweep_home_raw coder-bob-ten "$(printf '# managed-by: evo-t1-coder-stack\n[subagents]\nenabled = true\n# fleet-width: ten\nmax_concurrent = 15\n')"
+  rows="$(sweep_row ten bob coder-bob-ten running)"
+  stdout="$(sweep_stdout "${rows}" --json)" || true
+  assert_eq "the unreadable comment's row carries them too" \
+    '{"workspace":"ten","owner":"bob","container":"coder-bob-ten","running":true,"max_concurrent":15,"fleet_width":null,"fleet_width_derived":10,"verdict":"error","remedy":"coder update bob/ten --parameter grok_subagent_max_concurrent=10"}' \
+    "${stdout}"
+  unset LITELLM_CONFIG SPARK_RECIPE
+}
+
 @test "subagent-check: --all counts an above-fleet width as its warning" {
   # The sweep and the single-profile run have to call one number the same thing,
   # and the single-profile path counts an above-fleet width as a finding: it is
@@ -3625,7 +3835,7 @@ max_concurrent = 4
   # would hand the operator a command that cannot run. The prose says which label is
   # missing, which is the one thing the placeholder alone cannot say.
   assert_eq "the object reports the owner as the empty value it is" \
-    '{"workspace":"wno","owner":"","container":"c-noowner","running":true,"max_concurrent":4,"fleet_width":7,"verdict":"warning","remedy":null}' \
+    '{"workspace":"wno","owner":"","container":"c-noowner","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":null}' \
     "$(printf '%s\n' "${output}" | grep '^{')"
   assert_not_match "and no unrunnable target reaches either channel" \
     'coder update /wno' "${output}"
@@ -3659,8 +3869,8 @@ max_concurrent = 4
     "$(printf '%s\n' "${stdout}" | grep -c .)"
   assert_eq "the bytes on the wire carry the escapes, so no string closes early" \
     "$(printf '%s\n%s' \
-      '{"workspace":"narrow","owner":"al\"ice","container":"coder-alice-quote","running":true,"max_concurrent":4,"fleet_width":7,"verdict":"warning","remedy":"coder update al\"ice/narrow --parameter grok_subagent_max_concurrent=7"}' \
-      '{"workspace":"bsided","owner":"al\\ice","container":"coder-bside-backslash","running":true,"max_concurrent":6,"fleet_width":11,"verdict":"warning","remedy":"coder update al\\ice/bsided --parameter grok_subagent_max_concurrent=11"}')" \
+      '{"workspace":"narrow","owner":"al\"ice","container":"coder-alice-quote","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update al\"ice/narrow --parameter grok_subagent_max_concurrent=7"}' \
+      '{"workspace":"bsided","owner":"al\\ice","container":"coder-bside-backslash","running":true,"max_concurrent":6,"fleet_width":11,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update al\\ice/bsided --parameter grok_subagent_max_concurrent=11"}')" \
     "$(printf '%s\n' "${stdout}")"
   # The round trip is the real question: an escape that survived onto the wire but
   # never came back would leave an operator with the wrong owner in the command they
@@ -3851,7 +4061,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
       'note: 1 of the 2 rows this daemon listed were not judged - a DinD sidecar row is expected among them, and anything else is a row that was not four usable columns')" \
     "$(printf '%s\n' "${output}" | grep -E '^-> |^(ok|warning|note): ')"
   assert_eq "and the object is the surviving row's alone" \
-    '{"workspace":"evo","owner":"alice","container":"coder-alice-evo","running":true,"max_concurrent":15,"fleet_width":15,"verdict":"ok","remedy":null}' \
+    '{"workspace":"evo","owner":"alice","container":"coder-alice-evo","running":true,"max_concurrent":15,"fleet_width":15,"fleet_width_derived":null,"verdict":"ok","remedy":null}' \
     "$(printf '%s\n' "${output}" | grep '^{')"
   # Escaped because assert_not_match hands the pattern to grep -E, where bare
   # parentheses are grouping and would never match the literal ones phase() prints.
@@ -4274,7 +4484,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
   assert_eq "and the workspace is not lost from the machine channel" "1" \
     "$(printf '%s\n' "${stdout}" | grep -c .)"
   assert_eq "the control byte is gone from both label fields, not left raw in either" \
-    '{"workspace":"ab","owner":"alice","container":"coder-alice-ctl","running":true,"max_concurrent":4,"fleet_width":7,"verdict":"warning","remedy":"coder update alice/ab --parameter grok_subagent_max_concurrent=7"}' \
+    '{"workspace":"ab","owner":"alice","container":"coder-alice-ctl","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update alice/ab --parameter grok_subagent_max_concurrent=7"}' \
     "${stdout}"
   parsed="$(printf '%s\n' "${stdout}" | python3 -c '
 import json, sys
@@ -4337,11 +4547,11 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   use_sweep_stubs
   load_cli_functions profile_table profile_has_table profile_carries_marker \
     profile_line profile_int \
-    profile_fleet_width profile_raw_value session_width fleet_stream_count \
+    profile_fleet_width profile_raw_value session_width fleet_stream_count profile_fleet_width_line \
     over_fleet_finding unusable_cap_finding subagents_enabled_state \
     subagents_fanout_off subagents_off_finding stale_fleet_width_finding \
     report_by_severity \
-    host_guard workspace_rows read_profile judge_width \
+    host_guard workspace_rows read_profile judge_width derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state sweep_stale_remedy \
     sweep_workspaces sweep_finish
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/coder_api.sh"
@@ -4403,11 +4613,12 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
     "coder update alice/narrow --parameter grok_subagent_max_concurrent=7" "${SWEEP_REMEDY}"
 
   # The same row against a fleet the render no longer describes. The sweep grades a
-  # stale comment through the one body a single run uses, and the row keeps the error
-  # even though its width now matches the derived figure - a row that closed clean
-  # here is the host sweep certifying a shrunken fleet, which is the bug. The two
-  # fleet seams are put back afterwards so the rows judged below keep their own
-  # comments as their only record of the fleet.
+  # stale comment through the one body a single run uses, and that finding is the row's
+  # single verdict: the ok its matching width would earn used to print beside the error
+  # and was counted in SUMMARY_OK as well, so a row that read as a fault on stdout
+  # closed the sweep as one healthy workspace more. The two fleet seams are put back
+  # afterwards so the rows judged below keep their own comments as their only record of
+  # the fleet.
   local stale_proxy="${BATS_TEST_TMPDIR}/sweep-proxy.yaml"
   local stale_recipe="${BATS_TEST_TMPDIR}/sweep-recipe.sh"
   write_proxy "${stale_proxy}" 2
@@ -4417,6 +4628,7 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
   SWEEP_VERDICT=""
   SWEEP_REMEDY=""
+  STALE_WIDTH_SEVERITY=""
   judge_width "coder-alice-wide" >"${out}" 2>&1
   assert_contains_file "the row prints the shared stale finding, naming the old figure" \
     "${out}" "error: the '# fleet-width:' this render wrote is stale: it says 15"
@@ -4424,6 +4636,23 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
     "error" "${SWEEP_VERDICT}"
   assert_eq "one failure counted for the row, and no warning" \
     "1" "${SUMMARY_FAIL}"
+  # The counter the row's verdict actually moves: the ok this row used to print was
+  # counted here, so a sweep of stale rows reported healthy workspaces it never judged
+  # healthy on stdout. Zero is the only answer that says the finding stood alone.
+  assert_eq "and no ok counted beside it" "0" "${SUMMARY_OK}"
+  # Three greps, not one alternation: the gate's grep reads a bare `|` literally and
+  # the count would silently come back zero.
+  local v_ok=0 v_warn=0 v_fail=0
+  v_ok="$(grep -c '^ok: ' "${out}" || true)"
+  v_warn="$(grep -c '^warning: ' "${out}" || true)"
+  v_fail="$(grep -c '^error: ' "${out}" || true)"
+  assert_eq "one verdict line for the row, whatever the notes beside it say" "1" \
+    "$((v_ok + v_warn + v_fail))"
+  assert_eq "the row records the derived figure as the width to bring it to" \
+    "coder update alice/narrow --parameter grok_subagent_max_concurrent=10" \
+    "${SWEEP_REMEDY}"
+  assert_contains_file "and prints that very command, so both channels carry one string" \
+    "${out}" "note: coder update alice/narrow --parameter grok_subagent_max_concurrent=10"
   export LITELLM_CONFIG="${BATS_TEST_TMPDIR}/no-such-proxy-config.yaml"
   unset SPARK_RECIPE
 
@@ -4439,7 +4668,7 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   # sweep_finish only reports: the counters were made by the rows, and it chooses the
   # channel and the code. In a subshell, because it closes the run with exit.
   JSON_MODE=1 STRICT=0
-  SWEEP_JSON='{"workspace":"narrow","owner":"alice","container":"coder-alice-narrow","running":true,"max_concurrent":4,"fleet_width":7,"verdict":"warning","remedy":"coder update alice/narrow --parameter grok_subagent_max_concurrent=7"}'$'\n'
+  SWEEP_JSON='{"workspace":"narrow","owner":"alice","container":"coder-alice-narrow","running":true,"max_concurrent":4,"fleet_width":7,"fleet_width_derived":null,"verdict":"warning","remedy":"coder update alice/narrow --parameter grok_subagent_max_concurrent=7"}'$'\n'
   rc=0
   (sweep_finish >"${jsonf}" 2>"${errf}") || rc=$?
   assert_eq "a warning is clean without --strict" "0" "${rc}"

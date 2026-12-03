@@ -20,11 +20,20 @@
 # That comment is a record of the fleet as the render saw it, not a measurement of
 # the fleet there now: a retuned recipe or a swarm deployment taken out of
 # litellm/config.yaml leaves `# fleet-width: 15` certifying a ten-stream fleet
-# forever. So where the comment is present and fleet_stream_count disagrees with it,
-# the derived count is authoritative - the comment is called stale by name, both
-# numbers are printed, the remedy is named, and the width is priced against the
-# derived figure. A run whose fleet facts are unreachable has no second opinion and
-# judges against the render's own line, as it always did.
+# forever. So where the comment is present and the derived count disagrees with it,
+# the comment gets the finding, both numbers are printed, the remedy is named, and
+# that finding is the width's single verdict. Which of the two directions is the
+# dangerous one is not symmetric: a comment claiming MORE streams than the fleet
+# holds prices a wave nobody serves, so it is an error under the stack's own marker
+# and a warning in a file no marker claims; a comment claiming FEWER is a fleet the
+# operator narrowed by configuring fewer SPARKn_HOST entries, which only leaves the
+# fan-out narrower than it could be, so it is a warning whatever the marker says. A
+# comment that is present and carries no number at all is judged by the first rule,
+# because nothing in the file can be shown to be the conservative kind. And the
+# comparison is made only off figures this run actually read: where the per-box
+# figure came from a fallback rather than the recipe, or came from --parallel rather
+# than from the fleet, a run has no second opinion to convict with - it says the
+# comparison could not be made and leaves the render's own line standing.
 #
 # Two numbers decide the session's own width, not one. sampling_limit is the cap
 # that would otherwise drift, and it defaults to max_concurrent only while the key
@@ -65,7 +74,10 @@
 #                     useful width when the writers ride a pinned lane (default
 #                     read off the recipe in scripts/spark-configure.sh, which is
 #                     the recipe that decides what a box really runs with; 5 only
-#                     when that recipe is not reachable from this run)
+#                     when that recipe is not reachable from this run). It outranks
+#                     the recipe in the fleet's derived width too, and because that
+#                     figure is then one an operator typed rather than one the fleet
+#                     states, a run given --parallel makes no stale-comment claim.
 #   --strict          a warning is a failure (exit 1 on a warning too)
 #   --json            one machine-readable object on stdout, prose on stderr
 #   -h, --help        print the usage block and exit 0
@@ -95,7 +107,10 @@
 #   (<container>)" phase line and exactly one verdict line per workspace, then
 #   the same closing summary. Under --json it prints one flat object per
 #   workspace on stdout, in the key order workspace, owner, container, running,
-#   max_concurrent, fleet_width, verdict, remedy - and nothing else on stdout.
+#   max_concurrent, fleet_width, fleet_width_derived, verdict, remedy - and nothing
+#   else on stdout. The row carries the derived figure beside the comment's own for
+#   the same reason the single-profile object does, and remedy names the one
+#   `coder update` a stale row or a narrow row earned.
 # Exit codes: 0 with no failures (warnings allowed unless --strict), 1 with at
 #   least one failure (or a warning under --strict), 2 on a usage error. An
 #   empty daemon is not a failure: "no workspace containers on this daemon"
@@ -311,6 +326,12 @@ STACK_MARKER_TOML="__evoT1Stack = true"
 
 CONFIG=""
 PARALLEL="${DEFAULT_PARALLEL}"
+# PARALLEL_FROM_FLAG says whether the operator typed that figure or this run read it
+# off the recipe. The fleet's derived width is the box count times PARALLEL either
+# way, so --parallel still moves the number the machine channel carries - but a
+# comment is only ever called stale against a figure the fleet itself states, so a
+# run given --parallel compares and stays silent about it.
+PARALLEL_FROM_FLAG=0
 STRICT=0
 # MARKER_JSON and PINNED_JSON hold the JSON literals true, false, or nothing for
 # "never measured" (finish renders nothing as null), so the --json object answers
@@ -329,13 +350,20 @@ MAX_CONCURRENT=""
 SAMPLING_LIMIT=""
 FLEET_WIDTH=""
 # FLEET_WIDTH_DERIVED carries what the fleet's own facts say its stream count is -
-# fleet_stream_count, the swarm deployments times the recipe's PARALLEL - reported
-# beside FLEET_WIDTH rather than over it, because the pair disagreeing is the
-# finding: the comment the render wrote is a record of the fleet as it was when the
-# template was pushed, and this is the fleet as it is. It stays empty, and so null,
-# wherever the count cannot be reached, which is the state that leaves the run with
-# no second opinion and no stale-render claim to make.
+# fleet_stream_count, the swarm deployments times the PARALLEL this run uses -
+# reported beside FLEET_WIDTH rather than over it, because the pair disagreeing is
+# the finding: the comment the render wrote is a record of the fleet as it was when
+# the template was pushed, and this is the fleet as it is. It stays empty, and so
+# null, wherever the count cannot be reached, which is the state that leaves the run
+# with no second opinion and no stale-render claim to make. The sweep row carries it
+# beside the comment's own figure for the same reason: the row this CLI exists to
+# surface is the one where those two numbers disagree.
 FLEET_WIDTH_DERIVED=""
+# STALE_WIDTH_SEVERITY carries which word the stale-comment body actually printed,
+# because the finding and the sweep row's verdict field have to agree on it and only
+# the body knows whether the marker or the direction decided. The sweep reads it
+# straight back into SWEEP_VERDICT rather than re-deriving a severity a second way.
+STALE_WIDTH_SEVERITY=""
 WRITERS_LANE=""
 # WRITERS_ROLES_JSON carries every writer role with the alias it rides, as
 # "role=alias" pairs comma-joined ("general-purpose=agent-swarm,implementer=agent").
@@ -664,37 +692,85 @@ profile_raw_value() {
   printf '%s' "${value}"
 }
 
-# @function profile_fleet_width
-# Print the integer on the `# fleet-width:` comment the render writes on the line
-# directly above max_concurrent, or nothing. It is read from that one position on
-# purpose: scoping to the table was not enough, because a stray copy of the same
-# comment earlier in the table otherwise beat the render's own line and this
-# function then ordered the operator to set the width to a number nobody chose. The
-# key may carry the quotes a CLI rewrite leaves on it, because profile_line accepts
-# them: the two readers have to call the same line a width line, or a quoted profile
-# reads as a width to one and as a table that never carried the key to the other, and
-# the width then leaves the run without ever being compared. The test over both
-# readers on one fixture is what keeps that agreement, not this sentence.
+# @function profile_fleet_width_line
+# Print the raw line the render writes directly above max_concurrent, or nothing. It
+# is read from that one position on purpose: scoping to the table was not enough,
+# because a stray copy of the same comment earlier in the table otherwise beat the
+# render's own line and the width phase then ordered the operator to set the width to
+# a number nobody chose. The key may carry the quotes a CLI rewrite leaves on it,
+# because profile_line accepts them: every reader of that line has to call the same
+# line a width line, or a quoted profile reads as a width to one and as a table that
+# never carried the key to the other, and the width then leaves the run without ever
+# being compared. That is why the digit reader and the state reader below both come
+# through here rather than each carrying its own copy of this walk.
 # Globals:
 #   CONFIG
 # Arguments:
 #   None
 # Outputs:
-#   The integer on stdout, nothing when the line is absent
+#   The line above the width on stdout, nothing when there is none
 # Returns:
 #   0, always (see profile_int for why a reader here never fails)
-profile_fleet_width() {
-  local value=""
-  value="$(profile_table subagents |
+profile_fleet_width_line() {
+  local line=""
+  line="$(profile_table subagents |
     awk '
       /^[[:space:]]*$/ { next }
       /^[[:space:]]*"?max_concurrent"?[[:space:]]*=/ { print prev; exit }
       { prev = $0 }
     ' |
-    sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' |
-    head -n 1)" || value=""
+    head -n 1)" || line=""
+  printf '%s' "${line}"
+}
+
+# @function profile_fleet_width
+# Print the integer on the `# fleet-width:` comment the render writes on the line
+# directly above max_concurrent, or nothing. Leading zeros come off, because a width
+# of 015 is the 15 the render meant. Nothing here decides whether the line above the
+# width was meant to be that comment - it answers nothing for a comment that carries
+# no number, which is a state profile_fleet_width_comment_state tells apart from a
+# table that never carried the line at all, because the two want different orders:
+# one is a comment the operator can go read, the other is a render that has not run.
+# Globals:
+#   CONFIG, profile_fleet_width_line
+# Arguments:
+#   None
+# Outputs:
+#   The integer on stdout, nothing when the line is absent or unreadable
+# Returns:
+#   0, always (see profile_int for why a reader here never fails)
+profile_fleet_width() {
+  local value=""
+  value="$(profile_fleet_width_line |
+    sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p')" || value=""
   value="$(printf '%s' "${value}" | sed 's/^0*\([0-9]\)/\1/')"
   printf '%s' "${value}"
+}
+
+# @function profile_fleet_width_comment_state
+# Print whether the line above max_concurrent is the comment the render writes or
+# simply not that comment, so a render that wrote `# fleet-width: ten` is not waved
+# through with the sentence that belongs to a profile predating the line entirely.
+# The match is the digit reader's own prefix, taken from the same line the digit
+# reader read: a line one calls a fleet-width comment and the other calls no comment
+# is how a comment with an unreadable figure went missing twice.
+# Globals:
+#   CONFIG, profile_fleet_width_line
+# Arguments:
+#   None
+# Outputs:
+#   "present" or "absent" on stdout
+# Returns:
+#   0, always (a reader here never fails)
+profile_fleet_width_comment_state() {
+  local line=""
+  line="$(profile_fleet_width_line)"
+  if [[ ${line} =~ ^[[:space:]]*#[[:space:]]*fleet-width: ]]; then
+    printf 'present'
+  else
+    printf 'absent'
+  fi
+  return 0
 }
 
 # @function subagents_enabled_state
@@ -986,40 +1062,133 @@ over_fleet_finding() {
   fi
 }
 
-# @function stale_fleet_width_finding
-# Count the one finding a render that no longer describes the fleet earns. The
-# `# fleet-width:` comment is written from var.grok_swarm_width at push time, so it
-# freezes the fleet as of that push; fleet_stream_count reads the deployments and the
-# recipe that exist now. When the two disagree it is the comment that is wrong, and
-# the pair agreeing used to be the ok that certified a shrunken fleet as the shipped
-# state - a width of 15 beside a comment still saying 15 printed as healthy long
-# after the last box was taken out of the swarm alias. The severity is the rule every
-# render-owned key already answers to, taken from the same grep the profile phase
-# asks: under the stack's own marker this is a state the render cannot leave and the
-# file fails on it, while the same pair in a file no marker claims is an operator's
-# own file and stays the warning it was. Both channels call this one body, so the
-# sweep and a single run cannot grade one stale render two ways.
+# @function derive_fleet_width
+# Print the fleet's stream count for this run, or nothing when the deployments cannot
+# be counted. fleet_stream_count multiplies by the figure recipe_parallel reads, which
+# is the right answer while the recipe is what this run trusts and is the wrong one
+# once --parallel has outranked it: an operator who says a box serves 8 wants the
+# derived width, and the machine channel, to say 8 per box too. So the lib's product is
+# rescaled onto PARALLEL, which is that figure already (main parks --parallel in it, or
+# the recipe's answer). The product is boxes x per-box by construction, so the division
+# is exact and no rounding can invent a stream.
 # Globals:
-#   CONFIG
+#   PARALLEL, fleet_stream_count, recipe_parallel
+# Arguments:
+#   None
+# Outputs:
+#   The product on stdout, nothing when the fleet cannot be counted
+# Returns:
+#   0, always (an unreachable count is a state the width phase answers, not a failure)
+derive_fleet_width() {
+  local product="" per_box="" boxes=""
+  product="$(fleet_stream_count)"
+  if [ -z "${product}" ]; then
+    printf ''
+    return 0
+  fi
+  per_box="$(recipe_parallel)"
+  if [ "${per_box}" = "${PARALLEL}" ]; then
+    printf '%s' "${product}"
+    return 0
+  fi
+  [[ ${per_box} =~ ^[1-9][0-9]*$ ]] || {
+    printf ''
+    return 0
+  }
+  [[ ${PARALLEL} =~ ^[1-9][0-9]*$ ]] || {
+    printf ''
+    return 0
+  }
+  boxes=$((product / per_box))
+  printf '%s' "$((boxes * PARALLEL))"
+}
+
+# @function fleet_width_is_derivable
+# Succeed only when the per-box half of that product is a figure the fleet states, so
+# the width phase may call a comment stale against it. Two states say otherwise, and
+# both were condemning correct comments from a number this run made up: a recipe no
+# run can reach answers DEFAULT_PARALLEL, which is the fallback the lib documents as
+# "no recipe was reachable, so this run assumed it", and --parallel is a figure an
+# operator typed rather than one the fleet agreed to. The fallback is told from the
+# recipe's own answer by asking recipe_parallel with DEFAULT_PARALLEL set to a figure
+# no recipe line can carry - its reader takes only [1-9] led digits - so this stays one
+# read of the recipe rather than a second copy of its pattern.
+# Globals:
+#   PARALLEL_FROM_FLAG, DEFAULT_PARALLEL, recipe_parallel
+# Arguments:
+#   None
+# Outputs:
+#   None
+# Returns:
+#   0 when the per-box figure came off the recipe, 1 when it was assumed or supplied
+fleet_width_is_derivable() {
+  local probe="" saved="${DEFAULT_PARALLEL:-}"
+  if [ "${PARALLEL_FROM_FLAG}" = "1" ]; then
+    return 1
+  fi
+  DEFAULT_PARALLEL=0
+  probe="$(recipe_parallel)"
+  DEFAULT_PARALLEL="${saved}"
+  [ "${probe}" != "0" ]
+}
+
+# @function stale_fleet_width_finding
+# Count the one finding a render that no longer describes the fleet earns, and be the
+# only verdict that width gets. The `# fleet-width:` comment is written from
+# var.grok_swarm_width at push time, so it freezes the fleet as of that push; the
+# derived count reads the deployments and the recipe that exist now, and where the two
+# disagree it is the comment that is wrong - the pair agreeing used to be the ok that
+# certified a shrunken fleet as the shipped state. The two directions are not the same
+# risk, so the caller names which one it found: claiming MORE streams than the fleet
+# holds prices a wave nobody serves and takes the severity every render-owned key
+# already answers to (an error under the stack's own marker, a warning in a file no
+# marker claims); claiming FEWER is the documented fleet-shrink - fewer SPARKn_HOST
+# entries in the environment, which the derived count follows while the pushed comment
+# cannot - and is safe to run, so it warns whatever owns the file. A comment that is
+# present and carries no number takes the first rule, because nothing in the file can
+# be shown to be the conservative kind, and an unknown kind is a caller bug landing on
+# the error path, the way report_by_severity treats one. Both channels call this one
+# body, so the sweep and a single run cannot grade one stale render two ways, and the
+# word it chose is left in STALE_WIDTH_SEVERITY for the sweep row to carry.
+# Globals:
+#   CONFIG, STALE_WIDTH_SEVERITY
 # Arguments:
 #   $1 - the "<key> = <width>" label the width phase read, for the sentence
 #   $2 - the figure the '# fleet-width:' comment carries
-#   $3 - the figure fleet_stream_count derived, which outranks it
+#   $3 - the figure the fleet's own facts give, which outranks it
+#   $4 - "over", "conservative", or "unreadable"; anything else is judged as "over"
 # Outputs:
-#   One "error:" or "warning:" line naming both numbers, then one "note:" naming the
+#   One "error:" or "warning:" line naming both figures, then one "note:" naming the
 #   re-push and the parameter refresh that clear it
 # Returns:
 #   0, always (the counters decide the exit code)
 stale_fleet_width_finding() {
-  local label="${1:-}" declared="${2:-}" derived="${3:-}" sev=""
-  if profile_carries_marker; then
-    sev="error"
+  local label="${1:-}" declared="${2:-}" derived="${3:-}" kind="${4:-over}"
+  local sev="" line="" tail="" refresh=""
+  case "${kind}" in
+    conservative)
+      sev="warning"
+      tail="${label} is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry"
+      ;;
+    unreadable)
+      if profile_carries_marker; then sev="error"; else sev="warning"; fi
+      tail="${label} is priced against a comment this CLI cannot read, and a width nobody can read cannot be shown to be the conservative kind"
+      ;;
+    *)
+      if profile_carries_marker; then sev="error"; else sev="warning"; fi
+      tail="${label} is priced against the comment, not against the fleet there is now - a render that claims more streams than the fleet holds admits a wave nobody serves"
+      ;;
+  esac
+  if [ "${kind}" = "unreadable" ]; then
+    line="the '# fleet-width:' this render wrote carries no width this CLI can read (the line above max_concurrent is that comment and names no number)"
+    [ -n "${derived}" ] && line="${line} - the fleet's own width is ${derived} (swarm deployments x PARALLEL)"
   else
-    sev="warning"
+    line="the '# fleet-width:' this render wrote is stale: it says ${declared} but the fleet's own width is ${derived} (swarm deployments x PARALLEL) - ${tail}"
   fi
-  report_by_severity "${sev}" \
-    "the '# fleet-width:' this render wrote is stale: it says ${declared} but the fleet's own width is ${derived} (swarm deployments x PARALLEL) - ${label} is priced against the comment, not against the fleet there is now"
-  note "a fleet-width comment that outlived the fleet comes from the template, not the workspace: //scripts:push-template re-pushes it with the fleet width the recipe and the deployments state today, and coder update <workspace> --parameter grok_subagent_max_concurrent=${derived} brings the width itself to the fleet there is. Re-run this check after the restart - the comment moving is the proof."
+  [ -n "${derived}" ] && refresh=", and coder update <workspace> --parameter grok_subagent_max_concurrent=${derived} brings the width itself to the fleet there is"
+  report_by_severity "${sev}" "${line}"
+  STALE_WIDTH_SEVERITY="${sev}"
+  note "a fleet-width comment that outlived the fleet comes from the template, not the workspace: //scripts:push-template re-pushes it with the fleet width the recipe and the deployments state today${refresh}. Re-run this check after the restart - the comment moving is the proof."
   return 0
 }
 
@@ -1098,14 +1267,19 @@ subagents_off_finding() {
 # names both numbers as a finding - a warning here, an error under --strict. And
 # none of it is said as an ok while [subagents] enabled switches the fan-out off:
 # that key is read here, at the one verdict that would otherwise certify a 15-wide
-# session with nothing in it able to spawn.
+# session with nothing in it able to spawn. A comment that disagrees with the fleet
+# takes the finding for itself and stops there, so one width never prints two
+# verdicts, and a comment that is present with no number on it gets that same finding
+# rather than the sentence meant for a profile that never wrote one.
 # Globals:
-#   CONFIG, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, FLEET_WIDTH_DERIVED, STRICT
+#   CONFIG, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, FLEET_WIDTH_DERIVED,
+#   PARALLEL, PARALLEL_FROM_FLAG, STRICT
 # Arguments:
 #   None
 # Outputs:
-#   The phase line and the verdict for the pair it read, plus the remedy note on the
-#   below-width path and the stale-render one
+#   The phase line and the one verdict for the pair it read, plus the remedy note on
+#   the below-width path, the stale-render one, and the one naming a figure this run
+#   could not compare
 # Returns:
 #   0, always (the counters decide the exit code)
 check_width() {
@@ -1168,13 +1342,19 @@ check_width() {
     warn "the profile caps this session twice: max_concurrent = ${MAX_CONCURRENT} and sampling_limit = ${SAMPLING_LIMIT} - pricing the verdict on the smaller, ${label}"
   fi
   if [ -z "${FLEET_WIDTH}" ]; then
-    # No render line means nothing in this file claims the fleet's width, but the
-    # fleet's own facts may still answer: a width above every stream the fleet holds
-    # is a finding whatever the profile forgot to record, and it is the one case the
-    # old digit-length test left unanswered (it only ever questioned a run of five
-    # digits, so 99 printed as healthy). The derived figure goes on the machine
-    # channel here too: this is the one path where it is the only number there is.
-    FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+    # Two states hide behind one empty read and used to print one sentence. A table
+    # that never carried the line is a profile predating the render, which a restart
+    # fixes; a line that is there and carries no number is a comment somebody wrote,
+    # and a comment nobody can read is judged the way a comment that disagrees with
+    # the fleet is, because nothing in the file can be shown to be the conservative
+    # kind. The derived figure goes on the machine channel either way: on the
+    # missing-line path it is the only number there is.
+    FLEET_WIDTH_DERIVED="$(derive_fleet_width)"
+    [ "${FLEET_WIDTH_DERIVED}" = "unreachable" ] && FLEET_WIDTH_DERIVED=""
+    if [ "$(profile_fleet_width_comment_state)" = "present" ]; then
+      stale_fleet_width_finding "${label}" "" "${FLEET_WIDTH_DERIVED}" "unreadable"
+      return 0
+    fi
     if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#width}" -le 4 ] &&
       [ "${width}" -gt "${FLEET_WIDTH_DERIVED}" ]; then
       over_fleet_finding "${label}" "${FLEET_WIDTH_DERIVED}" "the fleet's streams: swarm deployments x PARALLEL"
@@ -1192,19 +1372,44 @@ check_width() {
     return 0
   fi
   # The render's own line is a record of the fleet as of the push that wrote it, and
-  # fleet_stream_count is a measurement of the fleet there now. When the two disagree
-  # the comment is the stale one, so it gets the finding and the width is priced
-  # against the derived figure - judging a width against a comment no box agrees with
-  # is how a shrunken fleet kept printing the ok for its old width. An unreachable
-  # count is not a disagreement: with no second opinion the render's line stands.
+  # the derived count is a measurement of the fleet there now. Where they disagree the
+  # comment is the stale one, and that finding is the width's single verdict - printing
+  # the comparison after it put an ok beside the error and let one width read as both
+  # the shipped state and a fault in the same run. The comparison needs two figures
+  # this run actually read: an assumed per-box count or a typed --parallel is not a
+  # second opinion to convict a correct comment with, so such a run says which figure
+  # it could not get and leaves the render's own line standing, as it did before the
+  # derived count existed at all.
   local fleet_ref="${FLEET_WIDTH}"
   local fleet_src="the '# fleet-width:' line this render wrote"
-  FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+  local derived_ok=0 why=""
+  FLEET_WIDTH_DERIVED="$(derive_fleet_width)"
+  [ "${FLEET_WIDTH_DERIVED}" = "unreachable" ] && FLEET_WIDTH_DERIVED=""
+  # A count this run did not read, or one too long to be a width the parameter could
+  # ever carry (the template caps it at 32), is not a figure to convict a comment with.
+  # It still rides the machine channel, because the operator can read what the
+  # deployments say even where this run declines to judge against it.
   if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#FLEET_WIDTH_DERIVED}" -le 4 ] &&
-    [ "${FLEET_WIDTH}" != "${FLEET_WIDTH_DERIVED}" ]; then
-    stale_fleet_width_finding "${label}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}"
-    fleet_ref="${FLEET_WIDTH_DERIVED}"
-    fleet_src="the fleet's streams: swarm deployments x PARALLEL"
+    fleet_width_is_derivable; then
+    derived_ok=1
+  fi
+  if [ "${derived_ok}" = "1" ] && [ "${FLEET_WIDTH}" != "${FLEET_WIDTH_DERIVED}" ]; then
+    if [ "${FLEET_WIDTH}" -gt "${FLEET_WIDTH_DERIVED}" ]; then
+      stale_fleet_width_finding "${label}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}" "over"
+    else
+      stale_fleet_width_finding "${label}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}" \
+        "conservative"
+    fi
+    return 0
+  fi
+  if [ "${derived_ok}" = "0" ] && [ -n "${FLEET_WIDTH_DERIVED}" ] &&
+    [ "${#FLEET_WIDTH_DERIVED}" -le 4 ]; then
+    if [ "${PARALLEL_FROM_FLAG}" = "1" ]; then
+      why="--parallel supplied the per-box figure, which is a number this run was told rather than one the fleet states"
+    else
+      why="no recipe was reachable, so the per-box figure is ${PARALLEL} by fallback and not a measurement"
+    fi
+    note "the '# fleet-width:' line says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - the render's own line stands as the fleet's width"
   fi
   if [ "${width}" -lt "${fleet_ref}" ]; then
     warn "${label} is below the fleet width ${fleet_ref}"
@@ -1807,6 +2012,36 @@ read_profile() {
     </dev/null 2>/dev/null
 }
 
+# @function sweep_stale_remedy
+# Record and print the one command that clears a row whose comment no longer describes
+# the fleet. The shared finding prints the same advice with a <workspace> placeholder,
+# because a single-profile run cannot know which workspace its file came from; the
+# sweep has the row's own labels, so the operator gets a command they can paste and the
+# --json object carries that identical string instead of null on the very row this
+# change exists to surface. With no coder.owner label there is no target to name -
+# `coder update /ws` is not a workspace - so the note prints the flag it knows, leaves
+# the target to the operator, and the machine channel keeps its null.
+# Globals:
+#   SWEEP_OWNER, SWEEP_WORKSPACE, SWEEP_CONTAINER, SWEEP_REMEDY
+# Arguments:
+#   $1 - the fleet's own width the row's width should be brought to; nothing when this
+#        run could not derive it, which leaves the row no command to name
+# Outputs:
+#   One "note:" carrying exactly the string recorded in SWEEP_REMEDY, when there is one
+# Returns:
+#   0, always
+sweep_stale_remedy() {
+  local derived="${1:-}"
+  [ -n "${derived}" ] || return 0
+  if [ -n "${SWEEP_OWNER}" ]; then
+    SWEEP_REMEDY="coder update ${SWEEP_OWNER}/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${derived}"
+    note "${SWEEP_REMEDY}"
+  else
+    note "no coder.owner label on ${SWEEP_CONTAINER} - run coder update <owner>/${SWEEP_WORKSPACE} --parameter grok_subagent_max_concurrent=${derived}"
+  fi
+  return 0
+}
+
 # @function judge_width
 # The sweep's verdict for one container: whether the max_concurrent its own
 # render wrote equals the `# fleet-width:` above it. It reuses the single-profile
@@ -1823,12 +2058,13 @@ read_profile() {
 # Globals:
 #   CONFIG, STACK_MARKER, STACK_MARKER_TOML, SWEEP_WORKSPACE, SWEEP_OWNER,
 #   SWEEP_CONTAINER, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH,
-#   FLEET_WIDTH_DERIVED, SWEEP_VERDICT, SWEEP_REMEDY, STRICT
+#   FLEET_WIDTH_DERIVED, SWEEP_VERDICT, SWEEP_REMEDY, STRICT, PARALLEL,
+#   PARALLEL_FROM_FLAG, STALE_WIDTH_SEVERITY
 # Arguments:
 #   $1 - the label for this container's verdict line, its container name
 # Outputs:
-#   Exactly one verdict line, plus the remedy note on the below-width path and the
-#   stale-render one
+#   Exactly one verdict line, plus the remedy note on the below-width path, the
+#   stale-render one, and the one naming a figure this run could not compare
 # Returns:
 #   0, always: one odd profile must not abort the sweep, and the counters
 #   decide the exit code
@@ -1836,6 +2072,7 @@ judge_width() {
   local label="${1:-${SWEEP_CONTAINER:-}}"
   SWEEP_VERDICT=""
   SWEEP_REMEDY=""
+  STALE_WIDTH_SEVERITY=""
   MAX_CONCURRENT=""
   SAMPLING_LIMIT=""
   FLEET_WIDTH=""
@@ -1851,7 +2088,8 @@ judge_width() {
   # The same three shapes the single-profile phase refuses to call healthy, judged
   # here with the same readers: a cap that is present but is not a positive integer,
   # a session capped twice, and a width above every stream the fleet holds.
-  local raw_max="" raw_sampling="" junk="" pair="" width="" key="" wlabel="" stale=0
+  local raw_max="" raw_sampling="" junk="" pair="" width="" key="" wlabel=""
+  local derived_ok=0 why=""
   raw_max="$(profile_raw_value max_concurrent)"
   raw_sampling="$(profile_raw_value sampling_limit)"
   if [ -n "${raw_max}" ] && ! [[ ${raw_max} =~ ^0*[1-9][0-9]*$ ]]; then
@@ -1913,7 +2151,17 @@ judge_width() {
     warn "the profile caps this session twice: max_concurrent = ${MAX_CONCURRENT} and sampling_limit = ${SAMPLING_LIMIT} - pricing the verdict on the smaller, ${wlabel}"
   fi
   if [ -z "${FLEET_WIDTH}" ]; then
-    FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+    # The same two states the single-profile path tells apart, judged the same way: a
+    # comment that sits there and carries no number is that finding, not the restart
+    # order meant for a render that never wrote the line at all.
+    FLEET_WIDTH_DERIVED="$(derive_fleet_width)"
+    [ "${FLEET_WIDTH_DERIVED}" = "unreachable" ] && FLEET_WIDTH_DERIVED=""
+    if [ "$(profile_fleet_width_comment_state)" = "present" ]; then
+      stale_fleet_width_finding "${wlabel}" "" "${FLEET_WIDTH_DERIVED}" "unreadable"
+      SWEEP_VERDICT="${STALE_WIDTH_SEVERITY}"
+      sweep_stale_remedy "${FLEET_WIDTH_DERIVED}"
+      return 0
+    fi
     if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#width}" -le 4 ] &&
       [ "${width}" -gt "${FLEET_WIDTH_DERIVED}" ]; then
       over_fleet_finding "${wlabel}" "${FLEET_WIDTH_DERIVED}" "the fleet's streams: swarm deployments x PARALLEL"
@@ -1924,21 +2172,39 @@ judge_width() {
     SWEEP_VERDICT="warning"
     return 0
   fi
-  # The render's line is a record of the fleet as of its push and fleet_stream_count
-  # is the fleet there now, so where they disagree the comment is the stale one: it
-  # gets the finding and the width is priced against the derived figure. Only a
-  # marker-carrying row reaches here - the row carrying neither was judged and
-  # returned above - which is why this is the failure the render-owned file gets, and
-  # why the row keeps that verdict whatever the comparison below then says.
+  # The render's line is a record of the fleet as of its push and the derived count is
+  # the fleet there now, so where they disagree the comment is the stale one, and that
+  # finding is this row's single verdict - printing the width comparison after it put
+  # an ok beside the error, which is the pair this row exists to refuse. The comparison
+  # needs two figures this run read itself; see check_width, which makes the same two
+  # calls in the same order so the channels cannot grade one row differently.
   local fleet_ref="${FLEET_WIDTH}"
   local fleet_src="the '# fleet-width:' line this render wrote"
-  FLEET_WIDTH_DERIVED="$(fleet_stream_count)"
+  FLEET_WIDTH_DERIVED="$(derive_fleet_width)"
+  [ "${FLEET_WIDTH_DERIVED}" = "unreachable" ] && FLEET_WIDTH_DERIVED=""
   if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#FLEET_WIDTH_DERIVED}" -le 4 ] &&
-    [ "${FLEET_WIDTH}" != "${FLEET_WIDTH_DERIVED}" ]; then
-    stale_fleet_width_finding "${wlabel}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}"
-    stale=1
-    fleet_ref="${FLEET_WIDTH_DERIVED}"
-    fleet_src="the fleet's streams: swarm deployments x PARALLEL"
+    fleet_width_is_derivable; then
+    derived_ok=1
+  fi
+  if [ "${derived_ok}" = "1" ] && [ "${FLEET_WIDTH}" != "${FLEET_WIDTH_DERIVED}" ]; then
+    if [ "${FLEET_WIDTH}" -gt "${FLEET_WIDTH_DERIVED}" ]; then
+      stale_fleet_width_finding "${wlabel}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}" "over"
+    else
+      stale_fleet_width_finding "${wlabel}" "${FLEET_WIDTH}" "${FLEET_WIDTH_DERIVED}" \
+        "conservative"
+    fi
+    SWEEP_VERDICT="${STALE_WIDTH_SEVERITY}"
+    sweep_stale_remedy "${FLEET_WIDTH_DERIVED}"
+    return 0
+  fi
+  if [ "${derived_ok}" = "0" ] && [ -n "${FLEET_WIDTH_DERIVED}" ] &&
+    [ "${#FLEET_WIDTH_DERIVED}" -le 4 ]; then
+    if [ "${PARALLEL_FROM_FLAG}" = "1" ]; then
+      why="--parallel supplied the per-box figure, which is a number this run was told rather than one the fleet states"
+    else
+      why="no recipe was reachable, so the per-box figure is ${PARALLEL} by fallback and not a measurement"
+    fi
+    note "the '# fleet-width:' line says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - the render's own line stands as the fleet's width"
   fi
   if [ "${width}" -lt "${fleet_ref}" ]; then
     warn "${wlabel} is below the fleet width ${fleet_ref}"
@@ -1972,10 +2238,6 @@ judge_width() {
     ok "${wlabel}, the fleet's own width"
     SWEEP_VERDICT="ok"
   fi
-  # A row whose render no longer describes the fleet is an error row whatever the
-  # width comparison made of the width itself: the ok says the width matches the
-  # fleet, and the stale comment is the finding this row exists to print.
-  [ "${stale}" = "1" ] && SWEEP_VERDICT="error"
   return 0
 }
 
@@ -2112,10 +2374,11 @@ sweep_workspaces() {
     fi
     # The newline is appended outside the command substitution because $( ) strips
     # a trailing one, and these lines are the whole stdout contract under --json.
-    SWEEP_JSON="${SWEEP_JSON}$(printf '{"workspace":"%s","owner":"%s","container":"%s","running":%s,"max_concurrent":%s,"fleet_width":%s,"verdict":"%s","remedy":%s}' \
+    SWEEP_JSON="${SWEEP_JSON}$(printf '{"workspace":"%s","owner":"%s","container":"%s","running":%s,"max_concurrent":%s,"fleet_width":%s,"fleet_width_derived":%s,"verdict":"%s","remedy":%s}' \
       "$(json_escape "${SWEEP_WORKSPACE}")" "$(json_escape "${SWEEP_OWNER}")" \
       "$(json_escape "${SWEEP_CONTAINER}")" "${SWEEP_RUNNING:-null}" \
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${FLEET_WIDTH}")" \
+      "$(json_value "${FLEET_WIDTH_DERIVED}")" \
       "${SWEEP_VERDICT:-warning}" "${remedy_json}")"$'\n'
   done <<<"${rows}"
   if [ "${judged}" -lt "${listed}" ]; then
@@ -2192,6 +2455,7 @@ main() {
         [[ $2 =~ ^[1-9][0-9]*$ ]] ||
           usage_error "--parallel wants a whole number of streams per box"
         parallel="$2"
+        PARALLEL_FROM_FLAG=1
         shift 2
         ;;
       --strict)
