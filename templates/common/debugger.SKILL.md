@@ -74,8 +74,9 @@ conclusion that clears the code.
 
 ### Narrow with mappers first
 
-Narrow before you theorise. Spawn read-only children on `agent-explore`, one per disjoint
-question:
+Narrow before you theorise. Spawn read-only children on `agent-explore`, each dispatched with
+`subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to the
+prompt text -- one per disjoint question:
 
 - who calls the failing path
 - what changed since it last worked
@@ -83,6 +84,10 @@ question:
 
 Every claim comes back with its `path:line` -- a mapper that quotes no line did not read
 the file.
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 ### Bisect for real when you can
 

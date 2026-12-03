@@ -42,15 +42,20 @@ shape comes from `.env.example` or the CLI that prints it.
 
 ## Phase 1 -- pin: where the version actually lives (read-only, `agent-explore`, 2 to 5 calls)
 
-A version is rarely one number in one file. Send one read-only child per disjoint area on
-`agent-explore`, the lane for pure mapping, and take back `path:line` for every place the old string
-appears:
+A version is rarely one number in one file. Send one read-only child per disjoint area,
+dispatched with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
+role left to the prompt text -- on `agent-explore`, the lane for pure mapping, and take back
+`path:line` for every place the old string appears:
 
 - manifest
 - lockfile
 - base image tag
 - the test that asserts it
 - the doc that quotes it
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 ### Where the pin lives here
 

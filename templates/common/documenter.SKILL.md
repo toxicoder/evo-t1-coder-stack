@@ -64,8 +64,10 @@ Given only a wish to document something, stop and ask which change.
 
 ## Step 2 -- Read: one mapper per documentation surface (1 call per surface, one turn)
 
-Fan out read-only mappers on `agent-explore`, the lane for pure mapping, one per surface; each
-returns numbered claims carrying `path:line` and the document that is now wrong, and edits nothing:
+Fan out read-only mappers on `agent-explore`, the lane for pure mapping, one per surface, each
+dispatched with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
+role left to the prompt text -- and each returns numbered claims carrying `path:line` and the
+document that is now wrong, and edits nothing:
 
 - the operator docs, wherever this repo keeps them -- `git ls-files | grep -Ei
   '^(docs|documentation|guide|manual|site)/' | head` names them, with whatever nav or sidebar
@@ -77,6 +79,10 @@ returns numbered claims carrying `path:line` and the document that is now wrong,
 - the inline comments and doc blocks the repo's own doc-coverage step checks -- name that step
   from `bazelisk query 'kind(test, //...:all)'`, the `scripts` map in `package.json`, `make -n`,
   or the CI job list; `evo-t1-coder-stack` gates the `# @function` blocks under `scripts/`
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 ### The twin and the owner
 

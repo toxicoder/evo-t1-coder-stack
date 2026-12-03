@@ -72,7 +72,11 @@ guess.
 
 ### Pick suspicions that do not price the same line
 
-Spawn one read-only child per suspicion in one turn on `agent-explore`, the cheap mapping lane. The
+Spawn one read-only child per suspicion in one turn, dispatched with
+`subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to the
+prompt text -- on `agent-explore`, the cheap mapping lane. Naming that value is the difference: the
+pin is matched on it alone, so a child this skill asks for by role name alone is a
+`general-purpose` child on the `general-purpose` key's pin, whatever lane you meant it to ride. The
 width is the ready set the `/ez-micro-plan` checker prints --
 `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- capped by the
 session's real slot count rather than a remembered two; a wave that comes back narrower than the free

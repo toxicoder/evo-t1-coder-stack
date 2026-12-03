@@ -65,8 +65,13 @@ writer needs:
 
 ### Delegate the sweep
 
-Delegate the broad sweep to one read-only child and take a digest back: file, line,
-error code, count.
+Delegate the broad sweep to one read-only child, dispatched with
+`subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left
+to the prompt text -- and take a digest back: file, line, error code, count.
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 Hand each writer its own exact error list in Step 3; a writer that has to find its work
 spends a third of its calls doing it.
