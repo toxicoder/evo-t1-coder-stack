@@ -414,18 +414,20 @@ auto_compact_threshold_percent = 70
 # Which lane a fan-out rides and how wide it goes, both from --var so one workspace
 # can target the whole fleet: the writers default to the unpinned `agent-swarm` lane,
 # and an explicit `--var grok_subagent_max_concurrent=N` still overrides the width.
-# That width is the variable's own shipped 15, the fleet's stream count (3 boxes x
-# PARALLEL 5 = 15, scripts/spark-configure.sh), on every lane rather than 15-swarm /
-# 4-pinned. The reason is a choice the user gets to make at the spawn: the
+# It is the variable's own default, the fleet's total: the PARALLEL= key
+# of scripts/spark-configure.sh, via recipe_parallel in scripts/lib/spark_recipe.sh,
+# times the agent-swarm-spark- deployments in litellm/config.yaml;
+# //scripts:subagent-check prints it. One width, every lane. The reason is a user choice
+# at the spawn: the
 # `agent-swarm` block below is ungated, so a session whose default lane is pinned can
 # still name the swarm lane on any subagent, and a config sized at one box's PARALLEL
 # would cap a swarm that was one argument away. An operator who pins every lane to
-# one box and wants the narrower queue sets the number explicitly; a number past 15
+# one box and wants the narrower queue sets the number explicitly; a number past it
 # deepens LiteLLM's queue rather than buying capacity, because the fleet has no more
 # streams to give. limit_behavior "queue" below holds
 # overflow instead of failing the spawn, and sampling_limit is deliberately unset
 # because it defaults to max_concurrent, which keeps the two caps from drifting.
-# Depth rides the same 15: a depth-2 child holds a stream too, so a parent counts
+# Depth shares that ceiling: a depth-2 child holds a stream too, so a parent counts
 # `1 + spawns` per task in flight; 1 keeps nesting off.
 # The fleet's own ceiling is echoed inside the table rather than folded into the number:
 # grok_swarm_width renders that line and is the width only under a deliberate null, so

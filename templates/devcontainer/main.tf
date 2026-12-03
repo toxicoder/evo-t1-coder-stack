@@ -615,8 +615,11 @@ resource "coder_agent" "main" {
       # opts into the swarm lane without the form's option-membership rule. The
       # width is one number for both lanes rather than derived from the lane: only
       # the unpinned lane spreads a fan-out over several boxes, so the width is the
-      # variable's own shipped 15 (3 Spark boxes x PARALLEL 5 = 15;
-      # scripts/spark-configure.sh) on every lane: agent-swarm is ungated below, a
+      # variable's own default: the PARALLEL= key that scripts/spark-configure.sh
+      # writes, read back by recipe_parallel in scripts/lib/spark_recipe.sh, times the
+      # agent-swarm-spark- deployments in litellm/config.yaml; that product is what
+      # bazelisk run //scripts:subagent-check prints. It holds on every lane:
+      # agent-swarm is ungated below, a
       # pinned-default session can still name it on any spawn, and sizing the session
       # at one box's PARALLEL would cap a swarm the user had only to ask for. An
       # explicit --var wins, which is how an operator who pins every lane narrows the
