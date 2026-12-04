@@ -38,7 +38,9 @@
 # Safety: reads templates/common/reflect-and-evolve.SKILL.md, its checklist page and its
 #         sweeper, the .grok/ link, the reflect-seed body that lays the two helpers down, the
 #         fixture session tree under tests/bats/fixtures/, and the docs page;
-#         writes only per-test scratch under BATS_TEST_TMPDIR. Never touches a real ~/.grok
+#         writes only per-test scratch under BATS_TEST_TMPDIR. The three seed-body claims
+#         render that body and run it with HOME pointed at a scratch home under
+#         BATS_TEST_TMPDIR, so no boot ever reaches a real ~/.coder or ~/.agents tree. Never touches a real ~/.grok
 #         session store, and never runs the sweeper without --home pointing at one of these.
 
 bats_require_minimum_version 1.5.0
@@ -1148,6 +1150,179 @@ RFE_ZERO_CHECK
   last="$(tail -n 1 "${scratch}/run/out")"
   [[ "${last}" == "summary: 1 ok, 0 warnings, 1 failed" ]] || {
     echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 1 failed'" >&2
+    return 1
+  }
+}
+
+# reflect_seed_targets - print the ten home-relative paths the seed body writes, one per
+# line, each tab-suffixed with the main.tf map key whose payload belongs there. The five
+# ~/.agents paths are the cp twins of the five ~/.coder paths, so they are derived from them
+# rather than spelled a second time: a path that moved in one home and not the other is the
+# drift this contract exists to catch, and a list spelled twice hides it.
+reflect_seed_targets() {
+  local pair rel key
+  for pair in \
+    ".coder/skills/reflect-and-evolve/SKILL.md|reflect_and_evolve_skill" \
+    ".coder/skills/reflect-and-evolve-repo/SKILL.md|reflect_and_evolve_repo_skill" \
+    ".coder/skills/reflect-and-evolve/scripts/session_signals.py|reflect_and_evolve_session_signals" \
+    ".coder/skills/reflect-and-evolve/references/checklist.md|reflect_and_evolve_checklist" \
+    ".coder/skills/reflect-and-evolve-repo/references/checklist.md|reflect_and_evolve_repo_checklist"; do
+    rel="${pair%%|*}"
+    key="${pair##*|}"
+    printf '%s\t%s\n' "${rel}" "${key}"
+    printf '%s\t%s\n' ".agents${rel#.coder}" "${key}"
+  done
+}
+
+# render_reflect_body <dest> - render the seed body the way coder_script "reflect_skills"
+# does: the shipped boot logger spliced in by the shared helper, and one inert token per map
+# key. The keys come from reflect_seed_targets, which names the five the twins pass, so a
+# rename on either side of the seam fails the render instead of seeding a payload-shaped hole.
+render_reflect_body() {
+  local dest="${1:-}" key
+  local -a pairs=()
+  while IFS=$'\t' read -r _ key; do
+    [[ -n "${key}" ]] || continue
+    pairs+=("${key}=reflect-payload-${key}")
+  done < <(reflect_seed_targets)
+  bats_render_tftpl "${REFLECT_SEED}" "${dest}" "${pairs[@]}"
+}
+
+# count_log <log-text> <prefix> - how many lines of the boot log start with <prefix>.
+count_log() {
+  printf '%s\n' "${1}" | grep -c "^${2}" || true
+}
+
+@test "reflect_and_evolve_skill: the seed body guards its ten writes with one definition each" {
+  local fn l_pos m_pos n
+  [[ -f "${REFLECT_SEED}" ]] || {
+    echo "missing ${REFLECT_SEED}" >&2
+    return 1
+  }
+  # Two definitions, not ten copies of the same test: the contract is one place, and a
+  # guard re-typed per write is how this body and scripts/lib/config_seed.sh came to
+  # disagree about who owns a copy.
+  n="$(grep -cE '^seed_coder "\$HOME/\.coder/skills/' "${REFLECT_SEED}" || true)"
+  [[ "${n}" == "5" ]] || {
+    echo "the body makes ${n} guarded coder writes, expected 5" >&2
+    return 1
+  }
+  n="$(grep -cE '^seed_twin "\$HOME/\.coder/skills/' "${REFLECT_SEED}" || true)"
+  [[ "${n}" == "5" ]] || {
+    echo "the body makes ${n} guarded twin copies, expected 5" >&2
+    return 1
+  }
+  n="$(grep -c "grep -qs 'managed-by: evo-t1-coder-stack'" "${REFLECT_SEED}" || true)"
+  [[ "${n}" == "2" ]] || {
+    echo "the marker test appears ${n} times, expected twice - once per definition" >&2
+    return 1
+  }
+  # The link refusal has to sit ahead of the marker test in both: grep reads through a
+  # link, so a marker-only guard lets the boot replace whatever a person aimed the path at.
+  for fn in seed_coder seed_twin; do
+    l_pos="$(awk -v f="${fn}" 'index($0, f "() {") == 1 { on = 1 }
+             on && index($0, "[ -L ") { print NR; exit }' "${REFLECT_SEED}")"
+    m_pos="$(awk -v f="${fn}" 'index($0, f "() {") == 1 { on = 1 }
+             on && index($0, "grep -qs ") { print NR; exit }' "${REFLECT_SEED}")"
+    [[ -n "${l_pos}" && -n "${m_pos}" ]] || {
+      echo "${fn} carries no link refusal (${l_pos:-none}) or no marker test (${m_pos:-none})" >&2
+      return 1
+    }
+    ((l_pos < m_pos)) || {
+      echo "${fn} asks the marker at ${m_pos} before refusing a link at ${l_pos}" >&2
+      return 1
+    }
+  done
+}
+
+@test "reflect_and_evolve_skill: the seed body leaves a marker-free copy alone in both homes" {
+  # The operator's half of the contract at scripts/lib/config_seed.sh:564-570. A copy that
+  # carries no stack marker is not the stack's to rewrite, and this family's paths sit under
+  # two skill homes a person may well have edited by hand.
+  local rendered home rel key log n
+  rendered="${BATS_TEST_TMPDIR}/reflect-seed.sh"
+  render_reflect_body "${rendered}" || {
+    echo "the reflection seed body did not render from the keys the twins pass" >&2
+    return 1
+  }
+  home="${BATS_TEST_TMPDIR}/operator-home"
+  while IFS=$'\t' read -r rel key; do
+    mkdir -p "${home}/$(dirname "${rel}")"
+    printf 'the operator rewrote this copy\n' >"${home}/${rel}"
+  done < <(reflect_seed_targets)
+  # Captured, not discarded: the body closes with an exit 0 of its own, so the log is the
+  # only place a run that wrote ten files over the operator's own would show up.
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    echo "the body failed a home of operator copies: ${log}" >&2
+    return 1
+  }
+  while IFS=$'\t' read -r rel key; do
+    grep -qF -- 'the operator rewrote this copy' "${home}/${rel}" || {
+      echo "${rel} was overwritten although it carries no stack marker" >&2
+      return 1
+    }
+  done < <(reflect_seed_targets)
+  n="$(count_log "${log}" 'note: ')"
+  [[ "${n}" == "10" ]] || {
+    echo "the boot named ${n} copies left alone, expected all 10: ${log}" >&2
+    return 1
+  }
+  n="$(count_log "${log}" 'ok: ')"
+  [[ "${n}" == "0" ]] || {
+    echo "the boot wrote ${n} files into a home of operator copies" >&2
+    return 1
+  }
+  n="$(count_log "${log}" 'warning: ')"
+  [[ "${n}" == "0" ]] || {
+    echo "a home of intact operator copies produced ${n} warnings: ${log}" >&2
+    return 1
+  }
+  printf '%s\n' "${log}" | grep -q '^summary: 0 ok, 0 warnings, 0 failed' || {
+    echo "the run did not close on the zero tally: ${log}" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: the seed body replaces a marker-carrying stale copy in both homes" {
+  # The half the bare [ ! -f ] guard could never do, and the measured reason this body
+  # changed: the sweeper the runbook at reflect-and-evolve.SKILL.md:62 execs booted at 483
+  # lines against a 931-line seed, so a reflection ran a stale program and its silence read
+  # as an absence of evidence. A marker says the copy is the stack's, so the boot owes it
+  # the payload the twin feeds now - in the managed copy and in its cp twin.
+  local rendered home rel key log n want
+  rendered="${BATS_TEST_TMPDIR}/reflect-seed-stale.sh"
+  render_reflect_body "${rendered}" || {
+    echo "the reflection seed body did not render from the keys the twins pass" >&2
+    return 1
+  }
+  home="${BATS_TEST_TMPDIR}/stale-home"
+  while IFS=$'\t' read -r rel key; do
+    mkdir -p "${home}/$(dirname "${rel}")"
+    printf 'managed-by: evo-t1-coder-stack\nthis copy predates the rule\n' >"${home}/${rel}"
+  done < <(reflect_seed_targets)
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    echo "the body failed a home of stale stack copies: ${log}" >&2
+    return 1
+  }
+  while IFS=$'\t' read -r rel key; do
+    want="reflect-payload-${key}"
+    [[ "$(<"${home}/${rel}")" == "${want}" ]] || {
+      echo "${rel} still holds '$(<"${home}/${rel}")', expected the current payload ${want}" >&2
+      return 1
+    }
+  done < <(reflect_seed_targets)
+  n="$(count_log "${log}" 'ok: ')"
+  [[ "${n}" == "10" ]] || {
+    echo "the boot rewrote and narrated ${n} of the 10 stale paths: ${log}" >&2
+    return 1
+  }
+  n="$(count_log "${log}" 'warning: ')"
+  [[ "${n}" == "0" ]] || {
+    echo "the refresh ran with ${n} warnings: ${log}" >&2
+    return 1
+  }
+  printf '%s\n' "${log}" | grep -q '^summary: 10 ok, 0 warnings, 0 failed' || {
+    echo "the run did not close on the ten writes it made: ${log}" >&2
     return 1
   }
 }
