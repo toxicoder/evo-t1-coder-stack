@@ -348,6 +348,40 @@ def worktree_child_stores(home: str, repo: str, main_store: str) -> List[str]:
     return stores
 
 
+def store_label(store: str) -> str:
+    """The name one store is known by: its own directory name.
+
+    A skipped entry is reported by the first eight characters of its id, and every escaped
+    path under /tmp shares its first eight, so the entry alone cannot say which of three
+    declared stores it came from. The store's directory name is the escaped cwd, which
+    does, and it stays short enough for the line cap a full path would break.
+    """
+    return os.path.basename(os.path.normpath(store))
+
+
+def has_session_directory(store: str) -> bool:
+    """Does the directory `store` hold at least one directory the sweep could read?
+
+    The pair `collect` reads decides it: a non-hidden subdirectory carrying a
+    `summary.json` or a `signals.json`. A directory with none of those never held a
+    session, so calling it a store would let the sweep read an empty tree and report a
+    widening that has no sessions behind it.
+    """
+    try:
+        names = os.listdir(store)
+    except OSError:
+        return False
+    for name in names:
+        session = os.path.join(store, name)
+        if name.startswith(".") or not os.path.isdir(session):
+            continue
+        if os.path.isfile(os.path.join(session, SUMMARY_NAME)):
+            return True
+        if os.path.isfile(os.path.join(session, SIGNALS_NAME)):
+            return True
+    return False
+
+
 def resolve_declared_stores(
     home: str,
     repo: str,
@@ -363,22 +397,41 @@ def resolve_declared_stores(
     spells a directory: an existing directory is itself, anything else is a name under
     `sessions/`, which is the spelling a bare escaped cwd already has.
 
-    A value that lands on no directory is an error rather than a skip. The flag exists
-    because an invisible fleet under-prices the wave that ran, and a declared path quietly
-    dropped reproduces that miss inside a run that printed no warning.
+    Every comparison is made on one normalized spelling of the path, so a trailing
+    separator or a redundant segment names the store the operator meant: the repository's
+    own directory is recognized -- and dropped -- under any spelling, and two spellings of
+    one store collapse to one entry rather than billing the same sessions twice.
+
+    Three refusals keep a declaration the sweep cannot fold in from narrowing the run: an
+    empty value, which would otherwise name the whole `sessions/` root; a value that lands
+    on no directory; and a directory that holds no session directory at all, which is any
+    directory rather than a store. Each goes through `report.fail`, so the run exits 2 and
+    prints no table. The flag exists because an invisible fleet under-prices the wave that
+    ran, and a declared path quietly dropped reproduces that miss inside a run that printed
+    no warning.
     """
     root = os.path.join(home, SESSIONS_DIR_NAME)
-    own_store = sessions_dir(home, repo)
+    own_store = os.path.abspath(os.path.normpath(sessions_dir(home, repo)))
     resolved: List[str] = []
     for value in values:
-        candidate = value if os.path.isdir(value) else os.path.join(root, value)
+        if not value.strip():
+            report.fail("--store %s names no session store under %s" % (value, root))
+            continue
+        given = os.path.normpath(value)
+        candidate = os.path.abspath(
+            given if os.path.isdir(given) else os.path.join(root, given))
         if not os.path.isdir(candidate):
             report.fail("--store %s names no session store under %s" % (value, root))
             continue
         # The repository's own store is already first in the sweep, and reading it twice
         # would bill its sessions to the operator for declaring it.
-        if candidate != own_store and candidate not in resolved:
-            resolved.append(candidate)
+        if candidate == own_store or candidate in resolved:
+            continue
+        if not has_session_directory(candidate):
+            report.fail("--store %s holds no session directory under %s"
+                        % (value, candidate))
+            continue
+        resolved.append(candidate)
     return resolved
 
 
@@ -627,15 +680,21 @@ def collect(
             continue
         if summary is None and signals is None:
             report.warn(
-                "%s has no readable %s or %s, skipped"
-                % (name[:8], SUMMARY_NAME, SIGNALS_NAME)
+                "%s has no readable %s or %s, skipped (store %s)"
+                % (name[:8], SUMMARY_NAME, SIGNALS_NAME, store_label(store))
             )
             continue
         if summary is None:
-            report.warn("%s has no readable %s, skipped" % (name[:8], SUMMARY_NAME))
+            report.warn(
+                "%s has no readable %s, skipped (store %s)"
+                % (name[:8], SUMMARY_NAME, store_label(store))
+            )
             continue
         if signals is None:
-            report.warn("%s has no readable %s, skipped" % (name[:8], SIGNALS_NAME))
+            report.warn(
+                "%s has no readable %s, skipped (store %s)"
+                % (name[:8], SIGNALS_NAME, store_label(store))
+            )
             continue
         row = row_for(name, summary, signals, now)
         # A session with no usable timestamp is kept: dropping it would hide the one row
@@ -761,9 +820,9 @@ def run(
     declared_stores = (
         resolve_declared_stores(home, repo, declared, report) if declared else []
     )
-    # A declared path that resolves nowhere fails the run without sweeping: a table that
-    # priced the fleet by the sessions this flag failed to locate is the miss the flag was
-    # added for, so it must cost the run rather than quietly narrow it.
+    # A declared path the sweep cannot fold in fails the run without sweeping: a table
+    # that priced the fleet by the sessions this flag failed to locate is the miss the flag
+    # was added for, so it must cost the run rather than quietly narrow it.
     refused = report.failed > failed_before_declared
     rows = (
         []

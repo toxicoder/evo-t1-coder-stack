@@ -1130,19 +1130,55 @@ class SessionSignalsTest(unittest.TestCase):
         absolute = self.scratch_store("/tmp/pr2-scratch")
         named = self.home / "sessions" / "%2Ftmp%2Fother-scratch"
         named.mkdir(parents=True)
+        # A directory the sweep could read no session out of is refused outright, so each
+        # spelling has to hold one before the resolver is allowed to accept it.
+        self.add_in(absolute, "aaaa1111", {"generated_title": "one"}, {"turnCount": 1})
+        self.add_in(named, "bbbb2222", {"generated_title": "two"}, {"turnCount": 1})
         found, errors = self.resolver(str(absolute), "%2Ftmp%2Fother-scratch")
         self.assertEqual([], error_lines(errors), errors)
         self.assertEqual([str(absolute), str(named)], found,
                          "a directory is itself, a bare name sits under sessions/")
 
     def test_the_own_store_and_a_repeat_are_dropped_from_the_declared_set(self) -> None:
-        own = self.store()
+        own = self.store()  # empty on purpose: the dedupe drops it before any read
         extra = self.scratch_store("/tmp/pr2-scratch")
+        self.add_in(extra, "cccc3333", {"generated_title": "three"}, {"turnCount": 1})
         found, errors = self.resolver(
             str(own), FIXTURE_STORE_NAME, str(extra), str(extra))
         self.assertEqual([], error_lines(errors), errors)
         self.assertEqual([str(extra)], found,
                          "the store the sweep reads first is never read again as declared")
+
+    def test_the_own_store_is_the_own_store_under_any_spelling(self) -> None:
+        # The dedupe compared raw strings, so a trailing separator turned the repository's
+        # own store into a second store: the same session got a second row and the run
+        # claimed a widening it had not earned.
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
+        own = str(self.store())
+        for spelling in (own, own + "/", own + "//", own + "/.",
+                         FIXTURE_STORE_NAME, FIXTURE_STORE_NAME + "/"):
+            code, out, err = self.sweep(stores=[spelling])
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("summary: 1 ok, 0 warnings, 0 failed", out + err,
+                          "%s is the own store, so it adds no second row" % spelling)
+            self.assertNotIn("sweep declared", out + err,
+                             "%s names no store beyond the one already swept" % spelling)
+
+    def test_the_same_store_spelled_two_ways_enters_the_sweep_once(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        scratch = self.scratch_store("/tmp/pr2-scratch")
+        self.add_in(scratch, "bbbb2222", {"generated_title": "scratch child"},
+                    {"turnCount": 1})
+        code, out, err = self.sweep(stores=[str(scratch), str(scratch) + "/"])
+        self.assertEqual(code, 0, out + err)
+        declared = [line for line in self.notes(out, err) if "sweep declared" in line]
+        self.assertEqual(["note: sweep declared 1 store adding 1 session - "
+                          "the peak above folds them"], declared,
+                         "two spellings of one store are one store, not two")
+        self.assertIn("summary: 2 ok, 0 warnings, 0 failed", out + err,
+                      "the declared session is counted once")
 
     def test_a_declared_value_that_names_no_store_is_refused(self) -> None:
         code, out, err = self.cli("--store", "/nope/nothing")
@@ -1151,9 +1187,77 @@ class SessionSignalsTest(unittest.TestCase):
                           "under %s" % (self.home / "sessions")],
                          error_lines(out, err),
                          "one line naming the value verbatim, never a silent skip")
+        self.assertNotIn("== session signals ==", out, "a refused run prints no table")
         self.assertNotIn("fan-out:", out + err,
                          "a run that lost a declared path may not price the wave")
         self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out + err)
+
+    def test_an_empty_declared_value_is_refused_not_a_sweep_of_the_root(self) -> None:
+        # An empty value used to name the whole `sessions/` root, which is a directory and
+        # answered to isdir(), so the sweep read every store in the profile, warned about
+        # each store it found there and exited 0.
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        for value in ("", "   "):
+            code, out, err = self.cli("--store", value)
+            self.assertEqual(code, 2, out + err)
+            self.assertEqual(["error: --store %s names no session store under %s"
+                              % (value, self.home / "sessions")],
+                             error_lines(out, err),
+                             "the empty spelling is refused on the existing line")
+            self.assertNotIn("== session signals ==", out, "a refused run prints no table")
+            self.assertNotIn("fan-out:", out + err,
+                             "a run that swept the root instead of a store may not price it")
+
+    def test_a_declared_directory_holding_no_session_directory_is_refused(self) -> None:
+        # Existence used to be the only test a value had to pass, so `--store /` walked the
+        # filesystem root, printed one warning per entry of it, and called that a widening.
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        stray = self.home / "not-a-store"
+        stray.mkdir()
+        (stray / "notes.txt").write_text("no session here\n", encoding="utf-8")
+        (stray / "plain-subdir").mkdir()
+        (stray / ".hidden").mkdir()
+        code, out, err = self.cli("--store", str(stray))
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(["error: --store %s holds no session directory under %s"
+                          % (stray, stray)], error_lines(out, err),
+                         "one line naming the directory the resolver inspected")
+        self.assertNotIn("== session signals ==", out, "a refused run prints no table")
+        self.assertNotIn("fan-out:", out + err,
+                         "a run that folded in no store may not price the wave")
+        self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out + err)
+
+    def test_a_directory_with_no_readable_session_is_not_a_store(self) -> None:
+        stray = self.home / "not-a-store"
+        stray.mkdir()
+        (stray / "notes.txt").write_text("no session here\n", encoding="utf-8")
+        (stray / ".hidden").mkdir()
+        (stray / "document-less").mkdir()
+        self.assertFalse(self.module.has_session_directory(str(stray)),
+                         "a plain file, a hidden directory and a directory carrying "
+                         "neither document are none of them a session")
+        self.store()
+        self.assertFalse(self.module.has_session_directory(
+            str(self.home / "sessions")),
+            "the whole sessions/ root is a pile of stores, never one of them")
+        self.assertFalse(
+            self.module.has_session_directory(
+                str(self.scratch_file("plain.txt", "x\n"))),
+            "a path that will not list holds no session either")
+
+    def test_one_document_pair_makes_a_directory_a_session_store(self) -> None:
+        store = self.scratch_store("/tmp/pr2-scratch")
+        self.assertFalse(self.module.has_session_directory(str(store)),
+                         "an empty directory held no session to read")
+        self.add_in(store, "aaaa1111", {"generated_title": "one"})
+        self.assertTrue(self.module.has_session_directory(str(store)),
+                        "summary.json alone is enough of the pair collect() reads")
+        other = self.scratch_store("/tmp/pr2-other")
+        self.add_in(other, "bbbb2222", None, {"turnCount": 1})
+        self.assertTrue(self.module.has_session_directory(str(other)),
+                        "signals.json alone is the other half of that pair")
 
     def test_a_declared_store_folds_its_children_into_the_peak(self) -> None:
         self.add("aaaa1111", {"generated_title": "the parent"},
@@ -1189,11 +1293,16 @@ class SessionSignalsTest(unittest.TestCase):
     def test_a_declared_store_that_contributes_nothing_prints_no_note(self) -> None:
         self.add("aaaa1111", {"generated_title": "the parent"},
                  {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
-        self.scratch_store("/tmp/pr2-empty")
-        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-empty"])
+        # A real store -- it holds a session carrying both documents -- whose one session
+        # sits outside the window, so the sweep kept nothing from it to fold in.
+        self.add_in(self.scratch_store("/tmp/pr2-stale"), "eeee5555",
+                    {"generated_title": "stale child",
+                     "last_active_at": iso(NOW - timedelta(days=200))},
+                    {"turnCount": 1})
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-stale"])
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("sweep declared", out + err,
-                         "an empty declared store added nothing to fold")
+                         "a declared store that kept no session added nothing to fold")
         self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
                           "child sessions on lanes: none; peak 0 of 15 slots"],
                          self.fan_out_notes(out, err))
@@ -1205,12 +1314,42 @@ class SessionSignalsTest(unittest.TestCase):
                     {"generated_title": "one child", "session_kind": "subagent",
                      "last_active_at": iso(NOW)},
                     {"turnCount": 1, "primaryModelId": "agent"})
-        self.scratch_store("/tmp/pr2-none")
+        # Holds a real session, so it is a store, but that session sits outside the window,
+        # so the store is counted and adds no row.
+        self.add_in(self.scratch_store("/tmp/pr2-none"), "ffff6666",
+                    {"generated_title": "stale",
+                     "last_active_at": iso(NOW - timedelta(days=200))},
+                    {"turnCount": 1})
         code, out, err = self.sweep(
             stores=["%2Ftmp%2Fpr2-one", "%2Ftmp%2Fpr2-none"])
         self.assertEqual(code, 0, out + err)
         self.assertIn("note: sweep declared 2 stores adding 1 session - "
                       "the peak above folds them", out + err)
+
+    def test_the_skip_warning_names_the_store_the_entry_came_from(self) -> None:
+        # Every escaped path under /tmp shares its first eight characters, so the entry id
+        # alone made two unreadable sessions in two different stores one indistinguishable
+        # line: a run that declared three stores could not say which one it could not read.
+        one = self.scratch_store("/tmp/pr2-one")
+        two = self.scratch_store("/tmp/pr2-two")
+        for store in (one, two):
+            # One dated session makes each directory a store; one document-less directory
+            # is the entry the sweep has to skip and name.
+            self.add_in(store, "dddd4444",
+                        {"generated_title": "stale",
+                         "last_active_at": iso(NOW - timedelta(days=200))},
+                        {"turnCount": 1})
+            self.add_in(store, "eeee5555")
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-one", "%2Ftmp%2Fpr2-two"])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(
+            ["warning: eeee5555 has no readable summary.json or signals.json, "
+             "skipped (store %2Ftmp%2Fpr2-one)",
+             "warning: eeee5555 has no readable summary.json or signals.json, "
+             "skipped (store %2Ftmp%2Fpr2-two)"],
+            warning_lines(out, err),
+            "one warning per unreadable entry, each naming the store it came from")
+        self.assertIn("summary: 0 ok, 2 warnings, 0 failed", out + err)
 
     def test_the_fan_out_line_is_unchanged_by_a_flag_that_declares_nothing(self) -> None:
         self.add("aaaa1111", {"generated_title": "the parent"},
