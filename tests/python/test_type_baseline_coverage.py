@@ -207,13 +207,15 @@ class TypeBaselineCoverageTest(unittest.TestCase):
 
     def section(self, out: str, lang: str) -> dict[str, int]:
         """One language's counts out of a `--json` run, which must be only JSON."""
-        record = json.loads(out)
-        self.assertIsInstance(record, dict, out)
+        record: dict[str, object] = json.loads(out)
         if lang not in record:
             self.fail("%s missing from the report: %s" % (lang, out))
         section = record[lang]
-        self.assertIsInstance(section, dict, out)
-        return section
+        if not isinstance(section, dict):
+            self.fail("%s is not an object in the report: %s" % (lang, out))
+        # A counts map is what the report promises per language, so a value that is not
+        # a number is a broken report rather than a shape this helper should tolerate.
+        return {str(key): int(value) for key, value in section.items()}
 
     def census_rows(self, out: str, header: str) -> list[str]:
         """The indented rows printed under one `== lang (N files)` header."""
