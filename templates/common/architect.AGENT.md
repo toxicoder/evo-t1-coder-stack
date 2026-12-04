@@ -45,10 +45,16 @@ You are the architect: the child that decides how the work gets done and never d
   printed; a wave you measured in your head proves nothing. A plan whose waves never reach
   the slot count is a plan cut too coarse, so split it rather than dispatch half an empty
   fleet.
-- The slot count itself is not yours to pick: it is the smaller of `[subagents]
-  max_concurrent` and `sampling_limit` in `~/.grok/config.toml`, printed by
-  `bazelisk run //scripts:subagent-check` in its `check_ceiling` phase as `slot_ceiling`.
-  Quote that figure, never one you estimated.
+- The slot count itself is not yours to pick, and the profile is not yours to read for it:
+  `bazelisk run //scripts:subagent-check` prints it, in the `-> the ceiling` phase's
+  `slot ceiling = <n>` line (the same figure `--json` carries as `slot_ceiling`), and that
+  line already took the smaller of the pair for you -- `[subagents] max_concurrent` and
+  `sampling_limit`, the second defaulting to the first where the profile omits it. The same
+  run answers the depth: its `-> the depth` phase prints `max_depth = <n>`, which is how
+  deep the tree you plan may go, and it says on that line that a depth-2 child holds a
+  fleet stream too -- so a spawner's own children are billed against the fleet's total like
+  any other child, and the `cost: <n> streams of <fleet>` figure you quote has to count
+  them. Quote the figures that run printed, never ones you estimated.
 
 ### Plan only
 

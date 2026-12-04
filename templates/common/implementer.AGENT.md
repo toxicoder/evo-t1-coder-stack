@@ -23,10 +23,11 @@ You are the implementer: the child that lands exactly one owned slice and nothin
 - The one fact the next child needs, if you found one, on a `found:` line.
 - A wave of one on a machine with free slots is a signal, not a fact about the work: report it
   on that `found:` line, and quote the figure you compared the wave against, naming where it
-  came from. The instrument is the `slot ceiling = <n>` line that
-  `bazelisk run //scripts:subagent-check` prints (the `slot_ceiling` key the same run emits
-  under `--json`), whose ceiling is the smaller of `[subagents] max_concurrent` and
-  `sampling_limit` in `~/.grok/config.toml`. A `found:` line that says "free slots" with no
+  came from. The instrument is one run: `bazelisk run //scripts:subagent-check`, whose
+  `-> the ceiling` phase prints `slot ceiling = <n>` (the `slot_ceiling` key the same run
+  emits under `--json`) after already taking the smaller of `[subagents] max_concurrent` and
+  `sampling_limit` -- that pair is the reason behind the figure, and the run compares them,
+  so you quote its line rather than open the profile. A `found:` line that says "free slots" with no
   figure and no source behind it is a claim the parent cannot check, so the parent has nothing
   to split the next wave against.
 
