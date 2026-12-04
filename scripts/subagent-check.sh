@@ -104,9 +104,20 @@
 #                     scripts/spark-configure.sh.
 #
 # Output: the house vocabulary - "== subagent slots ==", "-> the profile",
-#   "-> the width", "-> the lanes", "-> the depth", and a closing
+#   "-> the width", "-> the lanes", "-> the depth", "-> the ceiling", and a closing
 #   "summary: N ok, W warnings, F failed". Under --json stdout is that one flat
 #   object and every prose line goes to stderr.
+#
+# The ceiling phase answers the machine's half of the same question rather than the
+# fleet's: the slot ceiling a spawn here actually queues behind, which is the SMALLER
+# of [subagents] max_concurrent and sampling_limit when the profile carries both (the
+# rule ez-micro-plan's checker follows, so the two CLIs quote one number), which writer
+# roles ride a pin-lifted alias and so spread over every box, and which ride a
+# session-pinned alias or no key at all and so sit behind one box. It prints only
+# commentary and counts nothing: the findings stay with the phases that own them. The
+# measured peak of a real fan-out is not in any config file, so that line names the one
+# command that measures it - the reflection family's sweeper, whose single gated
+# fan-out line carries it - and this CLI never sweeps the session store in shell.
 # The sweep prints "== subagent width sweep ==", then one "-> <workspace>
 #   (<container>)" phase line and exactly one verdict line per workspace, then
 #   the same closing summary. Under --json it prints one flat object per
@@ -382,6 +393,13 @@ MAX_DEPTH=""
 # refused wave from an undecided one otherwise. It is a global rather than a local
 # because the phase that judges it and the JSON channel both read the same answer.
 LIMIT_BEHAVIOR=""
+# SLOT_CEILING carries this machine's own width: the smaller of the two caps
+# [subagents] states, which is what a spawn really queues behind. It is read through
+# session_width, the resolver the width phase prices its verdict on and the one
+# ez-micro-plan's checker resolves the same way, so one profile is quoted the same
+# number in both CLIs. It stays empty, and so null, wherever the profile offers no
+# usable positive integer in either key.
+SLOT_CEILING=""
 # SWEEP_* hold the workspace the current sweep row is about. They are globals
 # rather than arguments because every profile reader the sweep reuses is
 # CONFIG-driven, and judge_width and sweep_finish both need the same row.
@@ -405,7 +423,7 @@ SWEEP_JSON=""
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
 #   MARKER_JSON, PINNED_JSON, PINNED_CEILING, MAX_CONCURRENT, SAMPLING_LIMIT,
 #   FLEET_WIDTH, FLEET_WIDTH_DERIVED, WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH,
-#   LIMIT_BEHAVIOR, JSON_ESCAPE_SED
+#   LIMIT_BEHAVIOR, SLOT_CEILING, JSON_ESCAPE_SED
 # Arguments:
 #   None
 # Outputs:
@@ -418,13 +436,14 @@ finish() {
     local verdict="ok"
     [ "${SUMMARY_WARN:-0}" -gt 0 ] && verdict="warning"
     [ "${SUMMARY_FAIL:-0}" -gt 0 ] && verdict="error"
-    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"fleet_width_derived":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"pinned_ceiling":%s,"max_depth":%s,"limit_behavior":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
+    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"fleet_width_derived":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"pinned_ceiling":%s,"max_depth":%s,"limit_behavior":%s,"slot_ceiling":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
       "$(json_escape "${CONFIG}")" "${MARKER_JSON:-null}" \
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${SAMPLING_LIMIT}")" \
       "$(json_value "${FLEET_WIDTH}")" "$(json_value "${FLEET_WIDTH_DERIVED}")" \
       "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
       "$(json_value "${PINNED_CEILING}")" \
-      "$(json_ceiling "${MAX_DEPTH}")" "$(json_ceiling "${LIMIT_BEHAVIOR}")" "${verdict}" \
+      "$(json_ceiling "${MAX_DEPTH}")" "$(json_ceiling "${LIMIT_BEHAVIOR}")" \
+      "$(json_value "${SLOT_CEILING}")" "${verdict}" \
       "${SUMMARY_OK:-0}" "${SUMMARY_WARN:-0}" "${SUMMARY_FAIL:-0}"
   fi
   if [ "${SUMMARY_FAIL:-0}" -gt 0 ]; then
@@ -495,6 +514,14 @@ The [subagents] enabled key decides whether any of that is worth saying: both tw
 render enabled = true, so a profile that says false has no fan-out to price, and the
 width phase refuses the ok with a failure under the render's marker or a warning in a
 file it owns itself, while the lanes and depth phases say their verdicts judge nothing.
+
+The ceiling phase reports this machine's own width instead of the fleet's: the slot
+ceiling a spawn queues behind, which is the smaller of max_concurrent and sampling_limit
+where the profile carries both, the writer roles split by whether they ride a pin-lifted
+alias (a wave spreads over every box) or a session-pinned alias or no key at all (one
+box), and a pointer at the reflection family's sweeper, which is where the measured peak
+of a real fan-out is printed. That phase counts nothing, and it states no peak of its
+own: it reads only what the profile says and names the command that measures the rest.
 
 Exit: 0 clean or warned, 1 on any failure (or a warning under --strict),
 2 on a usage error.
@@ -1911,6 +1938,81 @@ check_depth() {
   return 0
 }
 
+# @function check_ceiling
+# The ceiling phase: this machine's own width, and where the measurement of a real
+# fan-out lives. The width phase prices a profile against the fleet; this answers the
+# other half of the question - how wide a session here can be at all, and which writer
+# roles can be placed on more than one box. The number comes through session_width, the
+# resolver the width phase already uses and the one ez-micro-plan's checker follows, so
+# a profile carrying both keys is quoted on the smaller of the two in all three places.
+# The pin split comes through writers_lane_groups and is_unpinned_lane: a role on a
+# pin-lifted alias is placed over every box, one on a session-pinned alias or with no
+# key at all queues behind a single box. The measured peak of a real fan-out sits in no
+# config file, so this phase names the one command that measures it instead of sweeping
+# the session store in shell, and states no number it did not read. It judges nothing:
+# every line here is commentary, and the findings stay with the phases that own them.
+# Globals:
+#   CONFIG, SLOT_CEILING, UNKEYED_LABEL
+# Arguments:
+#   None
+# Outputs:
+#   The phase line, the ceiling note, the writer pin split, and the pointer at the
+#   sweeper that prints the measured peak
+# Returns:
+#   0, always (this phase reports and never counts)
+check_ceiling() {
+  phase "the ceiling"
+  local maxc="" sampling="" pair="" width="" key="" other="" tail=""
+  local groups="" alias="" group_roles="" spread="" bound="" off=0
+  SLOT_CEILING=""
+  if subagents_fanout_off; then
+    off=1
+  fi
+  maxc="$(profile_int max_concurrent)"
+  sampling="$(profile_int sampling_limit)"
+  pair="$(session_width "${maxc}" "${sampling}")"
+  if [ -z "${pair}" ]; then
+    note "no slot ceiling to quote - [subagents] states no positive integer in either max_concurrent or sampling_limit"
+  else
+    width="${pair%%$'\t'*}"
+    key="${pair#*$'\t'}"
+    SLOT_CEILING="${width}"
+    if [ -n "${maxc}" ] && [ -n "${sampling}" ]; then
+      if [ "${maxc}" = "${sampling}" ]; then
+        other="the profile carries both caps and they agree"
+      else
+        other="the profile carries both caps, and the smaller is what a spawn queues behind"
+      fi
+    elif [ -n "${maxc}" ]; then
+      other="sampling_limit is absent, so it defaults to this same figure"
+    else
+      other="max_concurrent is absent, so this cap stands alone"
+    fi
+    if [ "${off}" = "1" ]; then
+      tail=" - [subagents] enabled switches the fan-out off, so that ceiling admits no spawn today"
+    fi
+    note "slot ceiling = ${width}, read off ${key} (${other})${tail}"
+  fi
+  # The pin split is skipped while nothing spawns: an alias no role can be placed on
+  # is neither spread nor pinned, and check_lanes already says so once.
+  if [ "${off}" = "0" ] && profile_has_table subagents.models; then
+    groups="$(writers_lane_groups)"
+    while IFS=$'\t' read -r alias group_roles; do
+      [ -n "${alias}" ] || continue
+      if [ "${alias}" = "${UNKEYED_LABEL}" ]; then
+        bound="${bound}${bound:+, }${group_roles//,/ } (no key: the parent's own model)"
+      elif is_unpinned_lane "${alias}"; then
+        spread="${spread}${spread:+, }${group_roles//,/ } (${alias})"
+      else
+        bound="${bound}${bound:+, }${group_roles//,/ } (${alias})"
+      fi
+    done <<<"${groups}"
+    note "writer pins: ${spread:-none} ride a pin-lifted alias, so a wave spreads over every box; ${bound:-none} ride a session-pinned alias or no key at all, which queues them behind one box"
+  fi
+  note "the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints the one gated fan-out line that carries it, beside the lanes the child sessions rode"
+  return 0
+}
+
 # @function host_guard
 # Refuse the sweep from any shell that cannot see the stack daemon. Inside a
 # Coder workspace or the contributor dev container the docker CLI addresses that
@@ -2438,7 +2540,7 @@ sweep_finish() {
 }
 
 # @function main
-# Parse argv, then take one of two paths: the four phases under one section for
+# Parse argv, then take one of two paths: the five phases under one section for
 # a single profile, or the host sweep for --all. The two share the readers, the
 # counters, and the exit rule, and never each other's printout.
 # Globals:
@@ -2520,7 +2622,7 @@ main() {
   PARALLEL="${parallel:-$(recipe_parallel)}"
   STRICT="${strict}"
 
-  # The sweep path never reaches the four phases or finish: its exact printout is
+  # The sweep path never reaches the five phases or finish: its exact printout is
   # its own contract, and the single-profile report below stays byte-identical.
   # It runs after the assignments above because sweep_finish reads STRICT.
   if [ "${all}" = "1" ]; then
@@ -2543,6 +2645,7 @@ main() {
   check_family_lanes
   check_pins
   check_depth
+  check_ceiling
   finish
 }
 

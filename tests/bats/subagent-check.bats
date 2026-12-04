@@ -36,8 +36,10 @@
 # max_concurrent call a quoted key the width line it is, so a width is never compared
 # against nothing, the exit
 # code answers the same question the printout does (a failure is 1, a warning is 1 only
-# under --strict, a usage error is its own code), and --json reports the sixteen
-# keys the prose just answered with, while one --all row reports nine - the comment's
+# under --strict, a usage error is its own code), and --json reports the seventeen
+# keys the prose just answered with - the newest carrying the slot ceiling the ceiling
+# phase quotes, the smaller of the two caps, which is the figure ez-micro-plan's
+# checker resolves too - while one --all row reports nine - the comment's
 # own figure, the fleet's derived one, and the command that clears the row. The proxy
 # config that count is derived from
 # defaults to the resolved root's own file, so that default is pinned too - with the
@@ -276,7 +278,7 @@ load_cli_functions() {
   JSON_MODE="" STRICT=0 PARALLEL=5
   MARKER_JSON="" PINNED_JSON="" PINNED_CEILING="" MAX_CONCURRENT=""
   SAMPLING_LIMIT="" FLEET_WIDTH="" FLEET_WIDTH_DERIVED="" WRITERS_LANE=""
-  WRITERS_ROLES_JSON="" MAX_DEPTH=""
+  WRITERS_ROLES_JSON="" MAX_DEPTH="" SLOT_CEILING=""
 }
 
 # -- the report an operator reads, end to end ------------------------------------
@@ -298,8 +300,12 @@ load_cli_functions() {
     'ok: writers ride agent-swarm (unpinned: least-busy spreads over every box)' \
     '-> the depth' \
     'note: max_depth = 2 (a depth-2 child holds a fleet stream too)' \
+    '-> the ceiling' \
+    'note: slot ceiling = 15, read off max_concurrent (sampling_limit is absent, so it defaults to this same figure)' \
+    'note: writer pins: general-purpose implementer documenter tester (agent-swarm) ride a pin-lifted alias, so a wave spreads over every box; none ride a session-pinned alias or no key at all, which queues them behind one box' \
+    'note: the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints the one gated fan-out line that carries it, beside the lanes the child sessions rode' \
     'summary: 3 ok, 0 warnings, 0 failed')"
-  assert_eq "the four phases and their verdicts are exactly the contract" \
+  assert_eq "the five phases and their verdicts are exactly the contract" \
     "${expected}" "${output}"
 }
 
@@ -2179,7 +2185,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
 
 # -- the machine-readable channel --------------------------------------------------
 
-@test "subagent-check: --json is exactly one object carrying the sixteen pinned keys" {
+@test "subagent-check: --json is exactly one object carrying the seventeen pinned keys" {
   local cfg="${BATS_TEST_TMPDIR}/narrow.toml" stdout lines keys verdict
 
   write_profile "${cfg}" 4 15 agent-swarm 1 2
@@ -2193,18 +2199,19 @@ import json, sys
 d = json.load(sys.stdin)
 print(",".join(sorted(d)))')"
   assert_eq "the key set is exactly the contract's, with nothing beside it" \
-    "config,failed,fleet_width,fleet_width_derived,limit_behavior,marker,max_concurrent,max_depth,ok,pinned,pinned_ceiling,sampling_limit,verdict,warnings,writers_lane,writers_roles" \
+    "config,failed,fleet_width,fleet_width_derived,limit_behavior,marker,max_concurrent,max_depth,ok,pinned,pinned_ceiling,sampling_limit,slot_ceiling,verdict,warnings,writers_lane,writers_roles" \
     "${keys}"
 
   verdict="$(printf '%s\n' "${stdout}" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 flat = all(not isinstance(v, (dict, list)) for v in d.values())
-print("%s|%s|%s|%s|%s|%s|%s|%s|%s" % (
+print("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % (
     flat, d["marker"], d["max_concurrent"], d["sampling_limit"], d["fleet_width"],
-    d["writers_lane"], d["pinned"], d["pinned_ceiling"], d["verdict"]))')"
-  assert_eq "flat object, the two booleans, the two integers, the lane, no ceiling, the verdict" \
-    "True|True|4|None|15|agent-swarm|False|None|warning" "${verdict}"
+    d["writers_lane"], d["pinned"], d["pinned_ceiling"], d["verdict"],
+    d["slot_ceiling"]))')"
+  assert_eq "flat object, the two booleans, the two integers, the lane, no ceiling, the verdict, the machine's own ceiling" \
+    "True|True|4|None|15|agent-swarm|False|None|warning|4" "${verdict}"
 }
 
 @test "subagent-check: --json counts are the counts the prose printed" {
@@ -3377,8 +3384,8 @@ sweep_exec_targets() {
     'summary: 1 ok, 1 warnings, 0 failed')"
   assert_eq "one section, one phase line and one verdict per workspace, then the summary" \
     "${expected}" "${output}"
-  assert_not_match "the sweep never prints the four single-profile phases" \
-    '^-> the (profile|width|lanes|depth)$' "${output}"
+  assert_not_match "the sweep never prints the five single-profile phases" \
+    '^-> the (profile|width|lanes|depth|ceiling)$' "${output}"
   assert_not_match "and no sweep remedy offers --parameter as the action to run" \
     '--parameter grok_subagent_max_concurrent' "${output}"
 
@@ -3840,7 +3847,7 @@ max_concurrent = 4
   assert_match "the clean fleet stays clean" 'summary: 1 ok, 0 warnings, 0 failed' "${output}"
 }
 
-@test "subagent-check: --all absent still prints the four phases and never the daemon" {
+@test "subagent-check: --all absent still prints the five phases and never the daemon" {
   local cfg
   use_sweep_stubs
   cfg="${BATS_TEST_TMPDIR}/solo.toml"
@@ -3850,8 +3857,9 @@ max_concurrent = 4
   [ "${status}" -eq 0 ]
   assert_match "the single-profile report is byte-for-byte the report it was" \
     '== subagent slots ==' "${output}"
-  assert_eq "all four phases, in order" \
-    "$(printf '%s\n' '-> the profile' '-> the width' '-> the lanes' '-> the depth')" \
+  assert_eq "all five phases, in order" \
+    "$(printf '%s\n' '-> the profile' '-> the width' '-> the lanes' '-> the depth' \
+      '-> the ceiling')" \
     "$(printf '%s\n' "${output}" | grep '^-> ')"
   assert_not_match "the sweep section never prints without its flag" 'subagent width sweep' "${output}"
   assert_not_match "nor one of its per-container phase lines" '^-> .*\(coder-' "${output}"
@@ -4874,10 +4882,13 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
 # depth_verdicts <output> - the verdict lines the depth phase printed, with the
 # phase header and the summary cut off. A test that only counts the summary cannot
 # tell a phase that stayed silent from one that found the defect and called it a
-# note, and those two states ask the operator for opposite actions.
+# note, and those two states ask the operator for opposite actions. The window closes
+# on the next phase line as well, so the commentary the ceiling phase prints under the
+# depth verdicts is not read back as one of them.
 depth_verdicts() {
   printf '%s\n' "$1" |
     awk '/^-> the depth$/ { inside = 1; next }
+         /^-> / { inside = 0 }
          /^summary: / { inside = 0 }
          inside && /^(error|warning|note): / { print }'
 }
@@ -5098,4 +5109,192 @@ max_depth = 2
   else
     assert_eq "and no path at all is no marker" "1" "1"
   fi
+}
+
+# -- the machine's own width --------------------------------------------------------
+#
+# The width phase prices a profile against the fleet; the ceiling phase answers the
+# other half of the operator's question - how wide a session here can be at all, which
+# writer roles can reach more than one box, and where the measured peak of a real
+# fan-out is printed. The figure it quotes is the smaller of the two caps read through
+# the CLI's own session_width, which is the rule ez-micro-plan's checker follows, so one
+# profile is never quoted two different widths by two CLIs. The phase counts nothing:
+# every line it adds is commentary, so a clean report still closes 3 ok, 0, 0.
+
+@test "subagent-check: the ceiling phase reports the machine's width and counts nothing" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the phase line prints after the depth" '-> the ceiling' "${output}"
+  assert_match "and it quotes the one cap the profile carries" \
+    'note: slot ceiling = 15, read off max_concurrent \(sampling_limit is absent, so it defaults to this same figure\)' \
+    "${output}"
+  assert_match "a report is not a finding, so the summary is untouched" \
+    'summary: 3 ok, 0 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: the ceiling quotes the smaller cap, the rule the checker follows" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-both.toml" pair
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^max_concurrent = 15$/max_concurrent = 15\nsampling_limit = 8/' "${cfg}"
+
+  # The note quotes whatever the CLI's own resolver answers, so the two CLIs cannot
+  # price one profile two different widths: the resolver is the contract, not a number
+  # written down here.
+  load_cli_functions session_width
+  pair="$(session_width 15 8)"
+  assert_eq "the resolver answers the lower cap" "8" "${pair%%$'\t'*}"
+  assert_eq "and names the key it came from" "sampling_limit" "${pair#*$'\t'}"
+
+  run_check "${cfg}"
+  assert_match "the note quotes that same figure and its key" \
+    'note: slot ceiling = 8, read off sampling_limit \(the profile carries both caps, and the smaller is what a spawn queues behind\)' \
+    "${output}"
+  assert_match "and the width phase prices the session on the smaller cap too" \
+    'pricing the verdict on the smaller, sampling_limit = 8' "${output}"
+}
+
+@test "subagent-check: the ceiling quotes sampling_limit alone when max_concurrent is gone" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-sampling.toml"
+  write_profile "${cfg}" - 15 agent-swarm 1 2
+  sed -i 's/^# fleet-width: 15$/# fleet-width: 15\nsampling_limit = 8/' "${cfg}"
+
+  run_check "${cfg}"
+  assert_match "the lone cap stands on its own and says which key it is" \
+    'note: slot ceiling = 8, read off sampling_limit \(max_concurrent is absent, so this cap stands alone\)' \
+    "${output}"
+}
+
+@test "subagent-check: an unusable cap is quoted as no ceiling and null, never a guess" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-junk.toml" json
+  write_profile "${cfg}" '"9"' 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  assert_match "the phase refuses to quote a width the file does not state" \
+    'note: no slot ceiling to quote - \[subagents\] states no positive integer in either max_concurrent or sampling_limit' \
+    "${output}"
+  json="$(check_stdout_only "${cfg}" --json || true)"
+  assert_match "and the machine channel carries null rather than a remembered number" \
+    '"slot_ceiling":null' "${json}"
+}
+
+@test "subagent-check: the pin split names the writers that spread and those that queue" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-split.toml"
+  write_profile "${cfg}" 15 15 agent 1 2
+  pin_role "${cfg}" documenter agent-swarm
+
+  run_check "${cfg}"
+  assert_match "the spread roles are named with the alias that places them over every box" \
+    'writer pins: documenter \(agent-swarm\) ride a pin-lifted alias' "${output}"
+  assert_match "and the pinned ones with the alias that binds them to one box" \
+    'general-purpose implementer tester \(agent\) ride a session-pinned alias or no key at all' \
+    "${output}"
+}
+
+@test "subagent-check: a writer with no key queues behind one box like a pinned one" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-unkeyed.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" tester -
+
+  run_check "${cfg}"
+  assert_match "the unkeyed writer rides the parent's own model" \
+    "tester \\(no key: the parent's own model\\)" "${output}"
+  assert_match "while the keyed writers still spread" \
+    'general-purpose implementer documenter \(agent-swarm\) ride a pin-lifted alias' "${output}"
+}
+
+@test "subagent-check: the peak is pointed at, never stated, by the ceiling phase" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-peak.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  assert_match "the note names the one command that measures a fan-out" \
+    'session_signals\.py --repo' "${output}"
+  assert_match "and says the peak lives there rather than here" \
+    'the measured peak lives in the reflection sweeper, not in this run' "${output}"
+  assert_not_match "it states no peak of its own" 'peak [0-9]' "${output}"
+  assert_not_match "nor a slot count it did not read from the profile" 'of [0-9]+ slots' \
+    "${output}"
+}
+
+@test "subagent-check: --json carries slot_ceiling beside the keys it already emitted" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-json.toml" json
+  write_profile "${cfg}" 20 15 agent-swarm 1 2
+  sed -i 's/^max_concurrent = 20$/max_concurrent = 20\nsampling_limit = 12/' "${cfg}"
+
+  json="$(check_stdout_only "${cfg}" --json)"
+  printf '%s\n' "${json}" | python3 -m json.tool >/dev/null
+  assert_match "the new key carries the smaller cap the prose printed" \
+    '"slot_ceiling":12' "${json}"
+  assert_match "and the keys the CLI already emitted still ride beside it" \
+    '"sampling_limit":12' "${json}"
+}
+
+@test "subagent-check: a switched-off fan-out is told its ceiling admits no spawn" {
+  local cfg="${BATS_TEST_TMPDIR}/ceiling-off.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  sed -i 's/^enabled = true$/enabled = false/' "${cfg}"
+
+  run_check "${cfg}"
+  assert_match "the ceiling is still quoted from the file" \
+    'slot ceiling = 15, read off max_concurrent' "${output}"
+  assert_match "with the claim taken back in the same line" \
+    'so that ceiling admits no spawn today' "${output}"
+  assert_not_match "and no pin split is priced for writers that ride nothing" \
+    'writer pins:' "${output}"
+}
+
+# The four phases above are each driven directly as a unit as well as through the
+# whole CLI; this drives the fifth the same way, so the phase is pinned by what it
+# answers rather than by a run that happens to reach it.
+
+@test "subagent-check: check_ceiling is the fifth phase and reports without counting" {
+  local out="${BATS_TEST_TMPDIR}/ceiling-unit.out" body
+  load_cli_functions profile_table profile_has_table profile_carries_marker \
+    profile_line profile_int profile_raw_value report_by_severity phase note \
+    subagents_enabled_state subagents_fanout_off session_width family_lane_groups \
+    writers_lane_groups is_unpinned_lane check_ceiling
+
+  # The source declares the phase, carries its doc block, and main calls it last:
+  # a renamed or dropped phase breaks each of these three, which is what a bare
+  # mention in prose would not.
+  assert_match "the source declares the phase" '^check_ceiling\(\) {' "$(cat "${SCRIPT}")"
+  assert_match "and the doc block that the inventory gate requires sits above it" \
+    '^# @function check_ceiling$' "$(cat "${SCRIPT}")"
+  body="$(sed -n '/^main() {/,/^}/p' "${SCRIPT}")"
+  assert_match "and main calls it after the depth phase" '^  check_ceiling$' "${body}"
+
+  CONFIG="${BATS_TEST_TMPDIR}/ceiling-unit.toml"
+  write_profile "${CONFIG}" 15 15 agent-swarm 1 2
+  check_ceiling >"${out}" 2>&1
+  assert_contains_file "the phase line prints" "${out}" '\-> the ceiling'
+  assert_contains_file "the ceiling is quoted off the cap the file states" "${out}" \
+    'note: slot ceiling = 15, read off max_concurrent \(sampling_limit is absent, so it defaults to this same figure\)'
+  assert_contains_file "the writers are split by the alias they ride" "${out}" \
+    'note: writer pins: .*ride a pin-lifted alias'
+  assert_contains_file "and the measured peak is pointed at the sweeper" "${out}" \
+    'the measured peak lives in the reflection sweeper'
+  assert_not_match "the phase states no peak of its own" 'peak [0-9]' "$(cat "${out}")"
+  assert_eq "the figure is carried out for the machine channel" "15" "${SLOT_CEILING}"
+  assert_eq "a report is not a warning" "0" "${SUMMARY_WARN}"
+  assert_eq "and it fails nothing" "0" "${SUMMARY_FAIL}"
+}
+
+@test "subagent-check: check_ceiling quotes no ceiling and carries none, never a guess" {
+  local out="${BATS_TEST_TMPDIR}/ceiling-none.out"
+  load_cli_functions profile_table profile_has_table profile_line profile_int \
+    profile_raw_value phase note subagents_enabled_state subagents_fanout_off \
+    session_width family_lane_groups writers_lane_groups is_unpinned_lane check_ceiling
+
+  CONFIG="${BATS_TEST_TMPDIR}/ceiling-none.toml"
+  write_profile "${CONFIG}" '"9"' 15 agent-swarm 1 2
+  check_ceiling >"${out}" 2>&1
+  assert_contains_file "the phase says so rather than pricing an unusable cap" "${out}" \
+    'note: no slot ceiling to quote - \[subagents\] states no positive integer in either max_concurrent or sampling_limit'
+  assert_eq "and leaves the key empty for the JSON channel to print as null" "" \
+    "${SLOT_CEILING}"
+  assert_not_match "no peak figure appears anywhere in the phase" 'peak [0-9]' \
+    "$(cat "${out}")"
 }
