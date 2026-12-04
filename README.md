@@ -842,10 +842,12 @@ routing, the `agent` -> `coder` fallback, the burst that produced it, and the tw
 Agents chat models, so an alias edited here moves in the Agents dropdowns too. There is
 no `high` level on this runtime.
 
-### The nine Spark aliases
+### The Spark aliases that carry no session pin
 
-There are nine Spark aliases in all: `agent-swarm` is the fifth and, with the two after
-it and `agent-swarm-fast`, one of the four that carry no session pin:
+The Spark aliases are what `litellm/config.yaml` registers - the deployment ids there are
+the roster, and `bazelisk run //scripts:subagent-check` prints the verdict against it. The
+ones the session pin does not cover are `agent-swarm`, `agent-explore`, `agent-review`,
+and `agent-swarm-fast`, and `agent-swarm` itself shares with them:
 
 - same boxes
 - same baked `xhigh`

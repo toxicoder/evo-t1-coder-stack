@@ -1592,8 +1592,10 @@ retired_width_rows() {
   # aliases. fleet_stream_count multiplies the deployment count by recipe_parallel, and
   # both are read off the deployment ids in litellm/config.yaml, so a page that types one
   # of these re-ties the fleet to a roster someone re-provisions. The bare total form --
-  # "there are N Spark aliases" -- is the same defect and is deliberately left to its own
-  # row, because a page carrying it today would be refused before its owner could answer.
+  # a heading of "the N Spark aliases" and a sentence of "there are N Spark aliases in
+  # all" -- is the same defect, and the row below reaches it: it was held back only while
+  # the front door still carried that sentence, whose page now names the file that
+  # registers the aliases and the CLI that reports them instead.
   printf '%s\t%s\t%s\n' 'spark-groups-typed' \
     '(^|[^0-9A-Za-z])(nine|ten|[1-9][0-9]?)[[:space:]]+Spark[[:space:]]+(groups|deployments)([^0-9]|$)' \
     'the nine Spark groups'
@@ -1603,6 +1605,14 @@ retired_width_rows() {
   printf '%s\t%s\t%s\n' 'fallback-entry-count' \
     'fallbacks?:[^.0-9]{0,15}(ten|eleven|[1-9][0-9]?)[[:space:]]+entries([^0-9]|$)' \
     '`fallbacks:` is ten entries'
+  # The bare total, the form that hides in a heading as easily as in a sentence: the
+  # membership row above needs its "one of the", so a page that simply announces how many
+  # aliases the roster holds slipped past it. The alias set is whatever model_name appears
+  # in litellm/config.yaml, and scripts/subagent-check.sh reads those deployments to price
+  # a wave, so the total is an output rather than a fact to write down.
+  printf '%s\t%s\t%s\n' 'bare-total-alias-count' \
+    '(^|[^0-9A-Za-z])(nine|ten|[1-9][0-9]?)[[:space:]]+Spark[[:space:]]+aliases([^0-9]|$)' \
+    'There are nine Spark aliases in all'
 }
 
 # @function retired_width_reader_re
@@ -1851,6 +1861,10 @@ retired_width_planted_finding() {
 
 @test "retired fleet width: the fallbacks entry count is refused and its reader is legal" {
   retired_width_case 'fallback-entry-count'
+}
+
+@test "retired fleet width: the N Spark aliases bare total is refused and its reader is legal" {
+  retired_width_case 'bare-total-alias-count'
 }
 
 @test "retired fleet width: a planted figure is refused in every payload kind the scan newly reached" {
@@ -2167,6 +2181,21 @@ const limit = Number.isFinite(Number(args?.limit))
       return 1
     }
   done
+}
+
+@test "retired fleet width: the bare alias total planted in a copy of the front door comes back" {
+  # The bare-total form was read out of README.md, the first page hand-listed into
+  # WIDTH_DOCS, and no plant had ever been driven through that copy: membership in the
+  # list is not proof the row reaches the page, so the retired sentence goes into a copy
+  # the shipped bytes never see and has to come back named by the row that owns it.
+  local rows
+  fleet_source_ready "${REPO_ROOT}/README.md" || return 1
+  rows="$(retired_width_planted_finding "${REPO_ROOT}/README.md" \
+    'there are nine Spark aliases in all')" || return 1
+  [[ "${rows}" == *bare-total-alias-count* ]] || {
+    printf 'FAIL: the bare alias total planted in a copy of README.md tripped no bare-total-alias-count row, so the front door is scanned in name only\n' >&2
+    return 1
+  }
 }
 
 @test "retired fleet width: no seeded workflow module types a fleet ceiling without naming its reader" {
