@@ -129,3 +129,4 @@ export default async function fleetVerify(args) {
   }
   return lines.join("\n");
 }
+// managed-by: evo-t1-coder-stack

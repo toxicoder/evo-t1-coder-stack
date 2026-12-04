@@ -565,3 +565,4 @@ export default async function openBugs(args) {
   }
   return lines.join("\n");
 }
+// managed-by: evo-t1-coder-stack
