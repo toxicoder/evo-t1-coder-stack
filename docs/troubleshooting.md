@@ -1554,7 +1554,11 @@ tmux new-session -d -s probe && tmux attach -t probe; echo "exit=$?"   # replay 
 
 - 127 is the shell saying the file it was told to exec is not there. Both editor terminal
   profiles exec a launcher under `~/.grok/bin`, and `coder_script "terminal_launchers"`
-  (`templates/common/terminal-launchers.sh.tftpl`) is what writes those two files.
+  (`templates/common/terminal-launchers.sh.tftpl`) is what writes those two files - each
+  one only while it is the stack's to write. A path with nothing at it is written; a copy
+  carrying any of the stack marker spellings is refreshed; a marker-free copy is named once
+  in the start log and kept exactly as the operator left it, and a launcher behind a
+  symlink is refused out loud rather than written through.
 
   The profile, `tmux` and the tab are all fine; the file is missing.
 
@@ -1600,9 +1604,15 @@ tmux new-session -d -s probe && tmux attach -t probe; echo "exit=$?"   # replay 
   directory through `boot_ensure_dir` (`templates/common/boot-log.lib.sh`), which creates
   it and takes back the ownership of each component that is not this boot's to write, and
   the launcher body reads its two files back and prints `error:` naming the 127 when one
-  did not land.
+  did not land or lost its execute bit.
 
   A boot that cannot write now says so in its own summary line.
+- A launcher that is the operator's own announces itself instead of being overwritten:
+  `note: /home/coder/.grok/bin/<name> is the operator's own - left alone`, or
+  `warning: <path> sits behind a symlink - left alone` for a planted link. That line is the
+  whole story, because nothing writes that path again - an absent path is the only one the
+  body always writes - so a tab still exiting 127 after it is running a file somebody took
+  over. Deleting it, or reseeding with `--force`, brings the stack's copy back.
 - Confirm with:
 
 ```sh
@@ -1624,9 +1634,18 @@ bazelisk run //scripts:push-template   # stack host
 coder restart <workspace>
 ```
 
-- To bring one workspace back while the restart waits, re-materialize the two files from a
-  shell in it: `bazelisk run //scripts:seed-dev-env -- --home "$HOME"`. The **bash**
-  profile in the terminal dropdown stays the route no helper mediates.
+- To bring one workspace back while the restart waits, re-materialize the two files: both
+  are rows in the reseed list `scripts/lib/config_seed.sh` prints, and they are `exec:` rows
+  rather than `file:` rows, so the execute bit travels with the payload - a `file:` row
+  would land `644` and every tab would exit 127 again. Two routes, as elsewhere on this
+  page:
+  `bazelisk run //scripts:refresh-configs -- --container coder-<owner>-<ws>` from the
+  stack host, for a running workspace container, and
+  `bazelisk run //scripts:seed-dev-env -- --home <dir>` for a host home (a laptop, CI, or
+  the contributor container). Either takes `--dry-run` to print what it would touch, and
+  either reports a marker-free launcher as user-owned and skips it unless `--force` says
+  otherwise. The **bash** profile in the terminal dropdown stays the route no helper
+  mediates.
 
 ### `docker` -> `command not found` inside a workspace -> an older image, or the wrong preset
 

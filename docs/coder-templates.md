@@ -78,8 +78,12 @@ missing one fails the push before the CLI runs.
   `coder_script "terminal_launchers"` with the shared body
   `templates/common/terminal-launchers.sh.tftpl` rather than the startup argument, which
   is the one execve that runs out of room: nothing at boot runs either script, the
-  code-server terminal profile is their only consumer. Helpers use `$folder` (not
-  `$${folder}`) because `file()` contents are not re-interpolated.
+  code-server terminal profile is their only consumer. Neither here-doc runs on sight:
+  the body asks `launcher_wanted` of each path first, so a copy carrying any marker
+  spelling is refreshed, a marker-free one is named once and kept exactly as found, and a
+  file behind a symlink is refused out loud (see
+  [Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)). Helpers
+  use `$folder` (not `$${folder}`) because `file()` contents are not re-interpolated.
 
 #### The skill command seeds and the body that writes them
 
@@ -1396,12 +1400,37 @@ The order above is not incidental; each line is a constraint the script has to k
 ### Marker ownership of the seeded files
 
 Most seeded files are written only while absent, so a hand-edited copy is user-owned and
-the stage re-runs harmlessly. Three of them are re-written on every start, and ownership is
-decided by a marker - never by mtime and never by first boot:
+the stage re-runs harmlessly. The rest are rewritten on every start, and ownership is
+decided by a marker - never by mtime and never by first boot. Each of them takes the same
+three answers: a path with nothing at it is this build's to write, a copy carrying any of
+the marker spellings is refreshed, and a marker-free copy is named once and left byte for
+byte:
 
 - `~/.tmux.conf` and `~/.grok/AGENTS.md` are rewritten while the
   `managed-by: evo-t1-coder-stack` line is present; editing the file away from the marker
   hands it to the user for good, and each prints one warning line when it is marker-free.
+- Each of the two launchers under `~/.grok/bin` is asked the same question before its own
+  here-doc (`launcher_wanted` in `templates/common/terminal-launchers.sh.tftpl`), and all
+  three spellings are probed - the comment, the JSON key, the TOML key - because a payload
+  this repo manages may have been seeded under any one of them. An operator sees the
+  refusal rather than a rewrite: one `note:` naming the file as the operator's own, and
+  one `warning:` when the path or the directory above it is a symlink, which `cat` would
+  otherwise write straight through. The consequence to expect is a tab that keeps exiting
+  127 on a file nothing will write again, because an absent path is the one case that is
+  always written: delete the launcher to hand it back to the stack.
+- The four `~/.grok/workflows/*.js` modules each carry their own
+  `// managed-by: evo-t1-coder-stack` line, and they have to carry it themselves. The
+  reseed list stages a `file:` row verbatim out of
+  `templates/common/<name>.workflow.js`, so while the marker lived only in the boot body's
+  after-the-write backstop, one `bazelisk run //scripts:refresh-configs` landed a
+  marker-free module and every run after it - the boot's own guard included, which reads
+  the marker on disk - called that workflow the operator's and skipped it for good, leaving
+  the picker offering a copy nothing would ever update.
+
+Those launchers and the workflow modules are rows in the reseed list
+`scripts/lib/config_seed.sh` prints, under the same marker rule, so
+`bazelisk run //scripts:refresh-configs` brings a stack-owned copy back without a
+workspace restart.
 
 #### The hooks family, and why it is stricter
 
@@ -1476,7 +1505,9 @@ decided by a marker - never by mtime and never by first boot:
   a workspace's model catalog and MCP lanes are ever written.
 - `~/.grok/notes-setup.sh` is the exception to the absent-only rule: it is stack-owned code
   and the copy in this workspace has to be the one this template shipped, so it
-  is rewritten every start.
+  is rewritten every start. It is a row in the reseed list
+  `scripts/lib/config_seed.sh` prints, so a host tree or a workspace that missed a boot
+  gets the same bytes from `bazelisk run //scripts:refresh-configs` with no restart.
 
   It is written beside its target and `mv`'d in - and `chmod
   0644`'d first, because `mktemp` makes 0600 and `mv` keeps that mode - so the rename is the
@@ -2219,12 +2250,19 @@ Template-side facts only; the long prose lives in
 
 ### The two launcher helpers
 
-- Two helpers are seeded into `~/.grok/bin` on every start, both `chmod +x`:
-  `vscode-terminal-tmux` (the default profile) and `grok-build-terminal`. The two
-  profiles in `settings.json` exec exactly those paths, so the seed body reads both
-  files back and prints `error:` naming the `exit code: 127` a tab gets when one did not
-  land, rather than closing green. The missing-file cause and its remedy are in
+- Two helpers serve `~/.grok/bin`, both `chmod +x`: `vscode-terminal-tmux` (the default
+  profile) and `grok-build-terminal`. Each start writes an absent one and refreshes one
+  still carrying the stack marker; a copy whose marker lines a person deleted is named once
+  in the start log and left alone, so a tab that exits 127 afterwards is running their
+  file, not a seed that failed. The two profiles in `settings.json` exec exactly those
+  paths, so the seed body reads both files back and prints `error:` naming the
+  `exit code: 127` a tab gets when one did not land, or landed without its execute bit,
+  rather than closing green. The missing-file cause and its remedy are in
   [troubleshooting.md](troubleshooting.md#the-terminal-process-binbash--lc-exec-homegrokbinvscode-terminal-tmux-terminated-with-exit-code-127---the-launcher-was-never-written).
+  Both are rows in the reseed list, and as `exec:` rows rather than `file:` rows: the mode
+  travels with the payload, because a launcher that lands `644` exits 127 on every tab, and
+  `bazelisk run //scripts:refresh-configs -- --container coder-<owner>-<ws>` is what
+  re-materializes a stack-owned copy into a running container.
 - `vscode-terminal-tmux` keeps `vscode-<folder>-<hash>` as its base session name. It
   re-joins one of that folder's sessions while no client is attached to it, oldest
   first (the closed-tab rejoin: an unattached session is reused even while sibling
