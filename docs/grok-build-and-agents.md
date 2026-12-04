@@ -1389,8 +1389,12 @@ line carry weight; and the `sweep widened` tail states how many children the swe
 folding in the worktree directories its isolated children were filed under, which is the only
 thing that separates a widened sweep from a store that always held that many; a store declared
 with `--store` folds in the same way, so its sessions reach `peak <p>` the same way an
-auto-folded worktree child's do, and a declared path naming no store is refused rather than
-ignored.
+auto-folded worktree child's do, and a store that actually contributed says so on the line
+straight after the fan-out one - `note: sweep declared <k> store[s] adding <s> session[s] - the
+peak above folds them`. A declared path that names no store, or resolves to a directory holding
+none, is refused rather than ignored: exit 2, no table, and no fan-out line at all, which is a
+run that measured nothing rather than one that measured a narrow wave; the two refusal lines and
+the reason they cost the run sit under [The session reviewer](#the-session-reviewer).
 The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of child
 sessions that were live at the same instant inside any one fan-out session, and `<slots>` is
 this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
@@ -2856,8 +2860,30 @@ that ships it, `templates/common/reflect-and-evolve.session_signals.py`, which i
 sanctioned way into `~/.grok/sessions/` - plus the `/ez-learn` session logs and the notes file.
 `--store <path>`, repeatable, folds one more store into that sweep - a directory, or its escaped
 name under `sessions/` - for children a scratch `git worktree add` filed where the profile's own
-worktrees root cannot reach them; a value naming no store fails the run with one `error:` line
-naming that value, rather than sweeping the narrower set it did find.
+worktrees root cannot reach them. A store that contributed is claimed by a note of its own,
+printed immediately after the fan-out line, and a declared store that reaches nowhere is refused
+on one `error:` line naming both the value it was given and the root it was looked for under:
+
+```text
+note: sweep declared <k> store[s] adding <s> session[s] - the peak above folds them
+error: --store <value> names no session store under <sessions dir>
+error: --store <value> holds no session directory under <sessions dir>
+```
+
+The first line prices the widening: it prints only for a store that actually added sessions, so a
+declared directory that held nothing earns no claim and a reader of the line above it can see the
+peak was folded rather than measured on the profile's own reach. The second refusal is a value
+that is not a directory, the empty value included - there is nothing to resolve, so the run stops
+before it sweeps. The third is a directory that resolves and then holds no session directory, a
+session directory being one that holds a `summary.json` or a `signals.json`; that is the likelier
+of the two and the quieter to type, because the path exists and is still the wrong one - a worktree
+root, a home directory, or the parent of the store rather than the store. Either refusal exits 2
+and prints no table and no `note: fan-out:` line, so the run stops there rather than sweeping the
+narrower set it did find. That is the miss the flag exists to close, not a new one: an invisible
+fleet under-prices the wave that ran, and a path declared by hand that lands nowhere is exactly
+where those child sessions would have been, so a table narrowed to the stores that did answer would
+price the fleet by the sessions the sweep failed to locate. Fix the value, or drop the flag and
+read the fan-out line as what it then claims - only the store the profile could reach on its own.
 It changes the seeds in the shipping repository, never the copies a workspace booted with.
 Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
 `templates/common/reflect-and-evolve.SKILL.md`, and discovered in the shipping repository

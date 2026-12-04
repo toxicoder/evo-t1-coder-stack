@@ -2048,7 +2048,27 @@ note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on 
     and exit 2, because a sweep that quietly dropped the path would price the fleet by the
     sessions it failed to locate. Each store that did resolve is claimed by a second note,
     printed immediately after the fan-out line:
-    `sweep declared <k> store[s] adding <s> session[s] - the peak above folds them`.
+    `note: sweep declared <k> store[s] adding <s> session[s] - the peak above folds them`.
+
+  - Which half of that resolution failed is in the line itself, and `<sessions dir>` is the
+    root the sweep looked under, so one `error:` names both the value it was given and where it
+    went looking. `--store <value> names no session store under <sessions dir>` is a value that
+    is not a directory, an empty value included - there is nothing to resolve, so the run stops
+    before it sweeps anything. `--store <value> holds no session directory under <sessions dir>`
+    is a directory that resolves and then holds no session directory, a session directory being
+    one that holds a `summary.json` or a `signals.json`. That second one is the likelier of the
+    two and the quieter to type: the path exists, and it is the worktree root, the home
+    directory, or the parent of the store rather than the store itself.
+
+  - Either refusal costs the whole run - exit 2, no `== session signals ==` table, and no
+    `note: fan-out:` line, with the `summary:` closing on that single `error:`. Nothing printing
+    is the point: a path declared by hand that resolves nowhere is exactly where those child
+    sessions would have been, so the sweep cannot tell a fleet that never fanned out from a
+    mistyped path, and a table narrowed to the stores that did answer would print a peak nobody
+    measured. That is the very miss `--store` exists to close - an invisible fleet under-prices
+    the wave that ran - so a declared path reaching nowhere takes the run down with it rather
+    than quietly shrinking the denominator. Correct the value and re-run; drop the flag instead
+    and the fan-out line that comes back prices only what the profile could reach on its own.
 
   - `peak <p>` is the largest number of child sessions live at the same instant in any one
     fan-out session: a measurement of what this machine did, not of what a plan intended.
