@@ -317,10 +317,16 @@ EVO_RENDER_REPO_BODY
   render_repo_body "${scratch}"
   body="${scratch}/body.sh"
   ws="${scratch}/workspace"
-  mkdir -p "${ws}/alpha/.git" "${ws}/beta/.git" "${ws}/gamma/.git" \
-    "${ws}/gamma/.grok/skills/ez-bazel-first" "${scratch}/home"
+  mkdir -p "${ws}/alpha/.git" "${ws}/beta/.git" "${ws}/gamma/.git" "${ws}/delta/.git" \
+    "${ws}/gamma/.grok/skills/ez-bazel-first" "${ws}/delta/.grok/skills/ez-bazel-first" \
+    "${scratch}/home"
   : >"${ws}/alpha/MODULE.bazel"
   : >"${ws}/gamma/WORKSPACE"
+  : >"${ws}/delta/MODULE.bazel"
+  # A Bazel repository that already tracks its own copy of the runbook, marker and
+  # all: the contract leaves a copy it does not own exactly as it found it.
+  printf 'the repository wrote this runbook itself\n' \
+    >"${ws}/delta/.grok/skills/ez-bazel-first/SKILL.md"
   printf 'the repository owns this file\n' >"${ws}/gamma/keep.txt"
   ln -s "${ws}/gamma/keep.txt" "${ws}/gamma/.grok/skills/ez-bazel-first/SKILL.md"
 
@@ -347,6 +353,15 @@ EVO_RENDER_REPO_BODY
     return 1
   }
 
+  # A repository that tracks its own copy keeps it: the copy carries no stack
+  # marker, so the body names it and writes nothing, which is the protection a
+  # plain absence check used to give by accident and the contract now states.
+  assert_match "the repository's own copy is named and spared" \
+    "note: ez-bazel-first SKILL.md in delta is the repository's own" "${output}"
+  assert_contains_file "the tracked runbook survived" \
+    "${ws}/delta/.grok/skills/ez-bazel-first/SKILL.md" \
+    'the repository wrote this runbook itself'
+
   # A planted link is refused, and counted: cp follows links, so writing through
   # one would replace a file this body does not own. The count is what proves the
   # guard reported rather than quietly skipped.
@@ -357,8 +372,11 @@ EVO_RENDER_REPO_BODY
   assert_contains_file "the linked file is untouched" "${ws}/gamma/keep.txt" \
     'the repository owns this file'
 
-  # Absent-only, per repository: a second boot writes nothing anywhere in the
-  # tier and says so, so a repository that tracked its own copy is never clobbered.
+  # The reseed contract, per repository: the copy this body wrote carries the stack
+  # marker, so the second boot compares it against the payload, finds it equal, and
+  # writes nothing anywhere in the tier. A repository that tracked its own copy is
+  # spared by the block above, and a drifted stack-owned copy would be refreshed --
+  # which is why this run has to prove the unchanged case stays silent.
   local before="${scratch}/before.sha" after="${scratch}/after.sha"
   ( cd "${ws}" && find . -type f -exec sha256sum {} + | sort ) >"${before}"
   run env HOME="${scratch}/home" TMPDIR="${scratch}" sh "${body}"
@@ -369,8 +387,8 @@ EVO_RENDER_REPO_BODY
     diff "${before}" "${after}" >&2
     return 1
   }
-  assert_match "the second run leaves the copy alone" \
-    "ez-bazel-first SKILL.md in alpha is the repository's own" "${output}"
+  assert_match "the second run finds the copy already current" \
+    "ez-bazel-first SKILL.md in alpha already matches this build" "${output}"
 }
 
 @test "seed-dev-env: usage, an unknown option, and a bare --litellm-url" {
