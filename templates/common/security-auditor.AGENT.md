@@ -63,10 +63,16 @@ credential is about to leak.
   `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to
   the prompt text -- to pull the trace or the shipped artifact you need instead of handing the
   request back to the parent and waiting another round trip: three is the floor, and the only
-  ceiling is the streams still free -- a count you read rather than remember. Your width in
-  flight is the smaller of the pair `[subagents] max_concurrent` and `sampling_limit` in the
-  rendered ~/.grok/config.toml, since `sampling_limit` only defaults to `max_concurrent` where
-  the profile omits it; `recipe_parallel`
+  ceiling is the streams still free -- a count you read rather than remember, and the reading
+  is one run: `bazelisk run //scripts:subagent-check`. Its `-> the ceiling` phase prints
+  `slot ceiling = <n>`, the same figure `--json` carries as `slot_ceiling`, and that is how many
+  mappers you may have in flight; the run has already weighed the pair behind it, `[subagents]
+  max_concurrent` and `sampling_limit` -- `sampling_limit` only defaults to `max_concurrent`
+  where the profile omits it -- so the keys are the reason, not the lookup. Its `-> the depth`
+  phase prints `max_depth = <n>`, how deep you may go, on a line that says a depth-2 child holds
+  a fleet stream too -- so a mapper of yours with children of its own is billed against the
+  fleet's streams like any other spawn, and they belong in the tree you price below;
+  `recipe_parallel`
   in `scripts/lib/spark_recipe.sh` prints the per-box `PARALLEL` the recipe states, the fleet's
   stream count is that times the box count, and each mapper rides the `[subagents.models]` pin
   of the type its own spawn names, since that block is matched on the `subagent_type` value
@@ -75,9 +81,8 @@ credential is about to leak.
   widen, leaving room for the parent and the siblings beside you, and price it with the program
   that does the pricing: `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan>
   --ready` prints `cost: <n> streams of <fleet>` on stderr and refuses a first wave narrower
-  than the slots. And `bazelisk run //scripts:subagent-check` does not stop at the lane -- its
-  `check_ceiling` phase prints `slot ceiling = <n>`, the same figure `--json` carries as
-  `slot_ceiling`.
+  than the slots. And that same run judges the lane your mappers ride, in its `-> the lanes`
+  phase, so a wave priced against a lane nobody read is priced against a guess.
 - The wave you launch stays full while it runs: when a mapper lands, record what it returned
   and refill the freed slot in that same turn, taking the next task from a fresh
   `plan_check.py --ready` run and never from the wave you read before wave 1 -- that run
