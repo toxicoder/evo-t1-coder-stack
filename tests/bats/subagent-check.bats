@@ -779,11 +779,11 @@ load_cli_functions() {
     "$(grep -c '^recipe_parallel() {$' "${SCRIPT}")"
   assert_eq "and sources the one copy instead" "1" \
     "$(grep -c 'find_lib spark_recipe.sh' "${SCRIPT}")"
-  assert_eq "the lib's product and this CLI's own readers are the only callers" "4" \
+  assert_eq "the lib's product and this CLI's own readers are the only callers" "5" \
     "$(cat "${SCRIPT}" "${RECIPE_LIB}" | grep -cF '$(recipe_parallel)')"
-  assert_eq "and this CLI asks that helper three times - main's PARALLEL, the derived product it rescales onto --parallel, and the provenance probe - never its own pattern" "3" \
+  assert_eq "and this CLI asks that helper four times - the last-resort derivation, main's PARALLEL, the derived product it rescales onto --parallel, and the provenance probe - never its own pattern" "4" \
     "$(grep -cF '$(recipe_parallel)' "${SCRIPT}")"
-  assert_eq "the CLI's own literal is named once, as the global's seed" "1" \
+  assert_eq "the CLI's own literal is named twice - the global's seed and the derivation that saves it around the probe - and nothing else reads it" "2" \
     "$(grep -c '${DEFAULT_PARALLEL}' "${SCRIPT}")"
   assert_eq "and recipe_parallel owns the fallback read" "1" \
     "$(sed -n '/^recipe_parallel() {/,/^}/p' "${RECIPE_LIB}" | grep -c 'DEFAULT_PARALLEL}')"
@@ -809,6 +809,106 @@ load_cli_functions() {
   export SPARK_RECIPE="${recipe7}"
   assert_eq "the derived count follows the perturbed figure" "14" \
     "$(fleet_stream_count)"
+}
+
+# last_resort_parallel <file> - the per-box figure this CLI answers with when no recipe
+# is reachable: the one bare DEFAULT_PARALLEL=<n> assignment it carries. Read off the
+# file rather than remembered here, so a retune lands in this suite in the same commit
+# it lands in the CLI.
+last_resort_parallel() {
+  sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${1}" | head -n 1
+}
+
+# require_recipe_parallel <label> <file> <derived> - one last-resort copy against the
+# PARALLEL the recipe really states. A copy that parsed to nothing fails rather than
+# agreeing, because a grep that matched nothing must never report a match.
+require_recipe_parallel() {
+  local label="${1}" file="${2}" derived="${3}" value
+  value="$(last_resort_parallel "${file}")"
+  if [[ ! ${value} =~ ^[1-9][0-9]*$ ]]; then
+    printf 'FAIL: %s: no DEFAULT_PARALLEL line to read in %s\n' "${label}" "${file}" >&2
+    return 1
+  fi
+  if [ "${value}" != "${derived}" ]; then
+    printf 'FAIL: %s: %s answers %s where the recipe states %s\n' \
+      "${label}" "${file}" "${value}" "${derived}" >&2
+    return 1
+  fi
+}
+
+@test "subagent-check: derive_default_parallel takes the recipe's figure and keeps the literal only for an unreadable recipe" {
+  # One owner for the per-box figure: this CLI ranged its own literal beside the recipe
+  # that states it, so a bump the recipe got and this file did not left the pinned-lane
+  # warning and the fleet-width comparison naming a ceiling no box was ever given. The
+  # literal stays only for a run that cannot read the recipe at all, and the derivation
+  # proves it by asking recipe_parallel with the fallback pinned to 0 -- a figure no
+  # keys= line can carry.
+  local scratch literal
+  literal="$(last_resort_parallel "${SCRIPT}")"
+  [[ ${literal} =~ ^[1-9][0-9]*$ ]] ||
+    fail "no bare DEFAULT_PARALLEL line to read in ${SCRIPT}"
+  scratch="$(make_scratch)"
+  mkdir -p "${scratch}/scripts"
+  load_cli_functions derive_default_parallel
+  write_recipe "${scratch}/scripts/spark-configure.sh" 3
+
+  SPARK_RECIPE="${scratch}/scripts/spark-configure.sh"
+  REPO_ROOT_RESOLVED="${scratch}"
+  DEFAULT_PARALLEL="${literal}"
+  derive_default_parallel
+  assert_eq "a readable recipe owns the figure" "3" "${DEFAULT_PARALLEL}"
+
+  SPARK_RECIPE="${scratch}/no-such-recipe.sh"
+  DEFAULT_PARALLEL="${literal}"
+  derive_default_parallel
+  assert_eq "an unreadable recipe leaves the last resort alone" "${literal}" \
+    "${DEFAULT_PARALLEL}"
+}
+
+@test "subagent-check: its last-resort per-box figure is the recipe's own PARALLEL" {
+  # The agreement the fleet's arithmetic is billed on, pinned rather than assumed: the
+  # figure this CLI falls back to has to be the one the recipe states, read through the
+  # production reader rather than a remembered constant. The scratch half carries the
+  # teeth, so a comparison that matched nothing cannot pass as agreement.
+  local derived scratch copy recipe7
+  # shellcheck disable=SC1091
+  source "${RECIPE_LIB}"
+  SPARK_RECIPE="${REPO_ROOT}/scripts/spark-configure.sh"
+  REPO_ROOT_RESOLVED="${REPO_ROOT}"
+  DEFAULT_PARALLEL=0
+  derived="$(recipe_parallel)"
+  if [[ ! ${derived} =~ ^[1-9][0-9]*$ ]]; then
+    printf 'FAIL: no PARALLEL to read off the recipe in scripts/spark-configure.sh\n' >&2
+    return 1
+  fi
+  require_recipe_parallel "subagent-check.sh" "${SCRIPT}" "${derived}" || return 1
+
+  scratch="$(make_scratch)"
+  mkdir -p "${scratch}/scripts"
+  copy="${scratch}/scripts/subagent-check.sh"
+  cp "${SCRIPT}" "${copy}"
+  sed -i "s/^DEFAULT_PARALLEL=${derived}\$/DEFAULT_PARALLEL=$(( derived + 1 ))/" "${copy}"
+  assert_eq "the perturbed copy really moved" \
+    "$(( derived + 1 ))" "$(last_resort_parallel "${copy}")"
+  if require_recipe_parallel "perturbed copy" "${copy}" "${derived}"; then
+    printf 'FAIL: a copy a recipe bump left behind still read as agreement\n' >&2
+    return 1
+  fi
+
+  # And the derivation is a read rather than a restatement: a perturbed recipe has to
+  # move the figure it lands in DEFAULT_PARALLEL, which is the only way this suite can
+  # tell the recipe's own answer from the shipped literal echoed back.
+  recipe7="${scratch}/scripts/spark-configure.sh"
+  write_recipe "${recipe7}" 7
+  load_cli_functions derive_default_parallel
+  SPARK_RECIPE="${recipe7}"
+  REPO_ROOT_RESOLVED="${scratch}"
+  DEFAULT_PARALLEL="${derived}"
+  derive_default_parallel
+  assert_eq "a recipe that states another figure moves the last resort" "7" \
+    "${DEFAULT_PARALLEL}"
+  assert_eq "and 7 is not the shipped literal, so that figure came off the recipe" "0" \
+    "$(last_resort_parallel "${SCRIPT}" | grep -c '^7$' || true)"
 }
 
 @test "subagent-check: the fleet's width arithmetic lives in the lib, not in prose" {
@@ -5310,11 +5410,24 @@ max_depth = 2
 # at one behaviour inside a phase). A function's body is read as the run of lines from its
 # own column-0 definition up to the line before the next one.
 @test "subagent-check: every cite the operator page pays to this CLI names its own function" {
-  local page="${REPO_ROOT}/docs/troubleshooting.md"
+  # Two trees, and only one of them ships. Under //tests:shell_coverage the suites run
+  # against the instrumented mirror, where every production function body carries a
+  # ledger statement and so sits below a different line than it does in the checkout,
+  # which would convict every cite on the page for the harness's own insertion. A cite
+  # grades the file that ships, so both sides of this comparison resolve through
+  # bats_source_repo_root - the same seam tests/bats/startup-script-size.bats sets for
+  # its byte budgets - rather than through REPO_ROOT, which the harness re-points.
+  local src_root script_src page
+  src_root="$(bats_source_repo_root)" ||
+    fail "EVO_COV_SOURCE_ROOT=${EVO_COV_SOURCE_ROOT:-} names no checkout, so the cite gate cannot tell the shipping file from the instrumented mirror"
+  script_src="${src_root}/scripts/subagent-check.sh"
+  page="${src_root}/docs/troubleshooting.md"
   local pairs fn n line body start end count ranges row msg nameless
   local stale=()
 
   [ -f "${page}" ] || fail "docs/troubleshooting.md is not in this run's tree"
+  [ -f "${script_src}" ] ||
+    fail "scripts/subagent-check.sh is not in the shipping checkout at ${src_root}"
 
   pairs="$(grep -oE '`[a-zA-Z_][a-zA-Z0-9_]*`, `scripts/subagent-check\.sh:[0-9]+`' "${page}" |
     sed -E 's/`//g; s#, scripts/subagent-check\.sh:# #')"

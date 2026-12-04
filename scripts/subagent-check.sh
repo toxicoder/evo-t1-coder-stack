@@ -296,6 +296,36 @@ source "${SPARK_RECIPE_LIB}"
 # tests/bats/grok-subagent-slots.bats reads to multiply the box count by, so it
 # stays exactly one assignment of digits and no other line here may take that form.
 DEFAULT_PARALLEL=5
+#
+# @function derive_default_parallel
+# Overwrite that last resort with the PARALLEL the recipe actually states, so the
+# literal above answers only a run that cannot reach the recipe at all. This is the
+# sibling CLI's derivation of the same name copied line for line - its body sits at
+# scripts/spark-verify.sh:165 - because the global PARALLEL seeded below reads
+# DEFAULT_PARALLEL, and a copy a recipe bump left behind would have the pinned-lane
+# warning and the fleet-width comparison name a per-box ceiling no box was ever
+# given. The recipe is asked through recipe_parallel with the fallback pinned to 0 --
+# a figure no keys= line can carry -- which is how this tells "the recipe states 3"
+# apart from "there was no recipe to read": the second answer leaves the literal
+# alone instead of mistaking an unreadable recipe for a box that serves no streams.
+# Globals:
+#   DEFAULT_PARALLEL, SPARK_RECIPE, REPO_ROOT_RESOLVED, recipe_parallel
+# Arguments:
+#   None
+# Outputs:
+#   Sets DEFAULT_PARALLEL when the recipe states a figure; prints nothing
+# Returns:
+#   0, always
+derive_default_parallel() {
+  local probe="" saved="${DEFAULT_PARALLEL}"
+  DEFAULT_PARALLEL=0
+  probe="$(recipe_parallel)"
+  DEFAULT_PARALLEL="${saved}"
+  [[ ${probe} =~ ^[1-9][0-9]*$ ]] || return 0
+  DEFAULT_PARALLEL="${probe}"
+}
+derive_default_parallel
+
 # The aliases LiteLLM serves with the session pin lifted, so a fan-out on any one
 # of them is placed over the least-busy box and spreads over the fleet. Every
 # other alias rides the conversation's own pin, and one box's PARALLEL is then
