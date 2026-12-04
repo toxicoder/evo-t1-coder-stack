@@ -125,6 +125,14 @@ seed_seed_targets() {
   # refuses a launcher that is not executable: a file: row would land mode 644 and every
   # terminal tab would then exit 127.
   #
+  # ~/.grok/notes/exclude is absent from this set on purpose, and it is the one home write
+  # that looks like a gap. notes_ensure_excludes() in templates/common/notes-setup.sh
+  # generates it at boot and points git's core.excludesFile at it, so its bytes are a
+  # per-host answer -- the function refuses to clobber the file when the developer already
+  # set an excludesFile of their own. Staging a checked-in copy would replace that answer
+  # with this repository's, which is the failure the payload's own guard exists to prevent.
+  # Its generator is a row above, so refreshing the library refreshes the rule.
+  #
   # The fleet family (seven agent definitions, three persona overlays, four
   # parent-side skills) is listed under the same two contracts the boot body
   # templates/common/stack-fleet.sh.tftpl implements: one marker-aware copy each

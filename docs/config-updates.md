@@ -134,8 +134,11 @@ fetch and writes nothing.
 
 #### The reseed set
 
-The reseed set is the home-relative targets the templates seed, listed by
-`seed_seed_targets` in `scripts/lib/config_seed.sh`:
+The reseed set is the home-relative targets the templates seed.
+`seed_seed_targets` in `scripts/lib/config_seed.sh` is the record, and
+`bazelisk run //scripts:refresh-configs -- --dry-run --json` prints the set a run would
+touch, target by target, without writing anything. This page deliberately does not copy the
+list: it is long enough to rot the day a row is added. Among what it holds:
 
 - `~/.tmux.conf`, `~/.grok/AGENTS.md`, `~/.coder/AGENTS.md`,
   `~/.agents/INSTRUCTIONS.md`, the two `grok-build-delegation/SKILL.md` copies
@@ -143,7 +146,9 @@ The reseed set is the home-relative targets the templates seed, listed by
   (two homes each)
 - the sixteen `ez-bazel-first`, `ez-strong-types`, `ez-trunk-based-repo` and
   `ez-micro-plan` copies (four `SKILL.md` and four python helpers, two homes each)
-- `~/.shared/vscode/settings.json`
+- `~/.shared/vscode/settings.json` and code-server's per-workspace `User/settings.json`
+- the four `~/.grok/workflows/*.js` modules, `~/.grok/notes-setup.sh`, and the two
+  `~/.grok/bin` terminal launchers (as `exec:` rows, so they keep their execute bit)
 
 The same rule applies as in `refresh-configs`: a file is replaced only while it
 still carries its stack marker:
