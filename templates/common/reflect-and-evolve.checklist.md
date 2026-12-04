@@ -61,7 +61,7 @@ The top row is a candidate, not a verdict.
   `~/.grok/config.toml` and the fleet queue before writing prose about it.
 - A high `regenerationCount` with few tool calls means the answer missed the ask: the fix is a scope or definition rule in the body
   that owns that task, not a new global rule.
-- A high `compactionCount`, or a `ctx%` at the top of the range the store really holds (live values run 0 to about 75 and never near 100), is an output-budget failure: some page told a session to read without a cap. Put the cap on that page.
+- A high `compactionCount`, or a `ctx%` at the top of the range the store really holds (take that range from the `ctx%` column the sweeper's own `--json` rows print, never from memory), is an output-budget failure: some page told a session to read without a cap. Put the cap on that page.
 
 ### Ruling a pattern in
 
@@ -78,8 +78,17 @@ A missing line is a follow-up, not a change.
 
 - Evidence: one sentence, the `sid8` rows behind it, and the path of every file read to get it, written to
   `/tmp/reflect-and-evolve/findings.md` before any edit.
-- Cost removed: the future session cost in the units the table reports (calls, turns, failures, compactions), and what the next
-  session stops doing.
+- Cost removed: the future session cost in the units the table reports (calls, turns, failures, compactions) plus the
+  measured fan-out width, and what the next session stops doing. That width is admissible on the sweeper's own one-line
+  reading, so name the line that prints it:
+  `note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>; peak <p> of
+  <slots> slots`, where `peak <p>` is the widest fan-out this machine ever ran and `<slots>` is the
+  `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check` prints. A peak under the slots is idle
+  capacity, so it enters the report on its own: that line measures the machine, not one session, so the three-row count
+  under Ruling a pattern in does not gate it. Its remedy is one of two, and `/ez-micro-plan`'s checker decides which:
+  cut the work finer until a wave fills every slot, or record the reason that checker asks for - a `narrow: <reason>` on
+  the task or on the wave, or `narrow waves ok:` at plan level. Quote the shape and never a digit out of it: a count you
+  cannot re-print cannot decide a wave.
 - One seam: the one file and section where the rule is read, proven the only home by `grep -rn '<the new phrase>' ~/.grok/AGENTS.md
   AGENTS.md .grok/rules/ skills/ templates/common/` (your phrase in place of the placeholder); where two pages must carry it, one is the source and the other points at it.
 - A way to tell it fired: a Bats assertion, a gate command, or a greppable marker a later session leaves behind. Name it now:

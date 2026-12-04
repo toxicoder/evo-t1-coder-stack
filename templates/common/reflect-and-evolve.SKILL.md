@@ -61,6 +61,15 @@ Collect as much real signal as possible before proposing changes:
   - the session sweeper
     (`python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --limit 20`) to rank
     sessions by friction
+
+    Read the one `note: fan-out:` line it prints beside the table. Its shape is `note: fan-out:
+    <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>;
+    peak <p> of <slots> slots`. `peak <p>` is the widest fan-out this machine ever ran - the
+    largest number of children live at one instant in any one session - and `<slots>` is this
+    machine's `[subagents] max_concurrent`, so a peak below the slots is capacity the operator
+    paid for and that run threw away. The line prints only when the store holds fan-out
+    evidence at all, so no line means no run here ever dispatched. Quote the shape and never
+    copy a digit out of it: a count you cannot re-print cannot decide a wave.
   - `~/.grok/memory/<slug>-<hash8>/sessions/*.md` for the session logs written
     by `/ez-learn`
   - `~/.grok/notes/<host>/<owner>/<repo>/notes.md` for stored notes
@@ -69,6 +78,9 @@ Collect as much real signal as possible before proposing changes:
 
   - Repeated user corrections or "don't do that" patterns
   - Tasks that required many tool calls or back-and-forth
+  - Tasks that ran far narrower than the session's own width allowed - two or three children out
+    where the profile it ran under admitted many more. A heavy session gets read only as too many
+    parent calls, and the under-fanned run is the other half of that reading
   - Places the agent went down the wrong path
   - Manual steps that were repeated across sessions
   - Missing knowledge that caused delays
@@ -92,6 +104,12 @@ If session history is limited, state the limitation clearly and work from availa
 
 ### 2. Analyze for High-Leverage Opportunities
 
+Report the widths before you propose anything. For each session you ruled in, say how many
+children went out per wave against the ceiling that session's own profile gave it - the
+`max_concurrent` figure `bazelisk run //scripts:subagent-check` prints for this one. Where the
+sweeper's rows carry no width, record the width as unmeasured and the finding as a follow-up: an
+unmeasured width is not a pass, and a width nobody wrote down is a finding no later run can check.
+
 Categorize findings:
 
 | Category | Examples | Typical Fix |
@@ -99,6 +117,7 @@ Categorize findings:
 | Instruction gaps | Agent repeatedly does X wrong | Update `AGENTS.md` with explicit rule + example |
 | Missing capability | Same multi-step process reinvented | Create a skill or reusable script |
 | Inefficient path | Too many tool calls for a common action | Add a script or skill that steers faster |
+| Under-fanned run | Two or three children out where the profile admitted far more, and the run still reported success | Fix the split in the page that made it, and name on that line the command that prints the ceiling |
 | Config friction | Environment or tool setup causes errors | Update configs or add setup script |
 | Skill quality | Existing skill is incomplete or under-triggers | Improve skill (description, steps, evals) |
 | Architectural | Fundamental process is wrong | Larger redesign of AGENTS.md or skill graph |
@@ -199,6 +218,12 @@ command you did not run is not a claim.
 - Provide a clear summary to the user:
   - What evidence was reviewed
   - Key problems identified
+  - What the sweeper's `note: fan-out:` line answered, which the problems table above has to
+    carry: with fan-out evidence in the store and its `peak <p>` sitting below `<slots>`, that is
+    a finding, and it lands with the `Under-fanned run` row and a named remedy - cut the work
+    finer until a wave fills every slot, or record the reason the checker asks for in a `narrow:`
+    line; with no fan-out evidence in the store, the report says so on one line and goes no
+    further
   - Changes made (with file paths)
   - Why each change should improve future sessions
   - Any recommended follow-up or residual risks

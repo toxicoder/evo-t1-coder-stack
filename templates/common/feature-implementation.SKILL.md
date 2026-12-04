@@ -150,9 +150,16 @@ behind that one box's per-box stream figure -- the `PARALLEL` the recipe writes,
 there is that figure and not `max_concurrent`, and only the unpinned `agent-swarm` lane
 places a wave over every box. How often this machine fans out at all, and on which lanes, is
 a store question the sanctioned reader answers -- run it and quote its `note: fan-out:` line,
-and never copy an
-integer out of it into a plan, because its denominator is however many sessions are readable
-at the moment you ask. It cannot tell you how wide any wave was either: `signals.json` keeps
+which reads `<n> of <total> sessions called spawn_subagent; child sessions on lanes:
+<alias>=<count>; peak <p> of <slots> slots`, counts child sessions rather than children, and
+prints only when the store holds fan-out evidence at all, so silence means no run here ever
+dispatched. `peak <p>` is the widest fan-out any session on this machine ran -- the largest
+number of children live at one instant -- and `<slots>` is the `[subagents] max_concurrent`
+figure `bazelisk run //scripts:subagent-check` prints, so a peak under the slots is capacity
+the operator paid for and that run threw away. Never copy an integer out of that line into a
+plan, because its denominator is however many sessions are readable at the moment you ask, and
+because a peak records what some earlier session managed, which is no ceiling a later wave may
+settle for. It measures no wave of yours either: `signals.json` keeps
 `toolsUsed` de-duplicated, so a session shows that it spawned and never how many children
 went out at once, which is why the width rule below is checked before the wave goes out.
 Whatever the lane, the
@@ -160,6 +167,13 @@ wave is `min(slots, ready tasks)` wide, and a wave narrower than that is a dispa
 defect unless the checker's own `ready:` / `cost:` figures show the ready set or the
 fleet's stream count bound it -- which never means padding the wave with work nobody
 asked for.
+
+Fill every seat before wave 1 goes out, and read the width off the checker rather than judging
+it by eye: `plan_check.py --ready` prints each wave's task count against the slot count it
+resolved. A wave that leaves seats free is a split too coarse, so it goes out only with
+the written reason that checker refuses it without -- `narrow: <reason>` on each task or on the
+wave, or `narrow waves ok:` at plan level -- and the reason is a fact about the ready set or the
+dependency graph, never a preference for fewer, fatter children.
 
 That width is a standing rule, not a first-wave rule: when a child lands, verify it, record
 it, and dispatch the next ready task into the slot it left in that same turn, so the fleet
@@ -222,7 +236,8 @@ independent skeptics, one angle each, the three `/skeptical-review` runs:
 - **adversary** -- tries to break it: regressions in surrounding flows, edge states,
   flag-off paths.
 
-Each skeptic runs up to three read-only mappers of its own, each spawned as
+Each skeptic runs at least three read-only mappers of its own, and as many more as the tree budget
+leaves free, each spawned as
 `subagent_type: "explorer"` on `agent-explore`, so an evidence request stops costing a round
 trip to you. A change too small for a three-member panel is
 Step 0's own edit, not a narrowed panel: once this wave runs it runs with three skeptics, and

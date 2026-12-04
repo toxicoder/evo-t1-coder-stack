@@ -76,6 +76,17 @@ Collect real signal specific to this project:
   - Places the agent struggled with project conventions
   - Tasks that required excessive manual steps or workarounds
   - Missing tests, docs, scripts, or automation
+  - A run that went out narrow: two or three children where the profile it ran under admitted far
+    more. A repo reflection meets this shape too, and it is the repo's own finding to land, not a
+    detail of the agent setup alone
+  - The sweeper's one `note: fan-out:` line, which measures that shape instead of recalling it.
+    Its shape is `note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions
+    on lanes: <alias>=<count>; peak <p> of <slots> slots`. `peak <p>` is the widest fan-out this
+    machine ever ran - the largest number of children live at one instant in any one session -
+    and `<slots>` is this machine's `[subagents] max_concurrent`, so a peak below the slots is
+    capacity the operator paid for and that run threw away. The line prints only when the store
+    holds fan-out evidence at all, so no line means no run here ever dispatched. Quote the shape
+    and never copy a digit out of it: a count you cannot re-print cannot decide a wave
   - Inconsistencies in style, architecture, or practice
 - Check the existing `scripts/`, the `Makefile`, the Bazel targets, `.githooks/pre-commit`, and the
   CI workflow for gaps. Make is a shim here, so a Makefile-only fix says nothing new.
@@ -151,6 +162,11 @@ Incomplete work lands on `main` behind a flag that defaults off, in the first sh
 
 Prefer a small number of high-impact changes over many minor ones in a single run.
 
+That counts the changes you land, not the children you run. A small number of fat children is the
+failure this stack measured - the fleet idles while one child grinds a whole directory, and the
+parent's context fills with a transcript it never needed - so split the work as thin as the split
+allows and keep the small number for the changes themselves.
+
 If the scope is large, implement the highest-value subset and note the rest for a later reflection.
 
 ### 4. Implement in the Repository
@@ -200,6 +216,11 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
 
   - What evidence from the repo and the sessions was reviewed
   - The key problems or opportunities identified
+  - What the sweeper's `note: fan-out:` line answered, which the problems table has to carry:
+    with fan-out evidence in the store and its `peak <p>` sitting below `<slots>`, that is a
+    finding, and it lands with a named remedy - cut the work finer until a wave fills every
+    slot, or record the reason the checker asks for in a `narrow:` line; with no fan-out evidence
+    in the store, the report says so on one line and goes no further
   - The changes made, with file paths and a brief rationale for each
   - Why each change improves the project going forward
   - Any recommended follow-up or residual risk
