@@ -1,4 +1,5 @@
 {
+  "__evoT1Stack": true,
   "servers": {
     "context7": {
       "command": "/opt/npm-global/bin/context7-mcp",

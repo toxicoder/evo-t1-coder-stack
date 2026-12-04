@@ -98,10 +98,28 @@ if ! grep -qs 'infisical/agent.env' "$HOME/.bashrc"; then
 fi
 %{ endif }
 
+# --- stack-owned payload writes -----------------------------------------------
+# The reseed contract scripts/lib/config_seed.sh states, in the one-predicate-called-six-
+# times shape stack-skills.sh.tftpl settled on for this same byte bound: absent seeds, a
+# marker copy gets this build's bytes again, a marker a person deleted makes the file
+# theirs. The link test runs first, because grep reads a marker straight through a link.
+# Two marker spellings, as in stack-hooks.sh.tftpl: prose carries managed-by, JSON its key.
+stack_seed_wanted() {
+  if [ -L "$1" ]; then
+    boot_warn "refusing to write: $1 is a symlink"
+  elif [ -f "$1" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$1" \
+    && ! grep -qs '"__evoT1Stack": true' "$1"; then
+    boot_note "$1 carries no evo-t1-coder-stack marker - it stays the operator's own"
+  else
+    return 0
+  fi
+  return 1
+}
+
 # --- Coder Agents context (skill + instructions) ------------------------------
 # docs/coder-templates.md#the-coder-agents-seeds-and-their-agents-tree-twins
 boot_stage 4 "skills, agents, and the notes library"
-if [ ! -f "$HOME/.coder/skills/grok-build-delegation/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/grok-build-delegation/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/grok-build-delegation" 2>/dev/null
   cat >"$HOME/.coder/skills/grok-build-delegation/SKILL.md" <<'AGENT_SKILL_MD_EOF'
 ${grok_build_delegation_skill}
@@ -109,7 +127,7 @@ AGENT_SKILL_MD_EOF
   boot_ok "the delegation skill seeded under ~/.coder/skills"
 fi
 
-if [ ! -f "$HOME/.agents/skills/grok-build-delegation/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/grok-build-delegation/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/grok-build-delegation" 2>/dev/null
   cp "$HOME/.coder/skills/grok-build-delegation/SKILL.md" \
     "$HOME/.agents/skills/grok-build-delegation/SKILL.md" 2>/dev/null
@@ -122,7 +140,7 @@ for _d in "$HOME/.coder/skills/learn" "$HOME/.agents/skills/learn"; do
     { rm -f "$_d/SKILL.md"; rmdir "$_d"; } 2>/dev/null
 done
 
-if [ ! -f "$HOME/.coder/AGENTS.md" ]; then
+if stack_seed_wanted "$HOME/.coder/AGENTS.md"; then
   cat >"$HOME/.coder/AGENTS.md" <<'AGENT_INSTR_MD_EOF'
 ${coder_agents}
 AGENT_INSTR_MD_EOF
@@ -131,7 +149,7 @@ fi
 
 # The ~/.agents twin, same rule as above; INSTRUCTIONS.md is the name the ~/.agents
 # convention was seeded under.
-if [ ! -f "$HOME/.agents/INSTRUCTIONS.md" ]; then
+if stack_seed_wanted "$HOME/.agents/INSTRUCTIONS.md"; then
   cp "$HOME/.coder/AGENTS.md" "$HOME/.agents/INSTRUCTIONS.md" 2>/dev/null
 fi
 
@@ -163,7 +181,7 @@ boot_stage 5 "editor settings"
 mkdir -p "$HOME/.shared/vscode" "$HOME/.local/share/code-server/User"
 shared_settings="$HOME/.shared/vscode/settings.json"
 user_settings="$HOME/.local/share/code-server/User/settings.json"
-if [ ! -f "$shared_settings" ]; then
+if stack_seed_wanted "$shared_settings"; then
   if cat >"$shared_settings" <<'VSCODE_SETTINGS_EOF'
 ${vscode_settings}
 VSCODE_SETTINGS_EOF
@@ -320,10 +338,9 @@ check_mcp_commands() {
 check_mcp_commands || true
 
 # --- Context7 cache-proxy config ---------------------------------------------
-# Seeded only while absent, so a hand-edited copy survives. Under ~/.grok, which is
-# this workspace's own. The JSON names no secret.
+# Stack-owned, under ~/.grok, which is this workspace's own. The JSON names no secret.
 mkdir -p "$HOME/.grok/mcp-cache-proxy" 2>/dev/null || true
-if [ ! -f "$HOME/.grok/mcp-cache-proxy/config.json" ]; then
+if stack_seed_wanted "$HOME/.grok/mcp-cache-proxy/config.json"; then
   cat >"$HOME/.grok/mcp-cache-proxy/config.json" <<'MCP_CACHE_PROXY_EOF'
 ${mcp_cache_proxy}
 MCP_CACHE_PROXY_EOF

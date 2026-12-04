@@ -1500,3 +1500,141 @@ source_libs() {
   template_set_autostop_off tpl1
   [ "$(stub_log_last coder)" = "coder templates edit tpl1 --default-ttl 0 --activity-bump 0" ]
 }
+
+# --- the six stack-owned payload writes are marker-guarded -------------------
+#
+# The delegation runbook in both skill homes, ~/.coder/AGENTS.md with its ~/.agents
+# INSTRUCTIONS.md twin, the shared editor settings, and the context7 cache-proxy config
+# are the stack's own files. Behind a bare [ ! -f ] each froze at first boot, so a fix
+# landing on main never reached a workspace that had booted once. Both twins now ask one
+# predicate, stack_seed_wanted, before each of the six, which is the reseed contract
+# scripts/lib/config_seed.sh states in the shape stack-skills.sh.tftpl settled on for the
+# same one-argument bound: absent seeds, a marker-carrying copy gets this build's bytes
+# again, a copy whose marker a person deleted stays theirs, and a link is refused.
+#
+# These tests read the shipped body rather than a copy of the predicate: they extract it
+# from each twin and run it, so a twin that dropped the guard, the marker probe, or the
+# link test that runs ahead of it fails here instead of on someone's workspace.
+#
+# Usage: env -u DOCKER_HOST bats tests/bats/push-template.bats
+# Safety: writes only under BATS_TEST_TMPDIR.
+
+T231_TWINS=(
+  "templates/workspace/startup.sh.tftpl"
+  "templates/devcontainer/startup.sh.tftpl"
+)
+
+# Pull one twin's predicate out of the body into a sourceable file and stub the boot
+# vocabulary it logs through.
+t231_guard() {
+  local twin="$1"
+  T231_HOME="${BATS_TEST_TMPDIR}/home/${twin}"
+  mkdir -p "$T231_HOME"
+  awk '/^stack_seed_wanted\(\)/,/^}$/' "$REPO_ROOT/$twin" >"${BATS_TEST_TMPDIR}/guard.sh"
+  [ -s "${BATS_TEST_TMPDIR}/guard.sh" ] || return 1
+  boot_ok() { printf 'ok: %s\n' "$1"; }
+  boot_note() { printf 'note: %s\n' "$1"; }
+  boot_warn() { printf 'warn: %s\n' "$1"; }
+  # shellcheck source=/dev/null
+  . "${BATS_TEST_TMPDIR}/guard.sh"
+}
+
+# The six targets, spelled the way the body spells them.
+T231_TARGETS=(
+  '$HOME/.coder/skills/grok-build-delegation/SKILL.md'
+  '$HOME/.agents/skills/grok-build-delegation/SKILL.md'
+  '$HOME/.coder/AGENTS.md'
+  '$HOME/.agents/INSTRUCTIONS.md'
+  '$shared_settings'
+  '$HOME/.grok/mcp-cache-proxy/config.json'
+)
+
+@test "startup seed guard: both twins ask it before every stack-owned write" {
+  local twin target body
+  for twin in "${T231_TWINS[@]}"; do
+    for target in "${T231_TARGETS[@]}"; do
+      grep -qF -- "if stack_seed_wanted \"${target}\"; then" "${REPO_ROOT}/${twin}" || {
+        echo "${twin}: nothing asks the guard before writing ${target}"
+        return 1
+      }
+      if grep -qF -- "[ ! -f \"${target}\" ]; then" "${REPO_ROOT}/${twin}"; then
+        echo "${twin}: ${target} is still behind a bare absent test"
+        return 1
+      fi
+    done
+    # The link test has to run ahead of the marker probe: grep reads a marker straight
+    # through a planted symlink.
+    body="$(awk '/^stack_seed_wanted\(\)/,/^}$/' "${REPO_ROOT}/${twin}")"
+    [ "$(printf '%s\n' "${body}" | grep -nF -- '[ -L "$1" ]' | cut -d: -f1)" -eq 2 ] || {
+      echo "${twin}: the predicate no longer tests the symlink first"
+      return 1
+    }
+    printf '%s\n' "${body}" | grep -qF -- "managed-by: evo-t1-coder-stack" || {
+      echo "${twin}: the predicate no longer asks the marker"
+      return 1
+    }
+  done
+}
+
+@test "startup seed guard: a marker-free operator file survives the boot in both twins" {
+  local twin target
+  for twin in "${T231_TWINS[@]}"; do
+    t231_guard "$twin" || {
+      echo "${twin}: no stack_seed_wanted to extract"
+      return 1
+    }
+    target="${T231_HOME}/AGENTS.md"
+    printf 'my own rulebook, not the stack\n' >"${target}"
+    run stack_seed_wanted "${target}"
+    [ "${status}" -eq 1 ] || {
+      echo "${twin}: the boot would overwrite a file with no stack marker"
+      return 1
+    }
+    [ "$(cat "${target}")" = "my own rulebook, not the stack" ] || {
+      echo "${twin}: the guard itself rewrote the operator's file"
+      return 1
+    }
+    [[ "${output}" == note:*"no evo-t1-coder-stack marker"* ]] || {
+      echo "${twin}: left the copy alone without saying so: [${output}]"
+      return 1
+    }
+  done
+}
+
+@test "startup seed guard: absent seeds, a stale marker copy is written again, a link is refused" {
+  local twin target outside
+  for twin in "${T231_TWINS[@]}"; do
+    t231_guard "$twin" || {
+      echo "${twin}: no stack_seed_wanted to extract"
+      return 1
+    }
+    target="${T231_HOME}/SKILL.md"
+    run stack_seed_wanted "${target}"
+    [ "${status}" -eq 0 ] || {
+      echo "${twin}: refused to seed an absent file"
+      return 1
+    }
+    [ -z "${output}" ] || {
+      echo "${twin}: logged [${output}] about a file that was never there"
+      return 1
+    }
+    printf '<!-- managed-by: evo-t1-coder-stack -->\nthe runbook from an older build\n' >"${target}"
+    run stack_seed_wanted "${target}"
+    [ "${status}" -eq 0 ] || {
+      echo "${twin}: left a stale marker-carrying copy alone"
+      return 1
+    }
+    outside="${T231_HOME}/elsewhere.md"
+    printf 'a file outside the stack-owned set\n' >"${outside}"
+    ln -s "${outside}" "${T231_HOME}/AGENTS.md"
+    run stack_seed_wanted "${T231_HOME}/AGENTS.md"
+    [[ "${output}" == warn:*symlink* ]] || {
+      echo "${twin}: followed a symlink instead of refusing it: [${output}]"
+      return 1
+    }
+    [ "$(cat "${outside}")" = "a file outside the stack-owned set" ] || {
+      echo "${twin}: wrote through the symlink to a file outside the set"
+      return 1
+    }
+  done
+}
