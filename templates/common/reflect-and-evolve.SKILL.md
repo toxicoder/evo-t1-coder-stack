@@ -210,8 +210,9 @@ these in order.
    that same turn, never from the set you read before wave 1.
 4. Pay for the tree: sum `1 + spawns` over the in-flight tasks and keep that total at or under
    the `fleet:` figure that `plan_check.py --ready` prints beside its `cost:` line.
-5. Buy `max_depth` with `grep -A4 '^\[subagents\]' ~/.grok/config.toml`, then use it: a
-   reviewer that asks the parent for each read pays a round trip per read.
+5. Buy `max_depth` from `bazelisk run //scripts:subagent-check`, which prints the figure and
+   judges it, then use it: a reviewer that asks the parent for each read pays a round trip per
+   read.
 6. End with the three-angle panel -- requirements, proof, adversary -- dispatched together in
    one turn, each owning no file.
 7. Wherever you state a lane or a width, name on that same line the command that derives the
