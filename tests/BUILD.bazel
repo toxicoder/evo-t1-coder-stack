@@ -239,6 +239,13 @@ _SUITE_PAYLOAD = {
     # itself; the CLI under test reads no payload file, so nothing is declared.
     "coder-sessions.bats": [],
     "common.bats": [],
+    "config-seed.bats": [
+        # The two rows this suite pins by name are read from the manifest and their
+        # payloads opened from the tree: the code-server render and the MCP cache
+        # proxy config both live under the template and common payload groups.
+        "//:stack_data",
+        "//:templates_payload",
+    ],
     # The contributor container and the two things it must keep true: the mounts
     # it declares are the caches configure.sh points Bazel at, and its postCreate
     # steps are idempotent. :githooks is the payload the fixture copies so the
@@ -579,6 +586,12 @@ _SUITE_PAYLOAD = {
         # payloads from templates/common, which this group carries.
         "//:stack_data",
         "//:templates_payload",
+    ],
+    # The gate walks every coder_script seed body, so it reads the templates tree as
+    # data: the glob of templates/common/*.sh.tftpl plus both startup twins is what it
+    # renders, and stack_data is the aggregate that ships them.
+    "seed-reseed.bats": [
+        "//:stack_data",
     ],
     # The CLI half runs against the docker stub and a fixture tree; the twin half reads
     # main.tf and startup.sh.tftpl as text, the way grok-profile.bats pins every other

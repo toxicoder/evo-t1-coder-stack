@@ -2286,12 +2286,15 @@ ezmp_home() {
   mkdir -p "${1}/.coder/skills/ez-micro-plan/scripts" "${1}/.agents/skills/ez-micro-plan/scripts"
 }
 
-@test "ez-micro-plan seed: the skill stays absent-only and the checker is refreshed under the marker contract" {
+@test "ez-micro-plan seed: both payloads are refreshed under the marker contract" {
   # What this pinned before: both payloads, both homes, absent-only -- four guards, and
-  # any writer outside one of them was a failure. That is the contract this suite will
-  # keep for the SKILL.md, and it is the bug for the checker: absent-only froze the
-  # program every plan_check.py run shells out to at whatever build first created it, so
-  # every rule the seed gained afterwards was silently unenforced in a live workspace.
+  # any writer outside one of them was a failure. That was the bug for the checker:
+  # absent-only froze the program every plan_check.py run shells out to at whatever build
+  # first created it, so every rule the seed gained afterwards was silently unenforced in
+  # a live workspace. The prose moved onto the same contract one class later for the same
+  # reason: the runbook is the text that tells a parent to run that checker, so a fix: to
+  # it on main that never reaches a workspace that already booted leaves every fleet
+  # following the instructions the first boot happened to catch.
   # What it pins now is the repository's own ownership rule -- a file whose bytes spell
   # the stack marker is stack-owned and gets re-materialized, a marker-free file is the
   # operator's and is left alone -- plus the comparator that decides "already current",
@@ -2313,21 +2316,48 @@ ezmp_home() {
   [[ -n ${marker} ]] || fail "config_seed.sh no longer defines STACK_MARKER_TEXT"
 
   local i target dir n bad guards
-  # The prose skill keeps exactly the guards it had.
+  # The prose skill writes through the body's one shared predicate, exactly as the
+  # checker writes through its evo_t1_serve: the link refusal, the marker probe and the
+  # comparison are spelled once for the whole body rather than inlined per site, because
+  # this file is a coder_script payload weighed against a byte bound and a guard copied
+  # to two places is a guard a later edit fixes in one. The needles are the lib's own --
+  # the marker is read out of config_seed.sh above, not restated here.
   for i in "${!EZMP_TARGETS[@]}"; do
     [[ ${EZMP_TARGETS[i]} == "ez-micro-plan/SKILL.md" ]] || continue
     seed="${REPO_ROOT}/templates/common/${EZMP_BODIES[i]}"
     target="${EZMP_TARGETS[i]//[.]/\\.}"
     dir="$(dirname "${EZMP_TARGETS[i]}")"
     dir="${dir//[.]/\\.}"
-    assert_contains_file "${EZMP_TARGETS[i]} coder guard" "${seed}" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
+    # The three states, and the link refusal that precedes them, live in one predicate
+    # this body calls twice -- the shape stack-advisors.sh.tftpl landed, kept here because
+    # a guard inlined at each write is a guard a later edit fixes in one place only.
+    assert_contains_file "${EZMP_TARGETS[i]} guard refuses a symlink at the path and above" \
+      "${seed}" '^  if \[ -L "\$1" \] \|\| \[ -L "\$\(dirname "\$1"\)" \]; then$'
+    assert_contains_file "${EZMP_TARGETS[i]} guard takes absence as its first reason" \
+      "${seed}" '^  if \[ ! -f "\$1" \]; then$'
+    assert_contains_file "${EZMP_TARGETS[i]} guard reads the marker as config_seed.sh" \
+      "${seed}" "grep -qs '${marker//./\\.}' \"\\\$1\""
+    assert_contains_file "${EZMP_TARGETS[i]} guard reads the JSON marker spelling too" \
+      "${seed}" "grep -qs '\"__evoT1Stack\": true' \"\\\$1\""
+    assert_contains_file "${EZMP_TARGETS[i]} guard compares against the managed copy" \
+      "${seed}" '^    cmp -s "\$2" "\$1" && return 1$'
+    assert_contains_file "${EZMP_TARGETS[i]} guard names a marker-free copy out loud" \
+      "${seed}" '^      boot_note "\$1 is the operator'
+    n="$(grep -cE '^writable\(\) \{$' "${seed}" || true)"
+    assert_eq "${EZMP_TARGETS[i]} has exactly one predicate to ask" "1" "${n}"
     assert_contains_file "${EZMP_TARGETS[i]} coder mkdir" "${seed}" \
       'mkdir -p "\$HOME/\.coder/skills/'"${dir}"'" 2>/dev/null'
     assert_contains_file "${EZMP_TARGETS[i]} coder cat" "${seed}" \
       'cat >"\$HOME/\.coder/skills/'"${target}"'" '"$(hdoc_open)"
-    assert_contains_file "${EZMP_TARGETS[i]} agents guard" "${seed}" \
-      '^if \[ ! -f "\$HOME/\.agents/skills/'"${target}"'" \]; then$'
+    # Both writes ask that one predicate and nothing else, and the twin names the managed
+    # coder copy as what it compares against -- the comparison config_seed.sh:643 makes
+    # before it rewrites, so a start where nothing moved writes nothing.
+    n="$(grep -cE '^if writable "\$HOME/\.(coder|agents)/skills/' "${seed}" || true)"
+    assert_eq "${EZMP_TARGETS[i]} both writes ask the one predicate" "2" "${n}"
+    assert_contains_file "${EZMP_TARGETS[i]} twin gives the predicate the managed copy" \
+      "${seed}" '^  "\$HOME/\.coder/skills/'"${target}"'" &&$'
+    assert_contains_file "${EZMP_TARGETS[i]} twin copies only from a source that landed" \
+      "${seed}" '^  \[ -f "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
     assert_contains_file "${EZMP_TARGETS[i]} agents mkdir" "${seed}" \
       'mkdir -p "\$HOME/\.agents/skills/'"${dir}"'" 2>/dev/null'
     assert_contains_file "${EZMP_TARGETS[i]} copies the managed coder copy" "${seed}" \
@@ -2337,16 +2367,16 @@ ezmp_home() {
     n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${seed}" || true)"
     assert_eq "${EZMP_TARGETS[i]} never gets its own here-doc on the agents side" "0" "${n}"
   done
-  # The two absent guards that belong to the prose skill are the only ones in the family:
-  # the checker body has none, because "only while absent" is precisely the class that
-  # let a stale checker live forever.
+  # No write in either body may sit behind a guard that asks only whether the file is
+  # there: "only while absent" is precisely the class that let a stale checker, and then a
+  # stale runbook, live out the life of every workspace that had booted once.
   guards=0
   for body in "${EZMP_BODIES[@]}"; do
     seed="${REPO_ROOT}/templates/common/${body}"
     n="$(grep -cE '^if \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${seed}" || true)"
     guards=$((guards + n))
   done
-  assert_eq "only the prose skill sits behind absent guards" "2" "${guards}"
+  assert_eq "neither body writes behind an absent-only guard" "0" "${guards}"
 
   seed="${REPO_ROOT}/templates/common/${EZMP_CHECK_BODY}"
   # One here-doc, staged outside both homes: the payload pays the single-argument ceiling

@@ -28,31 +28,76 @@ set -u
 # file, and every comment in this file spells that token out instead of writing it.
 ${boot_log_lib}
 
-# Absent-only contract: a file that already exists belongs to the user, so a healthy
-# workspace writes nothing; the log names what it wrote and what it left to the
-# operator. The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents
-# copy what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder
-# copy, never a second inline body. A skill whose body shells out to a helper gets
-# that helper under scripts/ in both homes, because the body names the ~/.agents path
-# and the chat agent reads the same body from ~/.coder -- and the helper this one
-# shells out to is seeded by its own body, which creates that scripts/ directory
-# itself, so neither body can leave the other without a file.
+# Reseed contract, the one scripts/lib/config_seed.sh states and implements with cmp -s:
+# absent gets a fresh seed, a copy whose bytes still spell the stack marker is stack-owned
+# and gets the payload this boot carries again once it drifted, and a copy whose marker a
+# person deleted is theirs, stays untouched, and is named once on the log. Absent-only was
+# the wrong class for a runbook: it froze this prose at whatever build first booted the
+# workspace, so every fix: to the planner skill on main reached new workspaces and no old
+# one, and stale planner advice is invisible from the gate -- it is the text that tells a
+# parent to run the checker at all.
+#
+# Two homes, always: the ~/.coder copy is what the Coder Agents chat reads and the
+# ~/.agents copy what the Grok Build CLI reads; the twin is always a cp of whatever the
+# managed ~/.coder copy now holds, never a second inline body, because two bodies drift
+# and the CLI's first-match-wins dedupe then decides which of the two actually runs. A
+# skill whose body shells out to a helper gets that helper under scripts/ in both homes,
+# because the body names the ~/.agents path and the chat agent reads the same body from
+# ~/.coder -- and the helper this one shells out to is seeded by its own body, which
+# creates that scripts/ directory itself, so neither body can leave the other without a
+# file.
+#
+# Both writes below ask one predicate, writable(), rather than each carrying its own
+# guard: this body is a coder_script payload weighed against the byte bound named at the
+# head of the file, so the link refusal, the marker probe and the comparison are spelled
+# once. It refuses a symlink at the path and at the directory above it before anything
+# reads the file, because cat, cp, grep and cmp all read and write straight through a
+# planted link and would replace a file this body does not own. The marker is probed in
+# both spellings the repository uses -- the prose one a SKILL.md carries and the JSON one
+# a payload carries as a key, the pair stack-hooks.sh.tftpl tests for -- because a copy
+# managed under either is this build's to refresh. The cat passes no second argument: its
+# source is a here-doc, so its refresh is an idempotent rewrite. The cp passes the managed
+# copy and makes the same cmp -s comparison config_seed.sh makes before it rewrites, so a
+# twin that already holds these bytes keeps its inode and its mtime.
 
 boot_begin "micro-plan planner" 1
 
 boot_stage 1 "the dispatch planner"
 
-if [ ! -f "$HOME/.coder/skills/ez-micro-plan/SKILL.md" ]; then
+# writable <path> [<source>] -- may this body write <path>? A link at the path or at the
+# directory above it is refused out loud; nothing there yet, or something carrying either
+# marker, is the stack's; a marker-free file is the operator's, said once and left alone.
+# With <source> the file must also differ from it to earn the write.
+writable() {
+  if [ -L "$1" ] || [ -L "$(dirname "$1")" ]; then
+    boot_warn "$1 sits behind a symlink - left alone"
+    return 1
+  fi
+  if [ ! -f "$1" ]; then
+    return 0
+  fi
+  grep -qs 'managed-by: evo-t1-coder-stack' "$1" ||
+    grep -qs '"__evoT1Stack": true' "$1" || {
+      boot_note "$1 is the operator's own - left alone"
+      return 1
+    }
+  if [ "$#" -gt 1 ]; then
+    cmp -s "$2" "$1" && return 1
+  fi
+  return 0
+}
+
+if writable "$HOME/.coder/skills/ez-micro-plan/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-micro-plan" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-micro-plan/SKILL.md" <<'EZ_MICRO_PLAN_SKILL_MD_EOF'
 ${ez_micro_plan_skill}
 EZ_MICRO_PLAN_SKILL_MD_EOF
   boot_ok "ez-micro-plan SKILL.md"
-else
-  boot_note "ez-micro-plan SKILL.md is the operator's own"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-micro-plan/SKILL.md" ]; then
+if writable "$HOME/.agents/skills/ez-micro-plan/SKILL.md" \
+  "$HOME/.coder/skills/ez-micro-plan/SKILL.md" &&
+  [ -f "$HOME/.coder/skills/ez-micro-plan/SKILL.md" ]; then
   mkdir -p "$HOME/.agents/skills/ez-micro-plan" 2>/dev/null
   cp "$HOME/.coder/skills/ez-micro-plan/SKILL.md" \
     "$HOME/.agents/skills/ez-micro-plan/SKILL.md" 2>/dev/null
