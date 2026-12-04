@@ -791,15 +791,13 @@ while the managed block is intact.
   skeptic, a tester, or the documenter can fan read-only mappers out one level under itself,
   each of them writing only its own deliverable.
 
-  Each of those grandchildren is its own session with its own `max_concurrent`, and what
-  it costs the
-  fleet is one model stream, so a tree is budgeted by summing the in-flight `1 + spawns`
-  over every task and keeping that total at or below the fleet's stream count (`fleet:` in
-  the plan, 15 by default as `FLEET_DEFAULT`, the plan checker's own constant in
-  `templates/common/ez-micro-plan.plan_check.py`, which follows `fleet_stream_count` in
-  `scripts/lib/spark_recipe.sh`). That total is a separate number from the session cap
-  above, which counts
-  one parent's own children.
+  Each of those grandchildren is its own session with its own `max_concurrent`, and what it
+  costs the fleet is one model stream, so a tree is budgeted by summing the in-flight
+  `1 + spawns` over every task and keeping that total at or below the fleet's stream count
+  (`fleet:` in the plan), the figure `bazelisk run //scripts:subagent-check` re-derives at
+  read time: it prints that count on its `-> the width` phase and this session's own seats
+  on `-> the ceiling` as `slot ceiling = <n>, read off max_concurrent ...`. That total is a
+  separate number from the session cap above, which counts one parent's own children.
 
   `max_depth = 1` is the rollback to no nesting, and it restores the behaviour the fleet
   shipped with before a child could spawn.
@@ -1076,8 +1074,8 @@ parent, and the documenter does the same for the sweep behind the page it writes
 Each grandchild is its own session, so it is not charged to the slot count above; what it
 does cost is a model stream, which is why a tree is counted by summing the in-flight
 `1 + spawns` over every task and keeping that total at or below the fleet's stream count
-(`fleet:` in the plan, whose default is
-`templates/common/ez-micro-plan.plan_check.py`'s `FLEET_DEFAULT`).
+(`fleet:` in the plan, which `bazelisk run //scripts:subagent-check` re-derives on its
+`-> the width` phase rather than restating a constant).
 
 `max_depth = 1` is the rollback: no child spawns, and one parent's slot count again
 describes the whole tree.
