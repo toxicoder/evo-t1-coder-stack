@@ -3,9 +3,10 @@ name: ez-micro-plan
 description: "Divide one piece of multi-file work into micro tasks a fleet of subagents can
   each finish on its own, and drive the fan-out from a written plan: a repo-local plan
   document with lanes, dependency-ordered single-deliverable tasks, layered context files,
-  and a dispatcher check that refuses every wave narrower than the session's subagent
-  slots -- the opening wave and every wave after it -- unless the plan records why that
-  wave is thin. Use when asked to
+  and a dispatcher check that refuses an opening wave which left producers it could have
+  shipped behind, or shipped every producer with a fat task holding seats idle, and
+  refuses any later wave narrower than the session's subagent slots -- unless the plan
+  records why that wave is thin. Use when asked to
   micro-plan work, plan a fan-out or a swarm run, split work for subagents, or maximize
   subagent concurrency. Run as /ez-micro-plan [goal-or-task-list]."
 when-to-use: "Use when the change touches roughly five or more files, spans more than one
@@ -89,19 +90,37 @@ because that wave could never dispatch.
 Every wave is then `min(slots, ready tasks)` wide, and that width is a gate rather than
 advice. `limit_behavior = "queue"` in that same block holds the overflow instead of
 failing it, so nothing at runtime complains and the capacity is simply gone; the only
-voice is `plan_check.py`, which refuses every wave narrower than the session's slots. A
-wave past the first answers `` wave <n> is <w> tasks wide against <slots> slots; the
+voice is `plan_check.py`, and its opening rule is two refusals rather than one. Wave 1 is
+measured against the plan's own producer count capped by the slots, with the `review:`
+panel counted on neither side -- a skeptic waits on every producer, so counting it on
+either side would refuse the panel the review phase makes mandatory. The first refusal is
+work that waited on nothing and stayed behind: `` wave 1 is <n> tasks wide against <slots>
+slots; the fleet idles, so split the coarse tasks further, or say why in `narrow waves
+ok:` ``. When the wave took the fleet down to its last stream with seats still free, the
+same refusal drops the split and names the waiver instead, because no finer cut can buy a
+stream the boxes do not hold. The second is a wave that shipped every producer the plan
+holds with seats still empty and a task in it owning more files than a micro task carries:
+`` wave 1 is <n> tasks wide against <slots> slots with every producer shipped, and <ids>
+own more than the <cap> files a micro task carries; split the fat task one file per child
+and the seats fill, or say why in `narrow waves ok:` `` -- `<cap>` is the checker's
+`OWNS_SOFT_MAX`, and one file per task is how the seats fill. A plan whose whole producer
+count sits below the slots is not refused once every producer it holds has gone out:
+nothing in it can fill the fleet, and refusing it asks a parent to invent a task to look
+busy, so its widths only print, on stderr, as `ready: <n> | wave: <w> | slots: <s>` beside
+`cost: <n> streams of <fleet>` for the dispatch note to quote. A wave
+past the first answers `` wave <n> is <w> tasks wide against <slots> slots; the
 fleet idles, so split the coarse tasks further, or say why in `narrow:` ``` -- an error,
 not a warning -- and `plan_check.py` computes every figure in it: `<n>` is that wave's
 depth in the `needs:` graph plus one, `<w>` is the tasks it dispatches, and `<slots>` is
 the count of free seats, taken from the profile as the smaller of `[subagents]
-max_concurrent` and `[subagents] sampling_limit`. Wave 1 keeps its own opening-wave
-wording, and every wave still prices itself with `cost: <n> streams of <fleet>`, printed
+max_concurrent` and `[subagents] sampling_limit`. Every wave still prices itself with
+`cost: <n> streams of <fleet>`, printed
 with digits. Two waivers reach the same rule and both need a sentence: `narrow: <why>` on
 one task's block clears that wave alone, `narrow waves ok: <why>` in `## Dispatch` clears
-every wave, and a bare `narrow:` names no reason and clears nothing. Only two things
-bound a wave below that width without one -- the fleet's stream count, or a ready set
-genuinely smaller than `slots` -- and the check in Step 4 prints both. Filling slots
+every wave, and a bare `narrow:` names no reason and clears nothing. Only three things
+bound a wave below that width without one -- the fleet's stream count, a ready set
+genuinely smaller than `slots`, or a plan whose whole producer count sits below the
+slots -- and the check in Step 4 prints all three. Filling slots
 never justifies inventing work: a narrow wave over a genuinely small ready set is the
 correct wave, and a filler task costs a review as dearly as a task anyone asked for.
 
@@ -363,9 +382,14 @@ and leave the key out when you do not have one -- a wave you narrowed to avoid s
 coarse task is the wave the rule is for. One wave's reason belongs on that wave: `narrow:
 <why>` on its task block clears that wave alone. The skeleton above ships the Dispatch key
 with no value, and a bare `narrow:` or an empty value names no reason and waives nothing:
-the waiver is the sentence, not the key. Every wave narrower than the session's slots is
-refused without one, wave 1 first, because a fleet that idles on a dispatch is the split's
-fault, and a reason you already wrote should not have to be written twice.
+the waiver is the sentence, not the key. A later wave narrower than the session's slots is
+refused without one, and wave 1 is refused without one in both of its shapes -- work that
+waited on nothing and stayed behind, or a wave that shipped every producer with a task in
+it holding more files than a micro task carries -- because a fleet that idles on a
+dispatch is the split's fault, and a reason you already wrote should not have to be
+written twice. The one narrow wave that stands without a waiver is a plan that shipped
+every producer it holds while its whole producer count sat below the seats: nothing in it
+can fill the fleet, so the checker prints that width instead of refusing it.
 
 #### The fleet ceiling
 
@@ -527,12 +551,20 @@ It errors on:
   refused as `T<nn> is <role> but owns no file; the writer roles ride grok_subagents_lane,
   so a read pays a writer's placement`: that child takes a writer's seat and a writer's
   placement to do a read, so a mapper belongs on `explorer` and a planner on `architect`
-- a wave narrower than the session's slots, at any level of the `needs:` graph: wave 1
-  answers `wave 1 is <n> tasks wide against <m> slots; the fleet idles, so split the
-  coarse tasks further, or say why in narrow waves ok:`, a later wave `wave <n> is <w>
-  tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further,
-  or say why in narrow:` -- the width rule binds every wave, so an idle fleet is refused
+- producers that waited on nothing and stayed behind, at the head of the run or anywhere in
+  the `needs:` graph: wave 1 is measured against the plan's own producer count capped by
+  the slots, with the `review:` panel counted on neither side, and answers `wave 1 is <n>
+  tasks wide against <m> slots; the fleet idles, so split the coarse tasks further, or say
+  why in narrow waves ok:`; a later wave `wave <n> is <w> tasks wide against <slots> slots;
+  the fleet idles, so split the coarse tasks further, or say why in narrow:` -- the width
+  rule binds every wave, so an idle fleet is refused
   rather than noted, and the plan answers with a finer split or with the wave's reason
+- a first wave that shipped every producer the plan holds into fewer seats than the session
+  has while a task in it owned more files than a micro task carries: `wave 1 is <n> tasks
+  wide against <m> slots with every producer shipped, and <ids> own more than the <cap>
+  files a micro task carries; split the fat task one file per child and the seats fill, or
+  say why in narrow waves ok:` -- there the small plan is not the defect and the fat task in
+  it is, and one file per task is how the seats fill
 - a plan that still holds open work with nothing ready and nothing running, warned rather
   than refused because a `failed` producer is a legitimate Ledger row -- but a stranded
   tail means the review panel never goes out, and it reads as `0 errors, 0 warnings`
@@ -556,8 +588,11 @@ the whole plan, or `narrow: <why>` on the wave's own task. `<why>` has to be a
 reason: the checker folds `none`, `n/a`, `na`, `tbd`, `todo`, `-`, `--`, `0`, `false`, `no`,
 `nil`, `null`, `x` and an empty value, in any case, down to no waiver at all, because `0`,
 `false` and `no` are what an author types to mean the opposite of waived, and a rule that
-read them as a reason would waive the plan for exactly that author. Nothing here asks you
-to manufacture tasks to look busy.
+read them as a reason would waive the plan for exactly that author. The opening wave adds
+one exit the level rule has no use for, and it is the small plan: a plan whose whole
+producer count sits below the slots is not refused once it shipped every producer it
+holds, because nothing in it can fill the fleet. Nothing here asks you to manufacture
+tasks to look busy.
 
 It prints the ready set on `--ready`, which is the wave to spawn, and what that wave pays,
 on stderr: `ready: <n> | wave: <w> | slots: <s> | slots source: <src> | session slots: <c>
@@ -636,8 +671,12 @@ never enter the conflict gate and never race a live writer.
 
 A wave is not a phase: it is what fits the slots and the fleet's stream count, so many
 small waves beat two big ones. An idle fleet is the thing the checker refuses, not a
-style choice -- a wave below the slots that no ready set or stream count bounds is the
-split left coarse, and the plan owes either a finer cut or the `narrow:` reason.
+style choice -- producers that waited on nothing and stayed behind, or a wave that shipped
+every producer while a task in it held more files than a micro task carries, are the split
+left coarse, and the plan owes either a finer cut or the `narrow:` reason. A plan whose
+whole producer count sits below the slots is the exception once it shipped every producer
+it holds: nothing in it can fill the fleet, and the checker prints that width instead of
+refusing it.
 
 A child that fails twice with the same error is a layer problem, not a retry candidate:
 take that slice yourself.

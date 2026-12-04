@@ -713,6 +713,242 @@ subagents_block() {
   done
 }
 
+# The checker's opening-wave rule is prose in two seeds before it is code in the checker.
+# templates/common/ez-micro-plan.plan_check.py measures wave 1 against the plan's own
+# producer count capped by the slots, with the `review:` panel out of both sides, and
+# refuses two shapes: work that waited on nothing and stayed behind, and a wave that went
+# out with every producer shipped while a task in it held more files than a micro task
+# carries. A plan whose whole producer count sits below the session's slots is not
+# refused, and its widths only print on stderr beside the cost line. A parent that read
+# only a seed learns the retired blanket promise instead -- that the checker "refuses
+# every wave narrower than the session's slots" -- and answers it by inventing a task to
+# look busy, which is the failure both branches were cut to stop. So the wording is
+# pinned in the two seeds a parent reads before wave 1, and every row is shown
+# load-bearing by the perturbation that reopens exactly its own gap.
+
+# @function width_rule_surfaces
+# Print the parent-facing seeds that state the checker's opening-wave rule.
+# Globals:
+#   RULEBOOK
+#   REPO_ROOT
+# Arguments:
+#   None
+# Outputs:
+#   One absolute path per line, on stdout
+# Returns:
+#   0
+width_rule_surfaces() {
+  printf '%s\n' "${RULEBOOK}" \
+    "${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
+}
+
+# @function width_rule_flatten
+# Print <file> as a single line with runs of whitespace squeezed, so a sentence the seed
+# wraps across lines matches the same literal a reader would search for.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the file to read
+# Outputs:
+#   The flattened text, on stdout
+# Returns:
+#   0 always, so an unreadable file answers empty and the caller's fleet_source_ready is
+#   what reports a missing payload
+width_rule_flatten() {
+  tr '\n' ' ' <"${1}" 2>/dev/null | tr -s ' '
+}
+
+# @function width_rule_needle_rows
+# Print the wording the opening-wave rule has to keep, one row per needle as
+# <scope><TAB><needle><TAB><patch>. <scope> is both (every surface) or rulebook (the seed
+# that carries the slot obligation and names the CLI the figure comes from). <patch> is
+# the wording that reopens exactly that needle's gap: it stands in for the needle on a
+# scratch copy and the same assertion has to go red there while every other needle still
+# matches. No row types a fleet width, a box count, or a stream count -- this suite's own
+# retired-width scan refuses a digit the seed does not name a reader for -- so the width
+# is named by //scripts:subagent-check and the figures are the checker's own <n>-style
+# placeholders.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   One tab-separated row per needle, on stdout
+# Returns:
+#   0
+width_rule_needle_rows() {
+  printf '%s\t%s\t%s\n' both \
+    "the plan's own producer count capped by the slots" \
+    "the slots figure alone"
+  printf '%s\t%s\t%s\n' both \
+    "the \`review:\` panel counted on neither side" \
+    "the \`review:\` panel counted on both sides"
+  printf '%s\t%s\t%s\n' both \
+    "waited on nothing and stayed behind" \
+    "were dispatched last"
+  printf '%s\t%s\t%s\n' both \
+    "with every producer shipped" \
+    "with the panel shipped"
+  printf '%s\t%s\t%s\n' both \
+    "more files than a micro task carries" \
+    "more files than anyone minded"
+  printf '%s\t%s\t%s\n' both \
+    "one file per task is how the seats fill" \
+    "a fatter task is how the seats fill"
+  printf '%s\t%s\t%s\n' both \
+    "producer count sits below the slots is not refused" \
+    "producer count sits below the slots is refused"
+  printf '%s\t%s\t%s\n' both \
+    "as \`ready: <n> | wave: <w> | slots: <s>\` beside \`cost: <n> streams of <fleet>\`" \
+    "on stdout and nowhere else"
+  printf '%s\t%s\t%s\n' both \
+    "nothing in it can fill the fleet" \
+    "the fleet is always fillable"
+  printf '%s\t%s\t%s\n' rulebook \
+    "the \`slots\` figure \`bazelisk run //scripts:subagent-check\` prints" \
+    "the figure you remember"
+}
+
+# @function width_rule_retired_rows
+# Print the blanket promises the two-branch rule replaced, one per line. Each is the
+# sentence a parent used to read and act on: it promises a refusal for every narrow wave,
+# which is what asks for a filler task in a plan that genuinely is small.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   One retired sentence fragment per line, on stdout
+# Returns:
+#   0
+width_rule_retired_rows() {
+  printf '%s\n' \
+    "refuses every wave narrower than the session's slots" \
+    "Every wave narrower than the session's slots is refused" \
+    "an opening wave narrower than its ready set" \
+    "refuses any wave whose task count stands below the slot count" \
+    "refuses any wave whose task count is below the slot count" \
+    "a wave under it is a refusal"
+}
+
+@test "opening wave: the seeds state both branches and the small-plan reading" {
+  local file scope needle patch rows flat hits=0
+  while IFS= read -r file; do
+    fleet_source_ready "${file}" || return 1
+    rows="$(width_rule_needle_rows)"
+    while IFS=$'\t' read -r scope needle patch; do
+      [[ -n "${needle}" ]] || continue
+      [[ "${scope}" == both ||
+        ( "${scope}" == rulebook && "${file}" == "${RULEBOOK}" ) ]] || continue
+      hits=$((hits + 1))
+      flat="$(width_rule_flatten "${file}")"
+      [[ "${flat}" == *"${needle}"* ]] || {
+        printf '%s lost the opening-wave wording: %s\n' "${file}" "${needle}" >&2
+        return 1
+      }
+    done <<<"${rows}"
+  done < <(width_rule_surfaces)
+  (( hits > 0 )) || {
+    echo "no needle row matched any surface, so this test proved nothing" >&2
+    return 1
+  }
+}
+
+@test "opening wave: every needle is load-bearing and its patch reopens only its own gap" {
+  # Green first, then the patch, then red -- a red a broken fixture would also produce
+  # proves nothing. And the other needles have to survive the patch: a rewrite that took
+  # the whole paragraph out would pass a strip-only check while still claiming the rule is
+  # taught.
+  local scratch file scope needle patch rows flat perturbed other_scope other_needle
+  scratch="$(make_scratch)"
+  while IFS= read -r file; do
+    fleet_source_ready "${file}" || return 1
+    rows="$(width_rule_needle_rows)"
+    while IFS=$'\t' read -r scope needle patch; do
+      [[ -n "${needle}" ]] || continue
+      [[ "${scope}" == both ||
+        ( "${scope}" == rulebook && "${file}" == "${RULEBOOK}" ) ]] || continue
+      local probe="${scratch}/${file##*/}"
+      cp "${file}" "${probe}" || return 1
+      flat="$(width_rule_flatten "${probe}")"
+      [[ "${flat}" == *"${needle}"* ]] || {
+        printf 'the copy of %s read red before the patch, so the red below would prove nothing: %s\n' \
+          "${file}" "${needle}" >&2
+        return 1
+      }
+      perturbed="${flat//${needle}/${patch}}"
+      [[ "${perturbed}" != "${flat}" ]] || {
+        printf 'the patch matched nothing in the copy of %s, so the needle is not the literal above: %s\n' \
+          "${file}" "${needle}" >&2
+        return 1
+      }
+      printf '%s\n' "${perturbed}" >"${probe}"
+      flat="$(width_rule_flatten "${probe}")"
+      [[ "${flat}" != *"${needle}"* ]] || {
+        printf '%s still carries %s after the patch, so the pin matches something else\n' \
+          "${file}" "${needle}" >&2
+        return 1
+      }
+      while IFS=$'\t' read -r other_scope other_needle _; do
+        [[ -n "${other_needle}" ]] || continue
+        [[ "${other_needle}" != "${needle}" ]] || continue
+        [[ "${other_scope}" == both ||
+          ( "${other_scope}" == rulebook && "${file}" == "${RULEBOOK}" ) ]] || continue
+        [[ "${flat}" == *"${other_needle}"* ]] || {
+          printf 'the patch for %s also took out %s in the copy of %s, so those two gaps are one gap\n' \
+            "${needle}" "${other_needle}" "${file}" >&2
+          return 1
+        }
+      done <<<"${rows}"
+    done <<<"${rows}"
+  done < <(width_rule_surfaces)
+}
+
+@test "opening wave: the retired blanket promise is gone from both seeds" {
+  local file flat retired
+  while IFS= read -r file; do
+    fleet_source_ready "${file}" || return 1
+    flat="$(width_rule_flatten "${file}")"
+    while IFS= read -r retired; do
+      [[ -n "${retired}" ]] || continue
+      [[ "${flat}" != *"${retired}"* ]] || {
+        printf '%s re-adopted the blanket promise: %s\n' "${file}" "${retired}" >&2
+        printf 'wave 1 is refused in two shapes and a plan with fewer producers than seats is not refused at all; say so, do not restore the promise\n' >&2
+        return 1
+      }
+    done <<<"$(width_rule_retired_rows)"
+  done < <(width_rule_surfaces)
+}
+
+@test "opening wave: replanting one retired promise turns that pin red" {
+  # The absence test above reads like any file that was never opened, so each retired
+  # sentence is written back into a scratch copy of each seed and the same absence check
+  # has to refuse it there.
+  local scratch file flat retired
+  scratch="$(make_scratch)"
+  while IFS= read -r file; do
+    fleet_source_ready "${file}" || return 1
+    while IFS= read -r retired; do
+      [[ -n "${retired}" ]] || continue
+      local probe="${scratch}/${file##*/}"
+      cp "${file}" "${probe}" || return 1
+      flat="$(width_rule_flatten "${probe}")"
+      [[ "${flat}" != *"${retired}"* ]] || {
+        printf 'the copy of %s already carried the retired promise before the replant: %s\n' \
+          "${file}" "${retired}" >&2
+        return 1
+      }
+      printf '%s %s\n' "${flat}" "${retired}" >"${probe}"
+      flat="$(width_rule_flatten "${probe}")"
+      [[ "${flat}" == *"${retired}"* ]] || {
+        printf 'the replanted promise did not land in the copy of %s, so the absence check above reads nothing: %s\n' \
+          "${file}" "${retired}" >&2
+        return 1
+      }
+    done <<<"$(width_rule_retired_rows)"
+  done < <(width_rule_surfaces)
+}
+
 @test "micro-plan skill: the seed names a checker that exists in the payload" {
   local skill="${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
   local checker="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"

@@ -4,9 +4,9 @@
 #
 # The rulebook tells a parent that a first wave narrower than its slots is "a refusal
 # plan_check.py --ready earns you, so the obligation is a gate rather than a
-# disposition" (templates/common/GROK_BUILD_AGENTS.md), and ez-micro-plan.SKILL.md
-# promises the checker refuses a wave that leaves seats idle. Two shapes put seats idle
-# and they earn different answers, because only one of them is something the parent chose.
+# disposition" (templates/common/GROK_BUILD_AGENTS.md), and ez-micro-plan.SKILL.md names
+# the two shapes that earn it. Two shapes put seats idle and they earn different answers,
+# because only one of them is something the parent chose.
 # Work that was ready and stayed behind is the split's fault and is refused against the
 # plan's own producer count capped by the slots. A wave that shipped every producer the
 # plan holds into fewer seats than the session has is the change being small: nothing in
