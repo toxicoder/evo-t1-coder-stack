@@ -321,16 +321,33 @@ main_block() {
   n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_SKILL_MD_EOF'" "${REFLECT_SEED}" || true)"
   assert_eq "the reflection body holds one quoted heredoc per seeded runbook" \
     "${#REFLECT_SKILLS[@]}" "${n}"
+  # The twin contract sits once in seed_twin rather than once per call site, so the
+  # contract lines are pinned on the definition and each target is pinned on the call
+  # that hands it over. The call is the only line that names both homes for a target,
+  # so it carries the landing claim; the guard, the mkdir, the cp and the read-back
+  # carry the "under the contract" and "twin read-back" claims for every target.
+  assert_contains_file "seed_twin is defined once as a function" "${REFLECT_SEED}" \
+    '^seed_twin\(\) \{$'
+  assert_contains_file "the twin guard refuses a symlinked target" "${REFLECT_SEED}" \
+    '^  if \[ -L "\$seed_dst" \]; then$'
+  assert_contains_file "the twin guard is marker-aware" "${REFLECT_SEED}" \
+    'elif \[ -f "\$seed_dst" \] && ! grep -qs .managed-by: evo-t1-coder-stack. "\$seed_dst"; then$'
+  assert_contains_file "the guard makes the agents directory, not the call" "${REFLECT_SEED}" \
+    'mkdir -p "\$[(]dirname "\$seed_dst"[)]" 2>/dev/null'
+  assert_contains_file "the twin is a cp of the managed coder copy" "${REFLECT_SEED}" \
+    'cp "\$seed_src" "\$seed_dst" 2>/dev/null'
+  assert_contains_file "the twin is read back from the file" "${REFLECT_SEED}" \
+    'if \[ -s "\$seed_dst" \]; then'
+  assert_contains_file "a twin that did not land is a warning, not a silence" \
+    "${REFLECT_SEED}" \
+    'boot_warn "\$seed_label twin did not land in the agents skills home"'
   for i in "${!REFLECT_SKILLS[@]}"; do
     name="${REFLECT_SKILLS[i]}"
-    assert_contains_file "${name} agents guard" "${REFLECT_SEED}" \
-      '^if \[ ! -f "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" \]; then$'
-    assert_contains_file "${name} agents mkdir" "${REFLECT_SEED}" \
-      'mkdir -p "\$HOME/\.agents/skills/'"${name}"'" 2>/dev/null'
-    assert_contains_file "${name} copies the managed coder copy" "${REFLECT_SEED}" \
-      'cp "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" \\'
-    assert_contains_file "${name} lands it in the agents home" "${REFLECT_SEED}" \
-      '"\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" 2>/dev/null'
+    # Call plus both pinned paths: a twin aimed at another home, or a call dropped,
+    # is red here rather than silently copying the wrong file.
+    assert_contains_file "${name} twin call names the coder source and the agents target" \
+      "${REFLECT_SEED}" \
+      '^seed_twin "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" "'"${name}"'"$'
     n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${REFLECT_SEED}" || true)"
     assert_eq "${name} never gets its own heredoc on the agents side" "0" "${n}"
   done
@@ -685,7 +702,7 @@ main_block() {
   local twin
   for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
     assert_contains_file "the delegation seed guard survives" "${twin}/startup.sh.tftpl" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/grok-build-delegation/SKILL\.md" \]; then$'
+      '^if stack_seed_wanted "\$HOME/\.coder/skills/grok-build-delegation/SKILL\.md"; then$'
     assert_contains_file "the delegation twin copy survives" "${twin}/startup.sh.tftpl" \
       'cp "\$HOME/\.coder/skills/grok-build-delegation/SKILL\.md"'
     assert_contains_file "the learn retirement loop survives" "${twin}/startup.sh.tftpl" \
