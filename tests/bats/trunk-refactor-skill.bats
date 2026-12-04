@@ -15,8 +15,8 @@
 # templates/common/trunk-refactor-seed.sh.tftpl is the coder_script body that seeds that
 # canonical copy into both global skill homes. It rides its own body rather than
 # stack-repo-skills.sh.tftpl for the ceiling reason that body's header gives, so the
-# suite polices the split as well as the payload: one body, two homes, absent-only, and
-# the map key that feeds it.
+# suite polices the split as well as the payload: one body, two homes, the marker-aware
+# reseed, and the map key that feeds it.
 #
 # Each of those files fails in a way nothing else notices. A truncated paste loses a
 # phase or a criterion and the skill still loads; a broken symlink leaves /trunk-refactor
@@ -32,7 +32,8 @@
 # Safety: reads templates/common/trunk-refactor.SKILL.md, templates/common/trunk-refactor-seed.sh.tftpl,
 #         both main.tf twins, both startup.sh.tftpl twins, scripts/lib/{template-push.sh,
 #         startup_size.awk}, the .grok/ link and rules file, the flags
-#         example, the docs page and docs-site/lib/nav.json; writes nothing.
+#         example, the docs page and docs-site/lib/nav.json; renders the seed body and
+#         boots it under a HOME inside BATS_TEST_TMPDIR, so the checkout is read-only.
 
 bats_require_minimum_version 1.5.0
 
@@ -286,9 +287,9 @@ TRUNK_FLAGS_CHECK
 # stack-repo-skills.sh.tftpl for a coder_script of its own, because the agent execs every
 # body as one execve argument and that family clears the ceiling only once this payload
 # rides a second argument (docs/coder-templates.md#the-one-argument-ceiling). A payload
-# that stopped being seeded, a write that lost its absent guard, or a twin that grew its
-# own here-doc all show up here rather than as a workspace that boots with no
-# /trunk-refactor.
+# that stopped being seeded, a write that lost its link refusal or its marker test, or a
+# twin that grew its own here-doc all show up here rather than as a workspace that boots
+# with no /trunk-refactor, or with a stale one it can never lose.
 
 # hdoc_open -- print the two characters that open a here-document. Built from two halves
 # on purpose: bats' preprocessor reads that digraph inside a needle as the opener of a
@@ -307,23 +308,32 @@ main_block() {
   ' "${1}"
 }
 
-@test "trunk_refactor_seed: the coder copy is written only while absent, from one quoted here-doc fed by the payload key" {
+@test "trunk_refactor_seed: the coder copy is written when absent or stale, from one quoted here-doc fed by the payload key" {
   [[ -f "${SEED}" ]] || {
     echo "missing ${SEED}: nothing seeds /trunk-refactor into a workspace" >&2
     return 1
   }
-  # Absent-only is the takeover contract: a file that already exists belongs to the
-  # person who put it there, so a write that lost its guard silently rewrites their edit.
-  # The guard, the directory and the write all have to be there: mkdir is what makes the
-  # skills/<name>/ path exist for the copy.
-  assert_contains_file "the coder write is guarded on absence" "${SEED}" \
-    '^if \[ ! -f "\$HOME/\.coder/skills/trunk-refactor/SKILL\.md" \]; then$'
+  # Marker-aware, not absent-only -- the contract scripts/lib/config_seed.sh:564-570
+  # states and its cmp -s enforces: absent gets a fresh seed, a copy carrying the stack
+  # marker gets this boot's bytes, a marker-free copy stays the operator's. An absence
+  # guard alone freezes the first boot's text for the life of the workspace, so a later
+  # fix: to the seed reaches every new workspace and no old one. The guard's shape is the
+  # one stack-fleet.sh.tftpl:61-63 ships for the role definitions, link refusal first:
+  # the marker test reads the file a managed path points at, so without it a planted link
+  # would be written through. The directory and the write still have to be there: mkdir is
+  # what makes the skills/<name>/ path exist for the copy.
+  assert_contains_file "the coder write refuses a symlink" "${SEED}" \
+    '^if ! \[ -L "\$HOME/\.coder/skills/trunk-refactor/SKILL\.md" \] \\$'
+  assert_contains_file "and takes absence as the first reason to write" "${SEED}" \
+    '\[ ! -f "\$HOME/\.coder/skills/trunk-refactor/SKILL\.md" \] \\$'
+  assert_contains_file "and a copy carrying the stack marker as the second" "${SEED}" \
+    "grep -qs 'managed-by: evo-t1-coder-stack'"
   assert_contains_file "the coder directory is made for it" "${SEED}" \
     'mkdir -p "\$HOME/\.coder/skills/trunk-refactor" 2>/dev/null'
   assert_contains_file "the coder copy is a cat into a here-doc" "${SEED}" \
     'cat >"\$HOME/\.coder/skills/trunk-refactor/SKILL\.md" '"$(hdoc_open)"
   assert_contains_file "and the guard's else branch leaves the operator's file alone" "${SEED}" \
-    'boot_note "trunk-refactor SKILL\.md is the operator'
+    'boot_note "trunk-refactor SKILL\.md is left alone \(a link, or the operator'
   # Two separate failures hide in the delimiter. An UNQUOTED one lets the shell expand the
   # $-text the payload is made of while the boot runs, so the seeded file is not the
   # payload; and a tag that is not exactly twice in the file (opener, plus the closer alone
@@ -350,8 +360,13 @@ main_block() {
   # chat reads and the ~/.agents copy what the Grok Build CLI reads. If the agents side
   # grew its own body the two drift the moment one is edited, and first-match-wins dedupe
   # decides which of the two the CLI actually runs.
-  assert_contains_file "the agents write is guarded on absence" "${SEED}" \
-    '^if \[ ! -f "\$HOME/\.agents/skills/trunk-refactor/SKILL\.md" \]; then$'
+  # Same contract as the coder side, and the twin's drift test is the one file it is a
+  # copy of: cmp -s against the coder copy, which is the comparison config_seed.sh:643
+  # makes before it rewrites, so a start where nothing moved writes nothing.
+  assert_contains_file "the agents write refuses a symlink" "${SEED}" \
+    '^if ! \[ -L "\$HOME/\.agents/skills/trunk-refactor/SKILL\.md" \] \\$'
+  assert_contains_file "and a twin that drifted from the coder copy is rewritten" "${SEED}" \
+    'cmp -s "\$HOME/\.coder/skills/trunk-refactor/SKILL\.md" \\$'
   assert_contains_file "the agents directory is made for it" "${SEED}" \
     'mkdir -p "\$HOME/\.agents/skills/trunk-refactor" 2>/dev/null'
   assert_contains_file "the twin copies the managed coder copy" "${SEED}" \
@@ -364,15 +379,214 @@ main_block() {
   n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_EOF'" "${SEED}" || true)"
   assert_eq "the body holds exactly one quoted here-doc" "1" "${n}"
   # Both writes, and only both writes: a third skills path in this body would be a payload
-  # nobody's reseed list carries.
-  n="$(grep -cE '^if \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${SEED}" || true)"
-  assert_eq "both writes sit behind their own absent guard" "2" "${n}"
+  # nobody's reseed list carries. Each one opens on its own link refusal, so neither can
+  # read its marker test through a link somebody else planted.
+  n="$(grep -cE '^if ! \[ -L "\$HOME/\.(coder|agents)/skills/trunk-refactor/' "${SEED}" || true)"
+  assert_eq "both writes sit behind their own link refusal" "2" "${n}"
   # The twin cp runs with its errors quieted, so the outcome is read back rather than
   # trusted: an artifact missing from either home is a seed that failed quietly.
   assert_contains_file "the coder copy is read back" "${SEED}" \
     '\[ -f "\$HOME/\.coder/skills/\$f" \] \|\| boot_warn "no coder copy of \$f"'
   assert_contains_file "and so is the agents twin" "${SEED}" \
     '\[ -f "\$HOME/\.agents/skills/\$f" \] \|\| boot_warn "no agents twin of \$f"'
+}
+
+# --------------------------------------------------------------- the boot, executed
+#
+# The needles above prove the guard is written; they cannot prove it decides anything.
+# These render the body the way templatefile() does -- chomp(file()) for the payload, so
+# the here-doc lands the seed's bytes with exactly one trailing newline -- and run it
+# under a HOME of their own. That is the only way to watch a marker-free file survive a
+# boot, and a stale managed copy lose its stale bytes, which is the half of the contract
+# an absent-only guard got wrong: a workspace that booted once kept its first boot's text
+# forever, so no later chore: to the seed ever reached it.
+
+# render_seed_body <dest> - splice the body's two map keys in, in the order Terraform
+# applies them. The library and the payload are read out of their own files, so the
+# rendered script is the bytes a workspace boot actually execs.
+# Globals:
+#   SEED, SKILL, REPO_ROOT
+# Arguments:
+#   $1 - where to write the rendered body
+# Returns:
+#   0, or 1 when the boot library is not in the tree
+render_seed_body() {
+  local dest="$1" lib="${REPO_ROOT}/templates/common/boot-log.lib.sh"
+  [[ -f "${lib}" ]] || {
+    echo "missing ${lib}: the render has no boot logger to splice in" >&2
+    return 1
+  }
+  awk -v lib="${lib}" -v payload="${SKILL}" '
+    /^\$\{boot_log_lib\}$/ { while ((getline l < lib) > 0) print l; close(lib); next }
+    /^\$\{trunk_refactor_skill\}$/ { while ((getline l < payload) > 0) print l; close(payload); next }
+    { print }
+  ' "${SEED}" >"${dest}"
+}
+
+# expected_copy <dest> - the bytes a managed write has to land: the payload chomped and
+# given back the one newline a here-doc line adds.
+expected_copy() {
+  printf '%s\n' "$(cat "${SKILL}")" >"${1}"
+}
+
+# boot_under <home> <script> - run the rendered body as a workspace start would: sh, with
+# HOME pointing at a scratch tree. The boot's own lines come back for the caller to read.
+boot_under() {
+  HOME="${1}" sh "${2}" 2>&1
+}
+
+@test "trunk_refactor_seed: a first boot seeds both homes with the payload's own bytes" {
+  local home script out expected
+  home="${BATS_TEST_TMPDIR}/home-fresh"
+  script="${BATS_TEST_TMPDIR}/boot-fresh.sh"
+  expected="${BATS_TEST_TMPDIR}/expected-fresh.md"
+  render_seed_body "${script}" || return 1
+  expected_copy "${expected}"
+  mkdir -p "${home}"
+  out="$(boot_under "${home}" "${script}")"
+  cmp -s "${home}/.coder/skills/trunk-refactor/SKILL.md" "${expected}" || {
+    echo "the coder copy is not the payload's bytes" >&2
+    return 1
+  }
+  cmp -s "${home}/.agents/skills/trunk-refactor/SKILL.md" "${expected}" || {
+    echo "the agents twin is not a copy of the payload" >&2
+    return 1
+  }
+  printf '%s\n' "${out}" | grep -q '^ok: trunk-refactor SKILL\.md$' || {
+    echo "the boot never claimed the coder copy: ${out}" >&2
+    return 1
+  }
+  printf '%s\n' "${out}" | grep -q '^ok: trunk-refactor SKILL\.md twin refreshed$' || {
+    echo "the boot never claimed the twin: ${out}" >&2
+    return 1
+  }
+  if printf '%s\n' "${out}" | grep -q '^warning:'; then
+    echo "a first boot read back a missing artifact: ${out}" >&2
+    return 1
+  fi
+}
+
+@test "trunk_refactor_seed: a marker-free file in the coder home survives every boot" {
+  local home script out target keep
+  home="${BATS_TEST_TMPDIR}/home-coder-operator"
+  script="${BATS_TEST_TMPDIR}/boot-coder-operator.sh"
+  target="${home}/.coder/skills/trunk-refactor/SKILL.md"
+  keep="${BATS_TEST_TMPDIR}/keep-coder.md"
+  render_seed_body "${script}" || return 1
+  mkdir -p "${home}/.coder/skills/trunk-refactor"
+  printf '# trunk-refactor\n\nWritten by hand. No stack marker on this one.\n' >"${target}"
+  cp "${target}" "${keep}"
+  out="$(boot_under "${home}" "${script}")"
+  cmp -s "${target}" "${keep}" || {
+    echo "the boot rewrote a copy that carries no stack marker" >&2
+    diff "${keep}" "${target}" >&2 || true
+    return 1
+  }
+  printf '%s\n' "${out}" | grep -q "left alone" || {
+    echo "the boot neither wrote the file nor said whose it is: ${out}" >&2
+    return 1
+  }
+}
+
+@test "trunk_refactor_seed: a marker-carrying stale copy in the coder home is replaced" {
+  local home script out target expected
+  home="${BATS_TEST_TMPDIR}/home-coder-stale"
+  script="${BATS_TEST_TMPDIR}/boot-coder-stale.sh"
+  target="${home}/.coder/skills/trunk-refactor/SKILL.md"
+  expected="${BATS_TEST_TMPDIR}/expected-coder-stale.md"
+  render_seed_body "${script}" || return 1
+  expected_copy "${expected}"
+  mkdir -p "${home}/.coder/skills/trunk-refactor"
+  {
+    printf '<!-- managed-by: evo-t1-coder-stack -->\n'
+    printf '# trunk-refactor\n\nThe text this workspace booted with, now stale.\n'
+  } >"${target}"
+  out="$(boot_under "${home}" "${script}")"
+  cmp -s "${target}" "${expected}" || {
+    echo "the boot kept a stale stack-owned copy instead of reseeding it" >&2
+    head -n 3 "${target}" >&2
+    return 1
+  }
+  printf '%s\n' "${out}" | grep -q '^ok: trunk-refactor SKILL\.md$' || {
+    echo "the boot replaced the copy without saying so: ${out}" >&2
+    return 1
+  }
+}
+
+@test "trunk_refactor_seed: a marker-free twin in the agents home survives every boot" {
+  local home script out twin keep coder
+  home="${BATS_TEST_TMPDIR}/home-agents-operator"
+  script="${BATS_TEST_TMPDIR}/boot-agents-operator.sh"
+  coder="${home}/.coder/skills/trunk-refactor/SKILL.md"
+  twin="${home}/.agents/skills/trunk-refactor/SKILL.md"
+  keep="${BATS_TEST_TMPDIR}/keep-agents.md"
+  render_seed_body "${script}" || return 1
+  mkdir -p "${home}/.coder/skills/trunk-refactor" "${home}/.agents/skills/trunk-refactor"
+  cp "${SKILL}" "${coder}"
+  printf '# trunk-refactor\n\nThe operator retuned the CLI-side copy themselves.\n' >"${twin}"
+  cp "${twin}" "${keep}"
+  out="$(boot_under "${home}" "${script}")"
+  cmp -s "${twin}" "${keep}" || {
+    echo "the boot overwrote a marker-free twin with the coder copy" >&2
+    diff "${keep}" "${twin}" >&2 || true
+    return 1
+  }
+  printf '%s\n' "${out}" | grep -q 'twin is left alone' || {
+    echo "the boot neither refreshed the twin nor said whose it is: ${out}" >&2
+    return 1
+  }
+}
+
+@test "trunk_refactor_seed: a marker-carrying stale twin is refreshed from the coder copy" {
+  local home script out twin coder
+  home="${BATS_TEST_TMPDIR}/home-agents-stale"
+  script="${BATS_TEST_TMPDIR}/boot-agents-stale.sh"
+  coder="${home}/.coder/skills/trunk-refactor/SKILL.md"
+  twin="${home}/.agents/skills/trunk-refactor/SKILL.md"
+  render_seed_body "${script}" || return 1
+  mkdir -p "${home}/.coder/skills/trunk-refactor" "${home}/.agents/skills/trunk-refactor"
+  cp "${SKILL}" "${coder}"
+  {
+    printf '<!-- managed-by: evo-t1-coder-stack -->\n'
+    printf '# trunk-refactor\n\nThe twin this workspace booted with, now stale.\n'
+  } >"${twin}"
+  out="$(boot_under "${home}" "${script}")"
+  cmp -s "${twin}" "${coder}" || {
+    echo "the boot kept a stale stack-owned twin instead of re-copying the coder copy" >&2
+    head -n 3 "${twin}" >&2
+    return 1
+  }
+  printf '%s\n' "${out}" | grep -q '^ok: trunk-refactor SKILL\.md twin refreshed$' || {
+    echo "the boot refreshed the twin without saying so: ${out}" >&2
+    return 1
+  }
+}
+
+@test "trunk_refactor_seed: a planted symlink is refused, never written through" {
+  local home script out elsewhere keep link
+  home="${BATS_TEST_TMPDIR}/home-link"
+  script="${BATS_TEST_TMPDIR}/boot-link.sh"
+  elsewhere="${BATS_TEST_TMPDIR}/somebody-elses-file.md"
+  keep="${BATS_TEST_TMPDIR}/keep-link.md"
+  render_seed_body "${script}" || return 1
+  printf 'a file this body does not own, reached through a link\n' >"${elsewhere}"
+  cp "${elsewhere}" "${keep}"
+  mkdir -p "${home}/.coder/skills/trunk-refactor"
+  link="${home}/.coder/skills/trunk-refactor/SKILL.md"
+  ln -s "${elsewhere}" "${link}"
+  out="$(boot_under "${home}" "${script}")"
+  [[ -L "${link}" ]] || {
+    echo "the boot replaced a planted symlink with its own file" >&2
+    return 1
+  }
+  cmp -s "${elsewhere}" "${keep}" || {
+    echo "the boot wrote through a planted symlink" >&2
+    return 1
+  }
+  printf '%s\n' "${out}" | grep -q 'SKILL\.md is left alone' || {
+    echo "the boot refused the link without saying so: ${out}" >&2
+    return 1
+  }
 }
 
 @test "trunk_refactor_seed: it is a POSIX sh body that reads exactly its two map keys and narrates its own boot" {
