@@ -2128,6 +2128,118 @@ either a concrete \`cost: N streams of M\` the checker can print or the document
 placeholder form \`cost: <n> streams of <fleet>\`"
 }
 
+# standing_reserve_gaps <file> - print one line per figure the standing-reserve rule
+# leaves out of <file>'s own body, and nothing when it states them all. Step 3 hands the
+# freed slot to the next ready task; this is the case that hand-off cannot cover -- the
+# seat that stays free while a `needs:` dependency is still in flight -- and the answer
+# the body owes for it is a standing reserve of read-only audit tasks written into the
+# plan before wave 1: a census of the shipped surfaces, a check that every quoted figure
+# still matches what the program prints, a re-measure of a number some earlier task
+# quoted without measuring. Each figure is asked for by what it says, not by one
+# phrasing, so a body that rewords the sentence still answers; two of the three audit
+# kinds count, because a body that names one has named the reserve and not its content.
+standing_reserve_gaps() {
+  local file="${1}" body kinds
+  if [[ ! -e ${file} ]]; then
+    printf '%s: the payload is gone, so no reserve duty can be read from it\n' "${file}"
+    return 0
+  fi
+  # Frontmatter is the CLI's metadata, not the prose a parent follows on a dispatch turn.
+  body="$(awk 'FNR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+               fm && /^---[[:space:]]*$/ { fm = 0; next }
+               !fm' "${file}")"
+  printf '%s' "${body}" | grep -qEi -- 'standing reserve' ||
+    printf '%s: names no standing reserve for the seat the refill duty cannot fill\n' "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'in flight|waiter|blocked on a .needs' ||
+    printf '%s: never names the dependency still in flight, so the idle seat reads as the ready-task miss it is not\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'before wave 1' ||
+    printf '%s: does not put the reserve in the plan before wave 1, so the first idle seat finds nothing to hand out\n' \
+      "${file}"
+  kinds=0
+  if printf '%s' "${body}" | grep -qEi -- 'census|inventor(y|ies) of'; then
+    kinds=$((kinds + 1))
+  fi
+  if printf '%s' "${body}" | grep -qEi -- 'what the program prints'; then
+    kinds=$((kinds + 1))
+  fi
+  if printf '%s' "${body}" | grep -qEi -- 're-measure|without measuring'; then
+    kinds=$((kinds + 1))
+  fi
+  [[ ${kinds} -ge 2 ]] ||
+    printf '%s: names no audit the reserve is made of, so it fills a seat with anything\n' "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'read-only' ||
+    printf '%s: never says the reserve is read-only, which is the whole reason it may run beside a writer\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'conflict gate' ||
+    printf '%s: does not keep the reserve clear of the conflict gate, so a seat-filling task could own a path\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'live writer|live child' ||
+    printf '%s: never says the reserve races no live writer\n' "${file}"
+}
+
+@test "the skill body states the standing reserve for a seat idle behind a dependency" {
+  # Step 3 refills a freed seat from a fresh --ready run, and this body refuses every wave
+  # narrower than the slots, so the width rule reads as complete. It is not: a wave whose
+  # next level still waits on a `needs:` leaves the seat empty with an empty ready set, and
+  # the run that tripped this one had nothing standing to put in it. The fix is planned
+  # work, not improvised work, so the body is asked to name the reserve, when it is written
+  # (before wave 1), what it holds, and the one property that lets it go into a seat a
+  # writer still holds -- read-only, so it never enters the conflict gate.
+  local body gaps
+  body="${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
+  [[ -f ${body} ]] || fail "the skill body beside the checker is missing"
+  gaps="$(standing_reserve_gaps "${body}")"
+  [[ -z ${gaps} ]] || fail "the skill body leaves the seat that idles behind a dependency
+unfilled, so a parent with an empty ready set has nothing to dispatch:
+${gaps}"
+}
+
+@test "the skill body stripped of its standing-reserve block is refused" {
+  # The non-vacuity half, in the shape fleet-agents.bats plants its refill duty: copy the
+  # body, prove it reads clean, then delete the whole blank-line-delimited block naming the
+  # reserve -- the paragraph, not the one line, because the duty wraps and a surviving tail
+  # would hide whether the first figure was load-bearing -- and require the same scan to
+  # convict. A scan that stays silent on the stripped copy proves nothing about the shipped
+  # one.
+  local body scratch probe gaps stripped before after
+  body="${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
+  [[ -f ${body} ]] || fail "the skill body beside the checker is missing"
+  scratch="$(make_scratch)"
+  probe="${scratch}/ez-micro-plan.SKILL.md"
+  cp "${body}" "${probe}"
+  gaps="$(standing_reserve_gaps "${probe}")"
+  [[ -z ${gaps} ]] || fail "the copy was refused before anything was stripped, so the
+finding is the payload and not the strip:
+${gaps}"
+  stripped="${scratch}/stripped"
+  awk '
+    { lines[NR] = $0 }
+    END {
+      hit = 0
+      for (i = 1; i <= NR; i++) {
+        if (tolower(lines[i]) ~ /standing reserve/) { hit = i; break }
+      }
+      if (hit == 0) exit 3
+      start = hit
+      while (start > 1 && lines[start - 1] !~ /^[[:space:]]*$/) start--
+      stop = hit
+      while (stop < NR && lines[stop + 1] !~ /^[[:space:]]*$/) stop++
+      for (i = 1; i <= NR; i++) if (i < start || i > stop) print lines[i]
+    }' "${probe}" >"${stripped}" \
+    || fail "the skill body carries no block naming a standing reserve, so the strip had
+nothing to remove"
+  before="$(wc -l <"${probe}" | tr -d ' ')"
+  after="$(wc -l <"${stripped}" | tr -d ' ')"
+  [[ ${after} -lt ${before} ]] || fail "stripping the reserve block from a copy of the skill
+body removed no line, so the strip proved nothing"
+  gaps="$(standing_reserve_gaps "${stripped}")"
+  [[ -n ${gaps} ]] || fail "a copy of the skill body stripped of its standing-reserve block
+read clean, so the scan convicts nothing"
+  [[ ${gaps} == *reserve* ]] || fail "the stripped copy was refused for the wrong reason:
+${gaps}"
+}
+
 # ---------------------------------------------------------------------------
 # The shape of the body that ships this checker. coder_script
 # "ez_micro_plan_command" in both main.tf twins renders EZMP_BODY with the two

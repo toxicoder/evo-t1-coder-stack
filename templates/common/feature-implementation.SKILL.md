@@ -188,6 +188,15 @@ checker recomputes the ready set and the `cost:` figure from the `## Ledger` sta
 time you ask, so only the re-run sees what that landing unblocked. Keep your own merges and
 hotspot edits for the gaps, and only while every slot is already full.
 
+The empty seat is a miss even when nothing is ready: a slot idle while a `needs:`
+dependency is still in flight is the same capacity thrown away, and it is the one a
+dependency-ordered plan hits most, so carry a standing reserve written into the plan
+before wave 1 -- independent read-only audit tasks, a census of the surfaces the change
+ships, a check that every quoted figure still matches what the program prints, a
+re-measure of a number some earlier task quoted without measuring. Put one of them in the
+freed seat the moment a waiter blocks the next wave; read-only is what keeps the reserve
+out of the conflict gate and off the paths a live writer holds.
+
 Read the pins before that wave goes out, which is this step's first action and is done
 once per session: `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or
 `bazelisk run //scripts:subagent-check`, whose lanes phase reads the writers' alias in

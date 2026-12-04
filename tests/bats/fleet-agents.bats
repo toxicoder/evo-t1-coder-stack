@@ -1218,6 +1218,176 @@ refill_duty_stripped_finding() {
   refill_duty_stripped_finding "$(definition_path documenter)" || return 1
 }
 
+# @function standing_reserve_offences
+# Print one line per figure the standing-reserve rule leaves out of a payload's own body,
+# and nothing when it states them all. The rulebook puts a second duty beside the refill:
+# the seat that stays free while a `needs:` dependency is still in flight is filled from a
+# standing reserve of read-only audit tasks written into the plan before wave 1 -- a census
+# of the surfaces the change ships, a check that every quoted figure still matches what the
+# program prints, and a re-measure of a number some earlier task quoted without measuring.
+# Each figure is asked for by what it says rather than by one phrasing, so a surface that
+# rewords the sentence still answers. A body that only says to fill the slots carries none
+# of them, which is the state the run this rule answers to shipped in: seats idle while a
+# waiter held the next wave, and no standing work to put in the seat.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per missing figure, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+standing_reserve_offences() {
+  local f="${1}" body kinds
+  if [[ ! -e "${f}" ]]; then
+    printf '%s: the payload is gone, so no reserve duty can be read from it\n' "${f}"
+    return 0
+  fi
+  # Frontmatter is the CLI's own metadata and no prose a reader follows -- the reading
+  # refill_duty_offences makes, widened to a payload that opens no frontmatter at all,
+  # because the rulebook has none and a scan requiring a closer would read it as empty.
+  body="$(awk 'FNR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+               fm && /^---[[:space:]]*$/ { fm = 0; next }
+               !fm' "${f}")"
+  printf '%s' "${body}" | grep -qEi -- 'standing reserve' ||
+    printf '%s: names no standing reserve for the seat its refill duty cannot fill\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'in flight|waiter|blocked on a .needs' ||
+    printf '%s: never names the dependency still in flight, so the idle seat reads as the ready-task miss it is not\n' \
+      "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'before wave 1' ||
+    printf '%s: does not put the reserve in the plan before wave 1, so the first idle seat finds nothing to hand out\n' \
+      "${f}"
+  kinds=0
+  if printf '%s' "${body}" | grep -qEi -- 'census|inventor(y|ies) of'; then
+    kinds=$((kinds + 1))
+  fi
+  if printf '%s' "${body}" | grep -qEi -- 'what the program prints'; then
+    kinds=$((kinds + 1))
+  fi
+  if printf '%s' "${body}" | grep -qEi -- 're-measure|without measuring'; then
+    kinds=$((kinds + 1))
+  fi
+  [ "${kinds}" -ge 2 ] ||
+    printf '%s: names no audit the reserve is made of, so it fills a seat with anything\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'read-only' ||
+    printf '%s: never says the reserve is read-only, which is the whole reason it may run beside a writer\n' \
+      "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'conflict gate' ||
+    printf '%s: does not keep the reserve clear of the conflict gate, so a seat-filling task could own a path\n' \
+      "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'live writer|live child' ||
+    printf '%s: never says the reserve races no live writer\n' "${f}"
+}
+
+# @function standing_reserve_stripped_finding
+# Prove standing_reserve_offences bites: copy <file>, show the copy reads clean before
+# anything is touched, then delete the whole blank-line-delimited block that carries the
+# reserve -- the bullet or paragraph naming it and its audits -- and show the copy is
+# refused for it. The block goes, not the one line: the duty wraps, and a tail that still
+# answers five of the seven figures hides whether the first was ever load-bearing. A check
+# that convicts nothing leaves the reserve sentence a claim nobody tested.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to copy into scratch and strip
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the copy read clean before the strip and was refused for the reserve after it
+standing_reserve_stripped_finding() {
+  local file="${1}" scratch probe hits stripped before after
+  [[ -f "${file}" ]] || {
+    printf 'FAIL: no payload to plant the standing reserve into at %s\n' "${file}" >&2
+    return 1; }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/standing-reserve.XXXXXX")"
+  # The copy keeps its source's file name: a scan that decides it is reading the rulebook
+  # from that name would otherwise read the copy as an ordinary seed.
+  probe="${scratch}/${file##*/}"
+  cp "${file}" "${probe}"
+  hits="$(standing_reserve_offences "${probe}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: %s was refused before anything was stripped, so the finding is the payload and not the strip: %s\n' \
+      "${file}" "${hits}" >&2
+    return 1; }
+  stripped="${scratch}/stripped"
+  awk '
+    { lines[NR] = $0 }
+    END {
+      hit = 0
+      for (i = 1; i <= NR; i++) {
+        if (tolower(lines[i]) ~ /standing reserve/) { hit = i; break }
+      }
+      if (hit == 0) exit 3
+      start = hit
+      while (start > 1 && lines[start - 1] !~ /^[[:space:]]*$/) start--
+      stop = hit
+      while (stop < NR && lines[stop + 1] !~ /^[[:space:]]*$/) stop++
+      for (i = 1; i <= NR; i++) if (i < start || i > stop) print lines[i]
+    }' "${probe}" >"${stripped}" || {
+    printf 'FAIL: %s carries no block naming a standing reserve, so the strip had nothing to remove\n' \
+      "${file}" >&2
+    return 1; }
+  before="$(wc -l <"${probe}" | tr -d ' ')"
+  after="$(wc -l <"${stripped}" | tr -d ' ')"
+  [ "${after}" -lt "${before}" ] || {
+    printf 'FAIL: stripping the reserve block from a copy of %s removed no line, so the strip proved nothing\n' \
+      "${file}" >&2
+    return 1; }
+  hits="$(standing_reserve_offences "${stripped}")"
+  if [[ -z "${hits}" ]]; then
+    printf 'FAIL: a copy of %s stripped of its standing-reserve block read clean, so the check convicts nothing\n' \
+      "${file}" >&2
+    return 1
+  fi
+  if [[ "${hits}" != *"reserve"* ]]; then
+    printf 'FAIL: the stripped copy of %s was refused for the wrong reason: %s\n' "${file}" "${hits}" >&2
+    return 1
+  fi
+}
+
+@test "dispatch seeds: the rulebook and both dispatching skills state the standing reserve" {
+  # The refill duty has a ready task to put in the freed seat; this is the other half, and
+  # the one no surface carried until now: a slot that sits free while a `needs:` dependency
+  # is still in flight, which is what a dependency-ordered plan hits at every level below
+  # the first. The three surfaces that hand a wave out answer for it -- the rulebook, the
+  # planner, and the runbook -- and each is read as its own body, so a seed that only names
+  # the duty in frontmatter or only says to fill the slots is refused here rather than
+  # believed. Every surface is counted: a checkout that lost one of the three would leave
+  # this scan reading exactly as green as the wide one.
+  local -a surfaces=(
+    "${COMMON}/GROK_BUILD_AGENTS.md"
+    "${COMMON}/ez-micro-plan.SKILL.md"
+    "${COMMON}/feature-implementation.SKILL.md"
+  )
+  local f hits all="" read=0
+  for f in "${surfaces[@]}"; do
+    [[ -e "${f}" ]] || {
+      printf 'FAIL: %s is one of the surfaces that dispatches a wave and it is gone\n' "${f}" >&2
+      return 1; }
+    read=$((read + 1))
+    hits="$(standing_reserve_offences "${f}")"
+    [[ -z "${hits}" ]] || all+="${hits}"$'\n'
+  done
+  [ "${read}" -eq "${#surfaces[@]}" ] || {
+    printf 'FAIL: only %s of the %s dispatching surfaces were read, so this scan is vacuous\n' \
+      "${read}" "${#surfaces[@]}" >&2
+    return 1; }
+  [[ -z "${all}" ]] || {
+    printf 'FAIL: a dispatching seed leaves the seat that idles behind a dependency unfilled:\n%s' \
+      "${all}" >&2
+    return 1; }
+}
+
+@test "dispatch seeds: a body stripped of its standing-reserve block is refused" {
+  # The non-vacuity half, in the shape the refill plant uses: each surface that states the
+  # duty is copied, the block is removed from the copy, and the copy has to answer for it.
+  # All three are planted, because a check tuned to one file's wrapping can read clean
+  # against the other two.
+  standing_reserve_stripped_finding "${COMMON}/GROK_BUILD_AGENTS.md" || return 1
+  standing_reserve_stripped_finding "${COMMON}/ez-micro-plan.SKILL.md" || return 1
+  standing_reserve_stripped_finding "${COMMON}/feature-implementation.SKILL.md" || return 1
+}
+
 @test "fleet payloads: no definition, overlay or skill names a cloud model id" {
   # The prefix set is the family of ids a cloud provider answers to. One of them
   # anywhere in a payload -- frontmatter, prose, or an example -- is a claim that

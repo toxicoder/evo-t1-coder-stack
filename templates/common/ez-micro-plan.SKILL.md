@@ -609,6 +609,14 @@ only one of the two asks for one flag.
    `subagent_type`, and each one re-runs every producer's own `done` command itself instead
    of trusting `results/T<nn>.md`.
 
+Keep a standing reserve for the wait: write independent read-only audit tasks into the
+plan before wave 1 -- a census of the surfaces the change ships, a check that every figure
+the plan or a report quotes still matches what the program prints, a re-measure of a
+number some earlier task quoted without measuring -- and hand one to any seat that frees
+while the next wave is still blocked on a `needs:` that has not landed. They are
+`explorer` tasks that own no file, listed under `## Lanes` beside the `map` lane, so they
+never enter the conflict gate and never race a live writer.
+
 ### A wave is not a phase
 
 A wave is not a phase: it is what fits the slots and the fleet's stream count, so many
