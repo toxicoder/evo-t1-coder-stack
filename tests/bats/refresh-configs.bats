@@ -5,10 +5,12 @@
 #
 # The contract pinned here: the reseed list stays home-relative (no dev-only
 # path is ever a reseed target), a marker-free config file is user-owned and
-# survives a reseed unless --force names the tool's prerogative, a reseed
-# renders the template payloads (dollar-brace unfolding, the LiteLLM URL, the
-# carried API keys) and leaves JSON that still parses, --dry-run writes
-# nothing, and no docker run helper container is ever started. Docker only
+# survives a reseed unless --force names the tool's prerogative, the stack-owned
+# seed a managed file is compared against carries the marker that makes it
+# managed in the first place, a reseed renders the template payloads
+# (dollar-brace unfolding, the LiteLLM URL, the carried API keys) and leaves JSON
+# that still parses, --dry-run writes nothing, and no docker run helper container
+# is ever started. Docker only
 # ever resolves through the tool stub; --home points the whole flow at a
 # scratch tree so no test needs a daemon. The LiteLLM address is never
 # hardcoded either: --litellm-url (and the STACK_LITELLM_URL default) repoint
@@ -343,6 +345,61 @@ scratch_home() {
     bad="$(grep -oE 'managed-by:[[:space:]]*[A-Za-z0-9_-]+' "${REPO_ROOT}/${f}" |
       grep -vxF -- "${text}" || true)"
     [ -z "${bad}" ] || fail "${f}: spells the comment marker '${bad}', not '${text}'"
+  done
+}
+
+@test "markers: the dispatch checker's seed carries the marker, so a stale copy is refreshed and an operator's is not" {
+  # The fleet docs name ~/.agents/skills/ez-micro-plan/scripts/plan_check.py as the
+  # command every parent runs, and the boot body that lays it
+  # (templates/common/ez-micro-plan-check-seed.sh.tftpl) decides what it may overwrite by
+  # the same marker contract this reseed decides by. Both decisions rest on bytes the
+  # seed itself ships: if templates/common/ez-micro-plan.plan_check.py ever lost its
+  # marker line, every copy in every home would read as user-owned and nothing would
+  # refresh the fleet's own dispatch gate again. So the classifier runs over the seed
+  # first, then over a scratch home planted both ways -- and the marker-free half is the
+  # non-vacuity side of the managed half, because a loop that rewrote everything blindly
+  # would satisfy the first three assertions and clobber the file this contract exists to
+  # leave alone.
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local seed d target
+  seed="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
+  assert_file_exists "the checker the two homes are copied from is in the tree" "${seed}"
+  assert_eq "the seed reads as stack-owned to the classifier both seams share" \
+    "managed" "$(seed_target_owner "" "${seed}")"
+
+  local scratch
+  scratch="$(make_scratch)"
+  scratch_home "${scratch}/home"
+  for d in .coder .agents; do
+    mkdir -p "${scratch}/home/${d}/skills/ez-micro-plan/scripts"
+    printf '# managed-by: evo-t1-coder-stack\nprint("the build this workspace booted with")\n' \
+      >"${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+  done
+  run bash "${REFRESH}" --home "${scratch}/home"
+  [ "${status}" -eq 0 ] || { printf 'the reseed exited %s: %s\n' "${status}" "${output}" >&2; return 1; }
+  for d in .coder .agents; do
+    assert_match "the reseed reports re-materializing the ${d} checker" \
+      "${d}/skills/ez-micro-plan/scripts/plan_check\.py: re-materialized" "${output}"
+    target="${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+    cmp -s "${target}" "${seed}" || {
+      printf 'FAIL: the %s checker is not byte-identical to the seed\n' "${d}" >&2
+      return 1; }
+  done
+
+  # The same two paths, marker stripped, are somebody else's program now.
+  for d in .coder .agents; do
+    target="${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+    printf 'print("the operator wrote this checker")\n' >"${target}"
+  done
+  run bash "${REFRESH}" --home "${scratch}/home"
+  [ "${status}" -eq 0 ] || { printf 'the reseed exited %s on a user-owned checker: %s\n' "${status}" "${output}" >&2; return 1; }
+  for d in .coder .agents; do
+    assert_match "the reseed spares the ${d} checker and says why" \
+      "${d}/skills/ez-micro-plan/scripts/plan_check\.py: user - user-owned, left alone" "${output}"
+    assert_contains_file "the ${d} operator's checker is still its own bytes" \
+      "${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py" \
+      'the operator wrote this checker'
   done
 }
 

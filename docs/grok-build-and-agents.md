@@ -614,13 +614,18 @@ implements these four by destination directory, and nothing crosses over:
     `stack-repo-commands`, which carry none.
   - Its own body is `templates/common/ez-micro-plan-seed.sh.tftpl`, composed by the
     `script` map of `coder_script "ez_micro_plan_command"` in each twin
-    (`templates/workspace/main.tf`, `templates/devcontainer/main.tf`), which passes three
-    `chomp(file())` entries - the skill, the helper, and `boot_log_lib` - into two
-    here-docs.
-  - Its payloads are `templates/common/ez-micro-plan.SKILL.md` and
-    `templates/common/ez-micro-plan.plan_check.py`, seeded into `~/.coder/skills/` and
-    its `~/.agents` twin on the same absent-only contract, the helper under `scripts/`
-    like the trio's.
+    (`templates/workspace/main.tf`, `templates/devcontainer/main.tf`), which passes two
+    `chomp(file())` entries - the skill and `boot_log_lib` - into one here-doc.
+  - Its payloads are `templates/common/ez-micro-plan.SKILL.md`, seeded into
+    `~/.coder/skills/` and its `~/.agents` twin on the same absent-only contract as the
+    trio's, and `templates/common/ez-micro-plan.plan_check.py`, which rides a body of its
+    own (`templates/common/ez-micro-plan-check-seed.sh.tftpl`,
+    `coder_script "ez_micro_plan_check"`) so it buys its own single-argument ceiling
+    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). The helper is not
+    absent-only: it is stack-owned, so a copy under either home that still
+    carries the stack marker is re-materialized from the seed whenever it drifted, and a
+    copy with no marker is left alone as the operator's own and named once on the start
+    log. It sits under `scripts/` in both homes like the trio's.
   - What the plan carries and what the check prints is under
     [The fan-out seam](#the-fan-out-seam).
 
@@ -1286,7 +1291,13 @@ Below that bar the plan costs more than it saves, which is why the skill opens b
 whether the change touches about five files at all.
 
 **How it is dispatched, and what the check prints.** `plan_check.py` is the gate, and it
-is the same file in both skill homes:
+is the same file in both skill homes. Both are re-materialized from
+`templates/common/ez-micro-plan.plan_check.py` by `coder_script "ez_micro_plan_check"` on
+every workspace start while the copy on disk still carries the stack marker, so a rule
+landed in the seed reaches the command below instead of waiting for someone to run
+`refresh-configs`; a copy whose marker an operator deleted is theirs, is left byte for
+byte as it is, and is said out loud on the start log - one `note:` per home that holds
+one - rather than kept silently stale:
 
 ```sh
 python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py \
@@ -2707,10 +2718,17 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
   the other two are absent from this list on purpose: `/ez-bazel-first` is seeded into each
   Bazel repository's own checkout rather than into the two skill homes, and
   `/stack-repo-commands` into a clone that tracks the stack's own sentinel.
-- 21-24 are the `/ez-micro-plan` dispatcher, written by
-  `coder_script.ez_micro_plan_command` from `templates/common/ez-micro-plan-seed.sh.tftpl`,
-  a body of its own with a ceiling of its own: those two payloads carried the body above
-  past the budget that ceiling is enforced at.
+- 21-22 are the `/ez-micro-plan` prose, written absent-only by
+  `coder_script.ez_micro_plan_command` from `templates/common/ez-micro-plan-seed.sh.tftpl`.
+  23-24 are its readiness checker, written by `coder_script.ez_micro_plan_check` from
+  `templates/common/ez-micro-plan-check-seed.sh.tftpl` - a body of its own with a ceiling
+  of its own, because the checker alone is larger than the room the planner body has left.
+  It is the one path in this list that is stack-owned rather than absent-only: it is the
+  command the fan-out seam above tells every parent to run, so a copy that still carries
+  the stack marker is refreshed from the seed whenever it drifted and a marker-free copy
+  is left as the operator's own, named on the start log. Each `.agents` copy is a `cp` of
+  what the `.coder` copy now holds, never a second inline body, so the pair cannot
+  disagree.
 - 25-26 are `/trunk-refactor`, written by `coder_script.trunk_refactor_command`, the first
   command of that family to buy a body of its own.
 

@@ -54,8 +54,11 @@
 # outside the per-test tree is touched. The checker is read from the real checkout.
 # The body-shape gates at the foot of the file read templates/common/
 # ez-micro-plan-seed.sh.tftpl and ez-micro-plan-check-seed.sh.tftpl, both main.tf twins
-# and scripts/lib/template-push.sh, and run awk plus `sh -n` over each body; they write
-# nothing either.
+# and scripts/lib/template-push.sh, run awk plus `sh -n` over each body, and drive the
+# rendered checker body against a scratch HOME each test builds -- so the ownership
+# contract that decides whether a stale plan_check.py is refreshed or left alone is
+# executed here rather than only grepped. Every one of those homes is a per-test scratch
+# directory; no real skill home is read or written.
 
 bats_require_minimum_version 1.5.0
 
@@ -2250,20 +2253,69 @@ ${gaps}"
 # bought their own ceiling for the same reason.
 # ---------------------------------------------------------------------------
 
-@test "ez-micro-plan seed: it seeds both payloads into the coder home only while absent" {
-  # Absent-only is the takeover contract: a file that exists belongs to the operator,
-  # so a body that lost a guard silently rewrites the SKILL.md or the checker a person
-  # edited, and the mkdir is what makes each write reachable - a guard that covers the
-  # cat but not the mkdir protects nothing. The agents-side copy is a cp of the managed
-  # coder copy because two inline bodies drift the moment one is edited, and the CLI's
-  # first-match-wins dedupe then decides which of the two actually runs.
-  local body seed
+# ezmp_render_check <dest> - the checker body rendered the way coder_script
+# "ez_micro_plan_check" composes it, for a test that runs it. The boot logger comes from
+# bats_render_tftpl, which splices in the shipped templates/common/boot-log.lib.sh and
+# refuses a caller that brings its own, so the verbs below are the ones an operator reads.
+# The payload then goes in as the seed's own bytes rather than a filler token: main.tf
+# passes chomp(file(...)) and the here-doc closes on its own line, so a test that claims a
+# refreshed copy is byte-identical to the seed can only make that claim over a render that
+# carries the seed.
+ezmp_render_check() {
+  local dest="${1}" sentinel="__EVO_T1_PLAN_CHECK_PAYLOAD__"
+  bats_render_tftpl "${REPO_ROOT}/templates/common/${EZMP_CHECK_BODY}" "${dest}" \
+    ez_micro_plan_plan_check="${sentinel}" || return 1
+  local staged="${dest}.splice"
+  awk -v seed="${CHECKER}" -v mark="${sentinel}" '
+    $0 == mark {
+      n = 0
+      while ((getline line < seed) > 0) { rows[n++] = line }
+      while (n > 0 && rows[n - 1] == "") { n-- }
+      for (i = 0; i < n; i++) { print rows[i] }
+      close(seed)
+      next
+    }
+    { print }
+  ' "${dest}" >"${staged}"
+  mv "${staged}" "${dest}"
+}
+
+# ezmp_home <dir> - a scratch HOME with both skill homes present and no checker in
+# either, which is the state the body has to reason about.
+ezmp_home() {
+  mkdir -p "${1}/.coder/skills/ez-micro-plan/scripts" "${1}/.agents/skills/ez-micro-plan/scripts"
+}
+
+@test "ez-micro-plan seed: the skill stays absent-only and the checker is refreshed under the marker contract" {
+  # What this pinned before: both payloads, both homes, absent-only -- four guards, and
+  # any writer outside one of them was a failure. That is the contract this suite will
+  # keep for the SKILL.md, and it is the bug for the checker: absent-only froze the
+  # program every plan_check.py run shells out to at whatever build first created it, so
+  # every rule the seed gained afterwards was silently unenforced in a live workspace.
+  # What it pins now is the repository's own ownership rule -- a file whose bytes spell
+  # the stack marker is stack-owned and gets re-materialized, a marker-free file is the
+  # operator's and is left alone -- plus the comparator that decides "already current",
+  # both read out of scripts/lib/config_seed.sh rather than restated, because a marker
+  # spelled with one drifted space silently turns a stack-owned file into a user-owned
+  # one. The mkdir stays asserted: a guard that covers the write but not the directory
+  # protects nothing. And the ~/.agents copy stays a cp of whatever the ~/.coder copy now
+  # holds, because two inline bodies drift and the CLI's first-match-wins dedupe then
+  # decides which of the two actually runs.
+  local body seed marker
   for body in "${EZMP_BODIES[@]}"; do
     [[ -f "${REPO_ROOT}/templates/common/${body}" ]] ||
       skip "the seed body is not reachable at ${REPO_ROOT}/templates/common/${body}"
   done
+  [[ -f "${REPO_ROOT}/scripts/lib/config_seed.sh" ]] ||
+    skip "scripts/lib/config_seed.sh is not in the tree to read the marker from"
+  marker="$(sed -n "s/^STACK_MARKER_TEXT='\(.*\)'$/\1/p" \
+    "${REPO_ROOT}/scripts/lib/config_seed.sh" | tail -n 1)"
+  [[ -n ${marker} ]] || fail "config_seed.sh no longer defines STACK_MARKER_TEXT"
+
   local i target dir n bad guards
+  # The prose skill keeps exactly the guards it had.
   for i in "${!EZMP_TARGETS[@]}"; do
+    [[ ${EZMP_TARGETS[i]} == "ez-micro-plan/SKILL.md" ]] || continue
     seed="${REPO_ROOT}/templates/common/${EZMP_BODIES[i]}"
     target="${EZMP_TARGETS[i]//[.]/\\.}"
     dir="$(dirname "${EZMP_TARGETS[i]}")"
@@ -2285,33 +2337,243 @@ ${gaps}"
     n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${seed}" || true)"
     assert_eq "${EZMP_TARGETS[i]} never gets its own here-doc on the agents side" "0" "${n}"
   done
-  # Every body of the family is walked, because a payload that moved to a body of its
-  # own takes its two guards with it and a count kept on one file reads as a guard lost.
+  # The two absent guards that belong to the prose skill are the only ones in the family:
+  # the checker body has none, because "only while absent" is precisely the class that
+  # let a stale checker live forever.
   guards=0
   for body in "${EZMP_BODIES[@]}"; do
     seed="${REPO_ROOT}/templates/common/${body}"
     n="$(grep -cE '^if \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${seed}" || true)"
     guards=$((guards + n))
   done
-  assert_eq "both copies of every payload sit behind their own absent guard" \
-    "$((2 * ${#EZMP_TARGETS[@]}))" "${guards}"
-  # The guards above are matched by name; this walks the body and refuses any writer
-  # that reaches a skills path with no guard open above it, which is what catches a
-  # guard deleted rather than a guard whose text was retyped.
-  for body in "${EZMP_BODIES[@]}"; do
-    seed="${REPO_ROOT}/templates/common/${body}"
-    bad="$(awk '
-      /^#/ { next }
-      /^if \[ ! -f "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
-      /^fi$/ { guard = 0 }
-      /(cat >"\$HOME\/\.(coder|agents)\/skills\/|mkdir -p "\$HOME\/\.(coder|agents)\/skills\/|cp "[^"]*\/skills\/)/ && !guard { print NR ": " $0; bad = 1 }
-      END { exit bad }
-    ' "${seed}")" || true
-    if [ -n "${bad}" ]; then
-      printf 'FAIL: %s writes a skills path outside an absent guard:\n%s\n' "${seed}" "${bad}" >&2
-      return 1
+  assert_eq "only the prose skill sits behind absent guards" "2" "${guards}"
+
+  seed="${REPO_ROOT}/templates/common/${EZMP_CHECK_BODY}"
+  # One here-doc, staged outside both homes: the payload pays the single-argument ceiling
+  # once and every write below compares against or copies from that one file.
+  assert_contains_file "the checker is staged once into the boot's own scratch file" "${seed}" \
+    '^ *cat >"\$evo_t1_staged" '"$(hdoc_open)"
+  # The three decisions, each spelled once, and spelled the lib's way.
+  assert_contains_file "the ownership test is the stack marker as config_seed.sh spells it" \
+    "${seed}" "grep -qs '${marker//./\\.}' \"\\\$evo_t1_file\""
+  assert_contains_file "the drift test is cmp -s, the same comparator config_seed.sh runs" \
+    "${seed}" '^  elif cmp -s "\$evo_t1_src" "\$evo_t1_file"; then$'
+  assert_contains_file "a planted symlink is refused before the marker is read" "${seed}" \
+    '^  if \[ -L "\$evo_t1_file" \]; then$'
+  assert_contains_file "the operator's own copy is named on the log, not skipped in silence" \
+    "${seed}" '^    evo_t1_note="is the operator'
+  assert_contains_file "a drifted copy is written by cp of the source, not a second here-doc" \
+    "${seed}" '^    cp "\$evo_t1_src" "\$evo_t1_file" 2>/dev/null || true$'
+  n="$(grep -cF -- 'cp "$evo_t1_src" "$evo_t1_file" 2>/dev/null || true' "${seed}" || true)"
+  assert_eq "both writes that can land the checker go through the one source" "2" "${n}"
+  assert_contains_file "a write is read back before it is claimed" "${seed}" \
+    '^    if cmp -s "\$evo_t1_src" "\$evo_t1_file"; then$'
+  # One call site per verb: every boot body on the agent shares one log budget, and
+  # tests/bats/boot-log.bats holds the fleet's total to 400 of them.
+  for bad in ok note warn; do
+    n="$(grep -cE "^[[:space:]]*boot_${bad} " "${seed}" || true)"
+    assert_eq "the body narrates boot_${bad} from exactly one site" "1" "${n}"
+  done
+  # The twin is a cp of the managed home, so the pair cannot end up two programs; the
+  # managed home is served from the staged seed.
+  assert_contains_file "the managed copy is served from the staged seed" "${seed}" \
+    '^evo_t1_serve \.coder "\$evo_t1_staged"$'
+  assert_contains_file "the twin is served from what the managed home now holds" "${seed}" \
+    '^evo_t1_serve \.agents "\$HOME/\.coder/skills/ez-micro-plan/scripts/plan_check\.py"$'
+  # The marker the body tests for has to be the lib's spelling and nothing else, because
+  # a near-miss in this file silently un-manages every checker in every workspace.
+  bad="$(grep -oE 'managed-by:[[:space:]]*[A-Za-z0-9_-]+' "${seed}" | grep -vxF -- "${marker}" || true)"
+  assert_eq "the body spells no near-miss of the stack marker" "" "${bad}"
+  # The walk the old contract ran on absent guards, kept for this body in the shape it
+  # now has: no writer may run outside evo_t1_serve except the staging of the payload and
+  # its own removal, which is what catches a write added beside the three-state decision
+  # rather than inside it.
+  bad="$(awk '
+    /^#/ { next }
+    /^evo_t1_serve\(\) \{/ { serve = 1; next }
+    /^\}$/ { serve = 0 }
+    /(^|[[:space:]])(cat|cp|mkdir|touch|tee)[[:space:]]/ && !serve &&
+      $0 !~ /cat >"\$evo_t1_staged"/ { print NR ": " $0; bad = 1 }
+    END { exit bad }
+  ' "${seed}")" || true
+  if [ -n "${bad}" ]; then
+    printf 'FAIL: %s writes outside evo_t1_serve:\n%s\n' "${seed}" "${bad}" >&2
+    return 1
+  fi
+  # And no literal write to either skills path survives in it, which is the shape a
+  # guard-free direct write takes.
+  n="$(grep -cE '(cat >|cp |mkdir -p )"?\$HOME/\.(coder|agents)/skills' "${seed}" || true)"
+  assert_eq "the checker body reaches neither home by a literal path" "0" "${n}"
+}
+
+@test "ez-micro-plan seed: a marker-free checker survives the boot untouched and says so" {
+  # The half of the contract that keeps this a safe change: an operator who took the
+  # checker over keeps it. Back-dated mtimes are what make "survives" mean more than
+  # "still there" -- a body that rewrote the same bytes would leave the bytes alone and
+  # move the mtime -- and the cksum of the whole tree catches a write anywhere else in
+  # either home. The control beside it is the non-vacuity half: byte-for-byte the same
+  # home, the marker added, and the copy is replaced. Without that second home this test
+  # is green for any body that simply never writes anything, which is the bug it is
+  # supposed to catch, not the contract.
+  local home control rendered f before after m0 m1
+  home="${BATS_TEST_TMPDIR}/operator-owned"
+  control="${BATS_TEST_TMPDIR}/marker-added"
+  rendered="${BATS_TEST_TMPDIR}/check-body.sh"
+  ezmp_render_check "${rendered}" || fail "the checker body did not render"
+  for f in "${home}" "${control}"; do
+    ezmp_home "${f}"
+    local d
+    for d in .coder .agents; do
+      printf 'print("the operator wrote this checker")\n' \
+        >"${f}/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+      touch -d '2000-01-01 00:00:00' "${f}/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+    done
+  done
+  printf '# managed-by: evo-t1-coder-stack\n' \
+    >>"${control}/.coder/skills/ez-micro-plan/scripts/plan_check.py"
+
+  m0="$(stat -c %Y "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py")"
+  before="$(find "${home}/.coder" "${home}/.agents" -type f -exec cksum {} \; | sort)"
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the body failed a home of operator-owned checkers: %s\n' "${output}" >&2; return 1; }
+  after="$(find "${home}/.coder" "${home}/.agents" -type f -exec cksum {} \; | sort)"
+  assert_eq "an operator's checker survives the boot byte for byte" "${before}" "${after}"
+  for f in .coder .agents; do
+    m1="$(stat -c %Y "${home}/${f}/skills/ez-micro-plan/scripts/plan_check.py")"
+    assert_eq "the ${f} mtime proves nothing was written there" "${m0}" "${m1}"
+  done
+  # Named once on the log per home: a stale checker nobody mentions is how this bug
+  # arrived in the first place.
+  n="$(printf '%s\n' "${output}" | grep -c "is the operator's own" || true)"
+  assert_eq "the boot log names both untouched copies" "2" "${n}"
+
+  # The control: same bytes, marker added to one copy, and that copy is replaced while
+  # its marker-free twin is left alone.
+  run env HOME="${control}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the body failed the control home: %s\n' "${output}" >&2; return 1; }
+  cmp -s "${control}/.coder/skills/ez-micro-plan/scripts/plan_check.py" "${CHECKER}" || {
+    printf 'FAIL: the marker-marked control copy was left stale, so the marker test is not what decides the write\n' >&2
+    return 1; }
+  assert_contains_file "the marker-free twin of the control is still the operator's" \
+    "${control}/.agents/skills/ez-micro-plan/scripts/plan_check.py" \
+    'the operator wrote this checker'
+}
+
+@test "ez-micro-plan seed: a marked checker holding stale bytes is replaced by the seed's own bytes" {
+  # This is the failure the change exists to end: a workspace created before an upgrade
+  # kept answering plan_check.py --ready with the 544-line build it first booted with,
+  # because the copy was absent-only and the seed had moved on. Both homes are planted
+  # with a marked copy that is deliberately not the seed -- the pre-run cmp is the
+  # non-vacuity side, and without it the assertion below would be satisfied by a fixture
+  # that started out current. Zero warnings and zero failed is the other half: a cp that
+  # silently failed leaves the home exactly as stale as it was.
+  local home rendered f
+  home="${BATS_TEST_TMPDIR}/stale-marked"
+  rendered="${BATS_TEST_TMPDIR}/check-body.sh"
+  ezmp_render_check "${rendered}" || fail "the checker body did not render"
+  ezmp_home "${home}"
+  for f in .coder .agents; do
+    printf '# managed-by: evo-t1-coder-stack\nprint("the build this workspace booted with")\n' \
+      >"${home}/${f}/skills/ez-micro-plan/scripts/plan_check.py"
+    if cmp -s "${home}/${f}/skills/ez-micro-plan/scripts/plan_check.py" "${CHECKER}"; then
+      fail "the planted stale copy already is the seed, so the cmp below proves nothing"
     fi
   done
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the body failed a home of stale checkers: %s\n' "${output}" >&2; return 1; }
+  for f in .coder .agents; do
+    cmp -s "${home}/${f}/skills/ez-micro-plan/scripts/plan_check.py" "${CHECKER}" || {
+      printf 'FAIL: the %s copy is still not the seed this checkout ships\n' "${f}" >&2
+      return 1; }
+    assert_contains_file "the ${f} copy the boot landed carries the marker it was matched on" \
+      "${home}/${f}/skills/ez-micro-plan/scripts/plan_check.py" 'managed-by: evo-t1-coder-stack'
+  done
+  printf '%s\n' "${output}" | grep -q '^summary: 2 ok, 0 warnings, 0 failed ' || {
+    printf 'FAIL: the run did not report the two refreshes it made: %s\n' \
+      "$(printf '%s\n' "${output}" | grep '^summary:' || true)" >&2
+    return 1; }
+  printf '%s\n' "${output}" | grep -q '^ok: \.coder copy of ez-micro-plan/scripts/plan_check\.py refreshed from the seed$' || {
+    printf 'FAIL: the boot refreshed the managed copy without saying so: %s\n' "${output}" >&2
+    return 1; }
+}
+
+@test "ez-micro-plan seed: a marked checker that already matches is left in place and the twin ends up identical" {
+  # No needless rewrite: a workspace boot has better things to do than rewrite 86 KB it
+  # already holds, and the boot that rewrote anyway was indistinguishable from one that
+  # refreshed. The paired control is in the same home -- the managed copy is current and
+  # back-dated, its twin is marked and stale -- so one cmp -s branch is exercised both
+  # ways in one run: the current copy keeps its mtime, the drifted copy loses its. The
+  # third claim is the one the twin rule exists for: after the boot the two homes hold
+  # the same program, which is what first-match-wins dedupe depends on.
+  local home rendered mtime m0 before after
+  home="${BATS_TEST_TMPDIR}/one-current-one-stale"
+  rendered="${BATS_TEST_TMPDIR}/check-body.sh"
+  ezmp_render_check "${rendered}" || fail "the checker body did not render"
+  ezmp_home "${home}"
+  cp "${CHECKER}" "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py"
+  touch -d '2000-01-01 00:00:00' "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py"
+  m0="$(stat -c %Y "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py")"
+  printf '# managed-by: evo-t1-coder-stack\nprint("the twin fell behind")\n' \
+    >"${home}/.agents/skills/ez-micro-plan/scripts/plan_check.py"
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the body failed a mixed home: %s\n' "${output}" >&2; return 1; }
+  mtime="$(stat -c %Y "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py")"
+  assert_eq "the copy that already matches was not rewritten" "${m0}" "${mtime}"
+  printf '%s\n' "${output}" | grep -q '^note: \.coder copy of ez-micro-plan/scripts/plan_check\.py already matches this build$' || {
+    printf 'FAIL: the boot rewrote or silently skipped a current copy instead of saying it matched: %s\n' \
+      "${output}" >&2
+    return 1; }
+  [ "${mtime}" != "$(stat -c %Y "${home}/.agents/skills/ez-micro-plan/scripts/plan_check.py")" ] || {
+    printf 'FAIL: the stale twin kept its mtime, so cmp -s cannot tell a drifted copy from a current one\n' >&2
+    return 1; }
+  cmp -s "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py" \
+    "${home}/.agents/skills/ez-micro-plan/scripts/plan_check.py" || {
+    printf 'FAIL: the two homes disagree, so first-match-wins decides which plan_check.py runs\n' >&2
+    return 1; }
+  # A second start over a home that is now current writes nothing at all -- the claim the
+  # absent-only contract used to earn by doing nothing, earned here by comparing.
+  before="$(find "${home}/.coder" "${home}/.agents" -type f -exec cksum {} \; | sort)"
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the second start exited %s\n' "${status}" >&2; return 1; }
+  after="$(find "${home}/.coder" "${home}/.agents" -type f -exec cksum {} \; | sort)"
+  assert_eq "the second start rewrote nothing" "${before}" "${after}"
+  printf '%s\n' "${output}" | grep -q '^summary: 0 ok, 0 warnings, 0 failed ' || {
+    printf 'FAIL: a boot that wrote nothing claimed writes: %s\n' \
+      "$(printf '%s\n' "${output}" | grep '^summary:' || true)" >&2
+    return 1; }
+  # And the boot's own scratch file is gone: a body that staged the payload into a path
+  # it never removed would leave 86 KB per boot in the tmp dir of every workspace.
+  n="$(find "${BATS_TEST_TMPDIR}" -maxdepth 1 -name 'evo-t1-plan-check.*' | wc -l | tr -d ' ')"
+  assert_eq "the staged payload is cleaned up" "0" "${n}"
+}
+
+@test "ez-micro-plan seed: a planted symlink at either copy is refused and its target survives" {
+  # The marker test reads the file a path points at, so once the body could overwrite a
+  # file that exists, a link aimed at something the operator cares about -- their own
+  # AGENTS.md, say -- satisfied the marker test and got that file replaced with the seed.
+  # The refusal is the only thing standing between the two, and it has to be visible in
+  # the log rather than quiet, or a workspace comes up with no checker and no clue.
+  local home rendered victim n
+  home="${BATS_TEST_TMPDIR}/planted-link"
+  rendered="${BATS_TEST_TMPDIR}/check-body.sh"
+  ezmp_render_check "${rendered}" || fail "the checker body did not render"
+  mkdir -p "${home}/victim"
+  printf 'managed-by: evo-t1-coder-stack\na file this body does not own\n' >"${home}/victim/plan_check.py"
+  ezmp_home "${home}"
+  ln -s "${home}/victim/plan_check.py" "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py"
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the body failed a home holding a planted link: %s\n' "${output}" >&2; return 1; }
+  [ -L "${home}/.coder/skills/ez-micro-plan/scripts/plan_check.py" ] || {
+    printf 'FAIL: the planted link was replaced by a real file\n' >&2
+    return 1; }
+  assert_contains_file "the file the link aimed at is untouched" "${home}/victim/plan_check.py" \
+    'a file this body does not own'
+  printf '%s\n' "${output}" | grep -q \
+    '^warning: \.coder copy of ez-micro-plan/scripts/plan_check\.py is a symlink' || {
+    printf 'FAIL: the body wrote past a planted symlink without saying so: %s\n' "${output}" >&2
+    return 1; }
+  assert_file_exists "the twin still lands from the managed home's target" \
+    "${home}/.agents/skills/ez-micro-plan/scripts/plan_check.py"
 }
 
 @test "ez-micro-plan seed: each payload arrives through a quoted here-doc fed by exactly its map keys" {

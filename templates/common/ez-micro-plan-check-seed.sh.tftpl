@@ -27,42 +27,105 @@ set -u
 # file, and every comment in this file spells that token out instead of writing it.
 ${boot_log_lib}
 
-# Absent-only contract, identical to the planner body's: a file that already exists
-# belongs to the user, so a healthy workspace writes nothing; the log names what it wrote
-# and what it left to the operator. The ~/.coder copy is what the Coder Agents chat reads
-# and the ~/.agents copy what the Grok Build CLI reads; the twin is always a cp of the
-# managed ~/.coder copy, never a second inline body. The checker sits under scripts/ in
-# both homes because the skill body names the ~/.agents path and the chat agent reads the
-# same skill from ~/.coder. This body seeds only the checker: the skill itself stays with
-# the planner body, and neither body waits on the other, because each creates its own
-# directory and reads back only what it owns.
+# The contract splits by payload, and the split is the repository's own: a file carrying
+# the stack marker is stack-owned and the boot re-materializes it, while a marker-free
+# file is left alone because an operator may have written it. That is how ~/.grok/AGENTS.md
+# and the role definitions are handled (stack-fleet.sh.tftpl:21-27), and the same two
+# decisions scripts/lib/config_seed.sh makes for these very two paths when refresh-configs
+# reseeds a home -- seed_target_owner for the marker, cmp -s for the drift.
+#
+# The prose skill stays absent-only and stays the planner body's business: a SKILL.md that
+# already exists belongs to the user, and neither body waits on the other because each
+# creates its own directory and reads back only what it owns.
+#
+# The checker is the program the skill shells out to, so absent-only was the wrong class
+# for it: the seed keeps gaining rules, and a copy written before the last upgrade answers
+# every plan_check.py --ready with the rules it froze with, in the one place the fleet
+# docs tell every parent to run it. So: a copy under $HOME whose bytes still spell the
+# marker is the stack's and gets this build's bytes; a copy with no marker is the
+# operator's own, is left exactly where it is, and is named once on the log rather than
+# silently kept stale. The ~/.coder copy is what the Coder Agents chat reads and the
+# ~/.agents copy what the Grok Build CLI reads; the twin is always a cp of whatever the
+# managed ~/.coder copy now holds, never a second inline body, so the pair cannot
+# disagree. The checker sits under scripts/ in both homes because the skill body names the
+# ~/.agents path and the chat agent reads the same skill from ~/.coder. This body seeds
+# only the checker.
 
 boot_begin "micro-plan checker" 1
 
 boot_stage 1 "the readiness checker the planner shells out to"
 
-if [ ! -f "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" ]; then
-  mkdir -p "$HOME/.coder/skills/ez-micro-plan/scripts" 2>/dev/null
-  cat >"$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" <<'EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF'
+# One here-doc, staged once outside both homes: the payload's bytes travel the
+# single-argument ceiling exactly once, and every write below is either a cp of this file
+# or a cmp against it, so the seed and the two homes cannot end up three different
+# programs. mktemp rather than a predictable name, because a file planted at a fixed path
+# would be compared against as if it were the seed; no staging file means no write at all,
+# which the two serve calls below report as what it is.
+evo_t1_staged="$(mktemp "$${TMPDIR:-/tmp}/evo-t1-plan-check.XXXXXX" 2>/dev/null)" ||
+  evo_t1_staged=""
+if [ -n "$evo_t1_staged" ]; then
+  cat >"$evo_t1_staged" <<'EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF'
 ${ez_micro_plan_plan_check}
 EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
-  boot_ok "ez-micro-plan plan_check.py"
-else
-  boot_note "ez-micro-plan plan_check.py is the operator's own"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" ]; then
-  mkdir -p "$HOME/.agents/skills/ez-micro-plan/scripts" 2>/dev/null
-  cp "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" \
-    "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" 2>/dev/null
-fi
+# evo_t1_serve <home> <source> - bring one home's copy of the checker to <source>'s
+# bytes. Three states, the same three seed_target_owner answers for these paths: nothing
+# there, something carrying the marker, something with no marker. The first two are the
+# stack's and take <source>; the last is left alone and said out loud, because a checker
+# nobody refreshes is worse than one that admits it stopped being refreshed. cmp -s is the
+# only comparison, so a copy that already holds these bytes keeps its inode and its mtime,
+# and every write is read back before it is claimed. A symlink is refused rather than
+# followed: the marker test reads the file a path points at, so a planted link would have
+# this boot replace a file outside the two homes.
+#
+# The three verbs below are one call site each, chosen by what the branch decided. Every
+# boot body on the agent draws from one log budget, and tests/bats/boot-log.bats holds the
+# fleet's total narration to 400 call sites; a body that narrated each outcome on its own
+# line would spend the allowance a later stage is meant to have.
+evo_t1_serve() {
+  evo_t1_home="$1"
+  evo_t1_src="$2"
+  evo_t1_dir="$HOME/$evo_t1_home/skills/ez-micro-plan/scripts"
+  evo_t1_file="$evo_t1_dir/plan_check.py"
+  evo_t1_name="$evo_t1_home copy of ez-micro-plan/scripts/plan_check.py"
+  evo_t1_ok=""
+  evo_t1_note=""
+  evo_t1_say=""
+  if [ -L "$evo_t1_file" ]; then
+    evo_t1_say="is a symlink; this boot refused to write through it"
+  elif [ ! -f "$evo_t1_file" ]; then
+    mkdir -p "$evo_t1_dir" 2>/dev/null
+    cp "$evo_t1_src" "$evo_t1_file" 2>/dev/null || true
+    if [ -f "$evo_t1_file" ]; then
+      evo_t1_ok="seeded"
+    else
+      evo_t1_say="is missing and nothing could be written there"
+    fi
+  elif ! grep -qs 'managed-by: evo-t1-coder-stack' "$evo_t1_file"; then
+    evo_t1_note="is the operator's own; its rules stay as they are"
+  elif cmp -s "$evo_t1_src" "$evo_t1_file"; then
+    evo_t1_note="already matches this build"
+  else
+    cp "$evo_t1_src" "$evo_t1_file" 2>/dev/null || true
+    if cmp -s "$evo_t1_src" "$evo_t1_file"; then
+      evo_t1_ok="refreshed from the seed"
+    else
+      evo_t1_say="is stale and could not be refreshed"
+    fi
+  fi
+  if [ -n "$evo_t1_ok" ]; then
+    boot_ok "$evo_t1_name $evo_t1_ok"
+  elif [ -n "$evo_t1_note" ]; then
+    boot_note "$evo_t1_name $evo_t1_note"
+  else
+    boot_warn "$evo_t1_name $evo_t1_say"
+  fi
+}
 
-# The twin cp runs with its errors quieted, so the outcome is read back instead of
-# trusted: a checker missing from either home here is a seed that failed quietly.
-for d in .coder .agents; do
-  [ -f "$HOME/$d/skills/ez-micro-plan/scripts/plan_check.py" ] ||
-    boot_warn "no $d copy of ez-micro-plan/scripts/plan_check.py"
-done
+evo_t1_serve .coder "$evo_t1_staged"
+evo_t1_serve .agents "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py"
+[ -n "$evo_t1_staged" ] && rm -f "$evo_t1_staged"
 
 boot_summary
 
