@@ -9,7 +9,12 @@ same suite leans on the checker's escape ladder and its census without pinning
 either. This module covers the program on its own and bills that wrapper by running
 the file once as `__main__`.
 
-Two things are pinned rather than merely exercised:
+Three things are pinned rather than merely exercised:
+
+The shape of the census table. `LANGS` is read two ways at once -- `spec["ext"]` as a
+suffix tuple and `spec["metrics"]` as the pattern mapping `measure()` calls `.items()`
+on -- so an unannotated table leaves both kinds to mypy's join of them, and that join
+has no `.items()` to call. The declared kinds are asserted, not just the runtime dict.
 
 The escape ladder. `measure()` compiles one regex per metric except the ones whose
 pattern starts with `__` -- the shell `missing_strict_header` sentinel, which is no
@@ -29,6 +34,7 @@ Run: bazelisk test //tests:py_coverage
 
 from __future__ import annotations
 
+import collections.abc
 import contextlib
 import importlib.util
 import io
@@ -41,6 +47,7 @@ import subprocess
 import sys
 import tempfile
 import types
+import typing
 import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -306,6 +313,44 @@ class TypeBaselineCoverageTest(unittest.TestCase):
                       out)
 
     # -- the escape ladder ---------------------------------------------------------
+
+    # -- the shape of the census table ----------------------------------------------
+
+    def test_the_census_table_declares_its_metrics_as_a_mapping(self) -> None:
+        # `measure()` calls `spec["metrics"].items()`. The table shipped with no
+        # annotation, so mypy joined the tuple-valued `ext` and the dict-valued
+        # `metrics` of every entry into their one common base and read that call as
+        # `"Collection[str]" has no attribute "items"` -- attr-defined at line 72,
+        # the one error in this file that no annotation debt explained. The runtime
+        # shape was always a mapping, so the missing declaration is what lied. Pin
+        # the declaration rather than the dict, so the two cannot drift apart again.
+        hints = typing.get_type_hints(self.module)
+        if "LANGS" not in hints:
+            self.fail("LANGS carries no annotation, so `spec` is only the join of the "
+                      "value kinds and spec['metrics'].items() has no mapping behind it")
+        fields = typing.get_type_hints(typing.get_args(hints["LANGS"])[1])
+        self.assertEqual(sorted(fields), ["ext", "metrics"],
+                         "the census entry declares exactly an extension list and a "
+                         "metric set, which is what the two kinds are")
+        kinds = {name: (typing.get_origin(kind) or kind)
+                 for name, kind in fields.items()}
+        for name in ("ext", "metrics"):
+            if not isinstance(kinds[name], type):
+                self.fail("LANGS declares %s as %r; a broad type there re-opens the "
+                          "join mypy made of an unannotated table" % (name, kinds[name]))
+        self.assertTrue(issubclass(kinds["metrics"], collections.abc.Mapping),
+                        "spec['metrics'] must be declared a mapping: measure() calls "
+                        ".items() on it and compiles one regex per entry")
+        self.assertFalse(issubclass(kinds["ext"], collections.abc.Mapping),
+                         "spec['ext'] must stay a non-mapping kind; two mapping fields "
+                         "are what collapsed the entry back onto one broad type")
+        # The declaration is only worth pinning against the table it describes.
+        for lang, spec in self.module.LANGS.items():
+            self.assertIsInstance(spec["ext"], tuple, lang)
+            self.assertTrue(all(isinstance(ext, str) for ext in spec["ext"]), lang)
+            self.assertIsInstance(spec["metrics"], dict, lang)
+            self.assertTrue(all(isinstance(pattern, str)
+                                for pattern in spec["metrics"].values()), lang)
 
     def test_the_sentinel_metric_escapes_regex_compilation_and_bills_per_file(self) -> None:
         # The rung itself: this metric is the one pattern `measure()` must not compile.
