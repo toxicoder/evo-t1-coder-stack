@@ -74,12 +74,13 @@ saying what the fleet could not take. All three figures are read, never remember
 `recipe_parallel` in `scripts/lib/spark_recipe.sh` prints off the recipe the boxes are configured
 from, and the fleet total is the `# fleet-width:` line the render writes beside `max_concurrent`,
 which `bazelisk run //scripts:subagent-check` echoes.
-A two-file change is not that edit: it is a wave dispatched in one turn, and two children is only what
-that wave looks like when the ready set holds two tasks -- an example, never a cap. The width comes
-from the ready set the `/ez-micro-plan` checker returns, capped by the slot count you just read, and
-never from a number this file could name: two ready tasks over the ceiling you just read is two
-children, ten ready tasks over that same ceiling is ten. A wave narrower than that pairing is a split
-too coarse to dispatch -- split it again rather than send half the fleet.
+A two-file change is not that edit: it is one wave, dispatched in a single turn, at the width the
+ready set and the profile give it. That width is the ready set the `/ez-micro-plan` checker returns,
+capped by the ceiling you just read -- `[subagents] max_concurrent` in `~/.grok/config.toml` -- and it
+comes from nowhere else, never from a number this file could name. Two ready tasks return two children
+and ten ready tasks return ten over that same ceiling: the two is what one small split works out to, an
+illustration of the arithmetic, not a limit on a wave. A wave that comes back narrower than those free
+slots is a split too coarse to dispatch: split it again rather than pad it with work nobody asked for.
 
 Otherwise read your real slot count once, and set up the branch, since it exists before the first
 edit and children

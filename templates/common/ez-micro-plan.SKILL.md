@@ -306,6 +306,16 @@ because a width is something the check fills from `[subagents]`, while this key 
 plan's own statement of the render it was written under, and the skeleton ships it filled
 for exactly that reason.
 
+Two shapes answer nothing, and both are correct: a profile whose `[subagents.models]`
+block pins no writer role -- the laptop seed, and every plan written before this key
+existed -- and a plan whose tasks all read, which has no writers lane to record. A writer
+role that block never names is not asked about either: it rides the parent's own model,
+and no value in the plan can agree or argue with it. Fill the key from what those pins
+say, never from the lane you meant to pass, and read the value off the profile rather than
+from memory. Where the writer roles split over more than one alias no value you write can
+be right: the error names every role and alias it compared, so move the pin with `--var
+grok_subagents_lane` rather than editing the plan to match.
+
 #### Waiving a narrow wave
 
 `narrow waves ok:` is the other optional `## Dispatch` key, and it is a sentence, not a
