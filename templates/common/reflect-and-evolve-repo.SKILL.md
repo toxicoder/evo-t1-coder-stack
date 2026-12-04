@@ -90,9 +90,13 @@ Collect real signal specific to this project:
     the store filed under their worktrees, which is what tells a widened sweep apart from a store
     that always held that many. `peak <p>` is the widest fan-out this
     machine ever ran - the largest number of children live at one instant in any one session -
-    and `<slots>` is this machine's `[subagents] max_concurrent`, so a peak below the slots is
-    capacity the operator paid for and that run threw away. The line prints only when the store
-    holds fan-out evidence at all, so no line means no run here ever dispatched. Quote the shape
+    and `<slots>` is the ceiling the sweeper resolves off the profile itself - the smaller of the
+    `[subagents]` width keys it can read, or that program's own shipped default where the profile
+    declares neither, which the same run discloses in a `note:` line of its own - so a peak below
+    the slots is capacity the operator paid for and that run threw away. The line prints only when
+    the sweep judged a session and found dispatch in it, so a sweep that printed none is one of
+    two runs: nothing here ever dispatched, or the store held nothing readable and the run closed
+    on an `error:` line instead, which step 5 makes the report tell apart. Quote the shape
     and never copy a digit out of it: a count you cannot re-print cannot decide a wave
 
     That fold reaches only the store filed under the profile's own worktrees root, so a run whose
@@ -103,8 +107,10 @@ Collect real signal specific to this project:
     with one `error:` line and a non-zero exit. A declared store that contributes sessions earns
     one further line, printed right after the fan-out note: `note: sweep declared <k> store[s]
     adding <s> session[s] - the peak above folds them`. Handing those worktrees over is what turns
-    `peak <p> of <slots>` from a narrow reading into a measurement, and the ceiling it is measured
-    against is the figure `bazelisk run //scripts:subagent-check` prints. A sweep that folded
+    `peak <p> of <slots>` from a narrow reading into a measurement, and the ceiling that peak is
+    priced against is the `<slots>` figure that same note prints, cross-checked against the line
+    `bazelisk run //scripts:subagent-check` prints as `note: slot ceiling = <n>, read off <key>` -
+    never against that run's narrower per-box `PARALLEL` figure. A sweep that folded
     nothing and printed no widening tail is a reason to go look for the worktrees before
     concluding the run under-fanned: a peak you cannot explain is not a finding about the run, and
     no figure enters this repo's report that a command does not print.
@@ -245,6 +251,39 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
     for in a `narrow:` line. A wider wave 1 alone does not pay it: a slot a landing child frees
     is refilled from a fresh `plan_check.py --ready` run in that same turn. With no fan-out
     evidence in the store, the report says so on one line and goes no further
+  - Fleet saturation, on its own line of that summary, quoted from the sweeper's `note: fan-out:`
+    line and from nothing else: `<n> of <total> sessions called spawn_subagent`, the lane mix as
+    `<alias>=<count>` busiest first, and the widest instant as `peak <p> of <slots> slots`. Copy
+    every figure exactly as that note prints it, tail included - the note is the measurement and
+    the repo's own report transcribes it. A summary that leaves any of them out is an incomplete
+    report, and so is one that reports a peak with no denominator beside it: a bare count of
+    children cannot say how much of this machine's fan-out ceiling the run filled. Type no width,
+    box count, or stream count in yourself - a figure no command printed is not a measurement, and
+    the figure sitting in the report is what keeps an under-fanned repo run an admissible finding
+    in the problems table rather than a hunch. Three shapes the note itself settles:
+    - A store holding more aliases than the note names collapses the mix into a tail reading
+      `+N more (M sessions)`, and that collapsed tail is the mix. Transcribe it verbatim, and never
+      name or invent an alias the note left out: the hidden session count is the only fact the
+      sweep holds about those lanes, so an invented alias is a figure no command printed.
+    - The peak is priced against the `<slots>` figure that same note prints, and nothing else - the
+      sweeper resolves that ceiling off the profile itself, so pricing the peak against a figure
+      read off anything else prices a different machine. Attribute it by naming the sweeper's note
+      as the source of `<slots>`, then cross-check it against
+      `bazelisk run //scripts:subagent-check` and quote from that run the line carrying the
+      ceiling, `note: slot ceiling = <n>, read off <key>`, naming the key that line reads off.
+      Where that denominator came from the sweeper's own shipped default rather than the profile,
+      copy beside it the fallback disclosure the sweeper prints itself, so a defaulted ceiling
+      never reads as one this machine declared. Where the same run calls one box's `PARALLEL`
+      figure the useful width for a session-pinned writer set, report it as a clause of its own
+      attributed to the line that printed it, and keep it out of the peak's denominator: the slot
+      ceiling is what the peak is priced against, and the narrower figure says what that one box
+      could deliver, which is a different claim.
+    - When the sweep printed no `note: fan-out:` line at all - a store that held no readable
+      session, or a `--store` the sweeper refused - mark saturation unmeasured on that same line,
+      and quote verbatim whatever line stands in place of that note, the sweeper's own `error:`
+      line or the `note:` line it printed instead, beside the closing `summary:` line the run ended
+      on. Carry the unreadable store as a follow-up finding of the repo run rather than a clean
+      sweep, and fill nothing in from memory, from another store, or from another command.
   - The changes made, with file paths and a brief rationale for each
   - Why each change improves the project going forward
   - Any recommended follow-up or residual risk
