@@ -82,6 +82,10 @@ prompt text -- one per disjoint question:
 - what changed since it last worked
 - what the tests around it assert
 
+Fill the wave to the `slot ceiling = <n>` the stack's `//scripts:subagent-check` check prints --
+the printed figure rather than one the session remembers -- and a wave narrower than that figure
+is reported with its width and the reason it came in short, never shipped silently as a full one.
+
 Every claim comes back with its `path:line` -- a mapper that quotes no line did not read
 the file.
 

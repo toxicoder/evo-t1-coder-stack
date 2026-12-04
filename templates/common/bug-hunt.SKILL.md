@@ -151,6 +151,10 @@ Naming that value is the difference: the pin is matched on it alone, so a child 
 for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
 lane you meant it to ride.
 
+Fill the wave to the `slot ceiling = <n>` figure `bazelisk run //scripts:subagent-check` prints
+-- that print rather than a figure the session carries over -- and a wave narrower than it is
+reported with its width and the reason it came in short, never shipped silently as a full one.
+
 The lane rule, one number for the whole tree: any wave of two or more independent children rides
 `agent-swarm`, which spreads them across every Spark box; only a single child runs on `agent`, and
 you launch even that one in one turn.
