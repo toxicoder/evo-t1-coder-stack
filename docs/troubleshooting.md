@@ -1859,8 +1859,8 @@ coder restart <workspace>
 
 ### The writer roles ride a session-pinned lane
 
-- The second half of the boot advisory is a placement verdict, not a width verdict, and it
-  reads:
+- The second half of the boot advisory is a placement verdict, not a width verdict, and the
+  boot body prints its own shorter copy; `-> the lanes` below gives the check's longer one:
 
 ```text
 subagent writers ride <alias> (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box
@@ -1929,7 +1929,7 @@ warning: writers split across lanes: <listing> - <roles> ride a pinned alias or 
   Every pinned path is followed by the remedy in the check's own words:
 
 ```text
-note: --var grok_subagents_lane=agent-swarm puts a fan-out on every box
+note: --var grok_subagents_lane=agent-swarm puts a fan-out on every box -- agent-swarm is what templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin already default that --var to, so the move is a re-push that carries it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var grok_subagents_lane=agent-swarm, or bazelisk run //scripts:push-template, which passes no lane of its own and so re-pushes that coder.tf default; then build the workspace on that template version and restart it, because the value is baked into the startup script at push time.
 ```
 
   And when the profile carries the stack marker, every writer key names a session-pinned
