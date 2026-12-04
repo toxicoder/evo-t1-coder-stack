@@ -3,8 +3,9 @@ name: ez-micro-plan
 description: "Divide one piece of multi-file work into micro tasks a fleet of subagents can
   each finish on its own, and drive the fan-out from a written plan: a repo-local plan
   document with lanes, dependency-ordered single-deliverable tasks, layered context files,
-  and a dispatcher check that refuses an under-wide opening wave and warns when a
-  later wave could not have filled the session's subagent slots. Use when asked to
+  and a dispatcher check that refuses every wave narrower than the session's subagent
+  slots -- the opening wave and every wave after it -- unless the plan records why that
+  wave is thin. Use when asked to
   micro-plan work, plan a fan-out or a swarm run, split work for subagents, or maximize
   subagent concurrency. Run as /ez-micro-plan [goal-or-task-list]."
 when-to-use: "Use when the change touches roughly five or more files, spans more than one
@@ -74,10 +75,21 @@ deliberately narrower, and say why: a number copied by hand is the one that goes
 when the template variable moves. A plan wider than the session is refused outright,
 because that wave could never dispatch.
 
-Every wave is then `min(slots, ready tasks)` wide. That is an obligation, not a
-preference: `limit_behavior = "queue"` in that same block holds the overflow instead of
-failing it, so an under-wide wave raises nothing and the capacity is simply gone. Only
-two things bound a wave below that width -- the fleet's stream count, or a ready set
+Every wave is then `min(slots, ready tasks)` wide, and that width is a gate rather than
+advice. `limit_behavior = "queue"` in that same block holds the overflow instead of
+failing it, so nothing at runtime complains and the capacity is simply gone; the only
+voice is `plan_check.py`, which refuses every wave narrower than the session's slots. A
+wave past the first answers `` wave <n> is <w> tasks wide against <slots> slots; the
+fleet idles, so split the coarse tasks further, or say why in `narrow:` ``` -- an error,
+not a warning -- and `plan_check.py` computes every figure in it: `<n>` is that wave's
+depth in the `needs:` graph plus one, `<w>` is the tasks it dispatches, and `<slots>` is
+the count of free seats, taken from the profile as the smaller of `[subagents]
+max_concurrent` and `[subagents] sampling_limit`. Wave 1 keeps its own opening-wave
+wording, and every wave still prices itself with `cost: <n> streams of <fleet>`, printed
+with digits. Two waivers reach the same rule and both need a sentence: `narrow: <why>` on
+one task's block clears that wave alone, `narrow waves ok: <why>` in `## Dispatch` clears
+every wave, and a bare `narrow:` names no reason and clears nothing. Only two things
+bound a wave below that width without one -- the fleet's stream count, or a ready set
 genuinely smaller than `slots` -- and the check in Step 4 prints both. Filling slots
 never justifies inventing work: a narrow wave over a genuinely small ready set is the
 correct wave, and a filler task costs a review as dearly as a task anyone asked for.
@@ -96,7 +108,10 @@ writing down: the reflection family's session sweeper prints how many sessions h
 fanned out and which lanes they rode, and its denominator is however many sessions are
 readable at the moment you ask -- it printed three different numbers in this repository
 while this paragraph was being written. Quote its `note: fan-out:` line into the plan when
-you have it; never copy an integer out of it, and never let a count you cannot re-print
+you have it -- it reads `<n> of <total> sessions called spawn_subagent; child sessions on
+lanes: <alias>=<count>`, it counts child sessions rather than children, and it prints only
+when the store holds fan-out evidence at all, so silence means no run here ever dispatched.
+Never copy an integer out of it, and never let a count you cannot re-print
 decide your wave. `bazelisk run //scripts:subagent-check` is the one that answers the lane
 question for the session you are in, and it is the one to read before wave 1.
 
@@ -320,13 +335,14 @@ grok_subagents_lane` rather than editing the plan to match.
 
 `narrow waves ok:` is the other optional `## Dispatch` key, and it is a sentence, not a
 switch: `narrow waves ok: the tests lane is one file, so its level is one task deep`. It
-silences the deeper-level width warning for the whole plan, so write the real reason a
-level is thin and leave the key out when you do not have one -- a wave you narrowed to
-avoid splitting a coarse task is the wave the warning is for. The skeleton above ships
-the key with no value, and an empty value waives nothing: the waiver needs its reason.
-The opening wave honours the same waiver and keeps its severity: with no reason on the
-page a narrow first wave is a refusal, because a fleet that idles on the first dispatch is
-the split's fault, and a reason you already wrote should not have to be written twice.
+clears the width rule for every wave in the plan, so write the real reason a wave is thin
+and leave the key out when you do not have one -- a wave you narrowed to avoid splitting a
+coarse task is the wave the rule is for. One wave's reason belongs on that wave: `narrow:
+<why>` on its task block clears that wave alone. The skeleton above ships the Dispatch key
+with no value, and a bare `narrow:` or an empty value names no reason and waives nothing:
+the waiver is the sentence, not the key. Every wave narrower than the session's slots is
+refused without one, wave 1 first, because a fleet that idles on a dispatch is the split's
+fault, and a reason you already wrote should not have to be written twice.
 
 #### The fleet ceiling
 
@@ -482,15 +498,18 @@ It errors on:
   refused as `T<nn> is <role> but owns no file; the writer roles ride grok_subagents_lane,
   so a read pays a writer's placement`: that child takes a writer's seat and a writer's
   placement to do a read, so a mapper belongs on `explorer` and a planner on `architect`
-- an opening wave narrower than its ready set, and a warning for the same shape at any
-  deeper level of the `needs:` graph: the width rule binds every wave, and a wave that
-  cannot fill the fleet means the split is too coarse
+- a wave narrower than the session's slots, at any level of the `needs:` graph: wave 1
+  answers `wave 1 is <n> tasks wide against <m> slots; the fleet idles, so split the
+  coarse tasks further, or say why in narrow waves ok:`, a later wave `wave <n> is <w>
+  tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further,
+  or say why in narrow:` -- the width rule binds every wave, so an idle fleet is refused
+  rather than noted, and the plan answers with a finer split or with the wave's reason
 - a plan that still holds open work with nothing ready and nothing running, warned rather
   than refused because a `failed` producer is a legitimate Ledger row -- but a stranded
   tail means the review panel never goes out, and it reads as `0 errors, 0 warnings`
   unless the checker says so
 
-The warning stays silent where the narrowness is correct rather than sloppy, and the
+The width rule stays silent where the narrowness is correct rather than sloppy, and the
 checker keeps six such exits: a level at or past the deepest one that holds real work,
 since only skeptics wait behind it and its width is the plan's size; a level holding fewer
 than two dispatchable producers, which is a chain rather than a split, and the `review:`
@@ -503,7 +522,8 @@ that took the fleet down to its last stream with slots still free where every ch
 already costs a single stream, which is the fleet being used and not a split left coarse --
 note the condition: a wave that holds a spawner is still the plan's to fix, because
 splitting that spawner into two thinner tasks puts more children on the same streams; and
-any plan whose `## Dispatch` carries a `narrow waves ok: <why>` line. `<why>` has to be a
+any wave whose reason the plan recorded -- `narrow waves ok: <why>` in `## Dispatch` for
+the whole plan, or `narrow: <why>` on the wave's own task. `<why>` has to be a
 reason: the checker folds `none`, `n/a`, `na`, `tbd`, `todo`, `-`, `--`, `0`, `false`, `no`,
 `nil`, `null`, `x` and an empty value, in any case, down to no waiver at all, because `0`,
 `false` and `no` are what an author types to mean the opposite of waived, and a rule that
@@ -521,7 +541,9 @@ named neither key. The cost prices the whole tree -- the wave plus everything a 
 Ledger row still holds in flight -- so a wave dispatched beside a live depth-2 spawner is
 measured at the load it really puts on the boxes, and once anything is running the line
 carries its split too:
-`cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`. Both lines
+`cost: 6 streams of <fleet> (3 streams in the wave + 3 streams already running)` - the wave and the
+streams still in flight are the figures that line adds, and the fleet side is whatever
+`fleet:` in the plan carries, never a number you remember. Both lines
 belong in the dispatch note; see Step 5.
 
 Under `--json` the same figures ride in the object as `ready_count`, `wave`, `cost`,
@@ -572,8 +594,10 @@ only one of the two asks for one flag.
 
 ### A wave is not a phase
 
-A wave is not a phase: it is whatever fits in the slots. Prefer many small waves over two
-big ones.
+A wave is not a phase: it is what fits the slots and the fleet's stream count, so many
+small waves beat two big ones. An idle fleet is the thing the checker refuses, not a
+style choice -- a wave below the slots that no ready set or stream count bounds is the
+split left coarse, and the plan owes either a finer cut or the `narrow:` reason.
 
 A child that fails twice with the same error is a layer problem, not a retry candidate:
 take that slice yourself.

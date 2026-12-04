@@ -27,7 +27,7 @@ import sys
 import tempfile
 import types
 import unittest
-from typing import Union
+from typing import TypedDict, Union, Unpack
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 HELPERS = REPO_ROOT / "templates" / "common"
@@ -42,6 +42,28 @@ PAYLOAD_LABEL = "//templates/common:payload"
 JsonValue = Union["JsonDict", "JsonArray", str, int, float, bool, None]
 JsonDict = dict[str, "JsonValue"]
 JsonArray = list["JsonValue"]
+
+
+class TaskBlock(TypedDict):
+    """One `## Tasks` block: the heading the checker keeps and the field map it parses."""
+
+    id: str
+    heading: str | None
+    fields: dict[str, str]
+
+
+class RenderKw(TypedDict, total=False):
+    """`render_plan`'s keywords, spelled once so the wrappers can forward them."""
+
+    states: dict[str, str]
+    slots: str
+    fleet: str | None
+    review: str | None
+    lane: str
+    dispatch_extra: list[str] | None
+    lane_rows: list[str] | None
+    parent_keeps: bool
+    cap_source: bool
 
 
 def load_helper(filename: str, module_name: str) -> types.ModuleType:
@@ -84,7 +106,7 @@ def run_as_main(path: pathlib.Path, argv: list[str]) -> tuple[int, str, str]:
     saved = (sys.argv, sys.stdout, sys.stderr)
     out, err = io.StringIO(), io.StringIO()
     sys.argv = [str(path), *argv]
-    code = None
+    code: int
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
@@ -142,7 +164,7 @@ def as_int(value: JsonValue, label: str) -> int:
 TASK_FIELDS = ("lane", "role", "owns", "reads", "needs", "calls", "done", "report")
 
 
-def producer(task_id: str, **over: str) -> dict:
+def producer(task_id: str, **over: str) -> TaskBlock:
     """One writer task block, the shape the fleet dispatches a writer with."""
     fields = {
         "lane": "src",
@@ -158,7 +180,7 @@ def producer(task_id: str, **over: str) -> dict:
     return {"id": task_id, "heading": "%s work" % task_id.lower(), "fields": fields}
 
 
-def skeptic(task_id: str, needs: str, **over: str) -> dict:
+def skeptic(task_id: str, needs: str, **over: str) -> TaskBlock:
     """One mapper task block, the shape the `review:` panel is built from."""
     fields = {
         "lane": "map",
@@ -174,7 +196,7 @@ def skeptic(task_id: str, needs: str, **over: str) -> dict:
     return {"id": task_id, "heading": "%s angle" % task_id.lower(), "fields": fields}
 
 
-def render_plan(tasks: list[dict], *, states: dict[str, str] | None = None,
+def render_plan(tasks: list[TaskBlock], *, states: dict[str, str] | None = None,
                 slots: str = "3", fleet: str | None = None,
                 review: str | None = "T90, T91, T92", lane: str = "agent-swarm",
                 dispatch_extra: list[str] | None = None,
@@ -247,6 +269,12 @@ def render_plan(tasks: list[dict], *, states: dict[str, str] | None = None,
 
 WAIVER = "- narrow waves ok: one file per task, the graph decides the rest"
 PANEL_NEEDS_ALL = "T01, T02, T03, T04, T05, T06, T07, T08"
+# The later-wave saturation refusal in full, the line `check_level_width` answers with
+# once a wave goes out narrower than the seats nobody is already holding. It is an
+# error, so the exit code and the whole sentence are both part of the contract.
+LATER_WAVE_REFUSAL = ("error: wave 2 is 3 tasks wide against 4 slots; the fleet "
+                      "idles, so split the coarse tasks further, or say why in "
+                      "`narrow:`")
 
 
 class PlanDispatchTest(unittest.TestCase):
@@ -284,17 +312,18 @@ class PlanDispatchTest(unittest.TestCase):
         path.write_text(body, encoding="utf-8")
         return str(path)
 
-    def base_tasks(self) -> list[dict]:
+    def base_tasks(self) -> list[TaskBlock]:
         return [producer("T01"), producer("T02"), producer("T03"),
                 skeptic("T90", "T01, T02, T03"),
                 skeptic("T91", "T01, T02, T03"),
                 skeptic("T92", "T01, T02, T03")]
 
-    def base_plan(self, **kw) -> str:
+    def base_plan(self, tasks: list[TaskBlock] | None = None,
+                  **kw: Unpack[RenderKw]) -> str:
         kw.setdefault("slots", "3")
-        return render_plan(kw.pop("tasks", self.base_tasks()), **kw)
+        return render_plan(tasks or self.base_tasks(), **kw)
 
-    def wide_tasks(self, ready: int) -> list[dict]:
+    def wide_tasks(self, ready: int) -> list[TaskBlock]:
         """`ready` unblocked producers, one task behind the first, then the panel."""
         producers = [producer("T%02d" % n) for n in range(1, ready + 1)]
         producers.append(producer("T%02d" % (ready + 1), needs="T01"))
@@ -302,7 +331,7 @@ class PlanDispatchTest(unittest.TestCase):
         return producers + [skeptic("T90", needs), skeptic("T91", needs),
                             skeptic("T92", needs)]
 
-    def level_tasks(self, **over: dict) -> list[dict]:
+    def level_tasks(self, **over: dict[str, str]) -> list[TaskBlock]:
         """Three producers, three mid-level tasks, one deep task, then the panel.
 
         T01 goes out early (its Ledger row says `running`), which is what makes the
@@ -318,11 +347,11 @@ class PlanDispatchTest(unittest.TestCase):
         return tasks + [skeptic("T90", PANEL_NEEDS_ALL), skeptic("T91", PANEL_NEEDS_ALL),
                         skeptic("T92", PANEL_NEEDS_ALL)]
 
-    def level_plan(self, **kw) -> str:
-        over = kw.pop("over", {})
+    def level_plan(self, over: dict[str, dict[str, str]] | None = None,
+                   **kw: Unpack[RenderKw]) -> str:
         kw.setdefault("slots", "5")
         kw.setdefault("states", {"T01": "running"})
-        return render_plan(self.level_tasks(**over), **kw)
+        return render_plan(self.level_tasks(**(over or {})), **kw)
 
     def check(self, plan: str, config: str | None = None,
               *flags: str) -> tuple[int, str, str]:
@@ -447,10 +476,11 @@ class PlanDispatchTest(unittest.TestCase):
 
     # -- the level forecast ---------------------------------------------------
 
-    def test_a_level_that_cannot_fill_its_slots_warns(self) -> None:
+    def test_a_level_that_cannot_fill_its_slots_is_refused(self) -> None:
         # Either T04 fans out or T04 ships two files, so the level's first task is not
         # thin: the split still has something to cut, and the level that leaves a seat
-        # empty says so, naming the seats and the streams it left idle.
+        # empty is refused outright, naming the wave, how wide it went out, and the
+        # free seats it left idle.
         fan_out = {"T04": {"owns": "-", "role": "explore", "lane": "map",
                            "reads": "L0, L1-map", "spawns": "1"},
                    "T05": {"owns": "t05.py, extra.py"}}
@@ -459,30 +489,31 @@ class PlanDispatchTest(unittest.TestCase):
             with self.subTest(split=label):
                 plan = self.write_plan(self.level_plan(over=over))
                 code, out, err = self.check(plan, self.session_profile(5), "--ready")
-                self.assertEqual(code, 0, out + err)
-                self.assertEqual([], error_lines(out, err), out + err)
-                self.assertIn("level 1 dispatches 3 of 3 unblocked tasks against "
-                              "4 free slots, so 1 slot and 1 stream sit idle there",
-                              out)
-                self.assertEqual(len(warning_lines(out, err)), 1, out)
+                self.assertEqual(code, 1, out + err)
+                self.assertEqual([LATER_WAVE_REFUSAL], error_lines(out, err), out + err)
+                self.assertEqual([], warning_lines(out, err), out + err)
 
     def test_a_level_the_fleet_bound_already_explains_stays_silent(self) -> None:
         plan = self.write_plan(self.level_plan(fleet="3"))
         code, out, err = self.check(plan, self.session_profile(5), "--ready")
         self.assertEqual(code, 0, out + err)
+        self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual([], warning_lines(out, err), out + err)
-        self.assertNotIn("level 1 dispatches", out)
-        # The same plan with the streams back is the narrow level again.
+        self.assertNotIn("wave 2 is", out)
+        # The same plan with the streams back is the narrow level again, and the
+        # finding it owes is the refusal, not a nudge the exit code walks past.
         wide = self.write_plan(self.level_plan())
         code, out, err = self.check(wide, self.session_profile(5), "--ready")
-        self.assertIn("level 1 dispatches 3 of 3 unblocked tasks", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual([LATER_WAVE_REFUSAL], error_lines(out, err), out + err)
         # And a level that fills every seat nobody is already holding owes no finding:
         # the seats the running row stands on are not this level's to fill.
         filled = self.write_plan(self.level_plan(slots="4"))
         code, out, err = self.check(filled, self.session_profile(4), "--ready")
         self.assertEqual(code, 0, out + err)
+        self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual([], warning_lines(out, err), out + err)
-        self.assertNotIn("level 1 dispatches", out)
+        self.assertNotIn("wave 2 is", out)
 
     def test_a_level_whose_tasks_are_already_thin_stays_silent(self) -> None:
         # One file, a micro call budget, no children: nothing a split could produce.
@@ -491,8 +522,9 @@ class PlanDispatchTest(unittest.TestCase):
             over={"T04": dict(thin), "T05": dict(thin), "T06": dict(thin)}))
         code, out, err = self.check(plan, self.session_profile(5), "--ready")
         self.assertEqual(code, 0, out + err)
+        self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual([], warning_lines(out, err), out + err)
-        self.assertNotIn("level 1 dispatches", out)
+        self.assertNotIn("wave 2 is", out)
 
     def test_a_wave_nothing_can_dispatch_names_what_is_stranded(self) -> None:
         # Three producers landed, and the rest of the graph waits on each other with

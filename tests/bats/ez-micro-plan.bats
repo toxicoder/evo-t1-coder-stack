@@ -12,14 +12,20 @@
 # a `needs:` orders them; a cycle and an unknown id, both of which otherwise surface
 # as a wave that is simply empty; a `calls:` budget that warns forever and never
 # blocks; a first wave too narrow to fill the fleet, which is the whole point of the
-# gate, and the same arithmetic past level 0: the level whose unblocked tasks cannot
-# fill the slots, the `narrow waves ok:` reason that waives it only when a reason is
+# gate, and the same arithmetic past level 0: the wave whose ready tasks cannot
+# fill the free seats, refused, and the `narrow waves ok:` reason that waives it only
 # actually there and at both entry points -- the plan-time forecast and the `--ready`
 # dispatch that reads it, and the `ready: n | wave: n | slots: n` mirror `--ready`
 # prints on stderr above the stream price; a `review:` panel of fewer than the three
 # angles that make it a panel, and a `review:` skeptic that owns a file or skips a
-# producer, which is the independent review that never happens; and a Ledger that
-# drifted from the task blocks in either direction. Past those sit the shapes a run
+# producer, which is the independent review that never happens -- read through every way
+# a plan types that key, because a backticked or capitalised one that dropped out of the
+# parse made the mandatory floor answer zero errors, and never counted against the
+# opening wave's width, because a skeptic waits on every producer and so can never fill
+# a seat in wave 1; and the advice that refusal carries, which names the waiver instead
+# of a split when the wave already spent every stream the fleet holds. A Ledger that
+# drifted from the task blocks in either direction sits past those. Past those sit the
+# shapes a run
 # only shows up in once it is under way: two task blocks sharing an id, which the ready
 # list hands out twice under one Ledger row; a Ledger state the checker cannot read,
 # which it now refuses instead of reading as "not placed"; a plan whose open work
@@ -47,8 +53,9 @@
 # runs python3 over those files; no network, no docker, no bazelisk, and nothing
 # outside the per-test tree is touched. The checker is read from the real checkout.
 # The body-shape gates at the foot of the file read templates/common/
-# ez-micro-plan-seed.sh.tftpl, both main.tf twins and scripts/lib/template-push.sh,
-# and run awk plus `sh -n` over the body; they write nothing either.
+# ez-micro-plan-seed.sh.tftpl and ez-micro-plan-check-seed.sh.tftpl, both main.tf twins
+# and scripts/lib/template-push.sh, and run awk plus `sh -n` over each body; they write
+# nothing either.
 
 bats_require_minimum_version 1.5.0
 
@@ -102,10 +109,17 @@ NARROW_OK_EMPTY=""
 # it through the interpolated library rather than through a tag of its own.
 EZMP_SEED=""
 EZMP_BODY="ez-micro-plan-seed.sh.tftpl"
+EZMP_CHECK_BODY="ez-micro-plan-check-seed.sh.tftpl"
 EZMP_PAYLOADS=(ez-micro-plan.SKILL.md ez-micro-plan.plan_check.py)
 EZMP_TARGETS=(ez-micro-plan/SKILL.md ez-micro-plan/scripts/plan_check.py)
 EZMP_TAGS=(EZ_MICRO_PLAN_SKILL_MD_EOF EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF)
 EZMP_KEYS=(ez_micro_plan_skill ez_micro_plan_plan_check)
+# The body each payload arrives through, indexed with the four arrays above: the skill
+# rides coder_script "ez_micro_plan_command" and the checker its own body, rendered by
+# coder_script "ez_micro_plan_check", because one ceiling per body is why they were
+# split. A shape gate that asks the wrong body for a payload convicts the split, not the
+# payload.
+EZMP_BODIES=("${EZMP_BODY}" "${EZMP_CHECK_BODY}")
 
 # suite_repo_root - the checkout whose bytes this suite drives. Anchored on
 # test_helper.bash's own path rather than on the cwd, because the run's cwd is whoever
@@ -414,6 +428,42 @@ drop_cap_source() {
   printf '%s\n' "${body}" >"${PLAN}"
 }
 
+# set_fleet <n> - rewrite the Dispatch `fleet:` stream ceiling. The fixture leaves it
+# out, which is the shipped 15; a test that asks what the checker makes of a wave the
+# boxes cannot pay types the number it wants the wave billed against. It anchors on
+# `cap source:` the way `set_writers_lane` does, so the line lands inside ## Dispatch.
+set_fleet() {
+  local body
+  body="$(awk -v val="$1" '{ print } /^- cap source: / { print "- fleet: " val }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# set_review_key <key> <ids> - rewrite the Dispatch panel line with <key> spelled as the
+# plan typed it. The rulebook writes the key inside backticks, so a plan copied out of
+# the prose carries them, and every wrapping has to reach the same panel floor.
+set_review_key() {
+  local body
+  body="$(awk -v key="$1" -v ids="$2" '/^- review: / { print "- " key ": " ids; next } { print }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# drop_review - lose the Dispatch `review:` line entirely, which is the one shape the
+# panel floor answers with a nudge rather than a refusal, and only over a plan that
+# ships no file.
+drop_review() {
+  local body
+  body="$(awk '/^- review: / { next } { print }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
+# append_dispatch <line> - add one bullet to ## Dispatch, anchored on `cap source:`
+# because that line is Dispatch-only the same way `set_writers_lane` anchors on it.
+append_dispatch() {
+  local body
+  body="$(awk -v line="$1" '{ print } /^- cap source: / { print line }' "${PLAN}")"
+  printf '%s\n' "${body}" >"${PLAN}"
+}
+
 # make_plan_read_only - turn every writer in the fixture into a mapper: the one plan
 # shape with no writers lane to record, since nothing it dispatches rides the pin.
 make_plan_read_only() {
@@ -490,6 +540,67 @@ checker_prechange() {
   fi
 }
 
+# checker_no_lane_norm <dest> - a scratch copy of the checker that takes the value of
+# `writers lane:` at face value: the two readers that fold the plan's own wrapping and
+# its nothing-values out of that value are cut, and their call sites go back to the bare
+# strip. That copy is the file as it stood before the tolerance, and it is the pair both
+# findings below are read against. Unlike a finding's pre-change copy this one has to
+# KEEP both finding texts -- the question here is what each copy refuses, not whether the
+# words exist -- so the guards are that the strip removed the two readers, left the
+# findings, and left a file that still parses.
+checker_no_lane_norm() {
+  local dest="${1}"
+  awk '
+    /^def declared_writer_lane\(/ || /^def lane_is_recorded\(/ { skip = 1 }
+    skip && /^def / && !/^def declared_writer_lane\(/ && !/^def lane_is_recorded\(/ {
+      skip = 0
+    }
+    !skip {
+      if ($0 ~ /declared = declared_writer_lane\(dispatch\)/) {
+        print "    declared = (dispatch.get(WRITERS_LANE_KEY) or \"\").strip()"
+        next
+      }
+      if ($0 ~ /lane_is_recorded\(declared\)/) {
+        gsub(/lane_is_recorded\(declared\)/, "declared")
+        print
+        next
+      }
+      print
+    }
+  ' "${CHECKER}" >"${dest}" || return 1
+  [[ -s ${dest} ]] || return 1
+  if cmp -s "${CHECKER}" "${dest}"; then
+    printf 'FAIL: the strip removed nothing from the checker copy\n' >&2
+    return 1
+  fi
+  if grep -q 'lane_is_recorded\|declared_writer_lane' "${dest}"; then
+    printf 'FAIL: the strip left the lane tolerance in the copy\n' >&2
+    return 1
+  fi
+  if ! grep -qF 'Dispatch declares writers lane:' "${dest}"; then
+    printf 'FAIL: the strip took the lane findings out of the copy\n' >&2
+    return 1
+  fi
+  if ! python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' \
+    "${dest}"; then
+    printf 'FAIL: the stripped copy no longer parses\n' >&2
+    return 1
+  fi
+}
+
+# wave_refusal <n> <w> <slots> - the later-wave saturation refusal, the one sentence
+# `check_level_width` answers with once a wave goes out narrower than the seats nobody is
+# already holding. It is an error, so the exit code and the whole sentence are both part
+# of the contract, and one builder holds it so no test retypes the tail. The wave number
+# is the level's depth plus one, so the fixture's depth-1 level prints `wave 2`.
+wave_refusal() {
+  printf 'wave %s is %s tasks wide against %s slots; the fleet idles, so split the coarse tasks further, or say why in `narrow:`' "${1}" "${2}" "${3}"
+}
+
+# WAVE_REFUSAL - that sentence at the figures this suite's fixture earns: two tasks at
+# level 1 against the fixture's four slots. The width tests assert against this string.
+WAVE_REFUSAL="$(wave_refusal 2 2 4)"
+
 # check <args...> - run the checker over the fixture plan, keeping stderr apart so a
 # usage error can be told from a finding.
 check() {
@@ -522,7 +633,9 @@ hdoc_open() {
 # sorted, one per line. Nothing in the body spells `${` any other way, so this is the
 # whole set of map keys main.tf is asked to fill.
 seed_interps() {
-  grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*\}' "${EZMP_SEED}" | sed 's/[${}]//g' | sort -u
+  # One body's interpolation set; the caller names which body, because the family now
+  # rides two of them and each consumes exactly its own payload key plus the logger.
+  grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*\}' "${1:-${EZMP_SEED}}" | sed 's/[${}]//g' | sort -u
 }
 
 # push_payloads - the staged-payload list template_push_one refuses to push without,
@@ -821,6 +934,118 @@ print("|".join(str(d[k]) for k in
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "the panel is the wave" "T09,T20,T21" "$(ready_csv)"
   assert_not_match "the opening wave was left alone" 'wave 1 is' "${output}"
+}
+
+@test "the three required skeptics never count against the opening wave's width" {
+  # The rulebook makes the panel mandatory and the same checker demands that wave 1 fill
+  # the session's slots. A skeptic needs every producer, so no split could ever have put
+  # one in the opening wave: counting the twelve producers *and* the three panel seats
+  # against the twelve seats a 15-slot session can fill refused the panel out of the
+  # checker that requires it, while the identical plan with no `review:` key at all read
+  # clean. The pair is one document through the checker and through the same file with
+  # the panel exclusion taken back out of it.
+  local pre
+  pre="$(make_scratch)/plan_check_no_panel_width.py"
+  checker_prechange "${pre}" '        panel = panel_ids(dispatch)' \
+    '{ if ($0 == "        panel = panel_ids(dispatch)") print "        panel = set()"; else print }' \
+    || return 1
+  task_set T08 7 none
+  add_task "T10|cover the suggester in tests/bats/search-suggest.bats|tests|general-purpose|tests/bats/search-suggest.bats|L0, L1-tests|none|9|\`bazelisk test //tests:bats_search_suggest_test\`|results/T10.md"
+  add_task "T11|cover the suggester cache in tests/bats/search-suggest-cache.bats|tests|general-purpose|tests/bats/search-suggest-cache.bats|L0, L1-tests|none|9|\`bazelisk test //tests:bats_search_suggest_cache_test\`|results/T11.md"
+  add_task "T12|cover the suggester lane in tests/bats/search-suggest-lane.bats|tests|general-purpose|tests/bats/search-suggest-lane.bats|L0, L1-tests|none|9|\`bazelisk test //tests:bats_search_suggest_lane_test\`|results/T12.md"
+  add_task "T13|cover the suggester ranker in tests/bats/search-suggest-rank.bats|tests|general-purpose|tests/bats/search-suggest-rank.bats|L0, L1-tests|none|9|\`bazelisk test //tests:bats_search_suggest_rank_test\`|results/T13.md"
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12, T13"
+  write_plan
+  set_slots 15
+
+  check --ready
+  [[ ${status} -eq 0 ]] || report_status
+  assert_not_match "the panel seats were not charged to the opening wave" 'wave 1 is' "${output}"
+  assert_match "twelve producers and their panel checked clean at fifteen slots" \
+    'summary: 15 tasks \| 4 lanes \| 15 slots \| wave width 12 \| 0 errors, 0 warnings' "${output}"
+
+  run --separate-stderr python3 "${pre}" "${PLAN}" --ready
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the same plan counted the panel on the wave before the exclusion" \
+    'wave 1 is 12 tasks wide against 15 slots' "${output}"
+}
+
+@test "a wave that already paid the fleet is pointed at the waiver, not at a split" {
+  # `fill_wave` bounded at "fleet" is the wave going out with the fleet's last stream
+  # spent and slots still free, every child in it already costing one stream. No finer
+  # split buys a stream the boxes do not have, so the refusal names the one thing the
+  # plan can still type; the same plan with streams still free owes the split it always
+  # owed, and both readings say where a legitimately narrow wave is cleared.
+  local row
+  for row in T10 T11 T12; do
+    add_task "${row}|cover the second-level reader in tests/bats/search-${row,,}.bats|tests|general-purpose|tests/bats/search-${row,,}.bats|L0, L1-tests|T01|9|\`bazelisk test //tests:bats_search_${row,,}_test\`|results/${row}.md"
+  done
+  panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
+  write_plan
+  set_slots 8
+  set_fleet 6
+
+  check --ready
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the paid wave was told what it can still do" \
+    'wave 1 is 7 tasks wide against 8 slots; the wave already pays every stream the fleet holds, so say why in `narrow waves ok:`' "${output}"
+  assert_not_match "and was not sent to split what nothing can split" \
+    'split the coarse tasks further' "${output}"
+
+  write_plan
+  set_slots 8
+  check --ready
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the same wave with streams still free still owes the split" \
+    'wave 1 is 7 tasks wide against 8 slots; the fleet idles, so split the coarse tasks further, or say why in `narrow waves ok:`' "${output}"
+  assert_not_match "and did not borrow the paid wave's reading" \
+    'already pays every stream' "${output}"
+}
+
+@test "every way a plan types the review key reaches the three-angle floor" {
+  # The rulebook writes the key as `review:`, so a plan copied out of that prose brings
+  # the wrapping with it. A reader that matched only the bare lowercase spelling lost the
+  # line and the plan reported zero errors with a one-angle panel: the mandatory phase
+  # stopped being mandatory in silence. Every wrapping now reaches the same floor, and
+  # the plain spelling is read exactly as it always was.
+  local spelling
+  local spelling
+  for spelling in 'review' '`review`' 'Review' '**review**' '"review"'; do
+    write_plan
+    set_review_key "${spelling}" "T09"
+    check
+    [[ ${status} -eq 1 ]] || report_status
+    assert_match "the ${spelling} key still refused a one-angle panel" \
+      'error: Dispatch `review:` names 1 angle \(T09\); a panel is 3 angles' "${output}"
+  done
+  for spelling in 'review' '`review`' 'Review' '**review**' '"review"'; do
+    write_plan
+    set_review_key "${spelling}" "T09, T20, T21"
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_match "the ${spelling} key with three angles checked clean" \
+      '0 errors, 0 warnings' "${output}"
+  done
+}
+
+@test "a Dispatch sentence is not the panel key and the panel key is not a sentence" {
+  # The key is bounded to the words the checker reads, so a prose bullet that happens to
+  # carry a colon cannot name the panel into being or take it away -- and a plan whose
+  # only mention of its skeptics is a sentence has no panel, which the floor refuses
+  # rather than waves at.
+  append_dispatch '- Review notes: T09, T20, T21 each re-run the producers done checks'
+  check
+  [[ ${status} -eq 0 ]] || report_status
+  assert_match "the prose bullet left the named panel alone" \
+    '0 errors, 0 warnings' "${output}"
+
+  drop_review
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "a plan whose skeptics live only in prose has no panel" \
+    'error: Dispatch names no `review:` task' "${output}"
+  assert_not_match "and the sentence did not stand in for the key" \
+    '0 errors, 0 warnings' "${output}"
 }
 
 @test "a task naming a lane ## Lanes does not list is refused" {
@@ -1351,10 +1576,10 @@ print("|".join(str(d[k]) for k in
   assert_not_match "no finding was printed" '^error:' "${output}"
 }
 
-@test "a later level too narrow to fill the slots warns and still exits 0" {
-  # The opening wave gets an error because an idling first dispatch is the split's
-  # fault. Past level 0 the `needs:` graph often decides the width, so a narrow level
-  # only warns and the plan stays dispatchable. T10 joins T08 at level 1 behind the
+@test "a later level too narrow to fill the slots is refused as an idling fleet" {
+  # An idling dispatch is the split's fault at any level, so the `needs:` graph
+  # deciding the width buys a narrow wave nothing: past level 0 the rule refuses in
+  # the same breath wave 1 does. T10 joins T08 at level 1 behind the
   # lane-table reader T03, and T11 waits behind T08 at level 2: real work sits past the
   # thin level, which is what makes its width the graph serialising the fleet away.
   # Nothing is entered in the Ledger -- the forecast counts pending tasks, so the rule
@@ -1364,17 +1589,17 @@ print("|".join(str(d[k]) for k in
   panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   write_plan
   check
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "the level, its width, the slots, and the idle streams were all named" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
-  assert_match "the narrow level was a warning, not a refusal" \
-    '0 errors, 1 warnings' "${output}"
+    "${WAVE_REFUSAL}" "${output}"
+  assert_match "the narrow level was refused, not noted" \
+    '1 errors, 0 warnings' "${output}"
 }
 
-@test "a plan that says why in narrow waves ok is never warned about" {
+@test "a plan that says why in narrow waves ok is never refused" {
   # The waiver is the escape hatch for a level the parent already reasoned about: the
   # two tasks below share one fixture file, so one wave of two is the intended shape
-  # and the plan says so. Without the key the same plan warns (the test above), so the
+  # and the plan says so. Without the key the same plan refuses (the test above), so the
   # silence here is the waiver and not the level rule failing to run: T11 keeps real
   # work waiting at level 2, and the Ledger is empty.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
@@ -1384,7 +1609,7 @@ print("|".join(str(d[k]) for k in
   write_plan
   check
   [[ ${status} -eq 0 ]] || report_status
-  assert_not_match "the waiver silenced the level warning" 'streams sit idle' "${output}"
+  assert_not_match "the waiver silenced the level warning" 'tasks wide against' "${output}"
   assert_match "the plan still reported clean" '0 errors, 0 warnings' "${output}"
 }
 
@@ -1393,7 +1618,7 @@ print("|".join(str(d[k]) for k in
   # colon, so an empty value is no reason and the level is still blamed. This is the
   # shape a parent lands on by copying a plan skeleton that carries the key with
   # nothing after it, and it must not read as a silent pass. Fresh Ledger, T11 holding
-  # level 2, so the warning is live without the key.
+  # level 2, so the refusal is live without the key.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
   panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
@@ -1402,14 +1627,14 @@ print("|".join(str(d[k]) for k in
   assert_match "the plan carried the key with nothing after the colon" \
     '^- narrow waves ok:$' "$(cat "${PLAN}")"
   check
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "the empty waiver did not silence the level" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
+    "${WAVE_REFUSAL}" "${output}"
   assert_match "the reason was what the report asked for" \
-    'or say why in `narrow waves ok:`' "${output}"
+    'or say why in `narrow:`' "${output}"
 }
 
-@test "a pure dependency chain is never warned about, however deep it runs" {
+@test "a pure dependency chain is never refused, however deep it runs" {
   # One task deep is not an idling fleet when every task needs the one before it: the
   # wider wave does not exist yet, and a hard rule here would push a parent to invent
   # tasks to look busy. The two-task floor is what keeps this quiet, not the slot
@@ -1428,11 +1653,11 @@ print("|".join(str(d[k]) for k in
   check --slots 4 --ready
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "the next link alone is the wave" "T02" "$(ready_csv)"
-  assert_not_match "no link of the chain was blamed for its width" 'streams sit idle' "${output}"
+  assert_not_match "no link of the chain was blamed for its width" 'tasks wide against' "${output}"
   assert_match "the chain reported clean" '0 errors, 0 warnings' "${output}"
 }
 
-@test "a level holding only the review panel is not warned about" {
+@test "a level holding only the review panel is not refused" {
   # The panel is narrow by construction: every skeptic waits on every producer, so no
   # number of skeptics fills a fleet. T10 joins the fixture's three at that level, and
   # all four are named by `review:`, which is the shape the rule has to skip because
@@ -1448,7 +1673,7 @@ print("|".join(str(d[k]) for k in
   check --ready --slots 4
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "the four skeptics stood unblocked at the same level" "T09,T20,T21,T10" "$(ready_csv)"
-  assert_not_match "the panel level was not blamed for its width" 'streams sit idle' "${output}"
+  assert_not_match "the panel level was not blamed for its width" 'tasks wide against' "${output}"
 }
 
 @test "the level rule scales with --slots: idle at 8, exactly full at 2" {
@@ -1462,13 +1687,13 @@ print("|".join(str(d[k]) for k in
   panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11, T12"
   write_plan
   check --slots 8
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "eight slots left six of them idle at level 1" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 8 free slots, so 6 slots and 6 streams sit idle there' "${output}"
+    "$(wave_refusal 2 2 8)" "${output}"
 
   check --slots 2
   [[ ${status} -eq 0 ]] || report_status
-  assert_not_match "two slots were filled exactly, so nothing idled" 'streams sit idle' "${output}"
+  assert_not_match "two slots were filled exactly, so nothing idled" 'tasks wide against' "${output}"
 }
 
 @test "the cost line prices the whole tree, so a running spawner keeps its streams" {
@@ -1593,28 +1818,28 @@ print("|".join(str(d[k]) for k in
     'ready: 5 | wave: 4 | slots: 4' "${stderr}"
 }
 
-@test "the level warning never reads like the opening-wave error" {
+@test "the level refusal never reads like the opening-wave error" {
   # A parent greps the report for `wave 1 is` to decide whether a mid-run plan owes a
   # re-split of its first wave, and the suite pins that absence for a plan past wave 1
-  # (:449). A later-level warning that reused the wording would answer the question
+  # (:449). A later-level refusal that reused the wording would answer the question
   # wrongly and send the parent back to a wave that already ran. T11 keeps real work at
-  # level 2, so the warning is live in both the unstarted and the mid-run reading.
+  # level 2, so the refusal is live in both the unstarted and the mid-run reading.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
   panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   write_plan
   check --ready
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "the unstarted plan blamed the later level by name" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots' "${output}"
+    "${WAVE_REFUSAL}" "${output}"
   assert_not_match "the wording stayed clear of the wave 1 error" 'wave 1 is' "${output}"
 
   LEDGER_DONE="T01 T02 T03 T04 T05 T06 T07"
   write_plan
   check --ready
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "the mid-run plan still blamed it" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots' "${output}"
+    "${WAVE_REFUSAL}" "${output}"
   assert_not_match "and still never borrowed the opening wave's wording" 'wave 1 is' "${output}"
 }
 
@@ -1629,11 +1854,11 @@ print("|".join(str(d[k]) for k in
   check --slots 4
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "skeptics were not counted as work waiting behind level 1" \
-    'streams sit idle' "${output}"
+    'tasks wide against' "${output}"
   assert_match "and the plan reported clean" '0 errors, 0 warnings' "${output}"
 }
 
-@test "one producer waiting behind a thin level is enough to warn, at an empty Ledger" {
+@test "one producer waiting behind a thin level is enough to refuse, at an empty Ledger" {
   # The matched pair to the test above, differing by exactly one task: T11 needs T08, so
   # real work sits at level 2 and the thin level 1 is the graph serialising the fleet
   # away rather than the plan simply being small. The Ledger carries no row but `ready`,
@@ -1645,10 +1870,10 @@ print("|".join(str(d[k]) for k in
   write_plan
   assert_eq "every ledger row still reads ready" "13" "$(grep -c '| ready |' "${PLAN}")"
   check
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "the level warned before wave 1 was dispatched" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
-  assert_match "the tally kept it a warning" '0 errors, 1 warnings' "${output}"
+    "${WAVE_REFUSAL}" "${output}"
+  assert_match "the tally kept it a refusal" '1 errors, 0 warnings' "${output}"
 }
 
 @test "a level whose every task is already thin is not blamed for its width" {
@@ -1666,7 +1891,7 @@ print("|".join(str(d[k]) for k in
   write_plan
   check --slots 4
   [[ ${status} -eq 0 ]] || report_status
-  assert_not_match "no split was left to ask for at level 1" 'streams sit idle' "${output}"
+  assert_not_match "no split was left to ask for at level 1" 'tasks wide against' "${output}"
   assert_match "and the plan reported clean" '0 errors, 0 warnings' "${output}"
 
   # Matched pair, differing by one `calls:`: lift one task of the level out of micro and
@@ -1675,31 +1900,31 @@ print("|".join(str(d[k]) for k in
   task_set T10 8 12
   write_plan
   check --slots 4
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "one coarse task put the level back on the hook" \
-    'level 1 dispatches 3 of 3 unblocked tasks against 4 free slots' "${output}"
+    "$(wave_refusal 2 3 4)" "${output}"
 }
 
-@test "the idle figure a level owes is the seats it left empty, not the whole fleet" {
-  # The fleet is not a per-level budget. A level that put two one-stream children on a
-  # fleet of fifteen was told it left `2 slots and 13 streams` idle: that reads as a
-  # debt of thirteen, over streams the level was never allowed to spend, because an
-  # empty seat costs at least one stream and the level left two of them. The figure also
-  # has to speak the report's own grammar, so one empty seat reads `1 stream`.
+@test "the width figure a level owes is the seats still free, not the whole fleet" {
+  # The fleet is not a per-level budget: the slots in the refusal are the seats this
+  # session still has free, not the fifteen streams the boxes hold. Two figures are
+  # pinned here, the same level read against four seats and against three, because a
+  # refusal that quoted the fleet would blame the plan for streams it was never
+  # allowed to spend.
   add_task "T10|cover the lane cache in tests/bats/search-lane-cache.bats|tests|general-purpose|tests/bats/search-lane-cache.bats|L0, L1-tests|T03|9|\`bazelisk test //tests:bats_search_lane_cache_test\`|results/T10.md"
   add_task "T11|cover the cache reader lane resolution in tests/bats/search-lane-cache-lane.bats|tests|general-purpose|tests/bats/search-lane-cache-lane.bats|L0, L1-tests|T08|9|\`bazelisk test //tests:bats_search_lane_cache_lane_test\`|results/T11.md"
   panel_needs "T01, T02, T03, T04, T05, T06, T07, T08, T10, T11"
   write_plan
   check --slots 4
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "two empty seats priced the level at two streams, not thirteen" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' \
+    "${WAVE_REFUSAL}" \
     "${output}"
 
   check --slots 3
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "one empty seat read as one stream" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 3 free slots, so 1 slot and 1 stream sit idle there' \
+    "$(wave_refusal 2 2 3)" \
     "${output}"
 }
 
@@ -1717,9 +1942,9 @@ print("|".join(str(d[k]) for k in
     NARROW_OK="${value}"
     write_plan
     check
-    [[ ${status} -eq 0 ]] || report_status
+    [[ ${status} -eq 1 ]] || report_status
     assert_match "the waiver '${value}' is a placeholder, not a reason" \
-      'streams sit idle' "${output}"
+      'tasks wide against' "${output}"
   done
 
   NARROW_OK="T08 and T10 share the lane fixture, so two tasks deep is the plan"
@@ -1727,7 +1952,7 @@ print("|".join(str(d[k]) for k in
   check
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "a real reason still waives the level, so the loop is not a mute rule" \
-    'streams sit idle' "${output}"
+    'tasks wide against' "${output}"
 }
 
 @test "a plan that is not valid UTF-8 is one clean error, not a traceback" {
@@ -1799,41 +2024,108 @@ print("|".join(str(d[k]) for k in
   # split form is the newest of them, so a quote that drifted from `counted()`'s own shape,
   # or whose parts no longer add up to the tree total, is caught here rather than on a
   # dispatch note.
+  #
+  # A figure the body has no way to know is written as a placeholder instead, and that is
+  # the point of the sentence rather than a hole in it: the checker takes the width from
+  # the plan's own `fleet:` line or from the default it ships, so a body that ships to
+  # every plan has no fleet number to print and a remembered one is exactly the defect
+  # this test exists to catch. So both forms are accepted, each still held to a shape the
+  # checker really writes: every figure position holds digits or the documented placeholder
+  # (`<n>` for a stream count, `<fleet>` for the width), the concrete parts still add up,
+  # and a literal fleet figure still has to be the default the checker itself derives --
+  # read out of the checker below rather than kept by hand here.
   local body="${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
+  local checker="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
   [[ -f ${body} ]] || fail "the skill body beside the checker is missing"
+  [[ -f ${checker} ]] || fail "the checker beside the skill body is missing"
+
+  local fleet_default
+  fleet_default="$(sed -nE 's/^FLEET_DEFAULT = ([0-9]+)$/\1/p' "${checker}" | head -n 1)"
+  [[ ${fleet_default} =~ ^[0-9]+$ ]] \
+    || fail "cannot read the fleet width the checker derives (FLEET_DEFAULT) out of
+${checker}, so no figure in the body has anything to be compared against"
 
   local -a quotes=()
   mapfile -t quotes < <(grep -oE '`cost: [^`]*`' "${body}" | sed -E 's/^`//; s/`$//')
 
-  local quote total fleet wave running examples=0
+  local fig='[0-9]+|<n>'
+  local width_fig='[0-9]+|<fleet>'
+  local simple_re="^cost: (${fig}) (streams?) of (${width_fig})$"
+  local split_re="^cost: (${fig}) (streams?) of (${width_fig}) [(](${fig}) (streams?) in the wave [+] (${fig}) (streams?) already running[)]$"
+
+  local quote total total_word fleet wave wave_word running running_word
+  local figure word pair examples=0
   for quote in "${quotes[@]}"; do
-    [[ ${quote} == *'<'* ]] && continue  # a shape written with placeholders, not a figure
-    examples=$((examples + 1))
-    if [[ ${quote} =~ ^cost:\ ([0-9]+)\ streams?\ of\ ([0-9]+)$ ]]; then
+    total=""
+    total_word=""
+    fleet=""
+    wave=""
+    wave_word=""
+    running=""
+    running_word=""
+    if [[ ${quote} =~ ${simple_re} ]]; then
       total="${BASH_REMATCH[1]}"
-      fleet="${BASH_REMATCH[2]}"
-      [[ ${total} -le ${fleet} ]] \
-        || fail "the quoted '${quote}' prices the tree above the fleet it names"
-      continue
+      total_word="${BASH_REMATCH[2]}"
+      fleet="${BASH_REMATCH[3]}"
+    elif [[ ${quote} =~ ${split_re} ]]; then
+      total="${BASH_REMATCH[1]}"
+      total_word="${BASH_REMATCH[2]}"
+      fleet="${BASH_REMATCH[3]}"
+      wave="${BASH_REMATCH[4]}"
+      wave_word="${BASH_REMATCH[5]}"
+      running="${BASH_REMATCH[6]}"
+      running_word="${BASH_REMATCH[7]}"
+    else
+      fail "the body quotes '${quote}', which is no shape plan_check.py prints (it writes
+\`cost: <n> streams of <fleet>\`, with \` (<n> streams in the wave + <n> streams already
+running)\` appended once a running Ledger row holds streams, and it names no wave -- a
+figure the body cannot know stays the documented placeholder, \`<n>\` for a stream count
+or \`<fleet>\` for the width)"
     fi
-    if [[ ${quote} =~ ^cost:\ ([0-9]+)\ streams?\ of\ ([0-9]+)\ \(([0-9]+)\ streams?\ in\ the\ wave\ \+\ ([0-9]+)\ streams?\ already\ running\)$ ]]; then
-      total="${BASH_REMATCH[1]}"
-      fleet="${BASH_REMATCH[2]}"
-      wave="${BASH_REMATCH[3]}"
-      running="${BASH_REMATCH[4]}"
+    examples=$((examples + 1))
+
+    # counted() writes `1 stream` and `2 streams`, so a quote whose number and noun
+    # disagree is one the checker cannot print even when its parts add up.
+    for pair in "${total}|${total_word}" "${wave}|${wave_word}" "${running}|${running_word}"; do
+      figure="${pair%%|*}"
+      word="${pair##*|}"
+      if [[ -z ${figure} || ${figure} == '<n>' ]]; then
+        continue
+      fi
+      if [[ ${figure} == 1 ]]; then
+        [[ ${word} == stream ]] \
+          || fail "the quoted '${quote}' disagrees with counted(), which writes one as
+\`1 stream\`, not \`${figure} ${word}\`"
+      elif [[ ${word} != streams ]]; then
+        fail "the quoted '${quote}' disagrees with counted(), which writes ${figure} as
+\`${figure} streams\`, not \`${figure} ${word}\`"
+      fi
+    done
+
+    # The width is derived, so the one fleet number a body that ships to every plan may
+    # print literally is the default the checker answers with when a plan names none.
+    if [[ ${fleet} != '<fleet>' ]]; then
+      [[ ${fleet} -eq ${fleet_default} ]] \
+        || fail "the body quotes '${quote}', which no run can print: plan_check.py takes
+the width from the plan's own \`fleet:\` line or from the default ${fleet_default} it
+ships, so a fleet figure that is neither is a remembered number -- write \`<fleet>\`
+where the body cannot know the width"
+      if [[ ${total} != '<n>' ]]; then
+        [[ ${total} -le ${fleet} ]] \
+          || fail "the quoted '${quote}' prices the tree above the fleet it names"
+      fi
+    fi
+
+    if [[ -n ${wave} && ${total} != '<n>' && ${wave} != '<n>' && ${running} != '<n>' ]]; then
       [[ $((wave + running)) -eq ${total} ]] \
         || fail "the quoted '${quote}' does not add up: ${wave} in the wave plus ${running}
 already running is not the ${total} the line says the tree holds"
-      [[ ${total} -le ${fleet} ]] \
-        || fail "the quoted '${quote}' prices the tree above the fleet it names"
-      continue
     fi
-    fail "the body quotes '${quote}', which is no shape plan_check.py prints (it writes
-\`cost: <n> streams of <fleet>\`, with \` (<n> streams in the wave + <n> streams already
-running)\` appended once a running Ledger row holds streams)"
   done
-  [[ ${examples} -ge 1 ]] || fail "the body shows cost: only as a placeholder, so the
-concrete figure a parent is told to copy into its dispatch note is pinned by nothing"
+  [[ ${examples} -ge 1 ]] || fail "the body shows no \`cost:\` example at all, so the line
+a parent is told to copy into its dispatch note is pinned by nothing -- it has to carry
+either a concrete \`cost: N streams of M\` the checker can print or the documented
+placeholder form \`cost: <n> streams of <fleet>\`"
 }
 
 # ---------------------------------------------------------------------------
@@ -1853,46 +2145,61 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   # cat but not the mkdir protects nothing. The agents-side copy is a cp of the managed
   # coder copy because two inline bodies drift the moment one is edited, and the CLI's
   # first-match-wins dedupe then decides which of the two actually runs.
-  [[ -f ${EZMP_SEED} ]] || skip "the seed body is not reachable at ${EZMP_SEED}"
-  local i target dir n bad
+  local body seed
+  for body in "${EZMP_BODIES[@]}"; do
+    [[ -f "${REPO_ROOT}/templates/common/${body}" ]] ||
+      skip "the seed body is not reachable at ${REPO_ROOT}/templates/common/${body}"
+  done
+  local i target dir n bad guards
   for i in "${!EZMP_TARGETS[@]}"; do
+    seed="${REPO_ROOT}/templates/common/${EZMP_BODIES[i]}"
     target="${EZMP_TARGETS[i]//[.]/\\.}"
     dir="$(dirname "${EZMP_TARGETS[i]}")"
     dir="${dir//[.]/\\.}"
-    assert_contains_file "${EZMP_TARGETS[i]} coder guard" "${EZMP_SEED}" \
+    assert_contains_file "${EZMP_TARGETS[i]} coder guard" "${seed}" \
       '^if \[ ! -f "\$HOME/\.coder/skills/'"${target}"'" \]; then$'
-    assert_contains_file "${EZMP_TARGETS[i]} coder mkdir" "${EZMP_SEED}" \
+    assert_contains_file "${EZMP_TARGETS[i]} coder mkdir" "${seed}" \
       'mkdir -p "\$HOME/\.coder/skills/'"${dir}"'" 2>/dev/null'
-    assert_contains_file "${EZMP_TARGETS[i]} coder cat" "${EZMP_SEED}" \
+    assert_contains_file "${EZMP_TARGETS[i]} coder cat" "${seed}" \
       'cat >"\$HOME/\.coder/skills/'"${target}"'" '"$(hdoc_open)"
-    assert_contains_file "${EZMP_TARGETS[i]} agents guard" "${EZMP_SEED}" \
+    assert_contains_file "${EZMP_TARGETS[i]} agents guard" "${seed}" \
       '^if \[ ! -f "\$HOME/\.agents/skills/'"${target}"'" \]; then$'
-    assert_contains_file "${EZMP_TARGETS[i]} agents mkdir" "${EZMP_SEED}" \
+    assert_contains_file "${EZMP_TARGETS[i]} agents mkdir" "${seed}" \
       'mkdir -p "\$HOME/\.agents/skills/'"${dir}"'" 2>/dev/null'
-    assert_contains_file "${EZMP_TARGETS[i]} copies the managed coder copy" "${EZMP_SEED}" \
+    assert_contains_file "${EZMP_TARGETS[i]} copies the managed coder copy" "${seed}" \
       'cp "\$HOME/\.coder/skills/'"${target}"'" \\'
-    assert_contains_file "${EZMP_TARGETS[i]} lands it in the agents home" "${EZMP_SEED}" \
+    assert_contains_file "${EZMP_TARGETS[i]} lands it in the agents home" "${seed}" \
       '"\$HOME/\.agents/skills/'"${target}"'" 2>/dev/null'
-    n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${EZMP_SEED}" || true)"
+    n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${seed}" || true)"
     assert_eq "${EZMP_TARGETS[i]} never gets its own here-doc on the agents side" "0" "${n}"
   done
-  n="$(grep -cE '^if \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${EZMP_SEED}" || true)"
+  # Every body of the family is walked, because a payload that moved to a body of its
+  # own takes its two guards with it and a count kept on one file reads as a guard lost.
+  guards=0
+  for body in "${EZMP_BODIES[@]}"; do
+    seed="${REPO_ROOT}/templates/common/${body}"
+    n="$(grep -cE '^if \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${seed}" || true)"
+    guards=$((guards + n))
+  done
   assert_eq "both copies of every payload sit behind their own absent guard" \
-    "$((2 * ${#EZMP_TARGETS[@]}))" "${n}"
+    "$((2 * ${#EZMP_TARGETS[@]}))" "${guards}"
   # The guards above are matched by name; this walks the body and refuses any writer
   # that reaches a skills path with no guard open above it, which is what catches a
   # guard deleted rather than a guard whose text was retyped.
-  bad="$(awk '
-    /^#/ { next }
-    /^if \[ ! -f "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
-    /^fi$/ { guard = 0 }
-    /(cat >"\$HOME\/\.(coder|agents)\/skills\/|mkdir -p "\$HOME\/\.(coder|agents)\/skills\/|cp "[^"]*\/skills\/)/ && !guard { print NR ": " $0; bad = 1 }
-    END { exit bad }
-  ' "${EZMP_SEED}")" || true
-  if [ -n "${bad}" ]; then
-    printf 'FAIL: %s writes a skills path outside an absent guard:\n%s\n' "${EZMP_SEED}" "${bad}" >&2
-    return 1
-  fi
+  for body in "${EZMP_BODIES[@]}"; do
+    seed="${REPO_ROOT}/templates/common/${body}"
+    bad="$(awk '
+      /^#/ { next }
+      /^if \[ ! -f "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
+      /^fi$/ { guard = 0 }
+      /(cat >"\$HOME\/\.(coder|agents)\/skills\/|mkdir -p "\$HOME\/\.(coder|agents)\/skills\/|cp "[^"]*\/skills\/)/ && !guard { print NR ": " $0; bad = 1 }
+      END { exit bad }
+    ' "${seed}")" || true
+    if [ -n "${bad}" ]; then
+      printf 'FAIL: %s writes a skills path outside an absent guard:\n%s\n' "${seed}" "${bad}" >&2
+      return 1
+    fi
+  done
 }
 
 @test "ez-micro-plan seed: each payload arrives through a quoted here-doc fed by exactly its map keys" {
@@ -1904,59 +2211,91 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   # interpolation set is pinned in both directions because a key main.tf fills that the
   # body never renders spends the single-argument ceiling on bytes nobody reads, and an
   # extra token is a hole where a payload used to be.
-  [[ -f ${EZMP_SEED} ]] || skip "the seed body is not reachable at ${EZMP_SEED}"
-  local i tag key n after want got
-  n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_EOF'" "${EZMP_SEED}" || true)"
-  assert_eq "the body holds one quoted here-doc per payload" "${#EZMP_TAGS[@]}" "${n}"
+  local body seed
+  for body in "${EZMP_BODIES[@]}"; do
+    [[ -f "${REPO_ROOT}/templates/common/${body}" ]] ||
+      skip "the seed body is not reachable at ${REPO_ROOT}/templates/common/${body}"
+  done
+  local i tag key n after want got riding
+  # One quoted here-doc per payload, counted in the body the payload actually rides: the
+  # checker's here-doc moved out with it, so a tally kept on one file reads a payload
+  # that arrived elsewhere as a delimiter that never opened.
+  for body in "${EZMP_BODIES[@]}"; do
+    seed="${REPO_ROOT}/templates/common/${body}"
+    riding=0
+    for i in "${!EZMP_BODIES[@]}"; do
+      if [[ ${EZMP_BODIES[i]} == "${body}" ]]; then
+        riding=$((riding + 1))
+      fi
+    done
+    n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_EOF'" "${seed}" || true)"
+    assert_eq "${body} holds one quoted here-doc per payload" "${riding}" "${n}"
+  done
   for i in "${!EZMP_TAGS[@]}"; do
+    seed="${REPO_ROOT}/templates/common/${EZMP_BODIES[i]}"
     tag="${EZMP_TAGS[i]}"
     key="${EZMP_KEYS[i]}"
-    n="$(grep -cF -- "${tag}" "${EZMP_SEED}" || true)"
+    n="$(grep -cF -- "${tag}" "${seed}" || true)"
     assert_eq "${tag} appears exactly twice (opener + closer)" "2" "${n}"
-    n="$(grep -cF -- "$(hdoc_open)'${tag}'" "${EZMP_SEED}" || true)"
+    n="$(grep -cF -- "$(hdoc_open)'${tag}'" "${seed}" || true)"
     assert_eq "${tag} opens quoted exactly once" "1" "${n}"
-    n="$(grep -cFx -- "${tag}" "${EZMP_SEED}" || true)"
+    n="$(grep -cFx -- "${tag}" "${seed}" || true)"
     assert_eq "${tag} closes alone on its own line" "1" "${n}"
-    after="$(grep -A 1 -F -- "$(hdoc_open)'${tag}'" "${EZMP_SEED}" | tail -n 1)"
+    after="$(grep -A 1 -F -- "$(hdoc_open)'${tag}'" "${seed}" | tail -n 1)"
     assert_eq "${tag} is fed by its payload interpolation" "\${${key}}" "${after}"
-    n="$(grep -cF -- "\${${key}}" "${EZMP_SEED}" || true)"
+    n="$(grep -cF -- "\${${key}}" "${seed}" || true)"
     assert_eq "${key} is rendered exactly once by the body" "1" "${n}"
   done
-  want="$(printf '%s\n' boot_log_lib "${EZMP_KEYS[@]}" | sort | tr '\n' ' ')"
-  got="$(seed_interps | tr '\n' ' ')"
-  assert_eq "the body consumes exactly its two payload keys plus the boot logger" \
-    "${want}" "${got}"
+  for i in "${!EZMP_KEYS[@]}"; do
+    seed="${REPO_ROOT}/templates/common/${EZMP_BODIES[i]}"
+    want="$(printf '%s\n' boot_log_lib "${EZMP_KEYS[i]}" | sort | tr '\n' ' ')"
+    got="$(seed_interps "${seed}" | tr '\n' ' ')"
+    assert_eq "${EZMP_BODIES[i]} consumes exactly its payload key plus the boot logger" \
+      "${want}" "${got}"
+  done
 }
 
-@test "ez-micro-plan seed: the file is a plain-ASCII POSIX sh coder_script body" {
+@test "ez-micro-plan seed: both bodies are plain-ASCII POSIX sh coder_script bodies" {
   # Coder hands every coder_script.script to sh, not bash, and the agent execs it as
   # one argument: a bashism is a script that dies at boot and leaves the home
   # unseeded, and a stray CR or non-ASCII byte reaches every workspace of both twins
   # as text a byte-wise comparison reads as a different file. The ledger lines are the
   # body's only report to the operator, and they belong to the library main.tf
-  # interpolates - a body that grew its own copy has a summary nobody reads.
-  [[ -f ${EZMP_SEED} ]] || skip "the seed body is not reachable at ${EZMP_SEED}"
-  local stray n_cr n_defs
-  assert_eq "it opens with a POSIX shebang" '#!/bin/sh' "$(head -n 1 "${EZMP_SEED}")"
-  assert_eq "it closes with a successful exit" 'exit 0' "$(tail -n 1 "${EZMP_SEED}")"
-  assert_contains_file "it treats an unset variable as an error" "${EZMP_SEED}" '^set -u$'
-  assert_contains_file "it opens the boot ledger" "${EZMP_SEED}" '^boot_begin "micro-plan planner"'
-  assert_contains_file "it closes the boot ledger" "${EZMP_SEED}" '^boot_summary$'
-  n_defs="$(grep -cE '^boot_(begin|ok|note|warn|summary)\(\)' "${EZMP_SEED}" || true)"
-  assert_eq "it borrows the boot logger instead of carrying its own" "0" "${n_defs}"
-  stray="$(tr -d '\0-\177' <"${EZMP_SEED}" | wc -c | tr -d ' ')"
-  if [ "${stray}" -ne 0 ]; then
-    printf 'FAIL: %s holds %s non-ASCII byte(s)\n' "${EZMP_SEED}" "${stray}" >&2
-    LC_ALL=C grep -n '[^ -~]' "${EZMP_SEED}" >&2
-    return 1
-  fi
-  n_cr="$(grep -c $'\r' "${EZMP_SEED}" || true)"
-  assert_eq "it carries no carriage return" "0" "${n_cr}"
-  run sh -n "${EZMP_SEED}"
-  [[ ${status} -eq 0 ]] || {
-    printf 'FAIL: sh -n rejected the seed body:\n%s\n' "${output}" >&2
+  # interpolates - a body that grew its own copy has a summary nobody reads. The
+  # checker rides its own body since the one-ceiling split, so the gate walks every
+  # body in the family and says which one failed in every message.
+  local body seed stray n_cr n_defs i label
+  local -a boot_labels=("micro-plan planner" "micro-plan checker")
+  [[ ${#boot_labels[@]} -eq ${#EZMP_BODIES[@]} ]] || {
+    printf 'FAIL: EZMP_BODIES and the boot labels each body opens with are out of step\n' >&2
     return 1
   }
+  for i in "${!EZMP_BODIES[@]}"; do
+    body="${EZMP_BODIES[i]}"
+    seed="${REPO_ROOT}/templates/common/${body}"
+    label="${boot_labels[i]}"
+    [[ -f ${seed} ]] || skip "the seed body is not reachable at ${seed}"
+    assert_eq "${body}: it opens with a POSIX shebang" '#!/bin/sh' "$(head -n 1 "${seed}")"
+    assert_eq "${body}: it closes with a successful exit" 'exit 0' "$(tail -n 1 "${seed}")"
+    assert_contains_file "${body}: it treats an unset variable as an error" "${seed}" '^set -u$'
+    assert_contains_file "${body}: it opens the boot ledger" "${seed}" "^boot_begin \"${label}\""
+    assert_contains_file "${body}: it closes the boot ledger" "${seed}" '^boot_summary$'
+    n_defs="$(grep -cE '^boot_(begin|ok|note|warn|summary)\(\)' "${seed}" || true)"
+    assert_eq "${body}: it borrows the boot logger instead of carrying its own" "0" "${n_defs}"
+    stray="$(tr -d '\0-\177' <"${seed}" | wc -c | tr -d ' ')"
+    if [ "${stray}" -ne 0 ]; then
+      printf 'FAIL: %s holds %s non-ASCII byte(s)\n' "${seed}" "${stray}" >&2
+      LC_ALL=C grep -n '[^ -~]' "${seed}" >&2
+      return 1
+    fi
+    n_cr="$(grep -c $'\r' "${seed}" || true)"
+    assert_eq "${body}: it carries no carriage return" "0" "${n_cr}"
+    run sh -n "${seed}"
+    [[ ${status} -eq 0 ]] || {
+      printf 'FAIL: sh -n rejected the seed body %s:\n%s\n' "${body}" "${output}" >&2
+      return 1
+    }
+  done
 }
 
 @test "ez-micro-plan seed: both twins measure the body and every payload it inlines" {
@@ -1966,23 +2305,36 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   # workspace that comes up reporting "A startup script has failed" rather than as a
   # refused push. HEREDOC, OTHER and CLASH are the reader's own ways of saying it could
   # not measure the body at all.
-  local twin out name esc n tab
+  local twin out name esc n tab body esc_body i
   tab="$(printf '\t')"
   [[ -f "${REPO_ROOT}/scripts/lib/startup_size.awk" ]] ||
     skip "startup_size.awk is not reachable under ${REPO_ROOT}/scripts/lib"
   for twin in workspace devcontainer; do
     out="$(awk -f "${REPO_ROOT}/scripts/lib/startup_size.awk" \
       "${REPO_ROOT}/templates/${twin}/main.tf")"
-    for name in "${EZMP_BODY}" boot-log.lib.sh "${EZMP_PAYLOADS[@]}"; do
-      esc="${name//[.]/\\.}"
-      assert_match "the ${twin} twin sizes ${name} inside the planner body" \
-        "^ez-micro-plan-seed\.sh\.tftpl${tab}${esc}\$" "${out}"
+    # Each body is weighed against its own rows: the reader keys a record by the body it
+    # emits from, so a payload billed under the body it no longer rides is bytes nobody
+    # weighs, and that arrives as a failed workspace rather than a refused push.
+    for body in "${EZMP_BODIES[@]}"; do
+      esc_body="${body//[.]/\\.}"
+      for name in "${body}" boot-log.lib.sh; do
+        esc="${name//[.]/\\.}"
+        assert_match "the ${twin} twin sizes ${name} inside the ${body} body" \
+          "^${esc_body}${tab}${esc}\$" "${out}"
+      done
+      for i in "${!EZMP_BODIES[@]}"; do
+        if [[ ${EZMP_BODIES[i]} == "${body}" ]]; then
+          esc="${EZMP_PAYLOADS[i]//[.]/\\.}"
+          assert_match "the ${twin} twin sizes ${EZMP_PAYLOADS[i]} inside the ${body} body" \
+            "^${esc_body}${tab}${esc}\$" "${out}"
+        fi
+      done
+      n="$(printf '%s\n' "${out}" | grep -cE "^${esc_body}${tab}" || true)"
+      assert_eq "the ${twin} twin bills ${body} itself plus the library and its payload" \
+        "3" "${n}"
+      assert_not_match "the ${twin} twin never reports ${body} as unmeasurable" \
+        "^${esc_body}${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
     done
-    n="$(printf '%s\n' "${out}" | grep -cE "^ez-micro-plan-seed\.sh\.tftpl${tab}" || true)"
-    assert_eq "the ${twin} twin bills the body itself plus exactly its three entries" \
-      "4" "${n}"
-    assert_not_match "the ${twin} twin never reports the planner body as unmeasurable" \
-      "^ez-micro-plan-seed\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
   done
 }
 
@@ -2038,7 +2390,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
     'ready: 6 | wave: 6 | slots: 8' "${stderr}"
   assert_match "a full fleet of one-stream children is not a coarse split" \
     '0 errors, 0 warnings' "${output}"
-  assert_not_match "the level rule held its tongue" 'level 1 dispatches' "${output}"
+  assert_not_match "the level rule held its tongue" 'tasks wide against' "${output}"
 
   # Matched pair, differing by one `spawns:`. The same six mappers now hold one that
   # brings 5 children of its own, so that one task alone takes the whole fleet and five
@@ -2047,9 +2399,9 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   # same six streams, which is the whole thing the width rule exists to say.
   set_spawns T10 5
   check --ready --slots 8
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "a wave holding a spawner is a split the parent can still fix" \
-    'level 1 dispatches 1 of 6 unblocked tasks against 8 free slots, so 7 slots and 0 streams sit idle there' "${output}"
+    "$(wave_refusal 2 1 8)" "${output}"
 }
 
 @test "the forecast skips a heavy candidate the way the dispatcher does" {
@@ -2071,9 +2423,9 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   set_spawns T12 6
   check --ready --slots 4
   [[ ${status} -eq 0 ]] || report_status
-  assert_not_match "a wave that fills its slots is not narrow" 'level 1 dispatches' "${output}"
+  assert_not_match "a wave that fills its slots is not narrow" 'tasks wide against' "${output}"
 
-  # And the same plan with the cheap task behind the heavy one removed shows the warning
+  # And the same plan with the cheap task behind the heavy one removed shows the refusal
   # still fires, so the silence above is the skip filling the slot and not a rule that
   # stopped speaking: 3 of 8 streams went out, 5 stayed free, and the one task that
   # would have filled the level is the fat one the plan could have split.
@@ -2087,9 +2439,9 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   set_fleet 8
   set_spawns T12 6
   check --ready --slots 4
-  [[ ${status} -eq 0 ]] || report_status
-  assert_match "the warning is still alive when the slots really bind" \
-    'level 1 dispatches 3 of 4 unblocked tasks against 4 free slots, so 1 slot and 1 stream sit idle there' "${output}"
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "the refusal is still alive when the slots really bind" \
+    "$(wave_refusal 2 3 4)" "${output}"
 }
 
 @test "a skeptic standing at a producer level fills a slot like any other child" {
@@ -2112,7 +2464,7 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   check --ready --slots 3
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the skeptic rode in the wave it was counted in" 'wave: 3 | slots: 3' "${stderr}"
-  assert_not_match "a level that fills its slots is not narrow" 'level 1 dispatches' "${output}"
+  assert_not_match "a level that fills its slots is not narrow" 'tasks wide against' "${output}"
 }
 
 @test "a narrow waves ok value of none waives nothing" {
@@ -2128,9 +2480,9 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   assert_match "the plan carried the key with a placeholder after the colon" \
     '^- narrow waves ok: none$' "$(cat "${PLAN}")"
   check
-  [[ ${status} -eq 0 ]] || report_status
+  [[ ${status} -eq 1 ]] || report_status
   assert_match "a placeholder waiver did not silence the level" \
-    'level 1 dispatches 2 of 2 unblocked tasks against 4 free slots, so 2 slots and 2 streams sit idle there' "${output}"
+    "${WAVE_REFUSAL}" "${output}"
 }
 
 @test "a plan narrower than the session's real slots is warned about by name" {
@@ -2533,6 +2885,75 @@ concrete figure a parent is told to copy into its dispatch note is pinned by not
   [[ ${status} -eq 0 ]] || report_status
   assert_not_match "no writer rides anywhere, so nothing was asked for" 'writers lane' \
     "${output}"
+}
+
+@test "the lane copied out of prose in backticks, quotes, or bold is that lane" {
+  # The hole: the checker folds the wrapping a hand-typed plan puts around a Dispatch
+  # KEY, and read the VALUE of this one at face value. The skill body spells the alias in
+  # backticks everywhere it names it, so the plan that copied the very lane the render
+  # gave, decorated, was refused as a plan that argued with [subagents.models] -- the
+  # one outcome this check exists to reserve for a copy that really disagrees. The strip
+  # puts that face-value reading back, and the same plan is a refusal there and clean
+  # here. The tail is the other half: the wrapping must not launder an alias that really
+  # does differ.
+  local pre spelling
+  pre="$(make_scratch)/plan_check_pre.py"
+  checker_no_lane_norm "${pre}" || return 1
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    'general-purpose = "agent-swarm"' 'implementer = "agent-swarm"' \
+    'documenter = "agent-swarm"' 'tester = "agent-swarm"'
+  for spelling in '`agent-swarm`' '"agent-swarm"' '**agent-swarm**'; do
+    write_plan
+    set_writers_lane "${spelling}"
+    run --separate-stderr python3 "${pre}" "${PLAN}"
+    [[ ${status} -eq 1 ]] || report_status
+    assert_match "the copy that reads the value at face value refuses ${spelling}" \
+      'Dispatch declares writers lane:' "${output}"
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_not_match "this checker reads through the wrapping of ${spelling}" \
+      'writers lane' "${output}"
+    assert_match "and the plan still reads as a clean wave" \
+      'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 0 warnings' \
+      "${output}"
+  done
+  write_plan
+  set_writers_lane '`agent`'
+  check
+  [[ ${status} -eq 1 ]] || report_status
+  assert_match "and the wrapping excuses no alias the session never pinned" \
+    'Dispatch declares writers lane: agent but this session pins general-purpose, implementer, documenter, tester to agent-swarm' \
+    "${output}"
+}
+
+@test "a writers lane that records nothing warns the way the missing key does" {
+  # The contract prices an unrecorded lane as a warning and reserves the refusal for a
+  # copy that argues with the pins. `- writers lane: -` carries the line and names no
+  # alias -- the same nothing-values `split_list` reads as empty -- so face value made
+  # `-` itself the lane the plan declared and the plan met the refusal for recording
+  # nothing. Here it meets the warning the plan that omitted the key meets, and it is
+  # still a warning: a placeholder is not a recorded lane either.
+  local pre nothing
+  pre="$(make_scratch)/plan_check_pre.py"
+  checker_no_lane_norm "${pre}" || return 1
+  write_grok_config '[subagents]' 'max_concurrent = 4' '[subagents.models]' \
+    'general-purpose = "agent-swarm"' 'implementer = "agent-swarm"' \
+    'documenter = "agent-swarm"' 'tester = "agent-swarm"'
+  for nothing in '-' 'none' 'n/a'; do
+    write_plan
+    set_writers_lane "${nothing}"
+    run --separate-stderr python3 "${pre}" "${PLAN}"
+    [[ ${status} -eq 1 ]] || report_status
+    assert_match "the copy at face value called the placeholder ${nothing} a lane" \
+      'Dispatch declares writers lane:' "${output}"
+    check
+    [[ ${status} -eq 0 ]] || report_status
+    assert_match "this checker says ${nothing} recorded nothing, as an absence says" \
+      'Dispatch names no writers lane:' "${output}"
+    assert_match "and kept it a warning over a wave that still goes out" \
+      'summary: 11 tasks | 4 lanes | 4 slots | wave width 4 | 0 errors, 1 warnings' \
+      "${output}"
+  done
 }
 
 @test "a writer wave whose slots name no source warns and still dispatches" {

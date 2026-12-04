@@ -157,6 +157,33 @@ SUBAGENT_INT_RE = re.compile(
 WRITER_ROLES = ("general-purpose", "implementer", "documenter", "tester")
 # The optional `## Dispatch` key that records which alias that pin actually gave.
 WRITERS_LANE_KEY = "writers lane"
+# The wrapping a hand-typed plan puts around that alias. The key of the same line is
+# already read through it (`normalize_dispatch_key`), and the value is copied out of the
+# very prose that spells the key: a plan that wrote the alias in backticks, quotes, or
+# bold meant the one alias the render gave, and comparing the decoration against that
+# alias refused a plan for the punctuation around the truth. An alias is a bare slug, so
+# none of these characters sits at either end of one and this cannot fold two lanes
+# onto each other.
+LANE_WRAP_CHARS = "`\"'*_ \t"
+# The spellings that carry the key and record no lane: the same nothing-values
+# `split_list` reads as empty. Such a line recorded nothing, so it is the absent case the
+# contract prices as a warning, never the contradiction it prices as a refusal.
+LANE_UNSET_VALUES = (
+    "",
+    "-",
+    "--",
+    "none",
+    "n/a",
+    "na",
+    "tbd",
+    "todo",
+    "0",
+    "false",
+    "no",
+    "nil",
+    "null",
+    "x",
+)
 # The optional `## Dispatch` key that records where the `slots:` figure came from. The
 # skeleton in ez-micro-plan.SKILL.md asks for it beside `slots:`, because a width with
 # no authority named behind it is one the parent remembered rather than one it read.
@@ -185,6 +212,31 @@ NARROW_WAVES_UNWAIVED = (
     "nil",
     "null",
     "x",
+)
+# The per-task key carrying one wave's own reason: `narrow: <why>` on a task block
+# clears the width rule for the wave that task sits in, and no other. It is deliberately
+# absent from TASK_KEYS, which lists the keys every task block MUST carry -- a wave's
+# reason is optional by construction, and nothing else reads this key.
+NARROW_TASK_KEY = "narrow"
+# The tail the later-wave refusal answers with. It names `narrow:` rather than the
+# dispatch key, because a wave's own reason is the one line that clears that wave alone.
+LATER_WAVE_TAIL = (
+    "the fleet idles, so split the coarse tasks further, or say why in `narrow:`"
+)
+# The two tails the opening-wave width rule can answer with, held as constants so the
+# reading the plan gets is the reading the suite pins. The idle one keeps the advice the
+# report has always given and adds the waiver; the paid one drops "split further"
+# altogether, because a wave `fill_wave` bounded at "fleet" has no stream left for a
+# finer split to spend and telling a parent to buy one it cannot buy is how a plan ends
+# up inventing tasks to look busy. Both name `narrow waves ok:`, which is the only thing
+# the plan can type to clear a legitimately narrow opening wave.
+OPENING_WAVE_IDLE_TAIL = (
+    "the fleet idles, so split the coarse tasks further, or say why in "
+    "`narrow waves ok:`"
+)
+OPENING_WAVE_PAID_TAIL = (
+    "the wave already pays every stream the fleet holds, so say why in "
+    "`narrow waves ok:`"
 )
 # The table the pin lives in -- `[subagents.models]`, not `[subagents]` above it and not
 # any other table whose name happens to end in those two words.
@@ -558,6 +610,25 @@ def writer_lane_groups(pins, want=None):
     return roles, aliases
 
 
+def declared_writer_lane(dispatch):
+    """The alias the plan recorded for its writers, read through its wrapping.
+
+    `normalize_dispatch_key` folds the ways a key is typed onto the one the checker
+    reads; the value is copied out of that same prose, so it gets the same reading. The
+    line carrying nothing is not a lane, and `lane_is_recorded` is what says so.
+    """
+    return (dispatch.get(WRITERS_LANE_KEY) or "").strip(LANE_WRAP_CHARS)
+
+
+def lane_is_recorded(declared):
+    """Whether the plan named a lane, as against the key standing there with nothing.
+
+    `- writers lane: -` carries the line and records no fact, which is the absent case
+    the contract prices as a warning, not the contradiction it prices as a refusal.
+    """
+    return bool(declared) and declared.lower() not in LANE_UNSET_VALUES
+
+
 def check_writers_lane_declared(declared, pins, where, report):
     """Refuse the plan that recorded a lane this session does not give its writers.
 
@@ -568,7 +639,7 @@ def check_writers_lane_declared(declared, pins, where, report):
     is asked where an alias is deployed, and an alias that table does not name is not
     this session's placement either.
     """
-    if not declared:
+    if not lane_is_recorded(declared):
         return
     roles, aliases = writer_lane_groups(pins, want=declared)
     if not roles:
@@ -587,7 +658,7 @@ def check_writers_lane_absent(declared, pins, where, report):
     and plans built by other suites carry no such line, and an unrecorded fact is a run
     that reported nothing rather than a run that cannot be dispatched.
     """
-    if declared:
+    if lane_is_recorded(declared):
         return
     roles, aliases = writer_lane_groups(pins)
     if not roles:
@@ -609,11 +680,13 @@ def check_writers_lane(dispatch, tasks, pins, config_path, report):
     all where the plan has writers. Two shapes answer nothing: a profile whose block
     pinned no writer role, which is the laptop case and the case of every plan this
     suite wrote before the key existed, and a plan with no writer task, which has no
-    writers lane to record.
+    writers lane to record. The value is read through the wrapping the plan typed it in,
+    and the nothing-values that carry the key without naming a lane are the absent case,
+    not the contradiction.
     """
     if not pins or not writer_tasks(tasks):
         return
-    declared = (dispatch.get(WRITERS_LANE_KEY) or "").strip()
+    declared = declared_writer_lane(dispatch)
     where = "([subagents.models] in %s)" % config_path
     check_writers_lane_declared(declared, pins, where, report)
     check_writers_lane_absent(declared, pins, where, report)
@@ -1210,17 +1283,19 @@ def ready_wave(tasks, states, slots, fleet):
     return [task["id"] for task in wave], streams
 
 
-def narrow_waves_waived(dispatch):
-    """The reason the plan gave for a wave it knows is narrow, or None.
+def narrow_waves_waived(entry, key=NARROW_WAVES_OK_KEY):
+    """The reason one entry gave for a wave it knows is narrow, or None.
 
-    One reading, consulted by both width rules -- the opening wave and the level
+    One reading, consulted by every width rule -- the opening wave and the level
     forecast -- so a parent that recorded why cannot be refused a dispatch it already
-    justified at one entry point and warned about at the other. The key is a reason, not
+    justified at one entry point and warned about at the other. `entry` is the `##
+    Dispatch` map for the plan-wide key, or one task block for that wave's own `narrow:`
+    line. The key is a reason, not
     a checkbox: a placeholder is the empty value wearing a word, and the falsy spellings
     (`none`, `false`, `no`, and their kin) are what an author types to say "not waived",
     so neither form waives anything.
     """
-    waiver = (dispatch.get(NARROW_WAVES_OK_KEY) or "").strip()
+    waiver = (entry.get(key) or "").strip()
     if waiver.lower() in NARROW_WAVES_UNWAIVED:
         return None
     return waiver
@@ -1249,15 +1324,26 @@ def producers_of(tasks, panel):
     return [task for task in tasks if task["id"] not in panel]
 
 
-def check_level_width(tasks, states, dispatch, slots, fleet, report):
-    """Warn about a later level whose wave cannot fill the session's slots.
+def opening_wave_tail(bounded_by):
+    """The advice half of the opening-wave refusal, read off what bounded the wave.
 
-    The opening wave gets the same rule as an error rather than a warning, and the same
-    waiver: a fleet that idles on the first dispatch is the split's fault and nothing
-    else's, and a reason on the page is what says it was not. Past level 0 the graph often
-    decides the width, and a chain of dependencies runs one task deep for a reason, so a
-    hard rule there would push a parent to invent tasks to look busy -- the opposite of
-    what the fleet is for. Hence: warn, never fail. Six silences keep it honest. A level
+    One function holds both readings so the width rule stays one report call: a wave
+    `fill_wave` bounded at "fleet" went out with the fleet's last stream spent and every
+    child already costing one, so no finer split can buy it another seat and the only
+    thing left for the plan to do is record why. Every other narrow wave still owes the
+    split. Both readings name `narrow waves ok:`, because a wave that is narrow for a
+    reason the parent wrote down is a wave the gate should not refuse.
+    """
+    return OPENING_WAVE_PAID_TAIL if bounded_by == "fleet" else OPENING_WAVE_IDLE_TAIL
+
+
+def check_level_width(tasks, states, dispatch, slots, fleet, report):
+    """Refuse a later level whose wave cannot fill the session's slots.
+
+    A wave narrower than the session's width is refused at every level of the `needs:`
+    graph, not only the first: an idle fleet idles the run wherever the dispatch that
+    left it idle sits. The opening wave keeps its own wording and this rule answers with
+    `LATER_WAVE_TAIL`, which names the wave's own `narrow:` line. Six silences keep it honest. A level
     below two pending tasks is a chain, not a mistake. A level at or past the deepest one
     that holds real work is only followed by skeptics, so its width is the plan's size and
     the wave-1 rule is the one that speaks to a small plan. A level made only of the
@@ -1265,9 +1351,10 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
     wave that took the fleet down to its last stream with slots still free, with every
     child in it already costing one stream, is the fleet being filled and the parent
     cannot buy streams the boxes do not have. A level whose every task is already thin
-    (`thin_task`) has nothing left to split, so blaming it is noise. And a plan that
-    already said why carries `narrow waves ok:` in `## Dispatch`, read once by
-    `narrow_waves_waived`, which the opening-wave rule honours the same way.
+    (`thin_task`) has nothing left to split, so blaming it is noise. And any wave whose
+    reason the plan recorded clears it: `narrow waves ok: <why>` in `## Dispatch` for
+    the whole plan, or `narrow: <why>` on that wave's own task block, both read by
+    `narrow_waves_waived`, which every width rule honours the same way.
 
     The forecast reads `pending_task`, not `dispatchable`: consulted before wave 1, when
     the Ledger is empty, a level's tasks are all still pending and none of them is yet
@@ -1323,7 +1410,13 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
         free = slots - sum(
             1 for task in tasks if states.get(task["id"], "ready") == "running"
         )
-        if forecast >= free or waiver:
+        # A wave's own reason is as good as the plan-wide one: `narrow: <why>` on any
+        # task block in the level clears that level alone, so a parent justifies the one
+        # wave it knows is thin without waiving every other wave in the plan.
+        reason = waiver
+        for task in at_level:
+            reason = reason or narrow_waves_waived(task, NARROW_TASK_KEY)
+        if forecast >= free or reason:
             continue
         if bounded_by == "fleet":
             # The wave stopped for want of model streams with slots still free, every
@@ -1331,23 +1424,9 @@ def check_level_width(tasks, states, dispatch, slots, fleet, report):
             # this is the fleet being filled rather than a split left coarse, and
             # GROK_BUILD_AGENTS.md names the stream count as a bound in its own right.
             continue
-        # The fleet is not a per-level budget: one level cannot be blamed for every
-        # stream the boxes still own, only for the ones its own unfilled seats could
-        # have carried, and a seat costs at least one stream. Reporting the whole
-        # remainder made a level that spent 2 of 15 read as if it owed 13.
-        idle_streams = min(fleet - streams, free - forecast)
-        report.warn(
-            "level %d dispatches %d of %d unblocked tasks against %d free slots, "
-            "so %s and %s sit idle there; split a coarse task, lean on a "
-            "depth-2 mapper, or say why in `narrow waves ok:`"
-            % (
-                depth,
-                forecast,
-                len(at_level),
-                free,
-                counted(free - forecast, "slot"),
-                counted(idle_streams, "stream"),
-            )
+        report.error(
+            "wave %d is %d tasks wide against %d slots; %s"
+            % (depth + 1, forecast, free, LATER_WAVE_TAIL)
         )
 
 
@@ -1573,6 +1652,10 @@ def main():
     started = any(states.get(t["id"], "ready") != "ready" for t in tasks)
     initial_tasks = [task for task in tasks if not task["_needs"]]
     if tasks and not started:
+        # One `fill_wave` answers both opening rules: below it is the stream bill this
+        # run prints as `cost:`, and here the width rule has to know whether the seats
+        # it blames are seats the fleet still owns or seats the wave already paid for.
+        opening, wave1_streams, wave1_bounded = fill_wave(initial_tasks, slots, fleet)
         # Both sides of this comparison count producers, through the same exclusion
         # `check_level_width` uses. The width is what a wave could fill slots with; the
         # ceiling is the widest wave this plan could ever have sent, which is its own
@@ -1594,17 +1677,30 @@ def main():
         # The same waiver the level forecast honours, read the same way: a plan that
         # recorded why its opening wave is narrow has already justified the dispatch
         # `--ready` is about to print, and refusing it here makes the parent re-litigate
-        # a sentence it wrote. With no reason on the page the rule still refuses.
+        # a sentence it wrote. One wave's reason belongs on that wave, so a `narrow:`
+        # line on any task the wave would have sent clears it too. With no reason on the
+        # page the rule still refuses.
         opening_waived = narrow_waves_waived(dispatch)
+        for task in initial_ready:
+            opening_waived = opening_waived or narrow_waves_waived(
+                task, NARROW_TASK_KEY
+            )
         if len(initial_ready) < min(slots, len(producers)) and not opening_waived:
+            # `fill_wave` bounded the wave at "fleet" when it took the fleet down to its
+            # last stream with slots still free and every child already costing one: a
+            # finer split cannot buy a stream the boxes do not have, which is the same
+            # reading `check_level_width` takes when it stays silent on such a level.
+            # Asking that plan to split anyway is the rule pushing a parent to invent a
+            # task to look busy, so the advice names the waiver instead.
+            tail = opening_wave_tail(wave1_bounded)
             report.error(
-                "wave 1 is %d tasks wide against %d slots; the fleet idles, so "
-                "split the coarse tasks further" % (len(initial_ready), slots)
+                "wave 1 is %d tasks wide against %d slots; %s"
+                % (len(initial_ready), slots, tail)
             )
     # The stream price of the opening wave is the wave the dispatcher builds, not the
-    # sum of the task blocks: one fill_wave over the same level-0 candidates, so the
-    # bill is the `cost:` figure this very run prints and it does not move when the
-    # `### T<nn>` blocks are reordered. It speaks before wave 1 only, for the same
+    # sum of the task blocks: the one fill_wave above, over the same level-0 candidates,
+    # so the bill is the `cost:` figure this very run prints and it does not move when
+    # the `### T<nn>` blocks are reordered. It speaks before wave 1 only, for the same
     # reason the width rule does -- once the Ledger has moved, the wave that paid those
     # streams has already gone out, and re-billing it refuses a plan for a cost it no
     # longer pays and leaves `--ready` unusable mid-run. What stays worth refusing is a
@@ -1614,7 +1710,6 @@ def main():
     # is the fix. A wave `fill_wave` bounded at "fleet" is the boxes being used up and
     # stays silent, exactly as the level rule reads the same shape.
     if tasks and not started:
-        opening, wave1_streams, wave1_bounded = fill_wave(initial_tasks, slots, fleet)
         if (
             wave1_bounded != "fleet"
             and len(opening) < slots

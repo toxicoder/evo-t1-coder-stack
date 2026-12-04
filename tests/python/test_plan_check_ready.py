@@ -34,6 +34,7 @@ import sys
 import tempfile
 import types
 import unittest
+from typing import TypedDict
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 HELPERS = REPO_ROOT / "templates" / "common"
@@ -93,7 +94,7 @@ def warning_lines(*texts: str) -> list[str]:
             if line.startswith("warning:")]
 
 
-def load_json_prefix(text: str, label: str) -> tuple[dict, str]:
+def load_json_prefix(text: str, label: str) -> tuple[dict[str, object], str]:
     """Parse the one JSON document *text* starts with, and return it with the tail."""
     body = text.lstrip()
     parsed, end = json.JSONDecoder().raw_decode(body)
@@ -143,7 +144,7 @@ DEEP_IDS = ("T01", "T02", "T03", "T04", "T05", "T06", "T07")
 DEEP_NEEDS = {"T05": ["T01"], "T06": ["T02"], "T07": ["T05"]}
 
 
-def dispatch_lines(**over) -> str:
+def dispatch_lines(**over: str | None) -> str:
     """The `## Dispatch` block, with any key dropped by passing None."""
     values = dict(DISPATCH_DEFAULTS)
     values.update(over)
@@ -161,15 +162,41 @@ def owned_files(task_id: str, count: int = 1) -> list[str]:
             for n in range(1, count + 1)]
 
 
+class TaskSpec(TypedDict, total=False):
+    """The keyword shape `task_block` renders, and a `task_over` override carries.
+
+    A `dict[str, Any]` would have let a misspelled key or a wrong-typed value through
+    the fixture and into the plan text unread, which is how a width test quietly stops
+    testing the width.
+    """
+
+    role: str
+    lane: str
+    owns: list[str]
+    needs: list[str]
+    calls: str
+    spawns: int
+    reads: str
+    report: str
+    narrow: str
+
+
 def task_block(task_id: str, role: str, lane: str, owns: list[str],
                needs: list[str], calls: str = "8", spawns: int | None = None,
-               reads: str | None = None, report: str | None = None) -> str:
-    """One `### T<nn>` block carrying every key the checker requires."""
+               reads: str | None = None, report: str | None = None,
+               narrow: str | None = None) -> str:
+    """One `### T<nn>` block carrying every key the checker requires.
+
+    `narrow` is the one optional key a width test plants: an empty string still writes
+    the bare `- narrow:` line, which is the shape that names no reason.
+    """
     lines = ["### %s -- %s the fixture\n" % (task_id, role),
              "- lane: %s\n" % lane,
              "- role: %s\n" % role]
     if spawns is not None:
         lines.append("- spawns: %d\n" % spawns)
+    if narrow is not None:
+        lines.append("- narrow: %s\n" % narrow)
     lines += ["- owns: %s\n" % (", ".join(owns) if owns else "-"),
               "- reads: %s\n" % (reads if reads is not None else "L0, L1-%s" % lane),
               "- needs: %s\n" % (", ".join(needs) if needs else "none"),
@@ -191,17 +218,19 @@ def ledger_rows(ids: list[str], states: dict[str, str] | None = None) -> str:
 
 
 def build_plan(ids: list[str], needs: dict[str, list[str]] | None = None,
-               panel: list[str] | None = None, dispatch_over: dict | None = None,
+               panel: list[str] | None = None,
+               dispatch_over: dict[str, str | None] | None = None,
                states: dict[str, str] | None = None,
-               task_over: dict[str, dict] | None = None,
+               task_over: dict[str, TaskSpec] | None = None,
                lanes: str = LANES) -> str:
     """Render one whole micro-plan from the shape each test states."""
     panel = list(panel if panel is not None else BASE_PANEL)
     needs = needs or {}
     blocks = []
     for task_id in ids:
-        spec = {"role": "general-purpose", "lane": "src",
-                "owns": owned_files(task_id), "needs": needs.get(task_id, [])}
+        spec: TaskSpec = {"role": "general-purpose", "lane": "src",
+                          "owns": owned_files(task_id),
+                          "needs": needs.get(task_id, [])}
         spec.update((task_over or {}).get(task_id, {}))
         blocks.append(task_block(task_id, **spec))
     for task_id in panel:
@@ -255,11 +284,25 @@ class PlanCheckReadyTest(unittest.TestCase):
         path.write_text(body, encoding="utf-8")
         return str(path)
 
-    def base(self, **over) -> str:
-        return build_plan(list(BASE_IDS), **over)
+    def base(self, *, needs: dict[str, list[str]] | None = None,
+             panel: list[str] | None = None,
+             dispatch_over: dict[str, str | None] | None = None,
+             states: dict[str, str] | None = None,
+             task_over: dict[str, TaskSpec] | None = None,
+             lanes: str = LANES) -> str:
+        return build_plan(list(BASE_IDS), needs=needs, panel=panel,
+                          dispatch_over=dispatch_over, states=states,
+                          task_over=task_over, lanes=lanes)
 
-    def deep(self, **over) -> str:
-        return build_plan(list(DEEP_IDS), needs=DEEP_NEEDS, **over)
+    def deep(self, *, needs: dict[str, list[str]] | None = None,
+             panel: list[str] | None = None,
+             dispatch_over: dict[str, str | None] | None = None,
+             states: dict[str, str] | None = None,
+             task_over: dict[str, TaskSpec] | None = None,
+             lanes: str = LANES) -> str:
+        return build_plan(list(DEEP_IDS), needs=needs or DEEP_NEEDS, panel=panel,
+                          dispatch_over=dispatch_over, states=states,
+                          task_over=task_over, lanes=lanes)
 
     # -- the wave ------------------------------------------------------------
 
@@ -411,34 +454,70 @@ class PlanCheckReadyTest(unittest.TestCase):
         self.assertEqual(code, 1, out + err)
         self.assertIn("wave 1 is 2 tasks wide against 3 slots; the fleet idles", out)
 
+    def test_a_wave_two_narrower_than_the_slots_is_refused_too(self) -> None:
+        # The graph, not the first dispatch, is what idles the fleet here: four
+        # producers open and only two tasks ever reach level 1, so two of the four
+        # seats stood empty on a dispatch the plan could have cut finer.
+        body = self.deep(dispatch_over={"slots": "4"})
+        code, out, err = self.check(body, "--ready")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("wave 2 is 2 tasks wide against 4 slots; the fleet idles, so "
+                      "split the coarse tasks further, or say why in `narrow:`", out)
+
+    def test_the_wave_its_own_task_speaks_for_dispatches_anyway(self) -> None:
+        # `narrow: <why>` on one task block is that wave's reason and nothing wider:
+        # the level clears, and the parent never pays for a sentence it already wrote.
+        body = self.deep(dispatch_over={"slots": "4"},
+                         task_over={"T05": {"narrow": "the panel owns no file"}})
+        code, out, err = self.check(body, "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("wave 2 is", out)
+
+    def test_a_bare_narrow_line_names_no_reason_and_clears_nothing(self) -> None:
+        # The waiver is the sentence, not the key: `- narrow:` carrying no value is the
+        # empty value wearing a word, and a wave that cites it still idles the fleet.
+        body = self.deep(dispatch_over={"slots": "4"},
+                         task_over={"T05": {"narrow": ""}})
+        code, out, err = self.check(body, "--ready")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("wave 2 is 2 tasks wide against 4 slots; the fleet idles", out)
+
+    def test_a_narrow_line_clears_the_opening_wave_it_sits_in(self) -> None:
+        # The same line one level up speaks for wave 1 alone: the task that carries it
+        # is one the wave would have sent, so its reason is that wave's business.
+        body = self.base(task_over={"T01": {"narrow": "one file, one writer"},
+                                    "T03": {"needs": ["T01"]},
+                                    "T04": {"needs": ["T01"]}})
+        code, out, err = self.check(body, "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("wave 1 is", out)
+
     def test_a_reason_on_the_page_speaks_for_every_narrow_wave_rule(self) -> None:
         body = self.deep(dispatch_over={"narrow waves ok": "the graph is serial here",
                                         "slots": "4"})
         code, out, err = self.check(body, "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
-        self.assertNotIn("level 1 dispatches", out)
+        self.assertNotIn("wave 2 is", out)
         # A placeholder is the empty value wearing a word, so it waives nothing.
         said_no = body.replace("- narrow waves ok: the graph is serial here\n",
                                "- narrow waves ok: none\n")
         code, out, err = self.check(said_no, "--ready")
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("level 1 dispatches 2 of 2 unblocked tasks against "
-                      "4 free slots", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("wave 2 is 2 tasks wide against 4 slots; the fleet idles", out)
 
     # -- the level forecast --------------------------------------------------
 
-    def test_a_level_that_could_have_filled_more_seats_is_warned(self) -> None:
-        # Past level 0 the graph often runs one task deep for a reason, so the
-        # forecast warns and the plan still dispatches.
+    def test_a_level_that_could_have_filled_more_seats_is_refused(self) -> None:
+        # Two producers at level 1, one of them coarse: the seats sit idle and the plan
+        # owes the finer cut, so the sentence names the wave and how wide it went out.
         body = self.deep(dispatch_over={"slots": "4"},
                          task_over={"T05": {"owns": owned_files("T05", 2)}})
         code, out, err = self.check(body, "--ready")
-        self.assertEqual([], error_lines(out, err), out + err)
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("level 1 dispatches 2 of 2 unblocked tasks against "
-                      "4 free slots", out)
-        self.assertIn("sit idle there; split a coarse task", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("wave 2 is 2 tasks wide against 4 slots; the fleet idles", out)
 
     def test_a_level_that_spends_the_last_stream_is_the_fleet_being_full(self) -> None:
         # Three single-stream tasks one level deep against a three-stream fleet: the
@@ -450,7 +529,7 @@ class PlanCheckReadyTest(unittest.TestCase):
         code, out, err = self.check(body, "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
-        self.assertNotIn("level 1 dispatches", out)
+        self.assertNotIn("wave 2 is", out)
         self.assertEqual(out.splitlines()[-3:], ["T01", "T02", "T03"])
 
     def test_a_level_whose_tasks_are_all_thin_is_silent(self) -> None:
@@ -461,9 +540,9 @@ class PlanCheckReadyTest(unittest.TestCase):
                                     "T06": {"owns": owned_files("T06"), "calls": "5"}})
         code, out, err = self.check(body, "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
-        self.assertNotIn("level 1 dispatches", out)
+        self.assertNotIn("wave 2 is", out)
 
-    def test_a_thin_looking_level_with_a_spawner_in_it_is_still_warned(self) -> None:
+    def test_a_thin_looking_level_with_a_spawner_in_it_is_still_refused(self) -> None:
         # A child of its own is the one thing that keeps a task splittable, so the
         # thin silence cannot cover a level that holds one.
         body = self.deep(dispatch_over={"slots": "4"},
@@ -471,9 +550,8 @@ class PlanCheckReadyTest(unittest.TestCase):
                                             "spawns": 1},
                                     "T06": {"owns": owned_files("T06"), "calls": "5"}})
         code, out, err = self.check(body, "--ready")
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("level 1 dispatches 2 of 2 unblocked tasks against "
-                      "4 free slots", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("wave 2 is 2 tasks wide against 4 slots; the fleet idles", out)
 
     def test_a_plan_with_no_task_blocks_says_so(self) -> None:
         empty = (HEADER + dispatch_lines() + "\n" + LANES
@@ -777,6 +855,29 @@ class PlanCheckReadyTest(unittest.TestCase):
         self.assertIn("ready: 4 | wave: 4 | slots: 4 | slots source: config | "
                       "session slots: 4 (%s)" % profile, err)
 
+    def test_a_profile_throttling_sampling_below_its_ceiling_prices_the_smaller(
+        self,
+    ) -> None:
+        # A spawn queues behind the lower of the two [subagents] widths, so a profile
+        # that caps sampling at 4 under a 15-wide ceiling is a 4-slot session: the
+        # wave rule prices 4, and the plan still claiming 15 is contradicted by the
+        # very key that answered.
+        profile = self.profile("throttled.toml", "[subagents]\nenabled = true\n"
+                                                 "max_concurrent = 15\n"
+                                                 "sampling_limit = 4\n")
+        code, out, err = self.check_at(self.base(dispatch_over={"slots": None}),
+                                       profile, "--ready")
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("| 4 slots | wave width 4 |", out)
+        self.assertEqual(out.splitlines()[-4:], ["T01", "T02", "T03", "T04"])
+        self.assertIn("cost: 4 streams of 15", err)
+        claimed_wide = self.check_at(self.base(dispatch_over={"slots": "15"}),
+                                     profile, "--ready")
+        self.assertEqual(1, claimed_wide[0], claimed_wide[1] + claimed_wide[2])
+        self.assertIn("this session has 4 slots ([subagents] sampling_limit in %s)"
+                      % profile, claimed_wide[1])
+
     def test_a_profile_that_answers_no_width_falls_back_to_the_shipped_default(self) -> None:
         profile = self.profile("no-width.toml", "[subagents]\nenabled = true\n")
         body = self.base(dispatch_over={"slots": None})
@@ -857,7 +958,8 @@ class PlanCheckReadyTest(unittest.TestCase):
                     with self.assertRaises(SystemExit) as caught:
                         runpy.run_path(str(HELPERS / HELPER_NAME),
                                        run_name="__main__")
-            return int(caught.exception.code)
+            code = caught.exception.code
+            return code if isinstance(code, int) else 1
         finally:
             sys.argv = saved
 
