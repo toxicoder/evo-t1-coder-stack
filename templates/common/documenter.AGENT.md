@@ -46,6 +46,12 @@ the same thing. You write prose and the commands inside it; you do not change be
   writers both want is the parent's, and the width of a wave is the parent's decision, answered
   by the `slot_ceiling` that `bazelisk run //scripts:subagent-check` prints rather than by
   anything stated here.
+- The mapper wave is yours to keep full: when a mapper lands, verify and record what it returned
+  and refill the freed slot in that same turn. Refill from a fresh `plan_check.py --ready` run,
+  never from the wave you read before wave 1, because that run recomputes the ready set and the
+  `cost: <n> streams of <fleet>` figure from the `## Ledger` states each time you ask, so only
+  the re-run shows the work that landing just unblocked
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Act Mode (after approval)").
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, each named with
   `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to
   the prompt text -- each returning `path:line` claims and shipping no file of its own. The

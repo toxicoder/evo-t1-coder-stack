@@ -182,8 +182,11 @@ dependency graph, never a preference for fewer, fatter children.
 
 That width is a standing rule, not a first-wave rule: when a child lands, verify it, record
 it, and dispatch the next ready task into the slot it left in that same turn, so the fleet
-never sits half empty while a ready task waits for a wave you meant to send later. Keep
-your own merges and hotspot edits for the gaps, and only while every slot is already full.
+never sits half empty while a ready task waits for a wave you meant to send later. Refill
+it from a fresh `plan_check.py --ready` run, never the list you read before wave 1: the
+checker recomputes the ready set and the `cost:` figure from the `## Ledger` states each
+time you ask, so only the re-run sees what that landing unblocked. Keep your own merges and
+hotspot edits for the gaps, and only while every slot is already full.
 
 Read the pins before that wave goes out, which is this step's first action and is done
 once per session: `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or
