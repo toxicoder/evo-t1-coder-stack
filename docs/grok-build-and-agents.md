@@ -719,14 +719,14 @@ while the managed block is intact.
 - `[subagents]` sets how wide a fan-out goes and `[subagents.models]` which lane each
   type rides, both rendered from template variables: `grok_subagents_lane` (default
   `agent-swarm`) for the writers, three more for the reader, planner and skeptic roles named
-  below, and `grok_subagent_max_concurrent` (default 15, the variable's own shipped
-  number; `null` is kept as the opt-in that hands the width to `grok_swarm_width`, the
+  below, and `grok_subagent_max_concurrent` (its own `default = 15` at
+  `templates/workspace/coder.tf:67`; `null` is kept as the opt-in that hands the width to
   fleet's own ceiling), and `grok_subagent_max_depth` (default 2,
   validated 1..3) sets how deep the tree of children may go.
 
   - The width and the ceiling are two numbers on purpose, and `main.tf` is where they meet:
   `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width`
-  So the width is the variable's own shipped 15 whichever lane the writers ride, and the
+  So the width is that variable's own `default` (`templates/workspace/coder.tf:67`) whichever lane the writers ride, and the
   `: var.grok_swarm_width` arm answers only a caller that passes null on purpose;
   `--var grok_subagents_lane=agent` is the rollback that puts the writers back on
   the parent's pinned box and leaves that width alone, and an explicit
@@ -822,7 +822,7 @@ while the managed block is intact.
 
   - What those four variables decide is placement only:
     the in-flight width comes from `grok_subagent_max_concurrent`
-  (its own shipped 15) on every lane, so `grok_subagents_lane` remains the knob a workspace
+  (its own `default`, `templates/workspace/coder.tf:67`) on every lane, so `grok_subagents_lane` remains the knob a workspace
   turns on to fan out, and narrowing that width is the same variable rather than the lane.
 
 #### The three feature flags
@@ -1121,7 +1121,7 @@ sized for the old ceiling meets `NoRoom` on a 10-stream fleet.
 
 **What the lane choice buys.** `grok_subagents_lane` is the knob for the writers and it
 decides placement, not size: the in-flight width comes from
-`grok_subagent_max_concurrent` (the variable's own shipped 15) on every lane, and only a
+`grok_subagent_max_concurrent` (its own `default`, `templates/workspace/coder.tf:67`) on every lane, and only a
 workspace that sets it to `null` on purpose takes the width from `grok_swarm_width` instead
 (its validation accepts any whole number 1..32 plus that explicit null).
 
