@@ -327,7 +327,7 @@ class SessionSignalsTest(unittest.TestCase):
         # The prose moves to stderr so stdout stays one object per line.
         self.assertIn("summary: 1 ok, 1 warnings, 0 failed", err)
         self.assertIn("warning: dddd4444 has no readable summary.json or "
-                      "signals.json, skipped", err)
+                      "signals.json, skipped (store %s)" % FIXTURE_STORE_NAME, err)
         self.assertNotIn("== session signals ==", out)
 
     def test_a_store_that_does_not_exist_is_a_note_not_a_failure(self) -> None:
@@ -546,10 +546,14 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
         self.assertEqual(len(warning_lines(out, err)), 4, out + err)
-        self.assertIn("aaaa1111 has no readable summary.json or signals.json", out)
-        self.assertIn("bbbb2222 has no readable signals.json", out)
-        self.assertIn("cccc3333 has no readable summary.json", out)
-        self.assertIn("dddd4444 has no readable summary.json", out,
+        self.assertIn("aaaa1111 has no readable summary.json or signals.json, "
+                      "skipped (store %s)" % FIXTURE_STORE_NAME, out)
+        self.assertIn("bbbb2222 has no readable signals.json, "
+                      "skipped (store %s)" % FIXTURE_STORE_NAME, out)
+        self.assertIn("cccc3333 has no readable summary.json, "
+                      "skipped (store %s)" % FIXTURE_STORE_NAME, out)
+        self.assertIn("dddd4444 has no readable summary.json, "
+                      "skipped (store %s)" % FIXTURE_STORE_NAME, out,
                       "truncated JSON is that session's problem, not the run's")
         self.assertIn("summary: 0 ok, 4 warnings, 0 failed", out)
 
@@ -1290,6 +1294,39 @@ class SessionSignalsTest(unittest.TestCase):
             "the declared line follows the fan-out line it explains")
         self.assertIn("scratch child", out, "the declared children are rows as well")
 
+    def test_each_of_the_two_notes_prints_exactly_once(self) -> None:
+        """One fan-out line and one declared-store line: each note, once.
+
+        Both lines are sanctioned and the declared one follows the fan-out note, so what
+        a reader may not meet is a second copy of either: a run reads these lines as its
+        fan-out evidence, and a duplicate makes which line it meant ambiguous.
+        """
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
+        base = NOW - timedelta(minutes=5)
+        scratch = self.scratch_store("/tmp/pr2-once")
+        for index in (1, 2):
+            self.add_in(scratch, "b%07d" % index,
+                        {"generated_title": "once child",
+                         "session_kind": "subagent",
+                         "created_at": iso(base),
+                         "last_active_at": iso(base + timedelta(seconds=index))},
+                        {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-once"])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(
+            ["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+             "child sessions on lanes: agent-swarm=2; "
+             "peak 2 of 15 slots; "
+             "sweep widened with 2 worktree child sessions"],
+            self.fan_out_notes(out, err),
+            "the fan-out note is printed once, not twice")
+        self.assertEqual(
+            ["note: sweep declared 1 store adding 2 sessions - "
+             "the peak above folds them"],
+            [line for line in self.notes(out, err) if "sweep declared" in line],
+            "the declared-store note is printed once, not twice")
+
     def test_a_declared_store_that_contributes_nothing_prints_no_note(self) -> None:
         self.add("aaaa1111", {"generated_title": "the parent"},
                  {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
@@ -1375,6 +1412,19 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("--home", out + err,
                          "a store that answered needs no lesson in its own flags")
+
+    def test_the_seeded_sweeper_carries_the_stack_marker(self) -> None:
+        """A sweeper the boot cannot recognise as stack-owned is frozen where it stands.
+
+        `seed_coder`/`seed_twin` in reflect-seed.sh.tftpl leave a file alone when it has
+        no marker, so dropping this line means a workspace keeps running whatever copy
+        it already holds, however far that copy has drifted from the seed.
+        """
+        head = (HELPERS / PROGRAM).read_text(encoding="utf-8").splitlines()[:8]
+        self.assertIn("# managed-by: evo-t1-coder-stack", head,
+                      "the marker has to sit in the leading comment a grep reads")
+        self.assertFalse(any(line.startswith(("\"", "'")) for line in head[:2]),
+                         "the marker is a comment, so the docstring stays the docstring")
 
     def test_templates_common_ships_exactly_the_helpers_the_suites_drive(self) -> None:
         shipped = sorted(path.name for path in HELPERS.glob("*.py"))

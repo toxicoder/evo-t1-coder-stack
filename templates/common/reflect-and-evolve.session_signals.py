@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# managed-by: evo-t1-coder-stack
 # Canonical source: skills/reflect-and-evolve/scripts/session_signals.py in
 # evo-t1-coder-stack. It ships with the /reflect-and-evolve skill and is stdlib only, so a
 # workspace runs it with the python3 already on its PATH.
