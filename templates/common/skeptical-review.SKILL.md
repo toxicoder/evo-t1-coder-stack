@@ -166,6 +166,15 @@ it left in that same turn -- the next angle of a panel wider than the wave you s
 mapper an open finding still needs. Keep your own re-runs and the report for the gaps, and
 only while every slot is already full; the fix itself is not yours to spend a slot on.
 
+Ask the same checker the writers answered to, rather than remembering how wide the panel was
+meant to be: `plan_check.py --ready` names the review tasks whose `needs:` are done and prints
+`cost: <n> streams of <fleet>` beside them. That checker refuses a wave narrower than the free
+slots at every level of the `needs:` graph, and it exempts this one by construction -- a level
+made only of `review:` tasks is narrow because each of those tasks needs every producer, so a
+three-angle panel against a wide session clears the gate without a `narrow:` line. What the
+exemption does not buy is a half crew: the panel still goes out three angles deep in one turn,
+with none of them waiting on the next.
+
 ### When one reviewer is enough
 
 One reviewer is enough, and cheaper, when the change is a single-file fix or small enough for
