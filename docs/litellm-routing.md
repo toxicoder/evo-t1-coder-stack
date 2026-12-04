@@ -245,8 +245,10 @@ The two levers that actually move load off a shedding box:
      verdict.
    - That same stream count is the budget of a whole tree, because `max_depth` (rendered from
      `grok_subagent_max_depth`, default 2, validated 1..3) lets a child spawn.
-     - `reviewer`, `security-auditor` and `tester` name `spawn_subagent` in their `tools`,
-       and every mapper such a child raises holds a stream the same way its parent does, so
+     - `reviewer`, `security-auditor`, `tester` and `documenter` name `spawn_subagent` in
+       their `tools`, each of the four writing only its own deliverable - a test, a review,
+       a page - and every mapper such a child raises holds a stream the same way its parent
+       does, so
        a parent sums the in-flight `1 + spawns` over every task and keeps that total at or
        below the fleet's stream count (`fleet:` in the plan, 15 by default as `FLEET_DEFAULT`,
        the plan checker's own constant in

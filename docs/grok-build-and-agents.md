@@ -772,9 +772,11 @@ while the managed block is intact.
 #### How deep the tree of children may go
 
 - `max_depth` rides beside them, rendered from `grok_subagent_max_depth` and shipped
-  at 2, and at 2 a child may spawn: `reviewer`, `security-auditor` and `tester` name
-  `spawn_subagent` in their `tools` (`templates/common/reviewer.AGENT.md:5`), so a skeptic
-  or a tester can fan read-only mappers out one level under itself.
+  at 2, and at 2 a child may spawn: `reviewer`, `security-auditor`, `tester` and
+  `documenter` name `spawn_subagent` in their `tools`
+  (`templates/common/reviewer.AGENT.md:5`, `templates/common/documenter.AGENT.md:5`), so a
+  skeptic, a tester, or the documenter can fan read-only mappers out one level under itself,
+  each of them writing only its own deliverable.
 
   Each of those grandchildren is its own session with its own `max_concurrent`, and what
   it costs the
@@ -1053,9 +1055,10 @@ The same grep prints the `max_depth` line
 beside `max_concurrent`, and that key is now rendered from `grok_subagent_max_depth`
 (default 2, validated 1..3) by `templates/workspace/grok-config.toml.tftpl:429`.
 
-At the shipped 2 a child may spawn: `reviewer`, `security-auditor` and `tester` name
-`spawn_subagent` in their `tools`, so a skeptic can put a wave of read-only mappers under
-itself and get its evidence without a round trip through the parent.
+At the shipped 2 a child may spawn: `reviewer`, `security-auditor`, `tester` and
+`documenter` name `spawn_subagent` in their `tools`, so a skeptic can put a wave of
+read-only mappers under itself and get its evidence without a round trip through the
+parent, and the documenter does the same for the sweep behind the page it writes itself.
 
 Each grandchild is its own session, so it is not charged to the slot count above; what it
 does cost is a model stream, which is why a tree is counted by summing the in-flight
@@ -1507,12 +1510,15 @@ inherited catalog with no MCP tool in `tools:` would be empty anyway.
 
 #### The spawn ceiling
 
-Three of the seven name `spawn_subagent`: `reviewer`, `security-auditor` and `tester`
-(`templates/common/reviewer.AGENT.md:5`, `templates/common/security-auditor.AGENT.md:5`,
-`templates/common/tester.AGENT.md:5`). `explorer`, `architect`, `implementer` and
-`documenter` name none of it, so a mapper cannot recurse and the wave a spawner raises one
-level down is made of read-only mappers. The `tools` list is what enforces that ceiling; the
-body prose of each seed only explains it.
+Four of the seven name `spawn_subagent`: `reviewer`, `security-auditor`, `tester` and
+`documenter` (`templates/common/reviewer.AGENT.md:5`,
+`templates/common/security-auditor.AGENT.md:5`, `templates/common/tester.AGENT.md:5`,
+`templates/common/documenter.AGENT.md:5`). `explorer`, `architect` and `implementer` name
+none of it, so a mapper cannot recurse and the wave a spawner raises one level down is made
+of read-only mappers. The `documenter` is safe to let spawn because its own sweep is exactly
+that: read-only mappers only, each shipping no file of its own, while the documents stay its
+own writing (`templates/common/documenter.AGENT.md:49-52`). The `tools` list is what
+enforces that ceiling; the body prose of each seed only explains it.
 
 #### Which layer names a definition
 
