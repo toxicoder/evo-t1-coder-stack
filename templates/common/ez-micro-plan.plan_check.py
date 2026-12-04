@@ -1660,16 +1660,19 @@ def main():
         # run prints as `cost:`, and here the width rule has to know whether the seats
         # it blames are seats the fleet still owns or seats the wave already paid for.
         opening, wave1_streams, wave1_bounded = fill_wave(initial_tasks, slots, fleet)
-        # Both sides of this comparison count producers, through the same exclusion
-        # `check_level_width` uses. The width is what a wave could fill slots with; the
-        # ceiling is the widest wave this plan could ever have sent, which is its own
-        # producer count capped by the slots. Counting the `review:` panel on either
-        # side refused the panel the rulebook makes mandatory: twelve producers with
-        # the three required skeptics named read as a wave of 12 held against a target
-        # of 15, and 15 was the task count including three tasks that cannot go out
-        # until wave 1 lands.
+        # The width counts producers, through the same exclusion `check_level_width`
+        # uses, and it is compared against the slot ceiling itself. The ceiling used to
+        # be `min(slots, len(producers))` -- the widest wave this plan could ever have
+        # sent -- and that made the rule unaskable for exactly the plan it exists for: a
+        # run with fewer producers than slots never went narrow, it was simply that
+        # small, so a two-producer plan at full ceiling said nothing about width,
+        # while the rulebook and ez-micro-plan.SKILL.md both promise a refusal there.
+        # A genuinely small plan is carried by the `narrow:` waiver below, which is
+        # the documented
+        # way to say the split is already as fine as the change allows. Counting the
+        # `review:` panel on either side still refuses the panel the rulebook makes
+        # mandatory, so it stays excluded from the width.
         panel = panel_ids(dispatch)
-        producers = producers_of(tasks, panel)
         initial_ready = producers_of(
             [
                 task
@@ -1689,7 +1692,7 @@ def main():
             opening_waived = opening_waived or narrow_waves_waived(
                 task, NARROW_TASK_KEY
             )
-        if len(initial_ready) < min(slots, len(producers)) and not opening_waived:
+        if len(initial_ready) < slots and not opening_waived:
             # `fill_wave` bounded the wave at "fleet" when it took the fleet down to its
             # last stream with slots still free and every child already costing one: a
             # finer split cannot buy a stream the boxes do not have, which is the same

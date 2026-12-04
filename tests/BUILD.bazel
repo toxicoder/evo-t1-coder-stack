@@ -444,6 +444,11 @@ _SUITE_PAYLOAD = {
     "ez-micro-plan.bats": [
         "//:templates_payload",
     ],
+    # The same checker as its sibling suite, driven over a scratch plan tree the
+    # suite writes itself, so it rides the template payload and nothing else.
+    "ez-micro-plan-width.bats": [
+        "//:templates_payload",
+    ],
     # The repository-conversion family's own seam: its seed body, the four
     # SKILL.md payloads and the four python helpers all arrive with the
     # template payload, and the suite reads scripts/lib/ through _BATS_COMMON.
@@ -813,6 +818,13 @@ _SUITE_PAYLOAD_ALLOW = {
     # would name, and the checker only parses those strings. The suite builds its
     # own scratch plan tree and never opens a page or a sibling suite.
     "ez-micro-plan.bats": [
+        "//docs:content",
+        "//tests:all_bats",
+    ],
+    # It reads neither tree either: the canned plans it hands the checker name
+    # example task files under docs/ and tests/bats/, and the checker only parses
+    # those strings out of a scratch tree the suite builds itself.
+    "ez-micro-plan-width.bats": [
         "//docs:content",
         "//tests:all_bats",
     ],
