@@ -109,6 +109,26 @@ def load_program() -> types.ModuleType:
     return module
 
 
+def load_helper(file_name: str, module_name: str) -> types.ModuleType:
+    """Import one sibling payload helper by path, the way its own CLI does.
+
+    The plan checker ships the same width fallback this program does, and a constant can
+    only be held against a seam that really arrives beside it: both ride
+    //templates/common:payload, so the pair lands in the runfiles tree together.
+    """
+    path = HELPERS / file_name
+    if not path.is_file():
+        raise RuntimeError("%s is not in the tree; //tests:py_coverage needs data = [%s]"
+                           % (file_name, PAYLOAD_LABEL))
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load %s" % path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_as_cli(argv: list[str]) -> tuple[int, str, str]:
     """Run the file the way `python3 reflect-and-evolve.session_signals.py` does.
 
@@ -669,6 +689,54 @@ class SessionSignalsTest(unittest.TestCase):
         return [line for line in "\n".join(texts).splitlines()
                 if line.startswith("note: fan-out:")]
 
+    def test_the_fallback_names_the_owner_beside_the_figure(self) -> None:
+        """A width no profile declared is traced to the template that owns it.
+
+        The seed-dev-env.sh habit: a last-resort figure prints its owner's path beside
+        itself, so a copy of someone else's number never reads as a measurement.
+        """
+        fallbacks: list[str] = []
+        missing = str(self.home / "config.toml")
+        self.assertEqual(self.module.SLOTS_DEFAULT,
+                         self.module.subagent_slots(missing, fallbacks))
+        self.assertEqual(1, len(fallbacks), str(fallbacks))
+        self.assertIn("no [subagents] width key", fallbacks[0])
+        self.assertIn(str(self.module.SLOTS_DEFAULT), fallbacks[0])
+        self.assertIn(str(self.module.SLOTS_OWNER), fallbacks[0],
+                      "a fallback that names no owner reads as a measurement")
+
+    def test_a_measured_width_records_no_fallback(self) -> None:
+        path = self.profile("[subagents]\nmax_concurrent = 7\n")
+        fallbacks: list[str] = []
+        self.assertEqual(7, self.module.subagent_slots(str(path), fallbacks))
+        self.assertEqual([], fallbacks,
+                         "a width the profile stated is not a fallback and says nothing")
+
+    def test_the_fallback_note_rides_with_the_fan_out_line_it_prices(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(1, len(self.fan_out_notes(out, err)), out + err)
+        self.assertIn("note: no [subagents] width key at %s" % (self.home / "config.toml"),
+                      out + err)
+        self.assertIn(str(self.module.SLOTS_OWNER), out + err,
+                      "the denominator has to name the template it came from")
+
+    def test_a_profile_that_states_the_width_prints_no_fallback_note(self) -> None:
+        self.profile("[subagents]\nmax_concurrent = 6\n")
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("no [subagents] width key", out + err,
+                         "a measured denominator needs no provenance")
+
+    def test_the_shipped_fallback_agrees_with_the_plan_checker(self) -> None:
+        checker = load_helper("ez-micro-plan.plan_check.py", "ez_micro_plan_checker")
+        self.assertEqual(checker.SLOTS_DEFAULT, self.module.SLOTS_DEFAULT,
+                         "two shipped fallbacks for one width figure move together")
+
     def test_both_width_keys_read_and_the_smaller_of_the_two_is_answered(self) -> None:
         path = self.profile("[subagents]\nmax_concurrent = 8\nsampling_limit = 5\n")
         self.assertEqual({"max_concurrent": 8, "sampling_limit": 5},
@@ -1041,3 +1109,4 @@ class SessionSignalsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

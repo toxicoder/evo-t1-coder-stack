@@ -63,9 +63,18 @@ ACTIVE_KEY = "last_active_at"
 # Where this machine says how wide one session's fan-out may run. The pair is the one
 # scripts/subagent-check.sh's `session_width` prices and ez-micro-plan.plan_check.py's
 # `resolve_session_slots` answers, read the same way: hand-parsed lines, no TOML library,
-# because the question is two numbers inside one table. SLOTS_DEFAULT is that checker's
-# shipped fallback, so a profile that never rendered still answers a denominator.
+# because the question is two numbers inside one table. SLOTS_DEFAULT is the last resort
+# for a profile that never rendered, so the fan-out line always answers a denominator, and
+# the run names the owner's path beside the figure it fell back to the way
+# scripts/seed-dev-env.sh prints templates/workspace/coder.tf beside its own
+# DEFAULT_TEMPLATE_WIDTH. That template owns the figure -- it is the create-form default of
+# grok_subagent_max_concurrent -- and tests/bats/fleet-agents.bats holds this constant
+# against the template's own text and against ez-micro-plan.plan_check.py's shipped
+# fallback, so a retune that moves one file and not this one is a failing test rather than
+# a number that goes on agreeing with an old one.
 GROK_CONFIG_NAME = "config.toml"
+# The file that owns the figure SLOTS_DEFAULT stands in for, named beside every fallback.
+SLOTS_OWNER = "templates/workspace/coder.tf"
 SUBAGENT_SLOT_KEYS = ("max_concurrent", "sampling_limit")
 SLOTS_DEFAULT = 15
 SUBAGENT_TABLE_RE = re.compile(r"^\[\s*subagents\s*\]\s*(?:#.*)?$")
@@ -424,7 +433,7 @@ def read_subagent_widths(path: str) -> Dict[str, int]:
     return widths
 
 
-def subagent_slots(config_path: str) -> int:
+def subagent_slots(config_path: str, fallbacks: Optional[List[str]] = None) -> int:
     """How many children one session may have in flight on this machine.
 
     A profile carrying both keys is answered the SMALLER, as `session_width` in
@@ -432,11 +441,21 @@ def subagent_slots(config_path: str) -> int:
     both do: a spawn queues behind the lower cap, so a peak priced against the first key
     the reader happened to meet would call a wave that fit one cap wide while the other sat
     at half of it. Where neither key reads, the shipped default stands, so the line always
-    carries a denominator.
+    carries a denominator -- and a `fallbacks` list handed in is told whose figure that
+    is, because a fallback a reader cannot trace to its owner reads as a measurement.
     """
     widths = read_subagent_widths(config_path)
     caps = [widths[key] for key in SUBAGENT_SLOT_KEYS if key in widths]
-    return min(caps) if caps else SLOTS_DEFAULT
+    if not caps:
+        if fallbacks is not None:
+            fallbacks.append(
+                "no [subagents] width key at %s - the denominator is this file's own %d,"
+                " the create-form default of grok_subagent_max_concurrent in %s, which"
+                " bazelisk run //scripts:subagent-check prices"
+                % (config_path, SLOTS_DEFAULT, SLOTS_OWNER)
+            )
+        return SLOTS_DEFAULT
+    return min(caps)
 
 
 def child_window(
@@ -669,10 +688,16 @@ def run(
     """Sweep one repository's store and print the table or the JSON lines."""
     report = Report(out if not as_json else err)
     since = timedelta(days=since_days) if since_days >= 0 else None
-    slots = subagent_slots(os.path.join(home, GROK_CONFIG_NAME))
+    width_fallback: List[str] = []
+    slots = subagent_slots(os.path.join(home, GROK_CONFIG_NAME), width_fallback)
     own_store = sessions_dir(home, repo)
     stores = [own_store] + worktree_child_stores(home, repo, own_store)
     rows = collect(stores, repo, since, now, report, slots)
+    # A denominator no profile declared is only worth tracing to its owner on a run that
+    # prints one, so the fallback line follows the fan-out note whose figure it prices.
+    printed_fan_out = any(line.startswith("note: fan-out:") for line in report.lines)
+    if width_fallback and printed_fan_out:
+        report.note(width_fallback[0])
     kept = rows[:limit]
     report.ok = len(kept)
 

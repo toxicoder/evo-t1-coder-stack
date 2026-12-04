@@ -39,9 +39,13 @@
 # SKILL.md,stack-fleet.sh.tftpl}, both main.tf twins,
 # scripts/lib/{template-push.sh,config_seed.sh,startup_size.awk}, the LiteLLM
 # config, and the repo-tier links under .grok/. The derived-width scan reads every
-# template/common payload -- every *.SKILL.md, *.AGENT.md, *.PERSONA.toml and
-# *.sh.tftpl plus the rulebook -- because a width re-hardcoded into any seeded file
-# reaches a home tree the same way a definition does. The headless scans at the foot read
+# template/common payload -- every *.SKILL.md, *.AGENT.md, *.PERSONA.toml,
+# *.sh.tftpl, *.py and *.js plus the rulebook -- because a width re-hardcoded into any
+# seeded file reaches a home tree the same way a definition does, and the Python helpers
+# and the workflow bodies were the two kinds the scan never opened while the rulebook's
+# own prose was policed. The constant those helpers carry is pinned against its two
+# owners by a test below, which reads the template that owns it,
+# templates/workspace/coder.tf, by name. The headless scans at the foot read
 # templates/common/grok-build-delegation.SKILL.md by name, since it is the one seeded file
 # that dispatches work through a second process rather than through spawn_subagent. The
 # rulebook reference contract
@@ -891,9 +895,9 @@ body_width_planted_finding() {
   # them is a claim every workspace on this stack boots with. The rulebook is the file that
   # most often carried one, and it is one file rather than a kind, so it is named.
   local f hits
-  local n_agent=0 n_skill=0 n_persona=0 n_body=0 n_seed=0
+  local n_agent=0 n_skill=0 n_persona=0 n_body=0 n_seed=0 n_py=0 n_js=0
   for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md "${COMMON}"/*.PERSONA.toml \
-    "${COMMON}"/*.sh.tftpl "${COMMON}/GROK_BUILD_AGENTS.md"; do
+    "${COMMON}"/*.sh.tftpl "${COMMON}/GROK_BUILD_AGENTS.md" "${COMMON}"/*.py "${COMMON}"/*.js; do
     [[ -e "${f}" ]] || continue
     case "${f}" in
       "${COMMON}/GROK_BUILD_AGENTS.md") n_seed=$((n_seed + 1)) ;;
@@ -901,6 +905,8 @@ body_width_planted_finding() {
       "${COMMON}"/*.SKILL.md) n_skill=$((n_skill + 1)) ;;
       "${COMMON}"/*.PERSONA.toml) n_persona=$((n_persona + 1)) ;;
       "${COMMON}"/*.sh.tftpl) n_body=$((n_body + 1)) ;;
+      "${COMMON}"/*.py) n_py=$((n_py + 1)) ;;
+      "${COMMON}"/*.js) n_js=$((n_js + 1)) ;;
     esac
     hits="$(body_width_offences "${f}")"
     if [[ -n "${hits}" ]]; then
@@ -912,10 +918,12 @@ body_width_planted_finding() {
   # Each kind answers for itself. *.AGENT.md was the only glob this scan ever walked, so a
   # tree that shipped the definitions and lost every seed would have left the widened set
   # reading exactly as green as the narrow one did, and one total count would let four
-  # empty kinds ride on the fifth.
-  (( n_seed == 1 && n_agent > 0 && n_skill > 0 && n_persona > 0 && n_body > 0 )) || {
-    printf 'FAIL: %s held rulebook=%s AGENT.md=%s SKILL.md=%s PERSONA.toml=%s sh.tftpl=%s, so this scan would be vacuous\n' \
-      "${COMMON}" "${n_seed}" "${n_agent}" "${n_skill}" "${n_persona}" "${n_body}" >&2
+  # empty kinds ride on the fifth. The two code kinds count too: a scan that silently read
+  # no .py and no .js is the blind spot that let a helper restate the fleet's width.
+  (( n_seed == 1 && n_agent > 0 && n_skill > 0 && n_persona > 0 && n_body > 0 && n_py > 0 && n_js > 0 )) || {
+    printf 'FAIL: %s held rulebook=%s AGENT.md=%s SKILL.md=%s PERSONA.toml=%s sh.tftpl=%s py=%s js=%s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_seed}" "${n_agent}" "${n_skill}" "${n_persona}" "${n_body}" \
+      "${n_py}" "${n_js}" >&2
     return 1
   }
 }
@@ -931,10 +939,61 @@ body_width_planted_finding() {
     "${COMMON}/skeptical-review.SKILL.md" \
     "${COMMON}/tester.AGENT.md" \
     "${COMMON}/thorough-researcher.PERSONA.toml" \
-    "${COMMON}/stack-fleet.sh.tftpl"; do
+    "${COMMON}/stack-fleet.sh.tftpl" \
+    "${COMMON}/ez-micro-plan.plan_check.py" \
+    "${COMMON}/fleet-verify.workflow.js"; do
     body_width_planted_finding "${payload}" \
       'the fleet runs 15 streams across the three boxes with PARALLEL(5)' || return 1
   done
+}
+
+@test "helpers: the width fallback the Python helpers carry agrees with both its owners" {
+  # The other half of the widened scan, and the half it cannot do: a figure sitting in
+  # `SLOTS_DEFAULT = 15` quantifies nothing, so no noun-bearing pattern convicts on it, and
+  # a constant that only a comment vouches for keeps agreeing with the number it was
+  # copied from. It is legal the way scripts/seed-dev-env.sh's DEFAULT_TEMPLATE_WIDTH pair
+  # is legal -- it answers only a run that reaches no owner, it prints that owner's path
+  # beside the figure, and a test holds it there. Both owners are read here rather than
+  # remembered: the create-form default of grok_subagent_max_concurrent in
+  # templates/workspace/coder.tf, and the fallback ez-micro-plan.plan_check.py ships for
+  # the same missing-profile case.
+  local signals checker coder_tf want f from_signals from_checker
+  signals="${COMMON}/reflect-and-evolve.session_signals.py"
+  checker="${COMMON}/ez-micro-plan.plan_check.py"
+  coder_tf="${REPO_ROOT}/templates/workspace/coder.tf"
+  for f in "${signals}" "${checker}" "${coder_tf}"; do
+    [[ -e "${f}" ]] || {
+      printf 'FAIL: the width-fallback pin has no file to read at %s\n' "${f}" >&2
+      return 1; }
+  done
+  # The default inside the variable block that declares it, so a `default =` belonging to
+  # another variable cannot answer for this one.
+  want="$(sed -n -E '/^variable "grok_subagent_max_concurrent"[[:space:]]*\{/,/^\}/p' "${coder_tf}" | sed -n -E 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' | head -n 1)"
+  [[ -n "${want}" ]] || {
+    printf 'FAIL: %s states no default for grok_subagent_max_concurrent, so this pin proved nothing\n' \
+      "${coder_tf}" >&2
+    return 1; }
+  from_signals="$(sed -n -E 's/^SLOTS_DEFAULT[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' \
+    "${signals}" | head -n 1)"
+  from_checker="$(sed -n -E 's/^SLOTS_DEFAULT[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' \
+    "${checker}" | head -n 1)"
+  [[ -n "${from_signals}" && -n "${from_checker}" ]] || {
+    printf 'FAIL: no SLOTS_DEFAULT read from %s (%s) or %s (%s)\n' \
+      "${signals}" "${from_signals}" "${checker}" "${from_checker}" >&2
+    return 1; }
+  [[ "${from_signals}" == "${want}" ]] || {
+    printf 'FAIL: %s falls back to %s, but %s renders %s into [subagents] max_concurrent\n' \
+      "${signals}" "${from_signals}" "${coder_tf}" "${want}" >&2
+    return 1; }
+  [[ "${from_signals}" == "${from_checker}" ]] || {
+    printf 'FAIL: the two shipped width fallbacks disagree: %s says %s, %s says %s\n' \
+      "${signals}" "${from_signals}" "${checker}" "${from_checker}" >&2
+    return 1; }
+  # And the habit that makes a fallback traceable rather than a second opinion.
+  grep -qF -- 'templates/workspace/coder.tf' "${signals}" || {
+    printf 'FAIL: %s falls back to a width without naming its owner beside the figure\n' \
+      "${signals}" >&2
+    return 1; }
 }
 
 @test "definitions: each spawner body points at the authority for the width it bounds" {
