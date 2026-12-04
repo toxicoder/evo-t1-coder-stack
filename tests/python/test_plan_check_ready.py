@@ -880,7 +880,13 @@ class PlanCheckReadyTest(unittest.TestCase):
 
     def test_a_profile_that_answers_no_width_falls_back_to_the_shipped_default(self) -> None:
         profile = self.profile("no-width.toml", "[subagents]\nenabled = true\n")
-        body = self.base(dispatch_over={"slots": None})
+        # Four producers over one file each cannot fill the 15 seats the unread
+        # profile hands back, and this fixture prices where the width comes from,
+        # not the width itself, so its wave takes the waiver the shape owes it.
+        body = self.base(dispatch_over={"slots": None,
+                                        "narrow waves ok": "four producers, one "
+                                                           "file each, so the graph "
+                                                           "is the split"})
         code, out, err = self.check_at(body, profile, "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)

@@ -562,8 +562,12 @@ class PlanDispatchTest(unittest.TestCase):
 
     def test_an_absent_slots_key_inherits_the_live_profile(self) -> None:
         # A plan that names no width inherits the session's count silently: the ceiling
-        # is no longer the document's to declare, so no finding is owed for it.
-        plan = self.write_plan(self.base_plan().replace("- slots: 3\n", ""))
+        # is no longer the document's to declare, so no finding is owed for it. The
+        # three-producer fixture wave is narrow against the 5 it inherits, and that
+        # width is the fixture's shape rather than what it proves: the waiver speaks
+        # for it so the assertions stay on the slots source.
+        plan = self.write_plan(
+            self.base_plan(dispatch_extra=[WAIVER]).replace("- slots: 3\n", ""))
         config = self.session_profile(5)
         code, out, err = self.check(plan, config, "--ready")
         self.assertEqual(code, 0, out + err)
@@ -576,7 +580,12 @@ class PlanDispatchTest(unittest.TestCase):
         self.assertEqual(as_int(record["slots_configured"], "slots_configured"), 5)
 
     def test_a_profile_that_reads_no_width_falls_back_to_the_default(self) -> None:
-        plan = self.write_plan(self.base_plan().replace("- slots: 3\n", ""))
+        # Waived for the same reason as the inherit test beside it: this fixture
+        # prices the fallback default, and its three-task wave is narrow against 15
+        # only because the plan stopped declaring its own width. The plan that keeps
+        # `- slots: 3` at the foot of this test stays unwavoured.
+        plan = self.write_plan(
+            self.base_plan(dispatch_extra=[WAIVER]).replace("- slots: 3\n", ""))
         empty = self.profile("[subagents]\nenabled = true\n")
         code, out, err = self.check(plan, empty, "--ready")
         self.assertEqual(code, 0, out + err)
