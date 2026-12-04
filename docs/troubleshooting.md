@@ -1775,7 +1775,7 @@ bazelisk run //scripts:subagent-check
 
   The same rule judges the mapper and skeptic families now, each against its own `--var`
   (`grok_explore_lane`, `grok_review_lane`) and through the one body the writers answer to
-  (`pinned_family_finding`, `scripts/subagent-check.sh:1464`): a family with every key
+  (`pinned_family_finding`, `scripts/subagent-check.sh:1491`): a family with every key
   present and every alias naming a session-pinned alias is drift the render cannot write,
   so it is an `error:` on a profile the stack marker claims once the width sits past one
   box's streams, and a `warning:` in a file no marker claims or a width inside them. The
@@ -2132,7 +2132,7 @@ note: a rendered width below fleet-width is a value that outlived its template -
   which template version holds the number: every version's values live in the Coder
   database on the host and none of them answers the agent token. Read its
   `coder start ... --parameter ...` and "Variables tab" half as the CLI's own wording
-  (`scripts/subagent-check.sh:1423`), not as this page's advice - the width is a
+  (`scripts/subagent-check.sh:1450`), not as this page's advice - the width is a
   `variable` block, so that half binds to nothing. The order that moves the number is the
   one the first half names: `bazelisk run //scripts:push-template`, or a raw
   `coder templates push --var grok_subagent_max_concurrent=<n>`, and then a build of that
@@ -2160,7 +2160,7 @@ note: a fleet-width comment that outlived the fleet comes from the template, not
 warning: the '# fleet-width:' this render wrote is stale: it says <declared> but the fleet's own width is <derived> (swarm deployments x PARALLEL) - max_concurrent = <n> is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry
 ```
 
-  `stale_fleet_width_finding` (`scripts/subagent-check.sh:1169`) is the one body both
+  `stale_fleet_width_finding` (`scripts/subagent-check.sh:1196`) is the one body both
   channels call, so the sweep and a single run cannot grade one stale render two ways, and
   it grades the two directions apart. The over-claiming comment is graded the way every
   other render-owned key is graded: an `error:` counted in the summary, and a run that
@@ -2177,7 +2177,7 @@ warning: the '# fleet-width:' this render wrote is stale: it says <declared> but
   the workspace needs a build on that template version before its profile says so. A count
   that cannot be read is not a disagreement: with no second opinion the render's own line
   stands and this claim is not made, and the run says which figure it could not get.
-  `fleet_width_is_derivable` (`scripts/subagent-check.sh:1128`) is the guard that abstains,
+  `fleet_width_is_derivable` (`scripts/subagent-check.sh:1155`) is the guard that abstains,
   and it abstains on two states: a `--parallel` the operator typed, which is a figure the
   fleet was never asked to agree to, and a per-box count that came from the fallback default
   because no recipe was reachable, which is an assumption rather than a measurement. Neither
@@ -2219,7 +2219,7 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   it can use: 'max_concurrent' = <raw> - only a positive integer admits a subagent, ...
   so the width-vs-fleet comparison is refused here rather than silently skipped (the
   fleet width it would have been judged against is <fleet>)`, from `unusable_cap_finding`
-  (`scripts/subagent-check.sh:1218`). It used to be one warning that returned before the
+  (`scripts/subagent-check.sh:1245`). It used to be one warning that returned before the
   comparison, which is how a session that could spawn nothing closed a run clean.
   - `[subagents] enabled` off voids the width verdict rather than narrowing it, so the ok
   that certifies a wide session with nothing able to spawn is never printed:
@@ -2228,7 +2228,7 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   gets while the key is off - both twins render enabled = true above the fleet-width echo,
   so a restart re-materializes the line and only a hand edit leaves it otherwise`, graded
   the same render-owned way (a `warning:` in a file no marker claims), from
-  `subagents_off_finding` (`scripts/subagent-check.sh:1244`). The two phases after it say
+  `subagents_off_finding` (`scripts/subagent-check.sh:1271`). The two phases after it say
   what they are no longer judging: `-> the lanes` prints `no writer rides any lane and the
   aliases the block pins place nothing`, and `-> the depth` prints `max_depth and
   limit_behavior judge nothing - there is no child to bound`. `-> the ceiling` says nothing
@@ -2254,9 +2254,9 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   `### A fleet run fans out narrower than its slots -> the checker refuses it and the
   sweeper measures the peak`. `--all` prints none of these lines - its own contract is one
   `-> <workspace> (<container>)` line and exactly one verdict per workspace container
-  (`sweep_workspaces`, `scripts/subagent-check.sh:2332`).
+  (`sweep_workspaces`, `scripts/subagent-check.sh:2381`).
 
-  - `-> the profile` (`check_profile`, `scripts/subagent-check.sh:974`) asks only whether
+  - `-> the profile` (`check_profile`, `scripts/subagent-check.sh:1001`) asks only whether
     there is a file to judge and whether the render still owns it, and it is the only
     phase that can end the run: with nothing to read the run closes at the summary and
     the other four never print. Its four answers, in the check's own words:
@@ -2268,27 +2268,27 @@ ok: stack-managed (the startup render still owns this file)
 error: <path> carries neither stack marker
 ```
 
-    in that order `scripts/subagent-check.sh:978`, `:986`, `:991`, `:994`. The unreadable
+    in that order `scripts/subagent-check.sh:1005`, `:1013`, `:1018`, `:1021`. The unreadable
     file is said once here on purpose: every reader below swallows its EACCES and answers
     "absent", which would otherwise print a restart order for a file a restart cannot
     reach.
 
-  - `-> the width` (`check_width`, `scripts/subagent-check.sh:1289`) is the phase that
+  - `-> the width` (`check_width`, `scripts/subagent-check.sh:1316`) is the phase that
     prices the session, and it prices it on one number rather than two: `session_width`
-    (`scripts/subagent-check.sh:1017`) returns the smaller of `max_concurrent` and
+    (`scripts/subagent-check.sh:1044`) returns the smaller of `max_concurrent` and
     `sampling_limit` together with the key that number came from, so the verdict is about
     the cap a spawn really queues behind rather than about whichever key a hand edit left
     largest. Its verdicts are the ones this entry quotes above.
 
-  - `-> the lanes` is one phase line (`check_lanes`, `scripts/subagent-check.sh:1530`)
+  - `-> the lanes` is one phase line (`check_lanes`, `scripts/subagent-check.sh:1557`)
     with three readers under it, each answering for its own set of the ten routed types,
     so one phase line can carry the writers' verdict and then a finding for a family the
     writers say nothing about. `check_family_lanes`
-    (`scripts/subagent-check.sh:1681`) judges the mappers (`explore`, `explorer`) and the
+    (`scripts/subagent-check.sh:1708`) judges the mappers (`explore`, `explorer`) and the
     skeptics (`reviewer`, `security-auditor`), each against its own `--var`, and prints
     nothing when a family already rides pin-lifted aliases; the planners (`plan`,
     `architect`) are not judged at all, because `--var grok_plan_lane` pins that family to
-    the parent's alias on purpose. `check_pins` (`scripts/subagent-check.sh:1721`) is the
+    the parent's alias on purpose. `check_pins` (`scripts/subagent-check.sh:1748`) is the
     key half: a routed type the block never names rides the parent's own model, which is
     an error for the writer and skeptic families and a warning for the mapper and planner
     families - the two whose members ride the parent on some profiles by design - and
@@ -2299,18 +2299,18 @@ error: [subagents.models] never pins <role> - an unkeyed type rides the parent's
 note: --var grok_review_lane=<alias> pins <family roles>
 ```
 
-    the finding at `scripts/subagent-check.sh:1744` and its `warning:` twin at `:1746`,
-    the note at `:1749` with the alias read and at `:1751` without it; the writers' own
+    the finding at `scripts/subagent-check.sh:1771` and its `warning:` twin at `:1773`,
+    the note at `:1776` with the alias read and at `:1778` without it; the writers' own
     pair, `every writer role rides it: <roles>` and the `--var grok_subagents_lane`
-    remedy, are at `:1593` and `:1594`.
+    remedy, are at `:1620` and `:1621`.
 
-  - `-> the depth` (`check_depth`, `scripts/subagent-check.sh:1834`) reads the two keys
+  - `-> the depth` (`check_depth`, `scripts/subagent-check.sh:1861`) reads the two keys
     the width path never consults - whether a child may spawn at all, and whether an
     over-wide wave is held or refused - so a profile that reads as healthy on the width
     can still be one where no child can run a mapper of its own. An absent key is a
     finding here rather than a pass, graded by who owns the file, because the render
     writes both lines; a readable ceiling comes back as its own note, `max_depth = <n> (a
-    depth-2 child holds a fleet stream too)` (`scripts/subagent-check.sh:1882`).
+    depth-2 child holds a fleet stream too)` (`scripts/subagent-check.sh:1909`).
 
   - `-> the ceiling` (`check_ceiling`, `scripts/subagent-check.sh:1963`) answers this
     machine's half of the width question and judges nothing: every line it prints is a
@@ -2495,7 +2495,7 @@ coder start <workspace>                 # that start re-renders config.toml from
   one box's streams cannot be reached on it: `writers ride <alias> (session-pinned: one
   box's PARALLEL <n> is the useful width) - max_concurrent = <n> cannot be reached: every
   writer key names a session-pinned alias, so the writer set queues behind the one box that
-  session id resolves to` (`pinned_family_finding`, `scripts/subagent-check.sh:1464`). The
+  session id resolves to` (`pinned_family_finding`, `scripts/subagent-check.sh:1491`). The
   same writer set in a file no marker claims stays the `warning:` it was, and so does any
   width inside one box's streams - the file's owner and the number together pick the line.
   So the question is what all four writer roles name under `[subagents.models]`, not what
