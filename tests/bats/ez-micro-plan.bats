@@ -2350,7 +2350,8 @@ ezmp_home() {
     assert_contains_file "${EZMP_TARGETS[i]} coder cat" "${seed}" \
       'cat >"\$HOME/\.coder/skills/'"${target}"'" '"$(hdoc_open)"
     # Both writes ask that one predicate and nothing else, and the twin names the managed
-    # coder copy as what it compares against -- the comparison config_seed.sh:643 makes
+    # coder copy as what it compares against -- the comparison the function that stages
+    # and compares, seed_container_seed() in scripts/lib/config_seed.sh, makes
     # before it rewrites, so a start where nothing moved writes nothing.
     n="$(grep -cE '^if writable "\$HOME/\.(coder|agents)/skills/' "${seed}" || true)"
     assert_eq "${EZMP_TARGETS[i]} both writes ask the one predicate" "2" "${n}"

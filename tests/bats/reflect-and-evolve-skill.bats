@@ -1236,7 +1236,9 @@ count_log() {
 }
 
 @test "reflect_and_evolve_skill: the seed body leaves a marker-free copy alone in both homes" {
-  # The operator's half of the contract at scripts/lib/config_seed.sh:564-570. A copy that
+  # The operator's half of the contract in scripts/lib/config_seed.sh -- the function that
+  # answers the states, seed_target_owner(), and the one that stages and compares,
+  # seed_container_seed(). A copy that
   # carries no stack marker is not the stack's to rewrite, and this family's paths sit under
   # two skill homes a person may well have edited by hand.
   local rendered home rel key log n

@@ -29,7 +29,8 @@ set -u
 ${boot_log_lib}
 
 # The marker contract this repo already states for the config seeds at
-# scripts/lib/config_seed.sh:564-570 and runs with cmp -s at :643: a copy that is absent
+# scripts/lib/config_seed.sh, in the function that stages each payload and compares it,
+# seed_container_seed(), which is also where cmp -s runs: a copy that is absent
 # gets a fresh seed, a copy carrying the stack marker is the stack's own and gets the
 # payload this body carries now, and a marker-free copy belongs to the operator and is
 # left untouched. A bare [ ! -f ] guard froze every copy at whatever the first boot wrote,
