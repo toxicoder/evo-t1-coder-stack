@@ -1710,7 +1710,7 @@ coder restart <workspace>
   `grok_subagent_max_concurrent`, `grok_subagents_lane`, and `grok_config_extra`.
   docs/coder-templates.md#stale-editor-swap-files.
 
-### Only about 4 subagents run at once though `[subagents] max_concurrent` says its shipped default -> the writers are on a pinned lane
+### Only the `PARALLEL` streams of one box run at once though `[subagents] max_concurrent` says its shipped default -> the writers are on a pinned lane
 
 - That width is `grok_subagent_max_concurrent`'s own shipped `default`
   (`templates/workspace/coder.tf:67`), which only an explicit `--var` moves, and
@@ -1741,7 +1741,7 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
   the ceiling shrunk by an operator's `--var grok_swarm_width`, under a width that kept the
   variable's own shipped `15`.
 
-#### Why a pinned lane caps you at about 4
+#### Why a pinned lane caps you at one box's `PARALLEL`
 
 - `max_concurrent` is how many a session may have in flight. `[subagents.models]` is
   where each type's traffic goes, and a writer pinned to `agent` carries the workspace's
@@ -1756,7 +1756,9 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
   box with `--apply`, and the box count is the `id: agent-swarm-spark-` deployments in
   `litellm/config.yaml` that the pin-lifted swarm alias places a wave over. The fleet's
   stream count is one times the other, which is what `fleet_stream_count` in
-  `scripts/subagent-check.sh` prints; no file here writes either figure down again.
+  `scripts/subagent-check.sh` prints; no file here writes either figure down again, and
+  the current per-box figure is what `bazelisk run //scripts:subagent-check` prints under
+  its `-> the lanes` phase, so read the number there rather than copying it from here.
 
   The rest queue:
   `limit_behavior = "queue"` holds the overflow rather than failing the spawn.
@@ -1967,7 +1969,7 @@ coder restart <workspace>
   alias places a wave over, and `fleet_stream_count` in that same library multiplies the two
   into the fleet's stream count. A wave wider than the box you are pinned to buys queue
   depth rather than throughput, so widen the lane before widening the wave - and
-  [the pinned-lane entry above](#only-about-4-subagents-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane)
+  [the pinned-lane entry above](#only-the-parallel-streams-of-one-box-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane)
   is the read on what the same pin costs a review panel and a nested mapper.
 
 ### A fleet run fans out narrower than its slots -> the checker refuses it and the sweeper measures the peak
@@ -2113,7 +2115,7 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
   than one number because they answer to two variables: `max_concurrent` is the variable's
   own shipped 15, which an explicit `--var` owns and never moves the ceiling. `15` over `4`
   is this entry; `15` over `15` is
-  [the pinned-lane entry above](#only-about-4-subagents-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane).
+  [the pinned-lane entry above](#only-the-parallel-streams-of-one-box-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane).
 
 #### Nothing in this repo renders a 4
 
