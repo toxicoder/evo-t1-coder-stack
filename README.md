@@ -810,15 +810,15 @@ measured 30-request burst, the **Agent backend** card) are in
 
 | Alias | Model | Backend | Structured tool calls |
 |---|---|---|---|
-| `agent` | `Qwen3.8-Flash-Next` | `SPARK1_HOST`/`SPARK2_HOST`/`SPARK3_HOST` (TensorFold on `SPARK_HTTP_PORT`, optional; `SPARKn_OPENAI_URL` overrides a whole URL); thinking `xhigh` by default, request can pick `low` / `medium` / `xhigh` | yes (measured) |
-| `agent-low` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `low` | yes (same as `agent`) |
-| `agent-medium` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `medium` | yes (same as `agent`) |
-| `agent-xhigh` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh` | yes (same as `agent`) |
-| `agent-swarm` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh`, and this group carries no session pin, so every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares; `bazelisk run //scripts:subagent-check` prints the in-flight ceiling the pins allow | yes (same as `agent`) |
-| `agent-explore` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `low`, and no session pin either, so a wave of read-only fleet children is placed across all three boxes; the default `grok_explore_lane`, and not a Coder Agents chat model | yes (same as `agent`) |
-| `agent-review` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-explore`; the default `grok_review_lane` for the skeptical roles, and not a Coder Agents chat model | yes (same as `agent`) |
-| `agent-xhigh-fast` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh` and the session pin kept, so deployment for deployment it is `agent-xhigh` - the one difference is the CLI's conversation-summary call, which the proxy re-serves from `compaction-fast` | yes (same as `agent`) |
-| `agent-swarm-fast` | `Qwen3.8-Flash-Next` | same three Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-swarm`, so the same fan-out placement - with the same summary hop to `compaction-fast` | yes (same as `agent`) |
+| `agent` | `Qwen3.8-Flash-Next` | `SPARK1_HOST`/`SPARK2_HOST`/`SPARK3_HOST` (TensorFold on `SPARK_HTTP_PORT`, optional; `SPARKn_OPENAI_URL` overrides a whole URL; the box count is the `SPARKn_HOST` roster in `.env`, which `scripts/spark-configure.sh` enumerates and `bazelisk run //scripts:subagent-check` counts); thinking `xhigh` by default, request can pick `low` / `medium` / `xhigh` | yes (measured) |
+| `agent-low` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `low` | yes (same as `agent`) |
+| `agent-medium` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `medium` | yes (same as `agent`) |
+| `agent-xhigh` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh` | yes (same as `agent`) |
+| `agent-swarm` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh`, and this group carries no session pin, so every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares; `bazelisk run //scripts:subagent-check` prints the in-flight ceiling the pins allow | yes (same as `agent`) |
+| `agent-explore` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `low`, and no session pin either, so a wave of read-only fleet children is placed across every box the fleet declares; the default `grok_explore_lane`, and not a Coder Agents chat model | yes (same as `agent`) |
+| `agent-review` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-explore`; the default `grok_review_lane` for the skeptical roles, and not a Coder Agents chat model | yes (same as `agent`) |
+| `agent-xhigh-fast` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh` and the session pin kept, so deployment for deployment it is `agent-xhigh` - the one difference is the CLI's conversation-summary call, which the proxy re-serves from `compaction-fast` | yes (same as `agent`) |
+| `agent-swarm-fast` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-swarm`, so the same fan-out placement - with the same summary hop to `compaction-fast` | yes (same as `agent`) |
 | `coder` | `qwen2.5-coder:32b` | local IPEX-LLM Ollama (Arc 140T) | no (measured) |
 | `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | no (measured) |
 | `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the target of those two lanes' summary hop, and not a client choice - no `[model.*]` block in the templates and no `local.model_choices` entry names it | no (measured on these weights, as on `coder-fast`) |
@@ -869,8 +869,9 @@ That one variable is the whole placement switch: it pins the writer types in
 ### Two sizing knobs
 
 The width is a separate knob and
-does not follow the lane: `grok_subagent_max_concurrent` is the variable's own shipped 15 and
-`main.tf` renders that number into `[subagents] max_concurrent` on every lane, because
+does not follow the lane: `grok_subagent_max_concurrent` ships its own default outright
+(`default = 15` at `templates/workspace/coder.tf:67`) and `main.tf` renders that
+number into `[subagents] max_concurrent` on every lane, because
 `agent-swarm` stays selectable on any spawn even when the default lane is pinned.
 
 That width is priced against the fleet rather than remembered here: `recipe_parallel` in
@@ -879,7 +880,8 @@ That width is priced against the fleet rather than remembered here: `recipe_para
 fleet's stream count against the lane this session's pins actually put the children on - so
 the shipped width asks every box for all of its streams.
 
-`grok_swarm_width` (default 15) is the fleet's own ceiling, rendered as the
+`grok_swarm_width` (its own `default = 15`,
+`templates/workspace/coder.tf:57`) is the fleet's own ceiling, rendered as the
 `# fleet-width:` line beside `max_concurrent`, and the width a workspace gets only when
 it sets `grok_subagent_max_concurrent = null` on purpose.
 
@@ -900,7 +902,8 @@ a narrower wave.
 
 ### Overriding the pair
 
-`--var grok_subagent_max_concurrent=N` overrules that shipped 15 whenever one workspace
+`--var grok_subagent_max_concurrent=N` overrules that shipped default
+(`templates/workspace/coder.tf:67`) whenever one workspace
 wants a number of its own, `--var grok_subagent_max_depth=N` sets how deep the tree may
 go.
 
@@ -909,7 +912,9 @@ the seam, the three readings of the rendered pair, and the `/ez-micro-plan` plan
 fills the slots.
 
 Nothing else moves that width: the
-variable ships its 15 itself, `grok_swarm_width` feeds the ceiling line alone, and only an
+variable ships its own `default`
+(`templates/workspace/coder.tf:67`), `grok_swarm_width` feeds the ceiling line alone,
+and only an
 explicit `grok_subagent_max_concurrent = null` hands the width to that ceiling, so naming a
 number is the only way a rendered width lands under the fleet's.
 
@@ -950,8 +955,11 @@ that count.
 
 Each offender it names keeps the number Coder stored for that
 workspace, not one off the template, and the fix is the
-`coder update <owner>/<workspace> --parameter grok_subagent_max_concurrent=15` line it
-prints, run on that same host shell.
+`coder templates push <template> --directory templates/workspace --yes --var
+grok_subagent_max_concurrent=<n>` line it prints, run on that same host shell, then a
+build on that template version and a restart - the width is a plain Terraform variable
+(`templates/workspace/coder.tf:64`), not a `coder_parameter`, so no
+`coder update --parameter` binds it (`docs/coder-templates.md:750`).
 
 ### Depth, spawns and the review panel
 
@@ -1289,8 +1297,15 @@ python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py \
 That command refuses two live tasks sharing an owned path, a dependency cycle, and a
 missing brief, and it refuses an opening wave too narrow to fill the session's subagent
 slots. The width rule is not wave 1 alone: any later level of the `needs:` graph whose wave
-comes back narrower than both `slots` and the tasks ready at that level warns, because the
-fleet idles there while ready work waits behind one coarse task. A wave that is small
+comes back narrower than both `slots` and the tasks ready at that level is refused rather than
+merely flagged, because the fleet idles there while ready work waits behind one coarse task.
+The run prints the level it turned away as an `error:` line, in the checker's own words:
+
+```text
+error: wave <n> is <w> tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further, or say why in `narrow:`
+```
+
+A wave that is small
 because few tasks are genuinely ready is the right shape and stays quiet: the check needs two
 candidates to compare, so a level left with one dispatchable task, and one whose forecast wave
 already fills `slots`, are both silent (`plan_check.py`'s `check_level_width`, which
@@ -1299,7 +1314,9 @@ panel level is exempt - its task needs everything, so it is narrow by constructi
 plan that means to run narrow says so with `narrow waves ok:` in its `## Dispatch` block, which
 takes a reason rather than a switch, so a bare `- narrow waves ok:` with nothing after the
 colon waives nothing (`plan_check.py`'s `parse_dispatch` and its `check_level_width`, which
-reads a placeholder as no waiver).
+reads a placeholder as no waiver). That plan-wide key excuses every level at once; to clear the
+one wave a thin task sits in, and no other, give that task's own block a `narrow: <why>` line -
+the key the refusal names - and the checker holds the rest of the plan to the rule.
 
 The payloads are `templates/common/ez-micro-plan.SKILL.md` and
 `templates/common/ez-micro-plan.plan_check.py`, the helper landing under `scripts/` in the
