@@ -74,11 +74,13 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
 
 #### Fallbacks and the cooldown rule
 
-- `fallbacks:` is ten entries: one for each of the nine Spark groups plus
+- `fallbacks:` has one entry per alias group in `model_list:` plus one for
   `compaction-fast`, which hops to `agent-low` because the other Arc aliases are its own
-  box. The four pinned lanes hop straight to `coder`, because those groups go down with
-  exactly the same boxes; the other five hop one step further, through the lane that
-  bakes their own level, so a lane that asked for `low` is not served an `xhigh` answer.
+  box. The deployment ids in `litellm/config.yaml` are the roster those entries follow,
+  and `bazelisk run //scripts:subagent-check` prints it as the verdict. The pinned lanes
+  hop straight to `coder`, because those groups go down with exactly the same boxes; the
+  unpinned ones hop one step further, through the lane that bakes their own level, so a
+  lane that asked for `low` is not served an `xhigh` answer.
 - `cooldown_time: 60` is how long a box that tripped the rate rule sits out, and it is
   also the fail window that rule counts over.
 - There is no `allowed_fails` key in the config, and the absence is deliberate: naming it
@@ -182,8 +184,9 @@ model_group_retry_policy:
 
 Read these three facts before changing the block:
 
-- The nine Spark groups are independent and none inherits `agent`, so each needs its own
-  six keys. The zeros pin the exceptions `DefaultRetries` would otherwise reach; at this
+- The Spark groups the deployment ids in `litellm/config.yaml` define are independent and
+  none inherits `agent`, so each needs its own six keys. The zeros pin the exceptions
+  `DefaultRetries` would otherwise reach; at this
   tag `NotFoundError` has no field of its own, so without a policy a typo'd model id is
   retried on `DefaultRetries`.
 - The policy is scoped to the Spark lanes. `coder` (Arc), `chat` and `compaction-fast`
@@ -386,8 +389,9 @@ whole group instead of queueing behind one box.
   as Coder Agents chat model configs, for the same reason: an agent turn without callable
   tools cannot browse or edit, so registering `coder` or `coder-fast` would only add a
   visibly broken model to the pickers.
-- Nine Spark aliases drive tools, so nine could be registered; only the five above are - the
-  thinking aliases are there to make the level selectable from that picker, while
+- Every Spark alias drives tools, so any of them could be registered; only the five above
+  are - the thinking aliases are there to make the level selectable from that picker,
+  while
   `agent-explore` and `agent-review` answer a parent's dispatch rather than a person at the
   dropdown, so registering them would add two names nobody types.
 - The two fast-compaction lanes are absent for a mechanical reason of the same kind: the hop

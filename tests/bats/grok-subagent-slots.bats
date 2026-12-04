@@ -46,7 +46,8 @@ setup() {
     "${REPO_ROOT}/docs/config-updates.md")
   # The pages a width gets copied from: the operator front door, the two guides that
   # explain the lanes, the template reference whose variable table restates both widths,
-  # the two runbooks an operator follows when a fleet misbehaves, the Hermes routing skill
+  # the two runbooks an operator follows when a fleet misbehaves, the Hermes page that
+  # documents the chat assistant's own lanes, the Hermes routing skill
   # a chat assistant reads, the proxy config's own comments, both coder.tf twins'
   # variable descriptions, and the operator CLI that compares every Spark box against
   # the recipe's streams figure. Every one of them is already in this suite's runfiles
@@ -58,6 +59,9 @@ setup() {
     "${REPO_ROOT}/docs/config-updates.md"
     "${REPO_ROOT}/docs/coder-templates.md"
     "${REPO_ROOT}/docs/troubleshooting.md"
+    # Named by hand beside the routing page, because this is the page the chat assistant's
+    # own lanes are documented on and it taught the alias count the roster answers.
+    "${REPO_ROOT}/docs/hermes.md"
     "${REPO_ROOT}/hermes/skills/model-routing/SKILL.md"
     "${REPO_ROOT}/litellm/config.yaml"
     "${REPO_ROOT}/templates/workspace/coder.tf"
@@ -1583,6 +1587,22 @@ retired_width_rows() {
   printf '%s\t%s\t%s\n' 'spark-boxes-typed' \
     '(^|[^0-9])3[[:space:]]+Spark[[:space:]]+boxes' \
     'all 3 Spark boxes'
+  # The roster figures beside the width figures: how many Spark groups and deployments
+  # exist, how many fallback entries that roster makes, and whether a lane is one of N
+  # aliases. fleet_stream_count multiplies the deployment count by recipe_parallel, and
+  # both are read off the deployment ids in litellm/config.yaml, so a page that types one
+  # of these re-ties the fleet to a roster someone re-provisions. The bare total form --
+  # "there are N Spark aliases" -- is the same defect and is deliberately left to its own
+  # row, because a page carrying it today would be refused before its owner could answer.
+  printf '%s\t%s\t%s\n' 'spark-groups-typed' \
+    '(^|[^0-9A-Za-z])(nine|ten|[1-9][0-9]?)[[:space:]]+Spark[[:space:]]+(groups|deployments)([^0-9]|$)' \
+    'the nine Spark groups'
+  printf '%s\t%s\t%s\n' 'pinless-alias-membership' \
+    'one of the (nine|ten|[1-9][0-9]?)[[:space:]]+Spark[[:space:]]+aliases([^0-9]|$)' \
+    'one of the nine Spark aliases'
+  printf '%s\t%s\t%s\n' 'fallback-entry-count' \
+    'fallbacks?:[^.0-9]{0,15}(ten|eleven|[1-9][0-9]?)[[:space:]]+entries([^0-9]|$)' \
+    '`fallbacks:` is ten entries'
 }
 
 # @function retired_width_reader_re
@@ -1819,6 +1839,18 @@ retired_width_planted_finding() {
 
 @test "retired fleet width: the 3 Spark boxes typed bare is refused and its reader is legal" {
   retired_width_case 'spark-boxes-typed'
+}
+
+@test "retired fleet width: the N Spark groups restatement is refused and its reader is legal" {
+  retired_width_case 'spark-groups-typed'
+}
+
+@test "retired fleet width: one of the N Spark aliases is refused and its reader is legal" {
+  retired_width_case 'pinless-alias-membership'
+}
+
+@test "retired fleet width: the fallbacks entry count is refused and its reader is legal" {
+  retired_width_case 'fallback-entry-count'
 }
 
 @test "retired fleet width: a planted figure is refused in every payload kind the scan newly reached" {
@@ -2100,6 +2132,41 @@ const limit = Number.isFinite(Number(args?.limit))
     printf 'FAIL: the plant in a copy of scripts/spark-verify.sh tripped no row of retired_width_rows, so that CLI is scanned in name only\n' >&2
     return 1
   }
+}
+
+@test "retired fleet width: the Hermes page is one of the pages the scan reads" {
+  # The routing page is in the list and the Hermes page was not, so a count typed into the
+  # page that documents the chat assistant's own lanes stayed green forever. Membership is
+  # asserted by name, the way the verifier CLI's is, rather than trusted to a list nobody
+  # re-reads.
+  local file found=1
+  for file in "${WIDTH_DOCS[@]}"; do
+    if [[ "${file}" == "${REPO_ROOT}/docs/hermes.md" ]]; then
+      found=0
+    fi
+  done
+  (( found == 0 )) || {
+    printf 'FAIL: docs/hermes.md is not in WIDTH_DOCS, so a roster count typed into the Hermes page is never scanned; add it to the hand-listed set in setup()\n' >&2
+    return 1
+  }
+  fleet_source_ready "${REPO_ROOT}/docs/hermes.md" || return 1
+}
+
+@test "retired fleet width: a planted roster figure is refused in both docs pages it missed" {
+  # Membership is not proof the scan bites: each page is copied to scratch, required clean
+  # under every row first, then carries one remembered roster sentence that has to come
+  # back convicted by name, with its file and its line.
+  local page rows
+  for page in "${REPO_ROOT}/docs/hermes.md" "${REPO_ROOT}/docs/litellm-routing.md"; do
+    fleet_source_ready "${page}" || return 1
+    rows="$(retired_width_planted_finding "${page}" \
+      'the page names nine Spark groups, one of the nine Spark aliases, and fallbacks: is ten entries')" || return 1
+    [[ -n "${rows}" ]] || {
+      printf 'FAIL: the plant in a copy of %s tripped no row of retired_width_rows, so that page is scanned in name only\n' \
+        "${page#"${REPO_ROOT}/"}" >&2
+      return 1
+    }
+  done
 }
 
 @test "retired fleet width: no seeded workflow module types a fleet ceiling without naming its reader" {
