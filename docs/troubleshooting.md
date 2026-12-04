@@ -2037,7 +2037,18 @@ note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on 
     only the sessions the sweep could judge, so a directory it skipped or a session aged out
     of the window cannot hold the dispatch rate down. The widening tail prints only when the
     sweep folded in children the store filed under their worktrees, which is what tells a
-    widened sweep apart from a store that always held that many.
+    widened sweep apart from a store that always held that many - and a store the operator
+    declares by hand folds in the same way, so its sessions reach the peak exactly as an
+    auto-folded worktree child's do.
+
+  - The flag that widens the sweep by hand is `--store <path>`, repeatable, taking a store
+    directory or its escaped name under `sessions/`. It is for children a scratch
+    `git worktree add` filed where the profile's own worktrees root cannot reach. A value that
+    lands on no directory is refused rather than ignored: one `error:` line naming that value
+    and exit 2, because a sweep that quietly dropped the path would price the fleet by the
+    sessions it failed to locate. Each store that did resolve is claimed by a second note,
+    printed immediately after the fan-out line:
+    `sweep declared <k> store[s] adding <s> session[s] - the peak above folds them`.
 
   - `peak <p>` is the largest number of child sessions live at the same instant in any one
     fan-out session: a measurement of what this machine did, not of what a plan intended.

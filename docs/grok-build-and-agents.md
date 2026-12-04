@@ -1387,7 +1387,10 @@ copying an integer out of it. The mix names at most six aliases and the fold ent
 session count the suppressed ones hold, so a reader can judge whether the lanes hidden from the
 line carry weight; and the `sweep widened` tail states how many children the sweep gained by
 folding in the worktree directories its isolated children were filed under, which is the only
-thing that separates a widened sweep from a store that always held that many.
+thing that separates a widened sweep from a store that always held that many; a store declared
+with `--store` folds in the same way, so its sessions reach `peak <p>` the same way an
+auto-folded worktree child's do, and a declared path naming no store is refused rather than
+ignored.
 The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of child
 sessions that were live at the same instant inside any one fan-out session, and `<slots>` is
 this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
@@ -2851,6 +2854,10 @@ It reads the per-session `signals.json` under `~/.grok/sessions/<escaped-cwd>/`,
 sweeper `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - in the repository
 that ships it, `templates/common/reflect-and-evolve.session_signals.py`, which is still the only
 sanctioned way into `~/.grok/sessions/` - plus the `/ez-learn` session logs and the notes file.
+`--store <path>`, repeatable, folds one more store into that sweep - a directory, or its escaped
+name under `sessions/` - for children a scratch `git worktree add` filed where the profile's own
+worktrees root cannot reach them; a value naming no store fails the run with one `error:` line
+naming that value, rather than sweeping the narrower set it did find.
 It changes the seeds in the shipping repository, never the copies a workspace booted with.
 Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
 `templates/common/reflect-and-evolve.SKILL.md`, and discovered in the shipping repository
