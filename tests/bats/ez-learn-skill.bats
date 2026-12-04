@@ -168,7 +168,7 @@ payload_section() {
     run grep -F 'ez_learn_skill' "${tpl_dir}/startup.sh.tftpl"
     [ "${status}" -ne 0 ]
     # The neighbour that stays: grok-build-delegation, seed plus twin copy.
-    run grep -F 'if [ ! -f "$HOME/.coder/skills/grok-build-delegation/SKILL.md" ]; then' \
+    run grep -F 'if stack_seed_wanted "$HOME/.coder/skills/grok-build-delegation/SKILL.md"; then' \
       "${tpl_dir}/startup.sh.tftpl"
     assert_eq "${tpl_dir} still seeds the delegation skill" "0" "${status}"
     run grep -F '${grok_build_delegation_skill}' "${tpl_dir}/startup.sh.tftpl"

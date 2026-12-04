@@ -170,7 +170,9 @@ lift_python_merge() {
     "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
     run grep -F 'shared_settings="$HOME/.shared/vscode/settings.json"' "${startup}"
     [ "${status}" -eq 0 ]
-    run grep -F 'if [ ! -f "$shared_settings" ]; then' "${startup}"
+    # One shared predicate guards all six stack-owned writes; pin the call with
+    # its target, not the old bare absent-file test.
+    run grep -F 'if stack_seed_wanted "$shared_settings"; then' "${startup}"
     [ "${status}" -eq 0 ]
     # Empty named volumes are root:root 755; chown before the first write, and
     # do not run jq/python against a file the cat never created.
