@@ -680,6 +680,12 @@ _SUITE_PAYLOAD = {
     # duplicate label in the generated rule's data attribute.
     "test-helper-root.bats": [
         "//tests:all_bats",
+        # The suite pins how the coverage harness hands a suite its trees, and one of
+        # those pins compares the sentinel name tests/bats/test_helper.bash reads against
+        # the constant tests/coverage/instrument.py writes. Without the harness bytes in
+        # this suite's runfiles that pin cannot open its own subject, so the two names
+        # would be free to drift apart.
+        "//tests:coverage_tools",
     ],
     "test-in-image.bats": [
         "//images/dev:dockerfile",

@@ -258,3 +258,57 @@ fake_checkout() {
   [[ ${out} == *"${mirror}"* ]] \
     || { printf 'FAIL: the refusal does not name the mirror it rejected: %s\n' "${out}" >&2; return 1; }
 }
+
+# sentinel_pair <instrument.py> <test_helper.bash> -- print "<written> <read>". Both
+# names are lifted out of the two files' own bytes, so renaming either constant moves
+# the pair; a test that typed the filename twice would not.
+sentinel_pair() {
+  local py sh
+  py="$(sed -n 's/^SOURCE_SENTINEL = "\(.*\)"$/\1/p' "$1")"
+  sh="$(sed -n 's/^BATS_COV_SOURCE_SENTINEL="\(.*\)"$/\1/p' "$2")"
+  printf '%s %s' "${py}" "${sh}"
+}
+
+@test "test_helper: the mirror's sentinel is one name in both halves of the harness" {
+  # instrument.py writes the sentinel, this helper reads it. Either side renaming it
+  # leaves the resolver blind and the cite gate back to grading the instrumented copy,
+  # and the miss is invisible from outside: the file sits in the mirror, just not under
+  # the name the reader asks for.
+  local pair py sh
+  pair="$(sentinel_pair "${REPO_ROOT}/tests/coverage/instrument.py" \
+    "${REPO_ROOT}/tests/bats/test_helper.bash")"
+  read -r py sh <<<"${pair}"
+  [[ -n ${py} ]] \
+    || { printf 'FAIL: tests/coverage/instrument.py no longer declares SOURCE_SENTINEL = "<name>"\n' >&2; return 1; }
+  [[ -n ${sh} ]] \
+    || { printf 'FAIL: tests/bats/test_helper.bash no longer declares BATS_COV_SOURCE_SENTINEL="<name>"\n' >&2; return 1; }
+  [[ ${py} == "${sh}" ]] \
+    || { printf 'FAIL: instrument.py writes the mirror sentinel as [%s] and test_helper.bash reads it as [%s]\n' "${py}" "${sh}" >&2; return 1; }
+  # Declaring is not using: each half has to reach the constant it declares, or a re-typed
+  # literal in the other half is the same rename wearing a different hat.
+  grep -Fq 'os.path.join(out, SOURCE_SENTINEL)' "${REPO_ROOT}/tests/coverage/instrument.py" \
+    || { printf 'FAIL: instrument.py declares the sentinel but never writes it at the mirror root\n' >&2; return 1; }
+  grep -Fq '${BATS_COV_SOURCE_SENTINEL}' "${REPO_ROOT}/tests/bats/test_helper.bash" \
+    || { printf 'FAIL: test_helper.bash declares the sentinel name but reads a different string\n' >&2; return 1; }
+}
+
+@test "test_helper: a sentinel renamed on one side is convicted, not acquiesced to" {
+  # Non-vacuity for the pin above, run against scratch bytes so nothing in the tree has
+  # to move: the unperturbed copies must agree, and renaming the constant in a copy of
+  # instrument.py must make the very comparison the pin above perform disagree.
+  local scratch pair py sh
+  scratch="$(make_scratch)"
+  cp "${REPO_ROOT}/tests/coverage/instrument.py" "${scratch}/instrument.py"
+  cp "${REPO_ROOT}/tests/bats/test_helper.bash" "${scratch}/test_helper.bash"
+  pair="$(sentinel_pair "${scratch}/instrument.py" "${scratch}/test_helper.bash")"
+  read -r py sh <<<"${pair}"
+  [[ ${py} == "${sh}" ]] \
+    || { printf 'FAIL: the unperturbed copies already disagree: [%s] vs [%s]\n' "${py}" "${sh}" >&2; return 1; }
+  sed -i 's/^SOURCE_SENTINEL = "\(.*\)"/SOURCE_SENTINEL = "\1-renamed"/' "${scratch}/instrument.py"
+  pair="$(sentinel_pair "${scratch}/instrument.py" "${scratch}/test_helper.bash")"
+  read -r py sh <<<"${pair}"
+  [[ ${py} == *'-renamed' ]] \
+    || { printf 'FAIL: the pin does not read the constant it claims to read: [%s]\n' "${py}" >&2; return 1; }
+  [[ ${py} != "${sh}" ]] \
+    || { printf 'FAIL: renaming SOURCE_SENTINEL left the pair agreeing: [%s] vs [%s]\n' "${py}" "${sh}" >&2; return 1; }
+}
