@@ -116,6 +116,15 @@ seed_seed_targets() {
   # written at templates/workspace/startup.sh.tftpl:344 out of
   # templates/common/mcp-cache-proxy.json.
   #
+  # The three rows after it are the same class: the notes library the twins publish at
+  # templates/workspace/startup.sh.tftpl:166-171 and at the same lines of the
+  # devcontainer twin, out of templates/common/notes-setup.sh, and the two terminal
+  # launchers templates/common/terminal-launchers.sh.tftpl writes at :39 and :47 out of
+  # templates/common/grok-build-terminal.sh and templates/common/vscode-terminal-tmux.sh.
+  # The launchers carry exec: rather than file: because that body chmods +x on them and
+  # refuses a launcher that is not executable: a file: row would land mode 644 and every
+  # terminal tab would then exit 127.
+  #
   # The fleet family (seven agent definitions, three persona overlays, four
   # parent-side skills) is listed under the same two contracts the boot body
   # templates/common/stack-fleet.sh.tftpl implements: one marker-aware copy each
@@ -192,6 +201,9 @@ seed_seed_targets() {
     '~/.coder/skills/ez-code-index/scripts/code_index.py	file:templates/common/ez-code-index.code_index.py' \
     '~/.agents/skills/ez-code-index/scripts/code_index.py	file:templates/common/ez-code-index.code_index.py' \
     '~/.grok/mcp-cache-proxy/config.json	file:templates/common/mcp-cache-proxy.json' \
+    '~/.grok/notes-setup.sh	file:templates/common/notes-setup.sh' \
+    '~/.grok/bin/grok-build-terminal	exec:templates/common/grok-build-terminal.sh' \
+    '~/.grok/bin/vscode-terminal-tmux	exec:templates/common/vscode-terminal-tmux.sh' \
     '~/.grok/hooks/evo-t1-hooks.json	file:templates/common/hooks.evo-t1-hooks.json' \
     '~/.grok/hooks/bin/deny-patterns.txt	file:templates/common/hooks.deny-patterns.txt' \
     '~/.grok/hooks/bin/secret-guard.sh	exec:templates/common/hooks.secret-guard.sh' \

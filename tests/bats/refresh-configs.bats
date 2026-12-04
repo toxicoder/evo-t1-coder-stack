@@ -104,7 +104,7 @@ scratch_home() {
   source "${LIB}"
   local lines target
   lines="$(seed_seed_targets)"
-  # Seventy-five reseed targets: the five non-skill targets, then grok-build-delegation,
+  # Eighty reseed targets: the five non-skill targets, then grok-build-delegation,
   # ez-learn, ez-skillify and ez-create-skill as one SKILL.md per home (8), then the two
   # reflection runbooks as one SKILL.md per home (4) with the session sweeper under
   # scripts/ and each evidence checklist under references/ (6), then
@@ -119,16 +119,21 @@ scratch_home() {
   # per home (8), ez-code-index as a SKILL.md per home plus its helper per home (4),
   # the documenter role as the one definition that rides with that skill (1), and the
   # hook family -- the manifest, the deny list, and the four guards the runner execs
-  # (6), which are the only rows the seeder has to carry as exec: rather than file:.
+  # (6), which the seeder has to carry as exec: rather than file:, as the two
+  # launcher rows below do.
   # Then the workflow family: the four saved workflow modules the picker reads out of
   # ~/.grok/workflows (4), each a module the runner imports rather than execs.
   # Then the two boot-written home files this change adds: code-server's
   # per-workspace User settings.json, which is that same editor-settings payload
   # rendered a second time (1), and the context7 cache-proxy config the profile
   # seed writes under ~/.grok (1).
+  # Then the three more boot-written home files: the notes library both startup twins
+  # publish at ~/.grok/notes-setup.sh (1), and the two terminal launchers the shared
+  # body writes under ~/.grok/bin and chmods +x (2) -- exec: rows, because a terminal
+  # profile that execs a 644 launcher exits 127 on every tab.
   # The count is a claim about the manifest, so a target that quietly
   # disappears from config_seed.sh fails here before anything else notices.
-  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 77 ]
+  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 80 ]
   # ~/.grok is per workspace now, so config.toml (the model list, the
   # session-affinity key, the Grok theme) is rendered by the workspace itself and
   # has no row here: a shared reseed of it is precisely what the per-workspace
@@ -139,17 +144,25 @@ scratch_home() {
   assert_match "settings.json is a reseed target" '~/.shared/vscode/settings\.json' "${lines}"
   assert_match "the rendered payload is the editor settings" \
     'render:templates/workspace/settings\.json\.tftpl' "${lines}"
-  # The two files a workspace boot writes into the home and no other list knows,
+  # The five files a workspace boot writes into the home and no other list knows,
   # pinned row-for-row rather than by the total alone: the boot moves
   # code-server's User settings.json into place at
   # templates/workspace/startup.sh.tftpl:230 and writes the cache-proxy config at
-  # :344, and both are absent-only there, so this manifest is the only thing that
-  # can put either back after that boot ran. A row dropped here is a file no CLI
+  # :344, publishes the notes library at :166-171, and the shared launcher body
+  # writes both ~/.grok/bin launchers at templates/common/terminal-launchers.sh.tftpl:39
+  # and :47 -- all of them absent-only there, so this manifest is the only thing that
+  # can put any one back after that boot ran. A row dropped here is a file no CLI
   # can repair, which the count alone would only catch by accident.
   assert_match "the code-server user settings are a reseed target" \
     $'~/.local/share/code-server/User/settings\.json\trender:templates/workspace/settings\.json\.tftpl' "${lines}"
   assert_match "the context7 cache-proxy config is a reseed target" \
     $'~/.grok/mcp-cache-proxy/config\.json\tfile:templates/common/mcp-cache-proxy\.json' "${lines}"
+  assert_match "the notes library is a reseed target" \
+    $'~/.grok/notes-setup\.sh\tfile:templates/common/notes-setup\.sh' "${lines}"
+  assert_match "the grok terminal launcher is a reseed target" \
+    $'~/.grok/bin/grok-build-terminal\texec:templates/common/grok-build-terminal\.sh' "${lines}"
+  assert_match "the tmux attach launcher is a reseed target" \
+    $'~/.grok/bin/vscode-terminal-tmux\texec:templates/common/vscode-terminal-tmux\.sh' "${lines}"
   # Home-relative targets keep dev-only paths (scripts/, tests/) out of any
   # workspace volume: an absolute target would put this script's trust
   # boundary in the wrong place.
@@ -570,14 +583,14 @@ coder-ws2-dind-sidecar'
 import json, sys
 d = json.load(sys.stdin)
 assert d["dry_run"] is False and d["force"] is False, d
-# The seventy-seven reseed targets, plus the seven stale stack-owned copies this
+# The eighty reseed targets, plus the seven stale stack-owned copies this
 # home was planted with and the reseed retired: the /learn copy (its ~/.agents
 # twin is user-owned, so it earns no entry) and the six global ez-bazel-first
 # files the earlier boot left behind. Every target earns exactly one entry, the
 # user-owned tmux.conf included, so this count is the size of the manifest read
 # back through the JSON channel: a target dropped from config_seed.sh drops an
 # entry and fails here, and so does a retire list row that stops reporting.
-assert len(d["entries"]) == 84, [e["target"] for e in d["entries"]]
+assert len(d["entries"]) == 87, [e["target"] for e in d["entries"]]
 # A seeded entry names its target home-relative but already stripped the tilde
 # (the seeder prints the path it rooted at the home), while a retired entry
 # keeps the ~/ spelling it is listed under. Check the nested helpers and the
@@ -606,6 +619,9 @@ for want in [".coder/skills/ez-strong-types/scripts/type_baseline.py",
              ".agents/skills/trunk-refactor/SKILL.md",
              ".local/share/code-server/User/settings.json",
              ".grok/mcp-cache-proxy/config.json",
+             ".grok/notes-setup.sh",
+             ".grok/bin/grok-build-terminal",
+             ".grok/bin/vscode-terminal-tmux",
              ".grok/agents/reviewer.md",
              ".grok/personas/skeptical-reviewer.toml"]:
     assert want in targets, (want, targets)

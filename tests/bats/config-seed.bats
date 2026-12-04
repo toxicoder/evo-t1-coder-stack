@@ -9,10 +9,13 @@
 # absent. Pinned here in both directions: every home-relative target the twins write
 # carries a row naming a payload that exists and carries the marker, and the repository
 # tier of the skill homes carries no row, because that path is one per repository.
+# The three rows this change adds name the remaining boot-written home files: the notes
+# library both startup twins publish at ~/.grok/notes-setup.sh, and the two terminal
+# launchers the shared launcher body writes under ~/.grok/bin and chmods +x.
 #
 # Usage: bazelisk test //tests:bats_config_seed_test   (from any cwd)
-# Safety: reads the seed lib, both startup twins, the repo-skills body and the two
-# payloads; writes only under the per-test scratch tree.
+# Safety: reads the seed lib, both startup twins, the repo-skills body, the launcher
+# body and the payloads the rows name; writes only under the per-test scratch tree.
 
 bats_require_minimum_version 1.5.0
 
@@ -125,4 +128,87 @@ setup() {
     '\.grok/skills/stack-repo-commands'
   assert_contains_file "the body discovers the tier per repository" "${body}" \
     'for evo_t1_repo in /home/coder/workspace/'
+}
+
+@test "config_seed: the notes library and both launchers have a row naming a payload that exists" {
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local targets notes_row terminal_row tmux_row twin body
+  targets="$(seed_seed_targets)"
+
+  # Row, kind and payload pinned as one exact line each, in the shape the two rows above
+  # pin theirs: dropping a row, or repointing it at a payload that is not the one the
+  # boot inlines, fails by name rather than only moving the total the sibling suite
+  # counts. exec: is the launchers' kind because the boot chmods +x on them and refuses
+  # a launcher it cannot execute -- a file: row would land 644 and every tab exits 127.
+  notes_row=$'~/.grok/notes-setup.sh\tfile:templates/common/notes-setup.sh'
+  terminal_row=$'~/.grok/bin/grok-build-terminal\texec:templates/common/grok-build-terminal.sh'
+  tmux_row=$'~/.grok/bin/vscode-terminal-tmux\texec:templates/common/vscode-terminal-tmux.sh'
+  printf '%s\n' "${targets}" | grep -Fxq -- "${notes_row}" ||
+    fail "the notes library has no exact row: ${notes_row}"
+  printf '%s\n' "${targets}" | grep -Fxq -- "${terminal_row}" ||
+    fail "the grok terminal launcher has no exact row: ${terminal_row}"
+  printf '%s\n' "${targets}" | grep -Fxq -- "${tmux_row}" ||
+    fail "the tmux attach launcher has no exact row: ${tmux_row}"
+
+  # Each row's source has to be a file this checkout actually carries:
+  # seed_container_seed notes and skips a target whose payload is missing, so a row
+  # aimed at a path the repo never holds reads as a target while repairing nothing.
+  assert_file_exists "the notes library payload exists" \
+    "${REPO_ROOT}/templates/common/notes-setup.sh"
+  assert_file_exists "the grok terminal launcher payload exists" \
+    "${REPO_ROOT}/templates/common/grok-build-terminal.sh"
+  assert_file_exists "the tmux attach launcher payload exists" \
+    "${REPO_ROOT}/templates/common/vscode-terminal-tmux.sh"
+
+  # And the boots still write these three paths, so the rows track the boot rather than
+  # a path the boot moved away from: a rename there fails here, where someone is obliged
+  # to move the row with it. Both twins publish the notes library at the same lines, and
+  # the two launchers come from the one body both main.tf files render.
+  for twin in "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    assert_contains_file "the twin names the notes library path" "${twin}" \
+      '\$HOME/\.grok/notes-setup\.sh'
+  done
+  body="${REPO_ROOT}/templates/common/terminal-launchers.sh.tftpl"
+  assert_contains_file "the launcher body names the grok launcher path" "${body}" \
+    '\$HOME/\.grok/bin/grok-build-terminal'
+  assert_contains_file "the launcher body names the tmux launcher path" "${body}" \
+    '\$HOME/\.grok/bin/vscode-terminal-tmux'
+}
+
+@test "config_seed: reseeding a host tree lands the notes library and both launchers runnable" {
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local scratch home stage notes_lib launcher pair name payload
+  scratch="$(make_scratch)"
+  home="${scratch}/home"
+  stage="${scratch}/stage"
+  mkdir -p "${home}" "${stage}"
+  seed_container_seed "" "${home}" "${REPO_ROOT}" "${stage}" >/dev/null
+
+  # Same code path the code-server settings and the cache-proxy config above travel:
+  # absent is seeded, the parent directory is made by the seeder, and the bytes are the
+  # row's own payload. Nothing here reads a marker, so the target being new is all it
+  # takes -- which is exactly the case the three rows were added for.
+  notes_lib="${home}/.grok/notes-setup.sh"
+  assert_file_exists "the notes library landed" "${notes_lib}"
+  assert_eq "the notes library is its payload's own bytes" \
+    "$(printf '%s\n' "$(cat "${REPO_ROOT}/templates/common/notes-setup.sh")")" \
+    "$(cat "${notes_lib}")"
+
+  for pair in \
+    "grok-build-terminal:templates/common/grok-build-terminal.sh" \
+    "vscode-terminal-tmux:templates/common/vscode-terminal-tmux.sh"; do
+    name="${pair%%:*}"
+    payload="${pair#*:}"
+    launcher="${home}/.grok/bin/${name}"
+    assert_file_exists "the ${name} launcher landed under the directory the seeder made" \
+      "${launcher}"
+    assert_eq "the ${name} launcher carries the bit the terminal profile execs" "755" \
+      "$(stat -c '%a' "${launcher}")"
+    assert_eq "the ${name} launcher is its payload's own bytes" \
+      "$(printf '%s\n' "$(cat "${REPO_ROOT}/${payload}")")" \
+      "$(cat "${launcher}")"
+  done
 }
