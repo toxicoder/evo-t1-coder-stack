@@ -187,10 +187,11 @@ Commit the test and the fix as the unit a reviewer reads as one step, and answer
 acceptance line from Step 0 with the command you ran and its result.
 
 A fix spanning two or more files is `/ez-micro-plan` territory, one file per task across
-every free slot the session has - the width is `[subagents] max_concurrent` in
-`~/.grok/config.toml`, whose ceiling the render traces to the fleet's stream count that
-`bazelisk run //scripts:subagent-check` prints - checked by `/skeptical-review`, whose
-reviewer re-runs your `done:` command rather than believing it.
+every free slot the session has - the width is the `slot ceiling = <n>` figure
+`bazelisk run //scripts:subagent-check` prints and judges, which has already resolved the
+two caps a profile carries into the one a spawn queues behind and weighed it against the
+fleet's own stream total - checked by `/skeptical-review`, whose reviewer re-runs your
+`done:` command rather than believing it.
 
 When you cannot fix it, report the localisation instead:
 

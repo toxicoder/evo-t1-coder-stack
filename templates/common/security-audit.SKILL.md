@@ -77,13 +77,13 @@ Sources are anywhere untrusted text enters:
 - anything from a socket
 
 Spawn one read-only child per entry-point family, and dispatch them across every free slot the
-session has rather than at a width you pick by feel -- the ceiling is `[subagents] max_concurrent`
-in `~/.grok/config.toml`, or that key's `sampling_limit` when it is smaller, the figure the
-`check_ceiling` phase of `bazelisk run //scripts:subagent-check` prints and carries as
-`slot_ceiling` under `--json` -- dispatched with `subagent_type: "explorer"` -- a
-value from the seven seeded definitions; `explore` is a built-in type name, not one of them -- on
-`agent-explore`, the lane for pure mapping, for one table -- file, line, what it accepts, and who
-controls the bytes.
+session has rather than at a width you pick by feel -- the width is the `slot ceiling = <n>` note
+`bazelisk run //scripts:subagent-check` prints, which takes the two caps the profile carries and
+answers the one a spawn actually queues behind, so no key comparison is yours to make, and
+carries the same figure as `slot_ceiling` under `--json` -- dispatched with
+`subagent_type: "explorer"` -- a value from the seven seeded definitions; `explore` is a built-in
+type name, not one of them -- on `agent-explore`, the lane for pure mapping, for one table --
+file, line, what it accepts, and who controls the bytes.
 
 ## Step 2 -- inventory the sinks (same lane, up to 4 calls)
 
@@ -113,12 +113,12 @@ path that should be local-only, is what a quiet exfil looks like.
 
 Follow every source to the sinks it can reach and record whether a check on the way actually
 constrains it or only appears to. Spawn one read-only child per source family, and dispatch that
-wave across every free slot the session has rather than at a width you pick by feel -- the ceiling
-is `[subagents] max_concurrent` in `~/.grok/config.toml`, or that key's `sampling_limit` when it is
-smaller, the figure the `check_ceiling` phase of `bazelisk run //scripts:subagent-check` prints and
-carries as `slot_ceiling` under `--json` -- each dispatched
-with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left
-to the prompt text -- and note that any wave of two or more independent children rides
+wave across every free slot the session has rather than at a width you pick by feel -- the width
+is the `slot ceiling = <n>` note `bazelisk run //scripts:subagent-check` prints, which takes the
+two caps the profile carries and answers the one a spawn actually queues behind, so no key
+comparison is yours to make, and carries the same figure as `slot_ceiling` under `--json` -- each
+dispatched with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
+role left to the prompt text -- and note that any wave of two or more independent children rides
 `agent-swarm`, which spreads them over every Spark box; only a single child runs on `agent`, in
 one turn.
 

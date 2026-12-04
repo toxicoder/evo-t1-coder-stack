@@ -119,8 +119,11 @@ A cause with no ruling-out observation is a belief: park it.
 ### Fan the probes out on the fan-out lane
 
 Then fan the tests out as read-only probes, one child per cause, all in one turn on
-`agent-swarm`, the fan-out lane, no wider than `[subagents] max_concurrent` in
-`~/.grok/config.toml` allows. Each gets:
+`agent-swarm`, the fan-out lane. The width is not a feel, and no `[subagents]` key read off
+the profile decides it: it is the `slot ceiling = <n>` note the stack's
+`//scripts:subagent-check` check prints, the cap a spawn actually queues behind -- one probe
+per cause, and a wave narrower than that cap needs a reason, with the causes past it waiting
+for a later turn rather than queueing in the proxy. Each gets:
 
 - the repro command
 - the narrowed file set
