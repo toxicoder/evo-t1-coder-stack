@@ -189,16 +189,17 @@ def call_main(module: types.ModuleType, argv: list[str]) -> tuple[int, str, str]
 
 
 def call_run(module: types.ModuleType, home: str, repo: str,
-             **flags: int | datetime) -> tuple[int, str, str]:
+             **flags: int | datetime | list[str] | None) -> tuple[int, str, str]:
     """Drive `run()` on its own clock, which is what pins the age column."""
     limit = flags.pop("limit", 20)
     since_days = flags.pop("since", 90)
     as_json = flags.pop("as_json", False)
     now = flags.pop("now", NOW)
+    stores = flags.pop("stores", None)
     if flags:
         raise AssertionError("unknown flags: %s" % sorted(flags))
     out, err = io.StringIO(), io.StringIO()
-    code = module.run(home, repo, limit, since_days, as_json, out, err, now)
+    code = module.run(home, repo, limit, since_days, as_json, out, err, now, stores)
     return int(code), out.getvalue(), err.getvalue()
 
 
@@ -268,7 +269,7 @@ class SessionSignalsTest(unittest.TestCase):
         return call_main(self.module, ["--home", str(self.home),
                                        "--repo", FIXTURE_REPO, *argv])
 
-    def sweep(self, **flags: int | datetime) -> tuple[int, str, str]:
+    def sweep(self, **flags: int | datetime | list[str] | None) -> tuple[int, str, str]:
         return call_run(self.module, str(self.home), FIXTURE_REPO, **flags)
 
     # -- the table and its ranking -------------------------------------------
@@ -928,6 +929,17 @@ class SessionSignalsTest(unittest.TestCase):
         store.mkdir(parents=True, exist_ok=True)
         return store
 
+    def scratch_store(self, cwd: str) -> pathlib.Path:
+        """One store filed under a path no segment rule reaches: a scratch worktree.
+
+        A fleet the isolation layer did not create -- a hand-made `git worktree add`,
+        which is how a contributor flow works in this repository -- files its children
+        under wherever that worktree sits, so the only way to the store is the name.
+        """
+        store = self.home / "sessions" / cwd.replace("/", "%2F")
+        store.mkdir(parents=True, exist_ok=True)
+        return store
+
     def add_in(self, store: pathlib.Path, sid: str, summary: JsonDict | None = None,
                signals: JsonDict | None = None) -> pathlib.Path:
         """Create one session directory in a store the caller names, not the fixture's."""
@@ -1098,6 +1110,132 @@ class SessionSignalsTest(unittest.TestCase):
                          self.fan_out_notes(out, err),
                          "a child cwd ends in the child's own name, so it names no "
                          "sibling set: the widened sweep is a repository's view")
+
+    # -- stores the operator declares ----------------------------------------
+
+    def resolver(self, *values: str) -> tuple[list[str], str]:
+        """What `resolve_declared_stores` answers for these values, plus its errors."""
+        err = io.StringIO()
+        report = self.module.Report(err)
+        found = self.module.resolve_declared_stores(
+            str(self.home), FIXTURE_REPO, list(values), report)
+        return found, err.getvalue()
+
+    def notes(self, *texts: str) -> list[str]:
+        """Every `note:` line the run printed, in the order it printed them."""
+        return [line for line in "\n".join(texts).splitlines()
+                if line.startswith("note:")]
+
+    def test_a_declared_store_resolves_from_a_directory_or_a_bare_name(self) -> None:
+        absolute = self.scratch_store("/tmp/pr2-scratch")
+        named = self.home / "sessions" / "%2Ftmp%2Fother-scratch"
+        named.mkdir(parents=True)
+        found, errors = self.resolver(str(absolute), "%2Ftmp%2Fother-scratch")
+        self.assertEqual([], error_lines(errors), errors)
+        self.assertEqual([str(absolute), str(named)], found,
+                         "a directory is itself, a bare name sits under sessions/")
+
+    def test_the_own_store_and_a_repeat_are_dropped_from_the_declared_set(self) -> None:
+        own = self.store()
+        extra = self.scratch_store("/tmp/pr2-scratch")
+        found, errors = self.resolver(
+            str(own), FIXTURE_STORE_NAME, str(extra), str(extra))
+        self.assertEqual([], error_lines(errors), errors)
+        self.assertEqual([str(extra)], found,
+                         "the store the sweep reads first is never read again as declared")
+
+    def test_a_declared_value_that_names_no_store_is_refused(self) -> None:
+        code, out, err = self.cli("--store", "/nope/nothing")
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(["error: --store /nope/nothing names no session store "
+                          "under %s" % (self.home / "sessions")],
+                         error_lines(out, err),
+                         "one line naming the value verbatim, never a silent skip")
+        self.assertNotIn("fan-out:", out + err,
+                         "a run that lost a declared path may not price the wave")
+        self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out + err)
+
+    def test_a_declared_store_folds_its_children_into_the_peak(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
+        base = NOW - timedelta(minutes=5)
+        scratch = self.scratch_store("/tmp/pr2-scratch")
+        for index in (1, 2):
+            self.add_in(scratch, "b%07d" % index,
+                        {"generated_title": "scratch child",
+                         "session_kind": "subagent",
+                         "created_at": iso(base),
+                         "last_active_at": iso(base + timedelta(seconds=index))},
+                        {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-scratch"])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent-swarm=2; "
+                          "peak 2 of 15 slots; "
+                          "sweep widened with 2 worktree child sessions"],
+                         self.fan_out_notes(out, err),
+                         "a scratch worktree's children set the peak they belonged to")
+        self.assertEqual(
+            ["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+             "child sessions on lanes: agent-swarm=2; "
+             "peak 2 of 15 slots; "
+             "sweep widened with 2 worktree child sessions",
+             "note: sweep declared 1 store adding 2 sessions - "
+             "the peak above folds them"],
+            self.notes(out, err)[:2],
+            "the declared line follows the fan-out line it explains")
+        self.assertIn("scratch child", out, "the declared children are rows as well")
+
+    def test_a_declared_store_that_contributes_nothing_prints_no_note(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        self.scratch_store("/tmp/pr2-empty")
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-empty"])
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("sweep declared", out + err,
+                         "an empty declared store added nothing to fold")
+        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots"],
+                         self.fan_out_notes(out, err))
+
+    def test_declared_stores_are_counted_whether_or_not_they_added(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        self.add_in(self.scratch_store("/tmp/pr2-one"), "bbbb2222",
+                    {"generated_title": "one child", "session_kind": "subagent",
+                     "last_active_at": iso(NOW)},
+                    {"turnCount": 1, "primaryModelId": "agent"})
+        self.scratch_store("/tmp/pr2-none")
+        code, out, err = self.sweep(
+            stores=["%2Ftmp%2Fpr2-one", "%2Ftmp%2Fpr2-none"])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("note: sweep declared 2 stores adding 1 session - "
+                      "the peak above folds them", out + err)
+
+    def test_the_fan_out_line_is_unchanged_by_a_flag_that_declares_nothing(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        self.add("bbbb2222", {"generated_title": "child", "session_kind": "subagent",
+                              "created_at": iso(NOW - timedelta(seconds=10)),
+                              "last_active_at": iso(NOW)},
+                 {"turnCount": 1, "primaryModelId": "agent"})
+        without = self.sweep()
+        with_flag = self.sweep(stores=[])
+        self.assertEqual(without, with_flag,
+                         "the seeds quote the fan-out line verbatim, so a flag that "
+                         "declares nothing may move one byte of it")
+
+    def test_a_missing_store_names_the_two_flags_that_composed_its_path(self) -> None:
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("note: no sessions for %s" % FIXTURE_REPO, out)
+        self.assertIn("--home is the Grok profile home", out)
+        self.assertIn("--repo is the checkout", out)
+        self.add("aaaa1111", {"generated_title": "one"}, {"turnCount": 1})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("--home", out + err,
+                         "a store that answered needs no lesson in its own flags")
 
     def test_templates_common_ships_exactly_the_helpers_the_suites_drive(self) -> None:
         shipped = sorted(path.name for path in HELPERS.glob("*.py"))

@@ -18,7 +18,8 @@ leak a transcript into the transcript. It never prints a message body, a prompt,
 credential or a file's contents either, only counters and a truncated title.
 
 Usage:
-    session_signals.py [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
+    session_signals.py [--home DIR] [--repo PATH] [--limit N] [--since DAYS]
+                       [--store DIR] [--json]
 
 Exit codes: 0 a run that read the store (or found no store), 2 usage error.
 """
@@ -347,6 +348,40 @@ def worktree_child_stores(home: str, repo: str, main_store: str) -> List[str]:
     return stores
 
 
+def resolve_declared_stores(
+    home: str,
+    repo: str,
+    values: Sequence[str],
+    report: Report,
+) -> List[str]:
+    """Turn each `--store` value into a session store, or refuse the run.
+
+    `worktree_child_stores` finds children only under the profile's own worktrees root, so
+    a fleet run in a scratch `git worktree add` somewhere else -- the contributor flow this
+    repository documents files its worktrees under /tmp -- is filed where no segment rule
+    can point, and the operator has to say where it is. A value is read the way the store
+    spells a directory: an existing directory is itself, anything else is a name under
+    `sessions/`, which is the spelling a bare escaped cwd already has.
+
+    A value that lands on no directory is an error rather than a skip. The flag exists
+    because an invisible fleet under-prices the wave that ran, and a declared path quietly
+    dropped reproduces that miss inside a run that printed no warning.
+    """
+    root = os.path.join(home, SESSIONS_DIR_NAME)
+    own_store = sessions_dir(home, repo)
+    resolved: List[str] = []
+    for value in values:
+        candidate = value if os.path.isdir(value) else os.path.join(root, value)
+        if not os.path.isdir(candidate):
+            report.fail("--store %s names no session store under %s" % (value, root))
+            continue
+        # The repository's own store is already first in the sweep, and reading it twice
+        # would bill its sessions to the operator for declaring it.
+        if candidate != own_store and candidate not in resolved:
+            resolved.append(candidate)
+    return resolved
+
+
 def row_for(
     sid: str,
     summary: Dict[str, JsonValue],
@@ -547,13 +582,16 @@ def collect(
     now: datetime,
     report: Report,
     slots: int,
+    declared: Sequence[str] = (),
 ) -> List[Row]:
     """Read every session directory under each store; count each skip into the report.
 
-    The stores arrive with the repository's own directory first and then the sibling
-    directories the worktree-isolated children were filed under. Every one of them feeds
-    the same ranking, the same lane mix and the same peak, and a session past the first
-    store is what the note has to declare as the widened sweep.
+    The stores arrive with the repository's own directory first, then the sibling
+    directories the worktree-isolated children were filed under, then the ones the operator
+    declared. Every one of them feeds the same ranking, the same lane mix and the same
+    peak, and a session past the first store is what the note has to declare as the widened
+    sweep. `declared` is the subset named by `--store`, which the sweep can read but could
+    not have found on its own, so the line about it has to say what it added.
     """
     entries: List[Tuple[str, str]] = []
     for store in stores:
@@ -566,11 +604,13 @@ def collect(
             return []
         entries.extend((store, name) for name in names)
     widened_stores = frozenset(stores[1:])
+    declared_stores = frozenset(declared)
 
     rows: List[Row] = []
     met = 0
     judged = 0
     widened = 0
+    declared_added = 0
     spawned = 0
     lanes: Dict[str, int] = {}
     windows: List[Tuple[datetime, datetime]] = []
@@ -612,6 +652,8 @@ def collect(
         judged += 1
         if store in widened_stores:
             widened += 1
+        if store in declared_stores:
+            declared_added += 1
         if SPAWN_TOOL in as_str_list(signals, "toolsUsed"):
             spawned += 1
         if as_str(summary, "session_kind") in CHILD_KINDS:
@@ -626,13 +668,31 @@ def collect(
                 windows.append(window)
 
     if met == 0:
-        report.note("no sessions for %s" % repo)
+        # An absent store and an empty one look the same here, so the line names the two
+        # flags that composed the path: a `--home` that is the OS home rather than the Grok
+        # profile aims the whole sweep at a directory that never held a session.
+        report.note(
+            "no sessions for %s; --home is the Grok profile home holding sessions/ "
+            "(default ~/.grok), --repo is the checkout whose store that is" % repo
+        )
     elif spawned or lanes:
         # No line at all when the store holds no fan-out evidence: a sweep of sessions
         # that never dispatched has nothing to claim, and silence is the claim.
         report.note(
             fan_out_note(
                 judged, spawned, lanes, peak_children(windows), slots, widened
+            )
+        )
+    if declared_added:
+        # Only a line for a store that actually contributed: a declared directory that
+        # held nothing is a mistake to be noticed, not a widening to be claimed.
+        report.note(
+            "sweep declared %d store%s adding %d session%s - the peak above folds them"
+            % (
+                len(declared_stores),
+                "" if len(declared_stores) == 1 else "s",
+                declared_added,
+                "" if declared_added == 1 else "s",
             )
         )
     # Stable on purpose: the names arrive sorted, so a tie that reaches the id leg keeps
@@ -684,15 +744,34 @@ def run(
     out: TextIO,
     err: TextIO,
     now: datetime,
+    declared: Optional[Sequence[str]] = None,
 ) -> int:
-    """Sweep one repository's store and print the table or the JSON lines."""
+    """Sweep one repository's store and print the table or the JSON lines.
+
+    `declared` carries the `--store` values as given: stores outside the profile's
+    worktrees root, which the sweep can only fold in once the operator points at them.
+    """
     report = Report(out if not as_json else err)
     since = timedelta(days=since_days) if since_days >= 0 else None
     width_fallback: List[str] = []
     slots = subagent_slots(os.path.join(home, GROK_CONFIG_NAME), width_fallback)
     own_store = sessions_dir(home, repo)
     stores = [own_store] + worktree_child_stores(home, repo, own_store)
-    rows = collect(stores, repo, since, now, report, slots)
+    failed_before_declared = report.failed
+    declared_stores = (
+        resolve_declared_stores(home, repo, declared, report) if declared else []
+    )
+    # A declared path that resolves nowhere fails the run without sweeping: a table that
+    # priced the fleet by the sessions this flag failed to locate is the miss the flag was
+    # added for, so it must cost the run rather than quietly narrow it.
+    refused = report.failed > failed_before_declared
+    rows = (
+        []
+        if refused
+        else collect(
+            stores + declared_stores, repo, since, now, report, slots, declared_stores
+        )
+    )
     # A denominator no profile declared is only worth tracing to its owner on a run that
     # prints one, so the fallback line follows the fan-out note whose figure it prices.
     printed_fan_out = any(line.startswith("note: fan-out:") for line in report.lines)
@@ -723,7 +802,7 @@ def run(
         "summary: %d ok, %d warnings, %d failed\n"
         % (report.ok, report.warnings, report.failed)
     )
-    return 0
+    return 2 if refused else 0
 
 
 def main(argv: Sequence[str]) -> int:
@@ -758,6 +837,13 @@ def main(argv: Sequence[str]) -> int:
         action="store_true",
         help="print one JSON object per session, with the summary on stderr",
     )
+    parser.add_argument(
+        "--store",
+        action="append",
+        default=None,
+        help="fold one more session store into the sweep, named as a directory or as a "
+        "name under sessions/, for children a scratch worktree filed out of reach",
+    )
     args = parser.parse_args(list(argv))
 
     if args.limit < 1:
@@ -778,6 +864,7 @@ def main(argv: Sequence[str]) -> int:
         sys.stdout,
         sys.stderr,
         datetime.now(timezone.utc),
+        args.store,
     )
 
 
