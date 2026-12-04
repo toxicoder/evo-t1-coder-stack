@@ -625,17 +625,21 @@ count_suffix() {
   done
 }
 
-@test "definitions: only the three skeptic roles name spawn_subagent, and the four leaf roles do not" {
+@test "definitions: the four roles that may ship a child name spawn_subagent, and the three leaves do not" {
   # This split is what makes a depth-2 wave safe: a mapper or a writer that
   # cannot spawn cannot recurse, so everything below the parent stays read-only
   # and the tree budget is the only thing a spawner pays for. The tools list is
   # the enforcement, so the claim is read from the frontmatter rather than from a
-  # sentence in the body, and the four leaves are checked over the seven payloads
-  # the template directory holds -- the documenter beside the six the seed
-  # registers, because a writer that could spawn is the recursion this pins out.
+  # sentence in the body, and the three leaves are checked over the seven payloads
+  # the template directory holds -- the documenter is counted as a spawner beside
+  # the three skeptics, because its runbook sends it over every documentation
+  # surface for the text a change made wrong, and a role that cannot launch a
+  # reader has no way to pay for that sweep. It reaches readers only: the body
+  # pins its children to read-only mappers that ship no file, and the documents
+  # stay its own writing.
   python3 -c 'import yaml' >/dev/null 2>&1 || skip "PyYAML is not installed"
-  local spawners=(tester reviewer security-auditor)
-  local leaves=(explorer architect implementer documenter)
+  local spawners=(tester reviewer security-auditor documenter)
+  local leaves=(explorer architect implementer)
   local i
   for i in "${!spawners[@]}"; do
     python3 -c "${AGENT_SPAWN_PROG}" "${spawners[i]}" yes \

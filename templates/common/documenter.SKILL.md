@@ -97,10 +97,12 @@ the `Makefile`, and the CI workflow's file lists answer it elsewhere.
 
 ## Step 3 -- Write: one writer per documentation file, disjoint paths (1 call per file)
 
-One writer on `agent-swarm` per documentation file, which spreads them over every Spark box; a
+One writer on `agent-swarm` per documentation file, which spreads them over every Spark box only
+as far as the `# fleet-width:` line beside `[subagents] max_concurrent` reaches; a
 wave of two rides it too, and only a single writer keeps the `agent` pin -- and you launch even
 that one in one turn. Every path sits in exactly one writer's set -- overlapping globs are a
-collision, not a race.
+collision, not a race. Each mapper you launch is read-only and ships no file; every document
+here stays its writer's own product.
 
 ### Hotspots and the writer brief
 
