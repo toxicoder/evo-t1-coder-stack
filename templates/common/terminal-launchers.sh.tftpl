@@ -33,21 +33,53 @@ launcher_landed() {
   fi
 }
 
+# launcher_wanted <path> -- may this body write <path>? A link at the path or at the
+# directory above it is refused out loud, because cat reads and writes straight through a
+# planted link and would replace a file this body does not own. Nothing there yet, or
+# something carrying any of the three stack markers, is this build's to refresh; a
+# marker-free file is the operator's own, said once and left exactly as found. All three
+# spellings are probed, not just the prose one: a payload this repo manages may carry the
+# comment, the JSON key or the TOML key, and a copy managed under any of them drifts. Both
+# writes below ask this one predicate rather than each carrying its own guard, and each
+# source is a here-doc, so a marker-carrying copy that drifted is refreshed by the rewrite
+# itself -- there is no second copy of these bytes on disk inside one execve'd argument to
+# cmp against, which is why the refresh is an unconditional rewrite of a stack-owned file.
+launcher_wanted() {
+  if [ -L "$1" ] || [ -L "$(dirname "$1")" ]; then
+    boot_warn "$1 sits behind a symlink - left alone"
+    return 1
+  fi
+  if [ ! -f "$1" ]; then
+    return 0
+  fi
+  grep -qs 'managed-by: evo-t1-coder-stack' "$1" ||
+    grep -qs '"__evoT1Stack": true' "$1" ||
+    grep -qs '__evoT1Stack = true' "$1" || {
+    boot_note "$1 is the operator's own - left alone"
+    return 1
+  }
+  return 0
+}
+
 boot_stage 1 "the grok terminal launcher"
 boot_ensure_dir "$HOME/.grok/bin"
-boot_phase "writing $HOME/.grok/bin/grok-build-terminal"
-cat >"$HOME/.grok/bin/grok-build-terminal" <<'GROK_BUILD_HELPER'
+boot_phase "ensuring $HOME/.grok/bin/grok-build-terminal"
+if launcher_wanted "$HOME/.grok/bin/grok-build-terminal"; then
+  cat >"$HOME/.grok/bin/grok-build-terminal" <<'GROK_BUILD_HELPER'
 ${grok_build_terminal}
 GROK_BUILD_HELPER
-chmod +x "$HOME/.grok/bin/grok-build-terminal" 2>/dev/null || true
+  chmod +x "$HOME/.grok/bin/grok-build-terminal" 2>/dev/null || true
+fi
 launcher_landed grok-build-terminal
 
 boot_stage 2 "the tmux attach launcher"
-boot_phase "writing $HOME/.grok/bin/vscode-terminal-tmux"
-cat >"$HOME/.grok/bin/vscode-terminal-tmux" <<'TMUX_ATTACH_HELPER'
+boot_phase "ensuring $HOME/.grok/bin/vscode-terminal-tmux"
+if launcher_wanted "$HOME/.grok/bin/vscode-terminal-tmux"; then
+  cat >"$HOME/.grok/bin/vscode-terminal-tmux" <<'TMUX_ATTACH_HELPER'
 ${vscode_terminal_tmux}
 TMUX_ATTACH_HELPER
-chmod +x "$HOME/.grok/bin/vscode-terminal-tmux" 2>/dev/null || true
+  chmod +x "$HOME/.grok/bin/vscode-terminal-tmux" 2>/dev/null || true
+fi
 launcher_landed vscode-terminal-tmux
 
 boot_summary

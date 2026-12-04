@@ -1372,3 +1372,199 @@ launchers_body() {
       echo "${f} landed in a directory the boot was refused" >&2; return 1; }
   done
 }
+
+# --- the launcher body against a HOME that already holds launchers -------------
+#
+# Both files used to be written with a bare `cat >`, so a workspace kept whatever the
+# first boot landed forever and a launcher an operator wrote by hand was clobbered on the
+# next boot: nothing on the tree could reseed either one. The body now asks the same
+# three-state contract scripts/lib/config_seed.sh enforces -- absent seeds, a copy
+# carrying the stack marker is this build's to refresh, a marker-free copy is the
+# operator's and stays exactly as found -- and both payloads carry the marker comment the
+# probe reads, which the feed-parity tests above pin down to the byte the here-doc writes.
+#
+# Every test below boots twice where it needs to: the first boot is what creates
+# ~/.grok/bin, since ~/.grok itself arrives 555 the way a fresh per-owner Grok volume
+# mount leaves it, so the directory only exists after a boot that was allowed to make it.
+
+# launchers_boot <home> <body> -- one boot of the rendered body, with the chown stub that
+# lets the locked ~/.grok take its bin/. The boot's log lands in BOOT_OUT.
+launchers_boot() {
+  local home="${1:-}" body="${2:-}" bin
+  [ -n "${home}" ] && [ -n "${body}" ] || {
+    echo "launchers_boot: <home> <body>" >&2
+    return 1
+  }
+  bin="$(launchers_stub ok)" || return 1
+  run env PATH="${bin}:${PATH}" HOME="${home}" sh "${body}"
+  BOOT_OUT="${output}"
+  [ "${status}" -eq 0 ] || {
+    echo "the body exited ${status}: ${output}" >&2
+    return 1
+  }
+}
+
+# launchers_write <home> <content> -- put <content> in both launchers by hand, executable,
+# the way an operator who edited their own tab would leave them.
+launchers_write() {
+  local home="${1:-}" content="${2:-}" f
+  [ -d "${home}/.grok/bin" ] || {
+    echo "launchers_write: no ${home}/.grok/bin - boot once before writing into it" >&2
+    return 1
+  }
+  for f in grok-build-terminal vscode-terminal-tmux; do
+    printf '%s\n' "${content}" >"${home}/.grok/bin/${f}" || return 1
+    chmod 755 "${home}/.grok/bin/${f}" || return 1
+  done
+}
+
+# launchers_payload <name> -- the payload bytes launchers_body renders for one launcher.
+launchers_payload() {
+  case "${1:-}" in
+    grok-build-terminal) printf 'EVO_GROK_LAUNCHER_MARKER\n' ;;
+    vscode-terminal-tmux) printf 'EVO_TMUX_LAUNCHER_MARKER\n' ;;
+    *)
+      echo "launchers_payload: unknown launcher '${1:-}'" >&2
+      return 1
+      ;;
+  esac
+}
+
+@test "terminal launchers: a fresh HOME receives both launchers, nothing spared" {
+  # The absent leg of the contract: with nothing under ~/.grok/bin the guard has to get
+  # out of the way and land both files, because a tab whose launcher is missing is an
+  # exit 127 with nothing in the log to say so.
+  local home body f
+  home="${BATS_TEST_TMPDIR}/home-absent"
+  body="$(launchers_body "${home}")" || return 1
+  launchers_boot "${home}" "${body}" || return 1
+  printf '%s\n' "${BOOT_OUT}" |
+    grep -q '^summary: 2 ok, 0 warnings, 0 failed ' || {
+    echo "an absent HOME did not receive both launchers: ${BOOT_OUT}" >&2; return 1; }
+  for f in grok-build-terminal vscode-terminal-tmux; do
+    [ -x "${home}/.grok/bin/${f}" ] || {
+      echo "~/.grok/bin/${f} is not executable, so its profile exits 127" >&2; return 1; }
+    launchers_payload "${f}" >"${BATS_TEST_TMPDIR}/${f}.want" || return 1
+    cmp -s "${BATS_TEST_TMPDIR}/${f}.want" "${home}/.grok/bin/${f}" || {
+      echo "~/.grok/bin/${f} holds [$(cat "${home}/.grok/bin/${f}")], want the payload" >&2
+      return 1; }
+  done
+  # Nothing was there to spare, so the guard must not have talked about one.
+  if printf '%s\n' "${BOOT_OUT}" | grep -q "^note: .* is the operator's own"; then
+    echo "an absent HOME was read as operator-owned: ${BOOT_OUT}" >&2
+    return 1
+  fi
+}
+
+@test "terminal launchers: a marker-carrying stale copy is rewritten with the payload" {
+  # The reseed leg, and the whole point of the marker: this is the boot that used to keep
+  # the first-boot copy and leave a launcher a later change fixed unrepaired on the tree
+  # the terminal profile actually execs.
+  local home body f stale
+  home="${BATS_TEST_TMPDIR}/home-stale"
+  body="$(launchers_body "${home}")" || return 1
+  launchers_boot "${home}" "${body}" || return 1
+  stale="# managed-by: evo-t1-coder-stack -- stale$(date +%s%N)
+exec /bin/bash -c 'echo THE-STALE-LAUNCHER'"
+  launchers_write "${home}" "${stale}" || return 1
+  launchers_boot "${home}" "${body}" || return 1
+  printf '%s\n' "${BOOT_OUT}" |
+    grep -q '^summary: 2 ok, 0 warnings, 0 failed ' || {
+    echo "the reseed did not land both launchers: ${BOOT_OUT}" >&2; return 1; }
+  for f in grok-build-terminal vscode-terminal-tmux; do
+    launchers_payload "${f}" >"${BATS_TEST_TMPDIR}/${f}.want" || return 1
+    cmp -s "${BATS_TEST_TMPDIR}/${f}.want" "${home}/.grok/bin/${f}" || {
+      echo "~/.grok/bin/${f} still holds the stale copy: [$(cat "${home}/.grok/bin/${f}")]" >&2
+      return 1; }
+    if grep -q 'THE-STALE-LAUNCHER' "${home}/.grok/bin/${f}"; then
+      echo "the stale ${f} survived the reseed" >&2
+      return 1
+    fi
+  done
+}
+
+@test "terminal launchers: the JSON and TOML marker spellings are stack-owned too" {
+  # A payload managed under either structured spelling is this build's to refresh: the
+  # probe that reads only the prose comment would freeze such a copy at its first bytes,
+  # which is the same silent gap for a file whose home is a JSON or TOML document.
+  local home body
+  home="${BATS_TEST_TMPDIR}/home-structured"
+  body="$(launchers_body "${home}")" || return 1
+  launchers_boot "${home}" "${body}" || return 1
+  printf '%s\n' '{ "__evoT1Stack": true, "stale": 1 }' \
+    >"${home}/.grok/bin/grok-build-terminal" || return 1
+  printf '%s\n' '__evoT1Stack = true # stale' \
+    >"${home}/.grok/bin/vscode-terminal-tmux" || return 1
+  chmod 755 "${home}"/.grok/bin/grok-build-terminal \
+    "${home}"/.grok/bin/vscode-terminal-tmux || return 1
+  launchers_boot "${home}" "${body}" || return 1
+  if printf '%s\n' "${BOOT_OUT}" | grep -q "^note: .* is the operator's own"; then
+    echo "a structured-marker copy was read as the operator's own: ${BOOT_OUT}" >&2
+    return 1
+  fi
+  local f
+  for f in grok-build-terminal vscode-terminal-tmux; do
+    launchers_payload "${f}" >"${BATS_TEST_TMPDIR}/${f}.want" || return 1
+    cmp -s "${BATS_TEST_TMPDIR}/${f}.want" "${home}/.grok/bin/${f}" || {
+      echo "~/.grok/bin/${f} kept a structured-marker copy: [$(cat "${home}/.grok/bin/${f}")]" >&2
+      return 1; }
+  done
+}
+
+@test "terminal launchers: a marker-free launcher an operator wrote survives exactly" {
+  # The other half of the contract, and the half a bare `cat >` got wrong in the other
+  # direction: an operator who wrote their own tab launcher keeps it byte for byte, on the
+  # same inode, and is told once why the boot walked past it.
+  local home body f mine want
+  home="${BATS_TEST_TMPDIR}/home-operator"
+  body="$(launchers_body "${home}")" || return 1
+  launchers_boot "${home}" "${body}" || return 1
+  mine="#!/bin/bash
+# MY OWN LAUNCHER $(date +%s%N)
+exec /bin/bash -l"
+  launchers_write "${home}" "${mine}" || return 1
+  local -a inodes=()
+  for f in grok-build-terminal vscode-terminal-tmux; do
+    inodes+=("$(stat -c '%i' "${home}/.grok/bin/${f}")")
+  done
+  launchers_boot "${home}" "${body}" || return 1
+  for f in grok-build-terminal vscode-terminal-tmux; do
+    printf '%s\n' "${mine}" >"${BATS_TEST_TMPDIR}/${f}.keep"
+    cmp "${BATS_TEST_TMPDIR}/${f}.keep" "${home}/.grok/bin/${f}" || {
+      echo "the boot rewrote the operator's own ${f}" >&2; return 1; }
+    want="${mine}"
+    [ "$(cat "${home}/.grok/bin/${f}")" = "${want}" ] || {
+      echo "the operator's ${f} strayed from what it was handed" >&2; return 1; }
+  done
+  # Same inode means no rewrite happened at all, not even one that landed the same bytes.
+  [ "$(stat -c '%i' "${home}/.grok/bin/grok-build-terminal")" = "${inodes[0]}" ] || {
+    echo "grok-build-terminal was replaced on disk, not left alone" >&2; return 1; }
+  [ "$(stat -c '%i' "${home}/.grok/bin/vscode-terminal-tmux")" = "${inodes[1]}" ] || {
+    echo "vscode-terminal-tmux was replaced on disk, not left alone" >&2; return 1; }
+  # The refusal is said, once per file, and it is a note rather than a failure: the boot
+  # did the right thing and the tab still opens.
+  [ "$(printf '%s\n' "${BOOT_OUT}" |
+    grep -c "^note: .* is the operator's own - left alone")" = "2" ] || {
+    echo "the boot did not say twice what it left alone: ${BOOT_OUT}" >&2; return 1; }
+  printf '%s\n' "${BOOT_OUT}" |
+    grep -q '^summary: 2 ok, 0 warnings, 0 failed ' || {
+    echo "sparing the operator's launchers counted as a failure: ${BOOT_OUT}" >&2; return 1; }
+}
+
+@test "terminal launchers: both payloads carry the marker the probe reads" {
+  # Without the comment in the payload no boot ever recognises its own bytes again, so the
+  # guard below it is dead code and every copy freezes at the first boot. The feed-parity
+  # tests above pin that the here-doc writes these exact bytes, which is what makes this
+  # the proof a fresh boot's launcher is reseedable.
+  local name f
+  for name in grok-build-terminal.sh vscode-terminal-tmux.sh; do
+    f="${REPO_ROOT}/templates/common/${name}"
+    [ -f "${f}" ] || { echo "payload missing: ${f}" >&2; return 1; }
+    [ "$(head -1 "${f}")" = '#!/bin/bash' ] || {
+      echo "${f} line 1 is [$(head -1 "${f}")], want the shebang the profile execs" >&2
+      return 1; }
+    sed -n '1,2p' "${f}" | grep -qx '# managed-by: evo-t1-coder-stack' || {
+      echo "${f} carries no marker comment in its first two lines, so no boot may reseed it" >&2
+      return 1; }
+  done
+}
