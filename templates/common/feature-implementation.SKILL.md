@@ -151,13 +151,18 @@ there is that figure and not `max_concurrent`, and only the unpinned `agent-swar
 places a wave over every box. How often this machine fans out at all, and on which lanes, is
 a store question the sanctioned reader answers -- run it and quote its `note: fan-out:` line,
 which reads `<n> of <total> sessions called spawn_subagent; child sessions on lanes:
-<alias>=<count>; peak <p> of <slots> slots`, counts child sessions rather than children, and
+<alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened
+with <w> worktree child session[s]]`, counts child sessions rather than children, and
 prints only when the store holds fan-out evidence at all, so silence means no run here ever
-dispatched. `peak <p>` is the widest fan-out any session on this machine ran -- the largest
+dispatched. Quote all of it: the mix names at most six aliases and its fold entry carries the
+session count the suppressed ones hold, which is what tells you whether the lanes hidden from
+the line matter, and the widening tail says the sweep folded in the children the store filed
+under their worktrees, so a widened sweep is not read as a store that always held that many.
+`peak <p>` is the widest fan-out any session on this machine ran -- the largest
 number of children live at one instant -- and `<slots>` is the `[subagents] max_concurrent`
 figure `bazelisk run //scripts:subagent-check` prints, so a peak under the slots is capacity
 the operator paid for and that run threw away. Never copy an integer out of that line into a
-plan, because its denominator is however many sessions are readable at the moment you ask, and
+plan, because `<total>` counts only the sessions the sweep could judge at the moment you ask, and
 because a peak records what some earlier session managed, which is no ceiling a later wave may
 settle for. It measures no wave of yours either: `signals.json` keeps
 `toolsUsed` de-duplicated, so a session shows that it spawned and never how many children

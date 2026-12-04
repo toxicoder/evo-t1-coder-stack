@@ -105,13 +105,21 @@ plan a smaller wave. `docs/litellm-routing.md` explains the trade.
 
 What that rollback costs a fleet is a store question, and the store holds no answer worth
 writing down: the reflection family's session sweeper prints how many sessions here ever
-fanned out and which lanes they rode, and its denominator is however many sessions are
-readable at the moment you ask -- it printed three different numbers in this repository
-while this paragraph was being written. Quote its `note: fan-out:` line into the plan when
-you have it -- it reads `<n> of <total> sessions called spawn_subagent; child sessions on
-lanes: <alias>=<count>`, it counts child sessions rather than children, and it prints only
-when the store holds fan-out evidence at all, so silence means no run here ever dispatched.
-Never copy an integer out of it, and never let a count you cannot re-print
+fanned out and which lanes they rode, and its `<total>` counts only the sessions the sweep
+could judge at the moment you ask -- it printed three different numbers in this repository
+while this paragraph was being written, and a directory it skipped or a session aged out of
+the window cannot hold the dispatch rate down. Quote its `note: fan-out:` line into the plan
+when you have it -- it reads `<n> of <total> sessions called spawn_subagent; child sessions
+on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[;
+sweep widened with <w> worktree child session[s]]`, it counts child sessions rather than
+children, and it prints only when the store holds fan-out evidence at all, so silence means
+no run here ever dispatched. Each optional part is a finding: the mix names at most six
+aliases and its fold entry states how many sessions the suppressed ones hold, so a reader
+can judge the lanes the line left out; `peak <p>` against `<slots>` is the widest fan-out
+this machine ever ran set against its own ceiling, so a peak under the slots is capacity
+the operator paid for and that run threw away; and the widening tail states how many
+children the sweep gained by folding in the directories its isolated children were filed
+under. Never copy an integer out of it, and never let a count you cannot re-print
 decide your wave. `bazelisk run //scripts:subagent-check` is the one that answers the lane
 question for the session you are in, and it is the one to read before wave 1.
 

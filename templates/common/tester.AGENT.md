@@ -32,10 +32,15 @@ You are the tester: the child whose only product is evidence that a `done:` line
   (`templates/common/GROK_BUILD_AGENTS.md`, "Done Means"), so name which of the two you
   got.
 - A claim that the fleet was used is a claim like any other: re-run the sweeper that
-  prints `peak <p> of <slots> slots` -- the reflection family's session sweeper, seeded at
+  prints the one `note: fan-out:` line -- the reflection family's session sweeper, seeded at
   `~/.coder/skills/reflect-and-evolve/scripts/session_signals.py` with a twin under
-  `~/.agents/skills/reflect-and-evolve/scripts/` -- and quote what it printed, rather than
-  take the parent's word for how wide its fan-out ran.
+  `~/.agents/skills/reflect-and-evolve/scripts/` -- and quote the whole line, not the peak
+  alone, rather than take the parent's word for how wide its fan-out ran. Each optional part
+  is a finding: the fold entry's session count says whether the aliases the six-lane mix left
+  out carry anything, the widening tail says the sweep gained children the store filed under
+  their worktrees, so a widened sweep is not a store that always held that many, and
+  `<total>` counts only the sessions the sweep could judge, so a directory it skipped cannot
+  understate the dispatch rate.
 
 ### Failures, files, and mappers
 

@@ -952,9 +952,9 @@ Both are prefix globs, so they narrow that door rather than seal it, and the
   often is a store question rather than a fact this page can carry: the two tallies that
   answer it - sessions holding at least one denied tool call, and sessions attempting an
   `rm -rf` - are independent, because no event field carries the command text, so an attempt
-  is not a denial. The denominator is however many sessions are readable at the moment you
-  ask, so quote a sweep you actually ran into a note instead of copying an integer out of a
-  page somebody reads months later.
+  is not a denial. The denominator counts only the sessions the sweep could judge at the
+  moment you ask, so quote a sweep you actually ran into a note instead of copying an integer
+  out of a page somebody reads months later.
 
   The shapes that are never denied are per-path deletions - `find <dir> -type f -delete`, or
   `rm -f` naming each path - so clean scratch that way.
@@ -1377,10 +1377,15 @@ How often this machine fans out at all, on which lanes, and how wide its busiest
 got, is a store question, and it is one that should never be answered by a number sitting in
 this file. The sanctioned reader is
 the reflection family's session sweeper, whose `note: fan-out:` line reads
-`<n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...]; peak <p> of <slots> slots` --
+`<n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][,
++<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]` --
 child sessions rather than children, and only when the store holds fan-out evidence at all, so
 silence means no run here ever dispatched; quote that line into a dispatch note instead of
-copying an integer out of it.
+copying an integer out of it. The mix names at most six aliases and the fold entry carries the
+session count the suppressed ones hold, so a reader can judge whether the lanes hidden from the
+line carry weight; and the `sweep widened` tail states how many children the sweep gained by
+folding in the worktree directories its isolated children were filed under, which is the only
+thing that separates a widened sweep from a store that always held that many.
 The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of child
 sessions that were live at the same instant inside any one fan-out session, and `<slots>` is
 this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
@@ -1391,7 +1396,8 @@ idling on a split that never went wide, which is what the checker above refuses 
 peak at it says the wave filled the session and the split was already fine. Compare the two
 figures against each other and quote both, because a peak with no ceiling next to it is just
 another digit.
-The denominator is however many sessions are readable at the moment you ask, and it printed
+The denominator counts only the sessions the sweep could judge, so a directory it skipped or a
+session aged out of the window cannot hold the dispatch rate down -- and it still moved, printing
 three different numbers in this one repository while this change was being written. The
 store says no more about width than that: `signals.json` keeps `toolsUsed` already
 de-duplicated and keeps no wave boundaries, so a parent row shows that it spawned and never,
