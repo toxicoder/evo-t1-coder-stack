@@ -719,9 +719,11 @@ while the managed block is intact.
 - `[subagents]` sets how wide a fan-out goes and `[subagents.models]` which lane each
   type rides, both rendered from template variables: `grok_subagents_lane` (default
   `agent-swarm`) for the writers, three more for the reader, planner and skeptic roles named
-  below, and `grok_subagent_max_concurrent` (its own `default = 15` at
-  `templates/workspace/coder.tf:67`; `null` is kept as the opt-in that hands the width to
-  fleet's own ceiling), and `grok_subagent_max_depth` (default 2,
+  below, and `grok_subagent_max_concurrent` (whose own `default` line in
+  `templates/workspace/coder.tf` is the single owner of that figure, so this page names no
+  copy of it and `bazelisk run //scripts:subagent-check` prints what this machine resolved
+  it to; `null` is kept as the opt-in that hands the width to fleet's own ceiling), and
+  `grok_subagent_max_depth` (default 2,
   validated 1..3) sets how deep the tree of children may go.
 
   - The width and the ceiling are two numbers on purpose, and `main.tf` is where they meet:

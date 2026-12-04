@@ -496,7 +496,13 @@ It errors on:
 - a `calls` budget over 25
 - a `spawns` that is not a number or that ships a file of its own
 - a spawner whose children do not fit `fleet`
-- an opening wave that cannot fit the fleet even with every `slots` position filled
+- an opening wave that leaves `slots` seats empty because one child's fan-out will not fit
+  the streams still free: `wave 1 costs <n> streams against a fleet of <fleet>; a spawner
+  pays for its children, so narrow the fan-out`. The same ceiling holds over the tree once
+  anything runs -- the wave plus what the Ledger holds `running` may not pass `fleet:`. An
+  opening wave of one-stream children that only spends the fleet is not refused: that wave
+  is cut off at the last stream the fleet holds and `cost:` reads `<fleet> streams of
+  <fleet>`, which is the boxes used up rather than a split left coarse
 - a reviewer that owns a file or skips a producer
 - a `review:` that names fewer than the three panel angles, which is the review phase
   shrinking to one opinion instead of three
@@ -589,7 +595,10 @@ only one of the two asks for one flag.
    turn, or the fleet idles while you type.
 3. As each child lands, in that same turn: read its six report lines, run its `done`
    check yourself, write its Ledger row, promote any `found:` fact into the lane brief,
-   and dispatch the next ready task into the slot it left.
+   and refill the slot it left from a fresh `plan_check.py --ready` run, never from the
+   list you already hold -- the checker recomputes the ready set and the `cost: <n>
+   streams of <fleet>` figure from the `## Ledger` states each time you ask, so only the
+   re-run sees the tasks whose needs that landing just satisfied.
 4. Do your own work (merge, hotspot edits, docs) only while every slot is full.
 5. Between waves, run the affected test targets and keep the tree buildable; a wave that
    leaves the tree broken costs every later child its `done` check.
