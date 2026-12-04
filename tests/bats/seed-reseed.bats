@@ -3,20 +3,27 @@
 #
 # ## seed-reseed.bats -- the reseed contract every seed body must honour.
 #
-# The contract scripts/lib/config_seed.sh:564-570 states and enforces with cmp -s at
-# :643: a file that is absent gets a fresh seed, a copy carrying the stack marker
-# (managed-by: evo-t1-coder-stack) is stack-owned and gets the current payload when
-# it drifted, and a marker-free copy belongs to the operator and stays untouched.
+# The contract scripts/lib/config_seed.sh states in seed_target_owner() -- the function
+# that answers absent, unreadable, managed, or user for a path -- and enforces in
+# seed_container_seed(), which stages each payload, compares it with cmp -s, and reseeds
+# only a drifted stack-owned copy. A file that is absent gets a fresh seed, a copy carrying
+# the stack marker (managed-by: evo-t1-coder-stack) is stack-owned and gets the current
+# payload when it drifted, and a marker-free copy belongs to the operator and stays untouched.
 #
-# Every seed body that writes a file into $HOME under a guard must honour this
-# contract. An absent-only guard ([ ! -f ] without the marker check) freezes every
-# copy at whatever the first boot wrote, so a seed rule that landed afterwards never
-# reaches the home the CLI reads -- the silent gap this suite refuses.
+# Every seed body that writes a file into the home tree must honour this contract. An
+# absent-only guard ([ ! -f ] without the marker check) freezes every copy at whatever the
+# first boot wrote, so a seed rule that landed afterwards never reaches the home the CLI
+# reads -- the silent gap this suite refuses. A body with no guard at all is worse, and is
+# the same refusal.
 #
-# The body list is derived from the tree, never hand-listed: the glob finds every
-# .sh.tftpl that writes into $HOME under a guard, and a body whose guard checks only
-# file absence without the marker fails the suite with its path named. The next body
-# that lands absent-only is caught without anyone editing this file.
+# The body list is derived from the tree, never hand-listed: the discovery predicate finds
+# every .sh.tftpl that writes into the home tree in any of the forms the bodies actually
+# use -- a literal "$HOME" path, a staged write through $evo_t1_file, and a per-iteration
+# write through the escaped $${evo_t1_dst} -- whether or not it guards the write at all. A
+# body whose guard checks only file absence, or which has no guard, fails the suite with
+# its path named. Two shapes used to slip past this file and were the reason it was written
+# wider: a body with no guard was skipped by a guard conjunct in the discovery grep, and two
+# bodies that write through a helper variable were invisible to a literal-"$HOME" grep.
 #
 # Usage: env -u DOCKER_HOST bats tests/bats/seed-reseed.bats   (from any cwd)
 #        bazelisk test //tests:bats_seed_reseed_test
@@ -40,19 +47,30 @@ setup() {
 # Body discovery: derive the seed-body table from the tree.
 # ---------------------------------------------------------------------------
 
-# seed_body_paths -- print every .sh.tftpl that writes into $HOME under a guard.
-# These are the seed bodies the reseed contract applies to.
+# body_writes_home <file> -- does this body write into the home tree at all?
+# Fixed strings, not a regex: the bodies write through four shapes -- a literal $HOME
+# path, the ${HOME} form, the staged-file write through $evo_t1_file, and the
+# per-iteration write through the escaped $${evo_t1_dst} -- and a regex that narrows any
+# one of them is exactly how two converted bodies and one unguarded body went invisible
+# here. Over-inclusion is safe: a home write the contract does not cover has to sit in
+# documented_home_writes with its reason.
+body_writes_home() {
+  local needle
+  for needle in '$HOME/' '${HOME}/' '$evo_t1_file' '${evo_t1_file}' '$evo_t1_dst' '${evo_t1_dst}'; do
+    grep -qF -- "${needle}" "${1}" && return 0
+  done
+  return 1
+}
+
+# seed_body_paths -- print every .sh.tftpl that writes into the home tree. These are
+# the seed bodies the reseed contract applies to, guarded or not.
 seed_body_paths() {
   local f
   for f in "${REPO_ROOT}"/templates/common/*.sh.tftpl \
            "${REPO_ROOT}"/templates/workspace/startup.sh.tftpl \
            "${REPO_ROOT}"/templates/devcontainer/startup.sh.tftpl; do
     [[ -f "${f}" ]] || continue
-    # A seed body writes into $HOME AND has a file-existence guard.
-    if grep -q 'cat >"\$HOME\|cat >"$HOME\|cp .*\$HOME\|cp .*"\$HOME\|>"\$HOME\|>"$HOME' "${f}" &&
-       grep -qE '\[ ! -f |\[ -f |grep.*-.*f |stack_seed_wanted|seed_coder|seed_twin|evo_t1_seed_wanted|evo_t1_repo_writable' "${f}"; then
-      printf '%s\n' "${f}"
-    fi
+    body_writes_home "${f}" && printf '%s\n' "${f}"
   done
 }
 
@@ -64,16 +82,35 @@ guard_uses_marker() {
   grep -qE "grep.*-.*s.*'${MARKER}'|grep.*-.*s.*\"${MARKER}\"|grep.*-.*s.*'__evoT1Stack'|grep.*-.*q.*${MARKER}|grep.*-.*q.*__evoT1Stack|grep.*-.*qs.*managed-by" "${body}"
 }
 
-# absent_only_bodies -- print seed bodies whose guard is absent-only.
-absent_only_bodies() {
-  local body
+# documented_home_writes -- home-writing bodies the contract does not cover, one per
+# line as `path|why`. Every entry has to earn its line: this is the only way a home
+# write escapes the gate, and an entry that stops being true has to go.
+documented_home_writes() {
+  printf '%s\n' \
+    'templates/common/infisical-secrets.sh.tftpl|writes only the workspace agent env under ~/.infisical, which is secret state the contract must never stage' \
+    'templates/common/gh-token-refresh.sh.tftpl|mints the gh credential through the injected token and writes no home payload' \
+    'templates/common/tz-setup.sh.tftpl|writes /etc/timezone and /etc/localtime on the host, outside any home tree'
+}
+
+# unguarded_bodies -- print home-writing bodies whose guard never consults the marker.
+# Covers both shapes: an absent-only guard and no guard at all.
+unguarded_bodies() {
+  local body base documented path why
   for body in $(seed_body_paths); do
     [[ -n "${body}" ]] || continue
-    if ! guard_uses_marker "${body}"; then
-      printf '%s\n' "${body}"
-    fi
+    guard_uses_marker "${body}" && continue
+    base="${body#"${REPO_ROOT}"/}"
+    documented=""
+    while IFS='|' read -r path why; do
+      [[ "${base}" == "${path}" ]] && { documented="${why}"; break; }
+    done < <(documented_home_writes)
+    [[ -n "${documented}" ]] && continue
+    printf '%s\n' "${body}"
   done
 }
+
+# absent_only_bodies -- the older name for the same refusal, kept for the suite's voice.
+absent_only_bodies() { unguarded_bodies; }
 
 # contract_bodies -- print seed bodies that honour the reseed contract.
 contract_bodies() {
@@ -124,19 +161,19 @@ render_keys() {
 # The absent-only gate: any seed body that does not check the marker fails.
 # ---------------------------------------------------------------------------
 
-@test "reseed contract: every seed body guards with the marker, not file absence alone" {
-  # The suite's primary claim: the next body that lands absent-only is caught here
-  # without editing this file. A body that writes into $HOME under [ ! -f ] without
-  # checking the marker froze every copy at the first boot and could never repair
-  # drift -- which is the failure config_seed.sh:564-570 was written to prevent.
+@test "reseed contract: every home-writing body guards with the marker" {
+  # The suite's primary claim: a body that lands absent-only, or with no guard at all,
+  # is caught here without editing this file. Either shape froze every copy at the
+  # first boot and could never repair drift -- the failure seed_container_seed() in
+  # scripts/lib/config_seed.sh exists to prevent.
   local violations="" body
   while IFS= read -r body; do
     [[ -n "${body}" ]] || continue
     violations="${violations}${body}
 "
-  done < <(absent_only_bodies)
+  done < <(unguarded_bodies)
   if [[ -n "${violations}" ]]; then
-    printf 'FAIL: these seed bodies guard writes with [ ! -f ] alone and never check the stack marker -- they must honour the reseed contract (config_seed.sh:564-570):\n%s' \
+    printf 'FAIL: these seed bodies write the home tree without ever checking the stack marker -- they must honour the reseed contract (seed_target_owner() and seed_container_seed() in scripts/lib/config_seed.sh):\n%s' \
       "${violations}" >&2
     return 1
   fi
@@ -147,24 +184,32 @@ render_keys() {
   # while checking no body at all.
   local count
   count="$(seed_body_paths | wc -l | tr -d ' ')"
-  [[ "${count}" -ge 6 ]] || {
-    printf 'FAIL: the seed-body glob found %s bodies, fewer than the 6 the reseed\n'\
-'contract covers, so the detection is broken:\n%s\n' \
+  [[ "${count}" -ge 12 ]] || {
+    printf 'FAIL: the discovery predicate found %s home-writing bodies, fewer than the 12\n'\
+'the reseed contract covers, so the detection is broken:\n%s\n' \
       "${count}" "$(seed_body_paths)" >&2
     return 1
   }
 }
 
-@test "reseed contract: the contract-honouring set includes the bodies this change moved" {
-  # The six named bodies plus the startup twins were just moved from absent-only to
-  # the contract; if any vanished from the contract set the glob or the marker
-  # detection broke, and the gate above would pass vacuously.
+@test "reseed contract: the contract-honouring set includes every body this branch moved" {
+  # Each body below was moved from absent-only to the contract on this branch. If any
+  # vanished from the contract set, the discovery predicate or the marker detection
+  # broke and the gate above would pass while checking nothing. The roster is the
+  # anti-vacuity proof, so it has to name all of them: the first draft of this list
+  # left two converted bodies out and stayed green while one of them was mutated to
+  # absent-only semantics.
   local -a expected=(
     "templates/common/stack-skills.sh.tftpl"
     "templates/common/trunk-refactor-seed.sh.tftpl"
     "templates/common/reflect-seed.sh.tftpl"
     "templates/common/stack-fleet.sh.tftpl"
     "templates/common/stack-repo-skills.sh.tftpl"
+    "templates/common/stack-advisors.sh.tftpl"
+    "templates/common/stack-workflows.sh.tftpl"
+    "templates/common/ez-micro-plan-seed.sh.tftpl"
+    "templates/common/ez-micro-plan-check-seed.sh.tftpl"
+    "templates/common/terminal-launchers.sh.tftpl"
     "templates/workspace/startup.sh.tftpl"
     "templates/devcontainer/startup.sh.tftpl"
   )
@@ -255,7 +300,7 @@ render_keys() {
     HOME="${home}" sh "${rendered}" >/dev/null 2>&1 || true
     actual="$(cat "${home}/${target}")"
     if [[ "${actual}" != "${content}" ]]; then
-      printf 'FAIL: %s overwrote the operator-owned %s -- the body must spare a marker-free file (config_seed.sh:564-570)\n' "${body}" "${target}" >&2
+      printf 'FAIL: %s overwrote the operator-owned %s -- the body must spare a marker-free file (seed_container_seed() in scripts/lib/config_seed.sh)\n' "${body}" "${target}" >&2
       return 1
     fi
     tested=$((tested + 1))
@@ -294,7 +339,7 @@ render_keys() {
     HOME="${home}" sh "${rendered}" >/dev/null 2>&1 || true
     actual="$(cat "${home}/${target}" 2>/dev/null || true)"
     if [[ "${actual}" == "${stale}" ]]; then
-      printf 'FAIL: %s left the stale marker-carrying %s untouched -- the body must reseed a drifted stack-owned copy (config_seed.sh:564-570)\n' "${body}" "${target}" >&2
+      printf 'FAIL: %s left the stale marker-carrying %s untouched -- the body must reseed a drifted stack-owned copy (seed_container_seed() in scripts/lib/config_seed.sh)\n' "${body}" "${target}" >&2
       return 1
     fi
     tested=$((tested + 1))
@@ -303,4 +348,107 @@ render_keys() {
     printf 'FAIL: no contract body had a testable literal target path\n' >&2
     return 1
   }
+}
+
+# ---------------------------------------------------------------------------
+# The discovery predicate's own teeth: the two shapes that used to be invisible.
+# ---------------------------------------------------------------------------
+
+@test "reseed contract: a body that writes through a helper variable is in the population" {
+  # The class of bug this predicate exists for: a body whose only route into the home tree
+  # is a path built in a variable, carrying no literal "$HOME/" text for a grep to find.
+  # Two converted bodies were invisible to the first version of this file for exactly that
+  # reason. The fixture therefore has to hold the shape honestly -- no literal home path
+  # anywhere in it -- or the helper needles below would be decoration.
+  local dir="${BATS_TEST_TMPDIR}/helper-write" fixture="${BATS_TEST_TMPDIR}/helper-write/helper.sh.tftpl"
+  mkdir -p "${dir}"
+  cat >"${fixture}" <<'BODY'
+#!/bin/sh
+evo_t1_out="$(dirname "$0")/out"
+mkdir -p "$${evo_t1_out}"
+for f in "$${evo_t1_out}"/*.js; do
+  evo_t1_file="$${evo_t1_out}/seeded-$(basename "$f")"
+  if [ -f "$${evo_t1_file}" ] &&
+    ! grep -qs 'managed-by: evo-t1-coder-stack' "$${evo_t1_file}"; then
+    continue
+  fi
+  cat <"$f" >"$${evo_t1_file}"
+done
+BODY
+  grep -qF '$HOME/' "${fixture}" && {
+    printf 'FAIL: the fixture holds a literal $HOME/ path, so it no longer proves the helper form\n' >&2
+    return 1; }
+  body_writes_home "${fixture}" || {
+    printf 'FAIL: a body whose only write is through $${evo_t1_file} scored as writing nothing\n' >&2
+    return 1; }
+  guard_uses_marker "${fixture}" || {
+    printf 'FAIL: a body that greps the marker did not score as contract-honouring\n' >&2
+    return 1; }
+}
+
+@test "reseed contract: an unguarded home write is refused, not skipped" {
+  # The blind spot that hid the terminal launchers: discovery required a guard token, so
+  # the one body with no guard at all was never looked at. A bare heredoc write must
+  # score as writing the home tree AND as not honouring the contract.
+  local dir="${BATS_TEST_TMPDIR}/no-guard"
+  mkdir -p "${dir}"
+  cat >"${dir}/launcher.sh.tftpl" <<'BODY'
+#!/bin/sh
+cat >"$HOME/.grok/bin/thing" <<'PAYLOAD'
+echo hi
+PAYLOAD
+BODY
+  body_writes_home "${dir}/launcher.sh.tftpl" || {
+    printf 'FAIL: a bare heredoc write into $HOME scored as writing nothing\n' >&2
+    return 1; }
+  if guard_uses_marker "${dir}/launcher.sh.tftpl"; then
+    printf 'FAIL: a body with no marker test scored as contract-honouring\n' >&2
+    return 1
+  fi
+}
+
+@test "reseed contract: the documented home-write allow-list stays small and current" {
+  # The allow-list is the only way a home write escapes the gate, so it cannot be
+  # allowed to grow quietly or to keep an entry whose body has left the tree.
+  local count path
+  count="$(documented_home_writes | grep -c .)"
+  [[ "${count}" -le 4 ]] || {
+    printf 'FAIL: documented_home_writes carries %s entries; each home write must earn one\n' \
+      "${count}" >&2
+    return 1; }
+  while IFS='|' read -r path _; do
+    [[ -n "${path}" ]] || continue
+    [[ -f "${REPO_ROOT}/${path}" ]] || {
+      printf 'FAIL: %s is documented as a home write but is not in the tree\n' "${path}" >&2
+      return 1; }
+  done < <(documented_home_writes)
+}
+
+@test "seed payloads: every manifest source carries the marker the probe reads" {
+  # The manifest stages its source verbatim and skips whatever seed_target_owner() calls
+  # "user", so a payload with no marker strands its target on the first reseed. Boot
+  # hides this by appending the marker itself, which is how the four workflow modules and
+  # the two launchers sat marker-free while every gate stayed green.
+  local rows target rest kind source missing=""
+  rows="$(cd "${REPO_ROOT}" && bash -c \
+    'source scripts/lib/config_seed.sh >/dev/null 2>&1; seed_seed_targets')" || {
+    printf 'FAIL: seed_seed_targets could not be sourced from scripts/lib/config_seed.sh\n' >&2
+    return 1; }
+  while IFS=$'\t' read -r target rest; do
+    [[ -n "${target}" ]] || continue
+    kind="${rest%%:*}"
+    source="${rest#*:}"
+    [[ -f "${REPO_ROOT}/${source}" ]] || {
+      missing="${missing}${target}: source ${source} is missing from the checkout
+"
+      continue; }
+    grep -qE 'managed-by: evo-t1-coder-stack|"__evoT1Stack": true|__evoT1Stack = true' \
+      "${REPO_ROOT}/${source}" ||
+      missing="${missing}${target}: ${kind} source ${source} carries no stack marker
+"
+  done <<< "${rows}"
+  [[ "${rows}" -gt 0 ]] 2>/dev/null || true
+  [[ -z "${missing}" ]] || {
+    printf 'FAIL: these manifest payloads would be staged marker-free:\n%s' "${missing}" >&2
+    return 1; }
 }
