@@ -120,6 +120,34 @@ A missing line is a follow-up, not a change.
 - Ship the `~/.agents/skills/<name>/SKILL.md` and `.grok/skills/<name>/SKILL.md` pair together, edit a stack-owned page under
   `templates/common/` and re-materialize it, and let docs and tests move with the behaviour.
 
+### Prove the seeded bytes are the booted bytes
+
+`A way to tell it fired` buys a green gate over the tracked seed, and a green gate over a seed says nothing about the bytes a
+workspace boots. Seven `coder_script` bodies lay their payloads absent-only, so a rule can land on `main`, pass `//:test-fast`,
+and never reach one running session (measured: a 483-line booted copy of a page beside its 931-line seed, on a path the runbook
+then tells the reader to execute). No change is live, and no report may call it live, on a gate pass alone. Answer every
+sub-claim below off a command you ran, over at least the surfaces this change edited; a drift you cannot fix is reported as
+drift, never rounded up to a pass.
+
+- Name both copies before anything compares them: the tracked seed under `templates/common/`, and the path the boot writes it
+  to -- `~/.grok/AGENTS.md` for the rulebook, `~/.coder/skills/<name>/SKILL.md` and its `~/.agents/skills/<name>/` twin for a
+  body, `~/.coder/skills/<name>/references/checklist.md` for a reference page,
+  `~/.coder/skills/<name>/scripts/<helper>` for a program. Reach the workspace this run can reach: this session's own home
+  when the edit was made inside one, or a named container through `bazelisk run //scripts:refresh-configs -- --container <name>`
+  on the stack host. No reachable workspace is itself a finding, and it is not a pass.
+- Run the byte comparison rather than trusting the memory of an edit:
+  `diff -u templates/common/<seed> ~/.coder/skills/<name>/references/checklist.md > /tmp/reflect-and-evolve/seed-drift.diff 2>&1`,
+  with `cmp -s` as the yes-or-no form when only the verdict is wanted, and both copies counted -- `wc -l <seed> <booted>` --
+  because the drift that reads fine is the short one, and a truncated paste keeps every heading a structure test looks for.
+- Read the guard that owns the write, in the body that lays that copy down:
+  `grep -nE '\[ ! -[fe] ' templates/common/<body>.sh.tftpl` beside the `cat >` line it protects. A stack marker on the booted
+  copy (`grep -m1 managed-by: evo-t1-coder-stack <booted>`) means the boot owes it a rewrite, so re-materialize --
+  `bazelisk run //scripts:update-configs -- workspace`, or the workspace restart -- and re-run the comparison after it,
+  because the claim is the diff and not the restart. An `absent-only` guard means no boot takes the seed and no restart fixes
+  it: leave the booted copy alone (hand-editing it is what Reads and seeds you may not touch forbids), and put the pair of
+  paths, the line counts, and the guard's `path:line` into the report under Follow-ups deferred, named as drift, with the
+  body that needs the fix.
+
 ## What not to do
 
 - A rule that restates a rule: search with `grep -rin '<key phrase>' ~/.grok/AGENTS.md AGENTS.md .grok/rules/ skills/

@@ -1326,3 +1326,100 @@ count_log() {
     return 1
   }
 }
+
+# The checklist's seed-to-boot step, and the reason it exists: a body that lays a payload
+# absent-only keeps the first boot's copy forever, so a rule can pass the gate over its seed and
+# reach no workspace at all. These two claims read that step off the page rather than trusting
+# that a green gate means a live rule.
+
+# seed_boot_step <file> - print the body of the seed-to-boot step, the lines between its own
+# ### heading and the next heading of either level. Scoped to that slice on purpose: the
+# sub-claims are about what the step tells the reader to run, and the same words in some other
+# section of the page would answer nothing.
+seed_boot_step() {
+  section "${1}" "## Change quality bar" | awk '
+    $0 == "### Prove the seeded bytes are the booted bytes" { on = 1; next }
+    on && /^(##|###) / { exit }
+    on { print }'
+}
+
+# seed_boot_gaps <file> - print one line per sub-claim the step fails to answer, and nothing
+# when it answers all of them. Each needle is a phrase the step has to carry verbatim, because
+# the step is only load-bearing if it names the comparison, the boot-side path, the refusal of a
+# bare gate pass, and the report-the-drift rule.
+seed_boot_gaps() {
+  local step pair needle why
+  step="$(seed_boot_step "${1}")"
+  if [[ -z "${step}" ]]; then
+    echo "no '### Prove the seeded bytes are the booted bytes' step inside ## Change quality bar"
+    return 0
+  fi
+  for pair in \
+    'diff -u|the seed-to-booted byte comparison' \
+    'cmp -s|the yes-or-no form of that comparison' \
+    'wc -l|the line count of both copies, which is how a truncated boot copy shows' \
+    '~/.coder/skills/<name>/references/checklist.md|a materialized boot path to diff against' \
+    'on a gate pass alone|the refusal of a gate pass as proof the change is live' \
+    'never rounded up to a pass|the rule that an unfixable drift is reported as drift' \
+    'absent-only|the guard shape that can never take the seed'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+}
+
+@test "reflect_and_evolve_skill: the checklist step makes a run diff its seed against the booted copy" {
+  local first last here gaps
+  # One step, in place, not a new section: it sits after the carrier step and before What not to
+  # do, so the procedure still runs its five quality lines and closes on the run report.
+  first="$(heading_line "${CHECKLIST}" "### The cheapest carrier")"
+  here="$(heading_line "${CHECKLIST}" "### Prove the seeded bytes are the booted bytes")"
+  last="$(heading_line "${CHECKLIST}" "## What not to do")"
+  [[ -n "${first}" && -n "${here}" && -n "${last}" ]] || {
+    echo "missing a heading of the quality bar: cheapest carrier=${first:-none} seed-to-boot=${here:-none} what not to do=${last:-none}" >&2
+    return 1
+  }
+  ((here > first && here < last)) || {
+    echo "the seed-to-boot step is out of place at line ${here}: expected between ${first} and ${last}" >&2
+    return 1
+  }
+  [[ "$(grep -c '^### Prove the seeded bytes are the booted bytes$' "${CHECKLIST}")" == "1" ]] || {
+    echo "the seed-to-boot heading is not exactly one step: $(grep -c '^### Prove the seeded bytes are the booted bytes$' "${CHECKLIST}") copies" >&2
+    return 1
+  }
+  gaps="$(seed_boot_gaps "${CHECKLIST}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the seed-to-boot step does not answer every sub-claim above" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: dropping the comparison line or the gate-pass line turns that claim red" {
+  # The perturbation probe for the claim above: the needles are read off the lines that carry
+  # them, so deleting the diff line, the gate-pass sentence, or the step's own heading has to
+  # reopen exactly the gap it answers. A probe that stayed green would mean the positive claim
+  # matched prose sitting anywhere in the page.
+  local probe gaps
+  probe="${BATS_TEST_TMPDIR}/checklist-no-diff.md"
+  sed '/diff -u/d' "${CHECKLIST}" >"${probe}"
+  gaps="$(seed_boot_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'the seed-to-booted byte comparison' || {
+    echo "deleting the diff -u line left the comparison claim green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  probe="${BATS_TEST_TMPDIR}/checklist-no-gatepass.md"
+  sed '/on a gate pass alone/d' "${CHECKLIST}" >"${probe}"
+  gaps="$(seed_boot_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'the refusal of a gate pass' || {
+    echo "deleting the gate-pass sentence left that refusal green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  probe="${BATS_TEST_TMPDIR}/checklist-no-step.md"
+  sed '/^### Prove the seeded bytes are the booted bytes$/d' "${CHECKLIST}" >"${probe}"
+  gaps="$(seed_boot_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- "no '### Prove the seeded bytes are the booted bytes' step" || {
+    echo "deleting the step heading left the whole step green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+}
