@@ -1965,6 +1965,95 @@ coder restart <workspace>
   [the pinned-lane entry above](#only-about-4-subagents-run-at-once-though-subagents-max_concurrent-says-15---the-writers-are-on-a-pinned-lane)
   is the read on what the same pin costs a review panel and a nested mapper.
 
+### A fleet run fans out narrower than its slots -> the checker refuses it and the sweeper measures the peak
+
+- Symptom: a fleet run that lands one or two children at a time while the profile's
+  `[subagents]` block reads wider, and nothing in the session's own output says so - the
+  wave goes out, the boxes idle, and the run closes at roughly the wall-clock of a serial
+  pass. The width the profile states is not the evidence; two readings are, and neither is
+  a number an operator remembers. The dispatcher's own checker refuses a plan that left
+  seats empty with work still ready to send, and the reflection sweeper prints the widest
+  fan-out this machine has actually managed.
+
+- What to run before the fleet goes out -- the dispatch gate the `ez-micro-plan` skill
+  ships, whose canonical seed is `templates/common/ez-micro-plan.plan_check.py`:
+
+```text
+python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py .grok/plans/<slug>/plan.md --ready
+```
+
+- What the refusal means, when it will not print the wave:
+
+```text
+wave 1 is <n> tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further, or say why in `narrow waves ok:`
+```
+
+  - `<slots>` is not the plan's own figure. The checker reads the session's real ceiling
+    off the rendered profile - the smaller of `[subagents] max_concurrent` and
+    `[subagents] sampling_limit`, which is what `session_width` in
+    `scripts/subagent-check.sh` answers with - so a plan cannot pass the rule by writing a
+    narrower `slots:` for itself, and a `slots:` above that ceiling is refused outright,
+    because an over-admitted stream is refused by the box rather than queued.
+
+  - The fix is the split, and the two dials are the work and the children: cut the coarse
+    task until the wave fills the seats, or hand a task `spawns:` and let it fan out
+    read-only mappers of its own. An under-wide opening wave idles the fleet for the whole
+    run, which is why the gate refuses it rather than letting it run.
+
+  - A wave that is narrow for a real reason owes that reason in words, and only words
+    clear it: a `narrow: <reason>` line on the task or on the wave, or the plan-level
+    `narrow waves ok:` in `## Dispatch`, whose value is a sentence rather than a switch. A
+    bare `narrow:` with nothing after the colon names no reason and the refusal stands.
+
+  - A later level of the `needs:` graph prints the same sentence with its own wave number
+    in it, and there a narrow level is often right - the graph genuinely runs one task deep
+    - so that one is answered with the reason rather than a re-cut.
+
+  - One shape is the fleet being used rather than a split left coarse, and the checker
+    says so in its own words instead of asking for a wider wave: `the wave already pays
+    every stream the fleet holds, so say why in \`narrow waves ok:\``. A wave bounded that
+    way spent the last stream the boxes hold, so no finer split can buy it another seat,
+    and a rule that pushed anyway is how a plan ends up inventing a task to look busy.
+
+- What to run for a run that already went out narrow, or for a width no transcript
+  settles: the reflection sweeper
+  `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - the session sweeper
+  step 1 of the `reflect-and-evolve` runbook runs - prints one fan-out line, and its tail
+  is the figure that settles whether the lanes were used at all:
+
+```text
+note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...]; peak <p> of <slots> slots
+```
+
+  - `peak <p>` is the largest number of child sessions live at the same instant in any one
+    fan-out session: a measurement of what this machine did, not of what a plan intended.
+    A peak near the ceiling says the wave filled the session and the split was already
+    fine; a peak far under it says the wave was never wide, which is the split's fault and
+    not the fleet's. No digits print when the store holds no fan-out evidence, so a missing
+    line means nothing was measured rather than nothing happened.
+
+  - Quote the peak beside a ceiling and never on its own. Compare it with what
+    `-> the ceiling` - the phase this change adds to `scripts/subagent-check.sh` - prints,
+    which is the smaller of the two caps, and with the `<slots>` the fan-out line itself
+    carries, which is `[subagents] max_concurrent`: the two figures part company the moment
+    a profile carries a `sampling_limit`, and the lower of them is the cap a spawn really
+    queues behind.
+
+- The other reason a wide wave crowds one box is the pin rather than the plan: a wave of
+  writers whose every `[subagents.models]` writer key names a session-pinned alias is
+  placed on the single box that alias resolves to, however wide `slots:` reads. `-> the
+  ceiling` names which writer roles ride a session-pinned alias, `-> the lanes` carries the
+  per-role verdict with the `--var` that owns it, and the remedy is the one this page
+  already carries - the `### The writer roles ride a session-pinned lane` entry and its
+  `#### The one parameter that lifts it`.
+
+- A script that trends this rather than reading the prose: the checker's `--json` object
+  carries `slots_source` and `slots_configured`, so a machine can see which key the
+  session's ceiling came from, and `bazelisk run //scripts:subagent-check -- --json`
+  carries `max_concurrent`, `sampling_limit`, `slot_ceiling`, `pinned`, and `writers_roles`
+  beside the fleet's own pair - `slot_ceiling` is the smaller of the two caps, the same
+  figure `-> the ceiling` prints.
+
 ### The rendered width is below fleet-width
 
 - The profile carries two numbers and the gap between them is the diagnosis:
@@ -2142,22 +2231,35 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   `subagents_off_finding` (`scripts/subagent-check.sh:1244`). The two phases after it say
   what they are no longer judging: `-> the lanes` prints `no writer rides any lane and the
   aliases the block pins place nothing`, and `-> the depth` prints `max_depth and
-  limit_behavior judge nothing - there is no child to bound`. An unusable cap is answered
+  limit_behavior judge nothing - there is no child to bound`. `-> the ceiling` says nothing
+  of the sort: it still quotes the ceiling, with
+  ` - [subagents] enabled switches the fan-out off, so that ceiling admits no spawn today`
+  appended, and skips only the pin split - an alias no role can be placed on is neither
+  spread nor pinned, and `-> the lanes` has already said so once. An unusable cap is answered
   before this, because that is the line to fix before the key means anything.
 
-  #### The four phases, and what each one answers
+  #### The phases, and what each one answers
 
-  The single-profile report is four `->` lines under one `== subagent slots ==` section,
-  and each line is printed by its own body in `scripts/subagent-check.sh`. Read the phase
-  line before the verdict under it: the four answer four different questions, and only
-  one of them prices a width. `--all` prints none of the four - its own contract is one
+  The single-profile report is one `->` line per question under one
+  `== subagent slots ==` section, and each line is printed by its own body in
+  `scripts/subagent-check.sh`. Read the phase line before the verdict under it: the
+  profile, the width, the lanes, and the depth answer four different questions, and only
+  the width prices one. `-> the ceiling` is the fifth line and the one an operator of a
+  narrow fleet reads first, because it answers this page's own question: the width the
+  machine really gives a fan-out (the smaller of `[subagents] max_concurrent` and
+  `sampling_limit`, the cap a spawn actually queues behind), which writer roles the pin
+  holds to a single box, and where the measured peak of this machine's fan-outs is
+  printed. It is documented beside that question rather than with the four whose verdicts
+  this entry quotes line by line, under
+  `### A fleet run fans out narrower than its slots -> the checker refuses it and the
+  sweeper measures the peak`. `--all` prints none of these lines - its own contract is one
   `-> <workspace> (<container>)` line and exactly one verdict per workspace container
   (`sweep_workspaces`, `scripts/subagent-check.sh:2332`).
 
   - `-> the profile` (`check_profile`, `scripts/subagent-check.sh:974`) asks only whether
     there is a file to judge and whether the render still owns it, and it is the only
     phase that can end the run: with nothing to read the run closes at the summary and
-    the other three never print. Its four answers, in the check's own words:
+    the other four never print. Its four answers, in the check's own words:
 
 ```text
 error: no profile at <path>
@@ -2210,6 +2312,42 @@ note: --var grok_review_lane=<alias> pins <family roles>
     writes both lines; a readable ceiling comes back as its own note, `max_depth = <n> (a
     depth-2 child holds a fleet stream too)` (`scripts/subagent-check.sh:1882`).
 
+  - `-> the ceiling` (`check_ceiling`, `scripts/subagent-check.sh:1963`) answers this
+    machine's half of the width question and judges nothing: every line it prints is a
+    `note:`, so no summary counter moves and the findings stay with the four phases above.
+    The number is the one `session_width` returns - the smaller of `max_concurrent` and
+    `sampling_limit`, the same resolver the width phase prices on and the one
+    `ez-micro-plan`'s checker follows, so all three quote one figure - and the line names
+    the key it came from and why:
+
+```text
+note: slot ceiling = <n>, read off <key> (sampling_limit is absent, so it defaults to this same figure)
+note: no slot ceiling to quote - [subagents] states no positive integer in either max_concurrent or sampling_limit
+```
+
+    the first wherever a cap reads as a positive integer and the second where neither key
+    does; the parenthetical changes with what the profile carries (both caps agreeing, both
+    caps with the smaller counting, or one key absent), and
+    `[subagents] enabled = false` appends
+    ` - [subagents] enabled switches the fan-out off, so that ceiling admits no spawn today`
+    to the first line rather than suppressing it. The pin split is one note, and it is the
+    line that says which roles a wave can place on more than one box:
+
+```text
+note: writer pins: <roles> (<alias>) ride a pin-lifted alias, so a wave spreads over every box; <roles> (<alias>) ride a session-pinned alias or no key at all, which queues them behind one box
+```
+
+    either side reads `none` when nothing lands there, a role the block never keys is named
+    `(no key: the parent's own model)`, and the whole note is skipped while the fan-out is
+    off or the profile has no `[subagents.models]` table - `-> the lanes` says that once.
+    The phase then refuses to invent a measurement and names the command that holds one:
+
+```text
+note: the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints the one gated fan-out line that carries it, beside the lanes the child sessions rode
+```
+
+    so the peak of a real wave is read from that sweeper and never off a config file.
+
   #### The whole surface, for a script or CI
 
   The whole surface, for a script or a CI step that wants the answer rather than the prose
@@ -2230,22 +2368,27 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
                   a stack-host run, and the one flag --config cannot be paired with
 
   sections        == subagent slots ==, then -> the profile, -> the width, -> the lanes,
-                  -> the depth, closing with summary: N ok, W warnings, F failed
+                  -> the depth, -> the ceiling, closing with summary: N ok, W warnings,
+                  F failed
                   --all prints one section instead, == subagent width sweep ==, then one
                   -> <workspace> (<container>) line and one verdict per workspace
   exit            0 with nothing failed, 1 with a failure (or a warning under --strict),
                   2 on a usage error such as an unknown flag, a non-numeric --parallel,
                   or --all paired with --config
-  --json keys     the sixteen keys finish prints (scripts/subagent-check.sh:421), in
+  --json keys     the seventeen keys finish prints (scripts/subagent-check.sh:439), in
                   the order the object prints them:
                   config, marker, max_concurrent, sampling_limit, fleet_width,
                   fleet_width_derived, writers_lane, writers_roles, pinned,
-                  pinned_ceiling, max_depth, limit_behavior, verdict, ok, warnings,
-                  failed
+                  pinned_ceiling, max_depth, limit_behavior, slot_ceiling, verdict, ok,
+                  warnings, failed
                   max_concurrent and sampling_limit are the two caps the profile states
                   and the width verdict is priced on the smaller; sampling_limit is null
                   when the key is absent, which is what both twins render and the only
                   state in which it defaults to max_concurrent
+                  slot_ceiling is the smaller of those two that -> the ceiling prints, so
+                  it follows whichever key is the binding cap rather than only
+                  max_concurrent, it is null exactly where that phase has no number to
+                  quote, and an off fan-out still reads a ceiling rather than a null
                   fleet_width is the '# fleet-width:' comment this render wrote and
                   fleet_width_derived is what fleet_stream_count in
                   scripts/lib/spark_recipe.sh measures now - the swarm deployments in

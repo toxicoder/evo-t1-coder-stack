@@ -1034,6 +1034,11 @@ dispatches to it:
 grep -A4 '^\[subagents\]' ~/.grok/config.toml
 ```
 
+The CLI answers the same question in one line: `-> the ceiling` in `bazelisk run
+//scripts:subagent-check` prints `slot ceiling = <n>, read off <key>`, and its `--json` object
+carries that figure as `slot_ceiling` - the smaller of `max_concurrent` and `sampling_limit`,
+which is the cap a spawn really queues behind as soon as a profile carries both keys.
+
 The rulebook (`~/.grok/AGENTS.md`, from
 `templates/common/GROK_BUILD_AGENTS.md`) states the ceiling as that key rather than as a
 number of its own: the prompt used to hardcode a smaller fleet and to tell the parent to
@@ -1309,14 +1314,29 @@ wave silent and a bare `slots:` cannot tell an honestly small plan from a timid 
 `--slots`, `config` for the `[subagents]` width this session inherited, `plan` for a `slots:`
 the plan typed itself where the profile answered nothing, `plan+config` for that same claim
 beside a profile that did answer, and `default` for the shipped count. `session slots:` is the
-number that profile gave - whichever of `max_concurrent` or `sampling_limit` answered first
-under `resolve_session_slots` - or the shipped default followed by `no width read` after the
-path where it named neither key. A profile the machine never rendered therefore contradicts
-nobody, and a plan still has to check clean on a laptop with no session behind it. Once any
+number that profile gave - the smaller of `max_concurrent` and `sampling_limit` under
+`resolve_session_slots`, the same reading `session_width` in `scripts/subagent-check.sh`
+makes, because a spawn queues behind the lower cap and a checker that took the first key
+present would certify a wave the session cannot hold. A key the digit reader could not read -
+absent, empty, quoted, negative, or 0 - never enters that comparison, so the key that did read
+prices alone, and a tie is reported against `max_concurrent` - or the shipped default followed
+by `no width read` after the path where it named neither key. A profile the machine never
+rendered therefore contradicts nobody, and a plan still has to check clean on a laptop with no
+session behind it. Once any
 `running` Ledger row holds streams the cost line splits them out, as
 `cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`, because a wave
 dispatched beside a live depth-2 spawner has to be priced at the load it really puts on the
 boxes.
+
+The ids are the dispatchable set, and the width of the wave they describe is settled before
+any of them print: every wave whose task count is below `slots` is refused, because
+`limit_behavior = "queue"` makes an under-wide wave silent and the idle seats belong to the
+split rather than to the boxes. The plan clears that refusal by recording why - a
+`narrow: <reason>` line on the task or on the wave, or the plan-level `narrow waves ok:` in
+`## Dispatch` - and the value has to be a reason: a bare `narrow:` with nothing after the
+colon clears nothing (`narrow_waves_waived` is the one reader both the opening-wave refusal
+and `check_level_width` consult). An under-wide wave is therefore a line you read off the
+checker, never a feeling about the plan.
 
 Placement is the third thing that gate asks about, and the plan answers it in its own
 `## Dispatch`: the optional `writers lane:` key records the alias the render's
@@ -1350,16 +1370,31 @@ names a session-pinned alias while the declared width sits past that one box's f
 profile no stack marker claims the same finding is a `warning:`, because there is no render
 behind it to have drifted.
 
-How often this machine fans out at all, and on which lanes, is a store question, and it is
-one that should never be answered by a number sitting in this file. The sanctioned reader is
-the reflection family's session sweeper, whose `note: fan-out:` line prints the count and
-the lane mix; quote that line into a dispatch note instead of copying an integer out of it.
+How often this machine fans out at all, on which lanes, and how wide its busiest wave ever
+got, is a store question, and it is one that should never be answered by a number sitting in
+this file. The sanctioned reader is
+the reflection family's session sweeper, whose `note: fan-out:` line reads
+`<n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...]; peak <p> of <slots> slots` --
+child sessions rather than children, and only when the store holds fan-out evidence at all, so
+silence means no run here ever dispatched; quote that line into a dispatch note instead of
+copying an integer out of it.
+The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of child
+sessions that were live at the same instant inside any one fan-out session, and `<slots>` is
+this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
+//scripts:subagent-check` quotes as `slot_ceiling` on its `-> the ceiling` phase, which is the
+smaller of that key and `sampling_limit` and so parts from `<slots>` the moment a profile
+carries both. A peak that sits well under it is the fleet
+idling on a split that never went wide, which is what the checker above refuses a plan for; a
+peak at it says the wave filled the session and the split was already fine. Compare the two
+figures against each other and quote both, because a peak with no ceiling next to it is just
+another digit.
 The denominator is however many sessions are readable at the moment you ask, and it printed
 three different numbers in this one repository while this change was being written. The
-store cannot say how wide any wave was, either: `signals.json` keeps `toolsUsed` already
-de-duplicated, so a session shows that it spawned and never how many children it put on the
-fleet at once -- which is precisely why the width rule lives in the checker above rather than
-in a report somebody reads afterwards.
+store says no more about width than that: `signals.json` keeps `toolsUsed` already
+de-duplicated and keeps no wave boundaries, so a parent row shows that it spawned and never,
+in itself, how many children it put on the fleet at once - which is why the figure is a peak
+read across the child sessions rather than a per-wave count, and precisely why the width rule
+lives in the checker above rather than in a report somebody reads afterwards.
 
 The refusals are the collisions a fan-out otherwise discovers at wave 3; a plan with two
 ready tasks on the same file and a
@@ -1386,8 +1421,9 @@ It also refuses:
   small plan is not scolded for being small, but a coarse one is. The opening wave is an
   error and a later level a warning, since a later level has no width until the levels above
   it have run. The `review:` panel level is exempt - its task needs everything, so it is
-  narrow by construction - and `narrow waves ok:` in `## Dispatch` waives the rule for a
-  plan that means to run narrow. The check needs two candidates to compare at all: it stays
+  narrow by construction - and the rule is waived for a plan that means to run narrow: a
+  `narrow: <reason>` line on the task or on the wave, or `narrow waves ok:` in `## Dispatch`,
+  each carrying a reason, since a bare `narrow:` waives nothing. The check needs two candidates to compare at all: it stays
   silent below two dispatchable non-reviewer tasks at a level, and where the forecast wave
   already fills `slots` (`templates/common/ez-micro-plan.plan_check.py`'s `check_level_width`,
   which forecasts the wave through its `fill_wave`).
