@@ -741,9 +741,11 @@ while the managed block is intact.
 - A parent session and every subagent it spawns
   carry the same `x-litellm-session-id`, so on a pinned lane the whole fan-out resolves
   to one deployment and competes for the `PARALLEL` streams that `recipe_parallel` in
-  `scripts/lib/spark_recipe.sh` counts on that box - 5 by default, set in
-  `scripts/spark-configure.sh` - so the width that is useful on one box is about 4: that
-  box's `PARALLEL` minus the parent's own stream, which is why an operator who pins
+  `scripts/lib/spark_recipe.sh` counts on that box, read off the recipe
+  `scripts/spark-configure.sh` writes - that per-box figure is itself the useful width
+  there, which is what `bazelisk run //scripts:subagent-check` prints on its pinned-writers
+  verdict and what the boot advisory repeats beside the fleet-width line, and anything past
+  it is LiteLLM queue depth. That is why an operator who pins
   everything to one box narrows the queue by setting `grok_subagent_max_concurrent`
   rather than by switching lanes. Read the pins before concluding a wave was sized wrong -
   `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
@@ -1059,12 +1061,18 @@ does cost is a model stream, which is why a tree is counted by summing the in-fl
 `max_depth = 1` is the rollback: no child spawns, and one parent's slot count again
 describes the whole tree.
 
-**Two numbers, one rule.** The same grep opens its four lines of context with
-`# fleet-width: 15` - the fleet's own ceiling, rendered into the same table from
-`var.grok_swarm_width` (`templates/workspace/grok-config.toml.tftpl`, fed by the
-`grok_config` map of `coder_agent "main"`'s `startup_script` in
-`templates/workspace/main.tf`) so an explicit width never erases it - while the number
-below it is `grok_subagent_max_concurrent`, the variable's own shipped 15. The pair is
+**Two numbers, one rule.** The same grep opens its four lines of context with the
+`# fleet-width:` line - the fleet's own ceiling, rendered as `grok_subagent_fleet_width` in
+both twins' `grok-config.toml.tftpl`, which `templates/workspace/main.tf` sets to
+`var.grok_swarm_width` through the `grok_config` map of `coder_agent "main"`'s
+`startup_script`, so an explicit width never erases it. That variable's shipped `default`
+is not a number this page keeps: it is the fleet's stream count, the `PARALLEL=` key
+`scripts/spark-configure.sh` writes per box read by `recipe_parallel` in
+`scripts/lib/spark_recipe.sh` and multiplied by the reachable boxes into
+`fleet_stream_count` in that same file - the product `bazelisk run
+//scripts:subagent-check` recomputes and the boot advisory re-prices. The number below it
+is `grok_subagent_max_concurrent`, whose own `default` in both twins' `coder.tf` is that
+same count and tracks no other knob. The pair is
 what the width gets read against:
 
 - Equal numbers mean the session is sized for the fleet: every slot it holds is a stream a
@@ -1076,14 +1084,22 @@ what the width gets read against:
   pinned box.
 - A width above its fleet-width is the pair a one-knob fleet change leaves behind: the two
   keys are separate numbers, so a workspace that shrank the fleet with
-  `--var grok_swarm_width=10` moved the ceiling alone and kept the shipped 15.
+  `--var grok_swarm_width=10` moved the ceiling line alone and left `max_concurrent` on the
+  `default` its own variable ships.
 
 That pair is not a stale stored value, it is a fleet that got smaller under a width that
 never moved.
 
 `bazelisk run //scripts:subagent-check` reads both and names which of the three readings you
-have, and counts the above one as a `note:` beside the ok items, since past the fleet's
-streams the extra spawns queue in LiteLLM rather than failing.
+have, in the house vocabulary: equal widths earn one `ok:` line, `..., the fleet's own
+width`; a narrower one is the `warning:` naming both figures plus a `note:` that routes the
+fix through a template re-push, and a wider one is `over_fleet_finding`'s `warning:` naming
+the width, the fleet width and where that figure came from, since past the fleet's streams
+the extra spawns queue in LiteLLM rather than failing - the same line turned into a failure
+by `--strict`. A `# fleet-width:` comment that no longer matches what this host's
+deployments would make it earns its own `note:` only where the per-box figure was told to
+the run rather than measured, because there the CLI says so and lets the render's own line
+stand as the fleet's width.
 
 The same comparison runs at every start, in stage 6 of
 `templates/workspace/startup.sh.tftpl`, where a narrower width is one `note:` line on the
@@ -1105,9 +1121,11 @@ That width is the fleet's arithmetic rather than taste, and `scripts/lib/spark_r
 prints it as `fleet_stream_count`.
 
 A parent and every child it spawns carry the same `x-litellm-session-id`, so a pinned lane
-places the whole fan-out on one box and the useful width there is that box's `PARALLEL`,
-which `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off
-`scripts/spark-configure.sh`, minus the parent's own stream; past that, extra
+places the whole fan-out on one box and the useful width there is that box's `PARALLEL`
+itself, which `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off
+`scripts/spark-configure.sh` - the figure `bazelisk run //scripts:subagent-check` prints on
+its pinned-writers verdict, reserving nothing out for the parent's own conversation; past
+that, extra
 slots are LiteLLM queue depth. Which of the two a workspace is actually in is a property of
 its render, so `## Dispatch` records the alias the pins name beside the lane the parent
 assumes, and the fix for a fan-out that cannot fill its slots there is `grok_subagents_lane`
@@ -1127,17 +1145,20 @@ page's to keep: the readers - `recipe_parallel` in `scripts/lib/spark_recipe.sh`
 
 The pins no longer put every type on that one lane: `[subagents.models]` renders
 
-- `general-purpose` and the seeded `implementer` and `tester` from `grok_subagents_lane`
+- `general-purpose` and the seeded `implementer`, `documenter` and `tester` from
+  `grok_subagents_lane` - the same four keys `WRITER_ROLES` in
+  `templates/common/ez-micro-plan.plan_check.py` counts as the writers, and the family
+  whose pin decides whether a wave of edits spreads over the boxes or queues behind one
 - `explore` and the seeded `explorer` from `grok_explore_lane` (default `agent-explore`)
 - `plan` and the seeded `architect` from `grok_plan_lane` (default `agent`, still pinned,
   because one planner is a conversation that steers every wave after it)
 - the seeded `reviewer` and `security-auditor` from `grok_review_lane` (default
   `agent-review`)
 
-What has not changed is why the block exists at all: every writer in a fan-out is a
-`general-purpose` child, and while only the two read-only types were pinned those writers
-inherited the parent's model, so a swarm-named wave still queued its edits behind one box's
-streams.
+What has not changed is why the block exists at all: every writer in a fan-out is one of
+those four keys - `general-purpose` is what a spawn gets when it names no role at all - and
+while only the two read-only types were pinned those writers inherited the parent's model,
+so a swarm-named wave still queued its edits behind one box's streams.
 
 The lane is therefore a config decision: the guide documents `[subagents.models]` as the per-type
 override that "applies for any parent", and documents the spawn call's own `model`
@@ -1153,8 +1174,10 @@ rather than reading their reports. The default panel is three angles:
 - proof, which runs the `done:` commands and quotes what they printed
 - adversary, which looks for the regression, the edge state and the flag-off path
 
-Each may fan out three read-only mappers of its own at minimum, and as many more as the
-tree budget leaves free, under the depth above.
+Each skeptic runs up to three read-only mappers of its own under the depth above - the cap
+`templates/common/feature-implementation.SKILL.md` gives the panel - so a skeptic scopes its
+own evidence instead of handing the request back through the parent, while the tree's
+`1 + spawns` total still has to stay inside the fleet's streams.
 
 `templates/common/ez-micro-plan.plan_check.py`'s `check_review_task` accepts a `review:`
 key naming the whole panel, comma or space separated, and its `check_reviewer` holds each
@@ -1181,12 +1204,16 @@ GROK_SUBAGENTS_LANE=agent-swarm bazelisk run //scripts:seed-dev-env -- --home <d
 ```
 
 `GROK_SUBAGENTS_LANE` names the writers' lane and `GROK_SUBAGENT_MAX_CONCURRENT` the width,
-which defaults to the same `default = 15` the variable ships in both twins' `coder.tf`, so
+whose unset fallback in `scripts/seed-dev-env.sh` is the same `default` that variable ships in
+both twins' `coder.tf`, so
 the seeder and the template agree on the width without a second knob.
 
 `GROK_SWARM_WIDTH`
-(default 15) now feeds only the `# fleet-width:` line the seed writes directly above the
-width, `scripts/seed-dev-env.sh:286`, so a contributor home carries the same pair a
+now feeds only the `# fleet-width:` line the seed writes directly above the width, and it
+carries no default of its own: left unset the seed takes `fleet_stream_count`, which
+`scripts/lib/spark_recipe.sh` derives from this checkout, and reaches its own
+`DEFAULT_FLEET_WIDTH` - with a `note:` saying the fleet could not be priced - only when no
+checkout is reachable at all. A contributor home therefore carries the same pair a
 workspace renders; `GROK_EXPLORE_LANE` (default `agent-explore`),
 `GROK_PLAN_LANE` (default `agent`) and `GROK_REVIEW_LANE` (default `agent-review`) name the
 three role lanes the same way.
@@ -1209,7 +1236,10 @@ Plan Mode preview, and dies with the session, while this one is repo-local at
 `.grok/plans/<slug>/plan.md` and is what the parent and every child read from.
 
 It carries `## Goal` with numbered acceptance checks, `## Dispatch` (lane, `slots:`, where the slot
-count came from, `parent keeps:` for the hotspots the parent merges itself, and the optional
+count came from, `fleet:` for the tree's stream ceiling, `review:` for the panel named under
+[Lane choice and the review panel](#lane-choice-and-the-review-panel), `writers lane:` for
+the alias the render's pins gave the writer family - priced by `check_writers_lane`, below -
+`parent keeps:` for the hotspots the parent merges itself, and the optional
 `narrow waves ok:` waiver whose value is a reason rather than a switch, so leaving it empty
 waives nothing (`templates/common/ez-micro-plan.plan_check.py`'s `parse_dispatch` and its
 `narrow_waves_waived`, the one reader both the opening-wave refusal and
@@ -1287,6 +1317,21 @@ nobody, and a plan still has to check clean on a laptop with no session behind i
 `cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`, because a wave
 dispatched beside a live depth-2 spawner has to be priced at the load it really puts on the
 boxes.
+
+Placement is the third thing that gate asks about, and the plan answers it in its own
+`## Dispatch`: the optional `writers lane:` key records the alias the render's
+`[subagents.models]` block actually gave the writer family rather than the lane the parent
+assumes. `check_writers_lane` in `templates/common/ez-micro-plan.plan_check.py` reads that
+value against the pins in the same profile the width mirror is read from, and prices the two
+ways it can be wrong apart. A recorded alias that disagrees with the pins is an `error:` and
+a non-zero exit, beginning `Dispatch declares writers lane: <alias> but this session pins
+<roles> to <aliases>` - the key records the lane the render gave, not the one the plan
+wanted - while a plan that ships writer tasks and records no lane at all is only a
+`warning:`, beginning `Dispatch names no writers lane:`, because nothing in the document
+then says whether the fan-out spreads over every box or queues behind one. Absent has to
+stay a warning: other suites build plans that never name the key. A plan whose tasks are all
+read-only records no writers lane and is not asked for one, since the roles that write are
+exactly `WRITER_ROLES` and a mapper's lane is its own family's business.
 
 Width is what that check exists for, and it is what this machine does not do on its own: a
 session-pinned alias queues every child behind one box, so the useful width there is that
