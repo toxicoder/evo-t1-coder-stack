@@ -119,7 +119,8 @@ A cause with no ruling-out observation is a belief: park it.
 ### Fan the probes out on the fan-out lane
 
 Then fan the tests out as read-only probes, one child per cause, all in one turn on
-`agent-swarm`, the fan-out lane. Each gets:
+`agent-swarm`, the fan-out lane, no wider than `[subagents] max_concurrent` in
+`~/.grok/config.toml` allows. Each gets:
 
 - the repro command
 - the narrowed file set

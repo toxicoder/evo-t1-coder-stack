@@ -15,7 +15,8 @@ description: "Delegate big multi-file work to the Grok Build CLI (`grok`, also o
 Many independent slices belong in-session with `spawn_subagent` -- one writer per
 file, each child naming a `subagent_type` so it lands on its pinned lane, the
 split coming from `/ez-micro-plan`. This skill's headless process holds one
-lane, so fill the session's free slots before reaching for a second process.
+lane, so fill the session's free slots -- the ceiling `bazelisk run
+//scripts:subagent-check` prints -- before reaching for a second process.
 
 ## Small ask -- handle it yourself
 
@@ -35,8 +36,8 @@ headless instead of driving the edits yourself, via your shell tool
 
     execute: grok -p "<the task brief, with its acceptance criteria>" --cwd <repo> --permission-mode acceptEdits --max-turns <budget>
 
-Run no more `grok -p` processes at once than the session has free slots, naming
-each child's `subagent_type`.
+Run no more `grok -p` processes at once than the session's free slots, the ceiling
+`bazelisk run //scripts:subagent-check` prints, naming each child's `subagent_type`.
 
 Rules:
 

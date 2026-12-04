@@ -254,7 +254,9 @@ line; do not improvise a credential helper.
 
 Census first with one read-only child, then dispatch in a single turn the ready set the
 /ez-micro-plan checker returns -- `python3 <skill dir>/scripts/plan_check.py <plan> --ready`
--- capped by the session's real slot count rather than a remembered number. A wave that
+-- capped by the smaller of `[subagents] max_concurrent` and `sampling_limit` in
+`~/.grok/config.toml`, the ceiling `bazelisk run //scripts:subagent-check` prints in its
+`check_ceiling` phase, rather than a remembered number. A wave that
 comes back narrower than the free slots is a split too coarse to dispatch: split it again
 before you send anything.
 

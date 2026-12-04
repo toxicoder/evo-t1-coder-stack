@@ -109,7 +109,8 @@ Write the rollback as a command.
 
 Fan out only after the conflict gate: the exact file set known, one writer per file, no overlapping
 globs, no new shared symbols. Any wave of two or more independent writers rides `agent-swarm`,
-which spreads it over every Spark box; only a single writer runs on `agent`, in one turn. Each
+which spreads it over every Spark box up to the `cost:` figure `plan_check.py --ready` prints;
+only a single writer runs on `agent`, in one turn. Each
 writer gets its owns list, a must-not-touch list, the old and new version strings, a literal done
 command.
 

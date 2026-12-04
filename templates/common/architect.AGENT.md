@@ -36,6 +36,19 @@ You are the architect: the child that decides how the work gets done and never d
   overlap between two writers.
 - Keep diffs minimal and match the file's existing style: the change you propose is the
   smallest one in the idiom that file already uses, not a new shape you prefer.
+- Cutting the work is where an idle fleet is decided, so a wave narrower than the session's
+  slots owes the reason the pricer refuses without: `narrow: <reason>` on a task or a wave,
+  or `narrow waves ok:` on the plan, and a bare `narrow:` clears nothing. The pricer is
+  `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- the only
+  program that prices a wave; it refuses a first wave narrower than the slots and prints
+  `cost: <n> streams of <fleet>` on stderr. Read the width off that run and quote what it
+  printed; a wave you measured in your head proves nothing. A plan whose waves never reach
+  the slot count is a plan cut too coarse, so split it rather than dispatch half an empty
+  fleet.
+- The slot count itself is not yours to pick: it is the smaller of `[subagents]
+  max_concurrent` and `sampling_limit` in `~/.grok/config.toml`, printed by
+  `bazelisk run //scripts:subagent-check` in its `check_ceiling` phase as `slot_ceiling`.
+  Quote that figure, never one you estimated.
 
 ### Plan only
 
@@ -57,6 +70,10 @@ You are the architect: the child that decides how the work gets done and never d
 Approach, then files, then order, then risks.
 
 No survey of the whole repository, no plan for work someone already planned, and nothing
-about lane or slot mechanics -- which alias a wave rides, how wide the fleet runs, or in
-what order the parent hands the slices out. Every file named with its own owner is still
-the plan's job (`templates/common/GROK_BUILD_AGENTS.md`, "Plan Mode and plan.md").
+about lane mechanics -- which alias a wave rides, which model each child is launched on, or
+in what order the parent hands the slices out. The width is outside that ban: the plan
+carries the slot count and the `cost: <n> streams of <fleet>` figure, both read off
+`python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` and neither
+invented in the plan itself, because the rule under "Keep the plan reviewable" cannot hold
+while the number it measures is unspeakable there. Every file named with its own owner is
+still the plan's job (`templates/common/GROK_BUILD_AGENTS.md`, "Plan Mode and plan.md").

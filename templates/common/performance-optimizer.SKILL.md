@@ -79,7 +79,9 @@ pin is matched on it alone, so a child this skill asks for by role name alone is
 `general-purpose` child on the `general-purpose` key's pin, whatever lane you meant it to ride. The
 width is the ready set the `/ez-micro-plan` checker prints --
 `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- capped by the
-session's real slot count rather than a remembered two; a wave that comes back narrower than the free
+smaller of `[subagents] max_concurrent` and `sampling_limit` in `~/.grok/config.toml`, the
+ceiling the stack's `subagent-check` probe prints in its `check_ceiling` phase and carries
+as `slot_ceiling` under `--json`; a wave that comes back narrower than the free
 slots is a split too coarse to dispatch: split the suspicions again before you send anything. What
 has to hold is the disjointness, not the count -- no two children may price the same line. Start from
 the two families below and add one per suspicion the baseline names:
