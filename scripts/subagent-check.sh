@@ -160,7 +160,7 @@
 # rather than answering an operator. When its declared width is also past what the one
 # box a session id resolves to can serve - the same PARALLEL the pinned verdict names -
 # the width can never be filled, so that pair is a failure naming the --var that lifts
-# the pin and the render's own default. A profile the render does not own keeps the
+# the pin and the render's own default, and the note beside it names the coder.tf twin that declares that --var and the re-push that carries it. A profile the render does not own keeps the
 # warning, because there a pinned fan-out is an operator's choice; and a width inside
 # one box's streams stays a warning under the render too, because that one is reachable.
 #
@@ -1636,7 +1636,7 @@ check_lanes() {
   if [ "${line_count}" -eq 1 ] && [ "${first_alias}" = "${UNKEYED_LABEL}" ]; then
     PINNED_JSON=true PINNED_CEILING="${PARALLEL}"
     warn "writers ride the parent's model (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)"
-    note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
+    note "$(lane_pin_remedy grok_subagents_lane agent-swarm fan-out)"
     return 0
   fi
   if [ "${line_count}" -eq 1 ] && [ "${pinned_count}" -eq 0 ]; then
@@ -1648,7 +1648,7 @@ check_lanes() {
     PINNED_JSON=true PINNED_CEILING="${PARALLEL}"
     pinned_writer_finding "writers ride ${first_alias} (session-pinned: one box's PARALLEL ${PARALLEL} is the useful width)" "${all_pinned}"
     note "every writer role rides it: ${first_roles//,/ }"
-    note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
+    note "$(lane_pin_remedy grok_subagents_lane agent-swarm fan-out)"
     return 0
   fi
   if [ "${pinned_count}" -eq 0 ]; then
@@ -1658,7 +1658,7 @@ check_lanes() {
   fi
   PINNED_JSON=true PINNED_CEILING="${PARALLEL}"
   pinned_writer_finding "writers split across lanes: ${listing} - ${pinned_roles} ride a pinned alias or no key at all, so one box's PARALLEL ${PARALLEL} is their width" "${all_pinned}"
-  note "--var grok_subagents_lane=agent-swarm puts a fan-out on every box"
+  note "$(lane_pin_remedy grok_subagents_lane agent-swarm fan-out)"
   return 0
 }
 
@@ -1715,7 +1715,7 @@ family_lane_finding() {
   fi
   clause="${label} ride ${listing} - ${pinned_roles} ride a session-pinned alias, so one box's PARALLEL ${PARALLEL} is their width"
   pinned_family_finding "${clause}" "${all_pinned}" "${subject}" "${var}" "${shipped}"
-  note "--var ${var}=${shipped} puts a ${subject} wave on every box"
+  note "$(lane_pin_remedy "${var}" "${shipped}" "${subject} wave")"
   return 0
 }
 
@@ -2567,6 +2567,38 @@ sweep_finish() {
     exit 1
   fi
   exit 0
+}
+
+# @function lane_pin_remedy
+# The one sentence that turns a pinned-family verdict into an order: the alias that
+# lifts the pin, the --var that carries it, the two coder.tf twins that declare that
+# --var and already default it to that alias, and the re-push that gets the value into
+# a running workspace. It rides the note beside the verdict rather than the verdict
+# itself, because that line is quoted byte for byte by suites and by
+# docs/troubleshooting.md, and a sentence added to it would read as a different
+# finding to whoever greps for it. The alias, the --var and the noun come from the
+# caller, so the writers, the mappers and the skeptics each get the same remedy naming
+# their own pair, and no per-box or per-fleet figure sits in it to outlive the recipe
+# that derives those. The push routes are the width remedy's own: push-template passes
+# no lane of its own, so its re-push lands the coder.tf default.
+# This definition sits below the sweep section rather than beside check_lanes on
+# purpose: docs/troubleshooting.md cites every definition at or above
+# sweep_workspaces by line, and tests/bats/subagent-check.bats grades those cites
+# against where each function really opens, so a line inserted up there convicts the
+# page. The function is defined before main runs, which is all the call sites need.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the --var that owns that family (grok_subagents_lane, grok_explore_lane, ...)
+#   $2 - the alias the render defaults that --var to (agent-swarm, agent-explore, ...)
+#   $3 - the noun the sentence puts between "a" and "on every box" ("fan-out", "skeptic wave")
+# Outputs:
+#   The remedy sentence on stdout, for the caller's note
+# Returns:
+#   0, always
+lane_pin_remedy() {
+  local var="${1:-}" shipped="${2:-}" phrase="${3:-}"
+  printf '%s\n' "--var ${var}=${shipped} puts a ${phrase} on every box -- ${shipped} is what templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin already default that --var to, so the move is a re-push that carries it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var ${var}=${shipped}, or bazelisk run //scripts:push-template, which passes no lane of its own and so re-pushes that coder.tf default; then build the workspace on that template version and restart it, because the value is baked into the startup script at push time."
 }
 
 # @function main

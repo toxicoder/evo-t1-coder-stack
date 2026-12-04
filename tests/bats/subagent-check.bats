@@ -1860,6 +1860,80 @@ enabled = true
     '2 ok, 0 warnings, 1 failed' "${output}"
 }
 
+@test "subagent-check: the pinned writer failure prints the remedy beside it" {
+  # A parent that reads only the verdict under-fans the fleet: the line names the
+  # width no box can fill and stops there, which is how two workers were lost to
+  # exactly this state. The order now rides the note beside the verdict, so the
+  # verdict stays byte for byte what the suites and docs/troubleshooting.md quote,
+  # and the note carries what to do instead of a second finding to count.
+  local cfg="${BATS_TEST_TMPDIR}/drift-remedy.toml" hits=""
+  write_profile "${cfg}" 15 15 agent 1 2
+
+  run_check "${cfg}"
+  assert_eq "it is still the one failure" "1" "${status}"
+  assert_match "the verdict line itself is byte-stable" \
+    'error: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\) - max_concurrent = 15 cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default' \
+    "${output}"
+  assert_match "the remedy rides the note, so it is commentary and moves no count" \
+    '^note: --var grok_subagents_lane=agent-swarm puts a fan-out on every box -- ' "${output}"
+  assert_match "it names the alias and the two coder.tf twins that already default to it" \
+    'agent-swarm is what templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin already default that --var to' \
+    "${output}"
+  assert_match "it gives the push that carries that --var" \
+    'coder templates push <template> --directory templates/workspace --yes --var grok_subagents_lane=agent-swarm' \
+    "${output}"
+  assert_match "the push that re-lands the coder.tf default, and the rebuild that makes it take" \
+    'bazelisk run //scripts:push-template, which passes no lane of its own and so re-pushes that coder.tf default; then build the workspace on that template version and restart it' \
+    "${output}"
+  hits="$(printf '%s\n' "${output}" | grep -c 'is what templates/workspace/coder.tf and its' || true)"
+  assert_eq "one remedy line for the one pinned verdict" "1" "${hits}"
+}
+
+@test "subagent-check: lane_pin_remedy names the pair it is handed and no figure" {
+  # The remedy is one body for all three families, so it is called here directly:
+  # a sentence that only ever named the writers' --var would satisfy every end-to-end
+  # run above and still send a mapper operator to the wrong knob. And a width, a box
+  # count, or a stream count written into it is the remembered number this CLI's own
+  # arithmetic scan refuses, so the sentence may hold no digit at all.
+  local sentence
+  load_cli_functions lane_pin_remedy
+
+  sentence="$(lane_pin_remedy grok_review_lane agent-review "skeptic wave")"
+  assert_match "it opens with the pair it was handed" \
+    '^--var grok_review_lane=agent-review puts a skeptic wave on every box -- ' "${sentence}"
+  assert_match "it names both twins that declare that --var" \
+    'templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin' "${sentence}"
+  assert_match "and the stack-host route to the render's own default" \
+    '//scripts:push-template' "${sentence}"
+  assert_not_match "it states no per-box or per-fleet figure of its own" '[0-9]' "${sentence}"
+
+  sentence="$(lane_pin_remedy grok_explore_lane agent-explore "mapper wave")"
+  assert_match "the same body answers for another family's pair" \
+    '^--var grok_explore_lane=agent-explore puts a mapper wave on every box -- ' "${sentence}"
+  assert_not_match "and keeps a family it was not handed out of the sentence" \
+    'grok_subagents_lane|grok_review_lane' "${sentence}"
+}
+
+@test "subagent-check: the pinned mapper failure prints the same remedy for its own --var" {
+  # The family verdict is the one a session reads when its mappers queue, so the
+  # remedy has to name that family's knob rather than the writers'.
+  local cfg="${BATS_TEST_TMPDIR}/mapper-remedy.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  pin_role "${cfg}" explore agent
+  pin_role "${cfg}" explorer agent
+
+  run_check "${cfg}"
+  assert_eq "the family still fails on its own width" "1" "${status}"
+  assert_match "its note names that alias and the twins that default to it" \
+    'agent-explore is what templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin already default that --var to' \
+    "${output}"
+  assert_match "and the push carries that --var, not the writers'" \
+    '--var grok_explore_lane=agent-explore, or bazelisk run //scripts:push-template' \
+    "${output}"
+  assert_match "the writers stay clean while the family counts once" \
+    '3 ok, 0 warnings, 1 failed' "${output}"
+}
+
 @test "subagent-check: the same drift is a warning only in a profile the stack does not own" {
   # No marker means no render owns the file, so a pinned writer set is a choice this
   # CLI may name and not a drift it may fail. The one failure in the summary is the
@@ -2172,7 +2246,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
     unusable_cap_finding subagents_enabled_state subagents_fanout_off \
     subagents_off_finding report_by_severity \
     check_width pinned_writer_finding pinned_family_finding family_lane_finding derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state \
-    check_family_lanes
+    lane_pin_remedy check_family_lanes
 
   CONFIG="${BATS_TEST_TMPDIR}/skeptic-only.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
@@ -2235,7 +2309,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
   load_cli_functions profile_table profile_has_table phase ok warn note fail_item \
     profile_role_lane family_lane_groups is_unpinned_lane profile_carries_marker \
     profile_line profile_int profile_raw_value report_by_severity session_width \
-    pinned_family_finding family_lane_finding
+    pinned_family_finding family_lane_finding lane_pin_remedy
 
   CONFIG="${BATS_TEST_TMPDIR}/skeptic-only.toml"
   write_profile "${CONFIG}" 15 15 agent-swarm 1 2
@@ -2984,7 +3058,8 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
     profile_fleet_width session_width over_fleet_finding profile_fleet_width_line \
     unusable_cap_finding subagents_enabled_state subagents_fanout_off \
     subagents_off_finding report_by_severity \
-    check_width pinned_writer_finding pinned_family_finding check_lanes derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state
+    check_width pinned_writer_finding pinned_family_finding check_lanes derive_fleet_width fleet_width_is_derivable profile_fleet_width_comment_state \
+    lane_pin_remedy
 
   # The width phase records the pair pinned_writer_finding prices its verdict on, so
   # the unit run drives both phases the way main does.
