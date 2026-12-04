@@ -123,10 +123,38 @@ FAMILY_KEYS=("general-purpose implementer documenter tester" "explore explorer"
 NO_WRITE_ROLES=(explorer architect reviewer security-auditor)
 WRITE_TOOLS=(write search_replace)
 
-# The three definitions that bound a wave in their own body -- the spawners. They are
-# the ones that carry a width sentence, so they are what the derived-source assertion
-# below has to bite on: a scan that only forbids a number passes while saying nothing.
-SPAWNER_ROLES=(tester reviewer security-auditor)
+# The definitions that bound a wave in their own body -- the spawners -- derived from the
+# payloads rather than typed here. A role may launch a child because its own frontmatter
+# tools name spawn_subagent, which is the list the CLI enforces, so the set has to follow
+# that key: a roster kept by hand is a memory of it, and this one had already lost the
+# documenter while the test below counted it. setup() fills it from the template directory.
+# These are the bodies that carry a width sentence, so they are what the derived-source
+# assertion below has to bite on: a scan that only forbids a number passes while saying nothing.
+SPAWNER_ROLES=()
+
+# @function spawner_roles
+# Print one role stem per line, for every templates/common/*.AGENT.md whose frontmatter
+# tools name spawn_subagent. The read stops at the closing fence, so a sentence in a body
+# cannot mint a spawner, and AGENT_FM_PROG pins tools to one comma list, so the comma split
+# here reads the same value the CLI does.
+spawner_roles() {
+  local f name
+  for f in "${COMMON}"/*.AGENT.md; do
+    [[ -e "${f}" ]] || continue
+    name="$(basename "${f}" .AGENT.md)"
+    awk -v role="${name}" '
+      NR == 1 && $0 !~ /^---[[:space:]]*$/ { exit }
+      /^---[[:space:]]*$/ { fence++; if (fence == 2) exit; next }
+      fence == 1 && $0 ~ /^tools:/ {
+        gsub(/,/, " ")
+        for (i = 1; i <= NF; i++) {
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", $i)
+          if ($i == "spawn_subagent") { print role; exit }
+        }
+      }
+    ' "${f}"
+  done
+}
 
 # The definition parser: structure only. Reads the payload on stdin, its stem in
 # argv[1]. The six frontmatter keys are pinned as the exact set inside the parser:
@@ -415,6 +443,15 @@ setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" ||
     skip "cannot locate the repo root (no docker-compose.yml marker)"
   COMMON="${REPO_ROOT}/templates/common"
+  # Derived from the payloads on every run, never remembered here: the spawners are the
+  # definitions whose own frontmatter tools name spawn_subagent.
+  SPAWNER_ROLES=()
+  local spawner
+  while IFS= read -r spawner; do
+    if [[ -n "${spawner}" ]]; then
+      SPAWNER_ROLES+=("${spawner}")
+    fi
+  done < <(spawner_roles)
   SEED="${COMMON}/stack-fleet.sh.tftpl"
   PUSH="${REPO_ROOT}/scripts/lib/template-push.sh"
   CONFIG_SEED="${REPO_ROOT}/scripts/lib/config_seed.sh"
@@ -999,7 +1036,7 @@ body_width_planted_finding() {
 @test "definitions: each spawner body points at the authority for the width it bounds" {
   # The other half of the claim above, and the half that keeps it honest. A scan that
   # only forbids a number passes while the body says nothing about the fleet at all, so
-  # the three bodies that bound a wave -- the spawners, the only ones with a width
+  # the bodies that bound a wave -- the derived spawners, the only ones with a width
   # sentence -- have to name where the figure comes from: recipe_parallel in
   # scripts/lib/spark_recipe.sh, the `# fleet-width:` echo in the rendered profile, or
   # bazelisk run //scripts:subagent-check. The roles with no width sentence are not
@@ -1023,6 +1060,162 @@ body_width_planted_finding() {
         "${f}" >&2
       return 1; }
   done
+}
+
+# @function refill_duty_offences
+# Print one line per refill-duty figure a payload's own body leaves out, and nothing when it
+# states them all. The rulebook puts one duty on every role that may launch a child: when a
+# child lands, the freed slot is refilled in that same turn from a fresh
+# `plan_check.py --ready` run. Each figure is asked for by what it says rather than by one
+# phrasing, so a body that rewords the sentence still answers -- the duty exists at all
+# (`refill`), what it restores (`slot`), the event that frees it (a child landing), the run
+# the next wave is read from (`plan_check.py`, `--ready`), and the figure that run recomputes
+# (`cost:`, the ready set, or the streams total). A body that only says to dispatch the next
+# task carries none of them, and a spawner that never states it leaves the freed slot to habit.
+refill_duty_offences() {
+  local f="${1}" body
+  if [[ ! -e "${f}" ]]; then
+    printf '%s: the payload is gone, so no spawner duty can be read from it\n' "${f}"
+    return 0
+  fi
+  body="$(awk 'NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next } b' "${f}")"
+  printf '%s' "${body}" | grep -qEi -- 'refill' ||
+    printf '%s: states no refill duty for the wave it launches\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'slot' ||
+    printf '%s: names no slot as what the refill restores\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'land(s|ing|ed)?([^a-zA-Z]|$)' ||
+    printf '%s: never says what frees the slot, since no landing of a child appears in the body\n' \
+      "${f}"
+  printf '%s' "${body}" | grep -qE -- 'plan_check\.py' ||
+    printf '%s: does not name the plan_check.py run the refill reads\n' "${f}"
+  printf '%s' "${body}" | grep -qE -e '--ready' ||
+    printf '%s: names plan_check.py but never the --ready run that recomputes the set\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'ready set|cost:|streams of' ||
+    printf '%s: gives no figure the re-run recomputes, so the re-run proves nothing\n' "${f}"
+}
+
+# @function refill_duty_stripped_finding
+# Prove refill_duty_offences bites: copy <file>, show the copy reads clean before anything is
+# touched, then delete the whole body bullet that carries the duty and show the copy is
+# refused. A checker that convicts nothing makes every spawner's duty sentence a claim nobody
+# tested, which is the same hole the remembered roster was.
+refill_duty_stripped_finding() {
+  local file="${1}" scratch probe hits range start end
+  if [[ ! -e "${file}" ]]; then
+    printf 'FAIL: no payload to plant at %s\n' "${file}" >&2
+    return 1
+  fi
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/refill-duty.XXXXXX")"
+  probe="${scratch}/stripped-refill-duty"
+  cp "${file}" "${probe}"
+  hits="$(refill_duty_offences "${probe}")"
+  if [[ -n "${hits}" ]]; then
+    printf 'FAIL: %s was refused before anything was stripped, so the finding is the payload and not the strip: %s\n' \
+      "${file}" "${hits}" >&2
+    return 1
+  fi
+  # The bullet, not just the line: a duty split across a wrapped sentence leaves its tail
+  # behind, and a tail that still answers four of the six figures hides whether the first
+  # figure was ever load-bearing.
+  range="$(awk '
+    NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next }
+    !b { next }
+    /^- / { bullets[++n] = NR }
+    tolower($0) ~ /refill/ && ref == 0 { ref = NR }
+    END {
+      if (ref == 0) exit 3
+      start = 1
+      for (i = 1; i <= n; i++) if (bullets[i] <= ref) start = bullets[i]
+      end = 0
+      for (i = 1; i <= n; i++) if (bullets[i] > ref) { end = bullets[i] - 1; break }
+      if (end == 0) end = NR
+      print start, end
+    }' "${probe}")" || {
+    printf 'FAIL: %s carries no body bullet naming a refill, so the strip had nothing to remove\n' \
+      "${file}" >&2
+    return 1
+  }
+  read -r start end <<<"${range}"
+  sed -i "${start},${end}d" "${probe}"
+  hits="$(refill_duty_offences "${probe}")"
+  if [[ -z "${hits}" ]]; then
+    printf 'FAIL: a copy of %s stripped of its refill bullet read clean, so the check convicts nothing\n' \
+      "${file}" >&2
+    return 1
+  fi
+  if [[ "${hits}" != *"refill"* ]]; then
+    printf 'FAIL: the stripped copy of %s was refused for the wrong reason: %s\n' "${file}" "${hits}" >&2
+    return 1
+  fi
+}
+
+@test "definitions: the spawner set is derived from each role's own tools block" {
+  # This set used to be typed into this file, and it had already drifted: it named three of
+  # the four roles whose frontmatter names spawn_subagent, because the documenter joined the
+  # family and the roster here did not. The set now comes from the payloads, so the question
+  # left open is whether the read works -- an empty or half set would leave every spawner
+  # assertion in this file quietly true. The want side is read with a different instrument,
+  # grep over the comma-split tools line, so a scan that matched nothing cannot pass by
+  # agreeing with itself.
+  local f name want seen i fm
+  if [ "${#SPAWNER_ROLES[@]}" -eq 0 ]; then
+    printf 'FAIL: no definition in %s was derived as a spawner, so every spawner assertion here is vacuous\n' \
+      "${COMMON}" >&2
+    return 1
+  fi
+  for f in "${COMMON}"/*.AGENT.md; do
+    [[ -e "${f}" ]] || continue
+    name="$(basename "${f}" .AGENT.md)"
+    fm="$(sed -n '2,/^---[[:space:]]*$/p' "${f}" | tr ',' '\n' |
+      sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    want="no"
+    if printf '%s\n' "${fm}" | grep -qx -- 'spawn_subagent'; then
+      want="yes"
+    fi
+    seen="no"
+    for i in "${!SPAWNER_ROLES[@]}"; do
+      if [[ "${SPAWNER_ROLES[i]}" == "${name}" ]]; then
+        seen="yes"
+      fi
+    done
+    if [[ "${seen}" != "${want}" ]]; then
+      printf 'FAIL: %s names spawn_subagent=%s and sits in SPAWNER_ROLES=%s; the set has to come from the tools block, not from a roster kept here\n' \
+        "${f}" "${want}" "${seen}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "definitions: every role the tools block says may spawn states the refill duty" {
+  # The rulebook states the refill duty once, in the parent's own Act Mode section, and the
+  # dispatcher and delegation skills carry it; a role definition that prices a wave and stays
+  # silent about the freed slot leaves the child to fill it from the wave it read before wave
+  # 1, which is the under-fill the checker refuses in a plan. Membership is the derived set,
+  # so a role that gains spawn_subagent answers for this sentence without anyone remembering
+  # to add it to a list.
+  local name f hits
+  for name in "${SPAWNER_ROLES[@]}"; do
+    f="$(definition_path "${name}")"
+    if [[ ! -e "${f}" ]]; then
+      printf 'FAIL: %s is a derived spawner and its payload is gone\n' "${name}" >&2
+      return 1
+    fi
+    hits="$(refill_duty_offences "${f}")"
+    if [[ -n "${hits}" ]]; then
+      printf 'FAIL: %s may launch a child and never states the refill duty the rulebook puts on it:\n%s\n' \
+        "${f}" "${hits}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "definitions: a spawner body stripped of its refill bullet is refused" {
+  # The non-vacuity half: one definition that already states the duty is copied, the bullet is
+  # removed from the copy, and the copy has to answer for it. Both the pre-existing pattern and
+  # the definition that only just gained the sentence are planted, so neither the old prose nor
+  # the new one is trusted on its own word.
+  refill_duty_stripped_finding "$(definition_path reviewer)" || return 1
+  refill_duty_stripped_finding "$(definition_path documenter)" || return 1
 }
 
 @test "fleet payloads: no definition, overlay or skill names a cloud model id" {

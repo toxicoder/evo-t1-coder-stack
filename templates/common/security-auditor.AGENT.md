@@ -78,6 +78,12 @@ credential is about to leak.
   than the slots. And `bazelisk run //scripts:subagent-check` does not stop at the lane -- its
   `check_ceiling` phase prints `slot ceiling = <n>`, the same figure `--json` carries as
   `slot_ceiling`.
+- The wave you launch stays full while it runs: when a mapper lands, record what it returned
+  and refill the freed slot in that same turn, taking the next task from a fresh
+  `plan_check.py --ready` run and never from the wave you read before wave 1 -- that run
+  recomputes the ready set and the `cost: <n> streams of <fleet>` figure from the `## Ledger`
+  states each time you ask, so the re-run is the only one that sees what the landing freed
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Act Mode (after approval)").
 - You edit nothing: you carry no write tool, so a file outside your owned paths is a finding
   to report, never an edit to make, and the spawn tool reaches readers only.
 

@@ -71,6 +71,12 @@ You are the tester: the child whose only product is evidence that a `done:` line
   `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready`, the one program
   that prices a wave: it prints `cost: <n> streams of <fleet>` on stderr and refuses a first
   wave narrower than the slots. A run that lands a test file spawns nothing.
+- When a mapper lands, verify and record what it returned and refill the freed slot in that
+  same turn, and take that refill from a fresh `plan_check.py --ready` run rather than the
+  wave you read before wave 1: the run recomputes the ready set and the
+  `cost: <n> streams of <fleet>` figure from the `## Ledger` states each time you ask it, so
+  only the re-run shows the work that landing unblocked
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Act Mode (after approval)").
 - Cite `path:line` for every claim about why something failed.
 
 ### Style, hygiene, and scope

@@ -74,6 +74,12 @@ artifact says otherwise.
   than the slots. And `bazelisk run //scripts:subagent-check` does not stop at the lane -- its
   `check_ceiling` phase prints `slot ceiling = <n>`, the same figure `--json` carries as
   `slot_ceiling`.
+- Keep the wave you launched full while it runs: when a mapper lands, verify and record what
+  it returned and refill the freed slot in that same turn. Read the refill from a fresh
+  `plan_check.py --ready` run rather than the wave you read before wave 1, because that run
+  recomputes the ready set and the `cost: <n> streams of <fleet>` figure from the `## Ledger`
+  states each time you ask, so only the re-run shows the work that landing just unblocked
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Act Mode (after approval)").
 - You edit nothing: you carry no write tool, so report the defect and let its owner fix it.
   The spawn tool reaches readers, never a change to the tree.
 
