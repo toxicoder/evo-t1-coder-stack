@@ -212,7 +212,11 @@ default is the unpinned swarm lane -- never shrinking the wave, and never blamin
 plan's split for a wall the render built. Keep that claim honest about what it is: a
 placement fact about the render, separate from the width rule `plan_check.py --ready`
 enforces and separate from the tree budget, so a wave can satisfy both of those and still
-queue behind one box.
+queue behind one box. When `bazelisk run //scripts:subagent-check` reports the writers
+riding a session-pinned lane, a wide wave names the pin-lifted fan-out alias
+`agent-swarm` on each child rather than accept the one-box cap, because the pin keeps
+every child queued on one box while only the unpinned alias lets the least-busy picker
+spread a wave over the fleet.
 
 ### The seven parts of a child prompt
 

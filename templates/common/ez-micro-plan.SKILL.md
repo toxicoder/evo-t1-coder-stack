@@ -112,7 +112,11 @@ passed no `--var` already spreads a fan-out over every Spark box.
 
 If this one instead reports a pinned Spark lane, someone rolled it back with
 `--var grok_subagents_lane=agent`, and the fix is to put that lane back rather than to
-plan a smaller wave. `docs/litellm-routing.md` explains the trade.
+plan a smaller wave. When `bazelisk run //scripts:subagent-check` reports the writers
+riding a session-pinned lane, a wide wave names the pin-lifted fan-out alias
+`agent-swarm` on each child rather than accept the one-box cap, because the pin keeps
+every child queued on one box while only the unpinned alias lets the least-busy picker
+spread a wave over the fleet. `docs/litellm-routing.md` explains the trade.
 
 What that rollback costs a fleet is a store question, and the store holds no answer worth
 writing down: the reflection family's session sweeper prints how many sessions here ever

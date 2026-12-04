@@ -2387,3 +2387,65 @@ const limit = Number.isFinite(Number(args?.limit))
 @test "retired fleet width: the seeded workflow ceiling is refused bare and legal with its reader named" {
   workflow_ceiling_case
 }
+
+# The one sentence every parent-facing surface has to carry beside its slot and width
+# guidance: //scripts:subagent-check reports a writer set whose every alias is
+# session-pinned as a failure, and a parent that reads that report as a cap instead of a
+# remedy under-fans the fleet -- measured, two worker children died on one box's queue in
+# a session that accepted the cap. Matched on flattened text, because this prose is
+# hard-wrapped and the sentence spans source lines.
+PINNED_LANE_ADVICE='When `bazelisk run //scripts:subagent-check` reports the writers riding a session-pinned lane, a wide wave names the pin-lifted fan-out alias `agent-swarm` on each child rather than accept the one-box cap, because the pin keeps every child queued on one box while only the unpinned alias lets the least-busy picker spread a wave over the fleet.'
+
+# pinned_lane_surfaces - the three seeded documents a parent reads before wave 1.
+pinned_lane_surfaces() {
+  printf '%s\n' "${RULEBOOK}" \
+    "${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md" \
+    "${REPO_ROOT}/templates/common/feature-implementation.SKILL.md"
+}
+
+@test "pinned lane: every parent-facing surface tells the parent to name the fan-out alias" {
+  # The checker's pinned-writer failure line is the trigger; the rulebook holds the
+  # slot obligation, and the two skills hold the dispatch and the width rule, so the
+  # remedy has to sit in all three or a session that read only one still queues.
+  local file flat
+  while IFS= read -r file; do
+    fleet_source_ready "${file}" || return 1
+    flat="$(tr '\n' ' ' <"${file}" | tr -s ' ')"
+    [[ "${flat}" == *"${PINNED_LANE_ADVICE}"* ]] || {
+      echo "${file} never tells the parent to name the pin-lifted fan-out alias when the checker reports the writers riding a session-pinned lane" >&2
+      return 1
+    }
+  done < <(pinned_lane_surfaces)
+}
+
+@test "pinned lane: a surface stripped of that sentence turns the pin red" {
+  # Three greps over three files read exactly like three files that were never opened,
+  # so each surface is shown on a scratch copy through the same flattened read: green
+  # first, then the sentence removed, then red. A copy that stays clean with the
+  # sentence gone is a pin that pins nothing.
+  local scratch file probe flat stripped
+  scratch="$(make_scratch)"
+  while IFS= read -r file; do
+    fleet_source_ready "${file}" || return 1
+    # The copy keeps its source's file name: the rulebook is named into these scans by
+    # name rather than by glob, and a renamed copy would skip that half of the set.
+    probe="${scratch}/${file##*/}"
+    cp "${file}" "${probe}" || return 1
+    flat="$(tr '\n' ' ' <"${probe}" | tr -s ' ')"
+    [[ "${flat}" == *"${PINNED_LANE_ADVICE}"* ]] || {
+      echo "the copy of ${file} read red before anything was stripped, so the red below would prove nothing" >&2
+      return 1
+    }
+    stripped="${flat//${PINNED_LANE_ADVICE}/}"
+    [[ "${stripped}" != "${flat}" ]] || {
+      echo "the strip matched nothing in the copy of ${file}, so the sentence is not the literal above" >&2
+      return 1
+    }
+    printf '%s\n' "${stripped}" >"${probe}"
+    flat="$(tr '\n' ' ' <"${probe}" | tr -s ' ')"
+    [[ "${flat}" != *"${PINNED_LANE_ADVICE}"* ]] || {
+      echo "${file} still carries the sentence after the strip, so the pin matches something else" >&2
+      return 1
+    }
+  done < <(pinned_lane_surfaces)
+}
