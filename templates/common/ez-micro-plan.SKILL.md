@@ -64,12 +64,23 @@ A three-file change is three children, not one parent working at width 1.
 
 ### The real slot count
 
-Read your real slot count once, here, and never guess it again:
+Read your real slot count once, here, and never guess it again -- run the stack's check:
 
-    grep -A4 '^\[subagents\]' ~/.grok/config.toml
+    bazelisk run //scripts:subagent-check
 
-`max_concurrent` is the ceiling for one session and `sampling_limit` follows it when
-unset. The checker reads that same table itself, so leave `slots:` out of `## Dispatch`
+Its `-> the ceiling` phase prints `slot ceiling = <n>`, the cap a spawn actually queues
+behind; the same run prints the depth in its `-> the depth` phase (`--json` key
+`max_depth`) and the fleet's stream total on its `-> the width` verdict (`--json` key
+`fleet_width_derived`), so one command settles every figure a wave is sized on and judges
+each of them. The profile caps a session twice, through `[subagents] max_concurrent` and
+`[subagents] sampling_limit`, and that run prices the verdict on the smaller --
+`sampling_limit` follows `max_concurrent` when unset -- and names the key it read the
+figure off, so no key comparison is yours to make. Keep
+`grep -A4 '^\[subagents\]' ~/.grok/config.toml` as the named fallback for the one case the
+check cannot settle: it reads that file and judges it rather than proving the file landed,
+so reach for the raw keys only when the profile itself is the suspect -- a file no stack
+marker claims, or a render that seems not to have arrived. The checker reads that same
+profile itself, so leave `slots:` out of `## Dispatch`
 and the plan inherits the width this session really has. Write `slots:` only to plan
 deliberately narrower, and say why: a number copied by hand is the one that goes stale
 when the template variable moves. A plan wider than the session is refused outright,
