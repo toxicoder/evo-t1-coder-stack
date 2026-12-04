@@ -911,6 +911,221 @@ require_recipe_parallel() {
     "$(last_resort_parallel "${SCRIPT}" | grep -c '^7$' || true)"
 }
 
+# extracted_body <file> <name> - the exact bytes of one column-0 function, which is
+# the same text load_shell_function evals, so comparing two copies of a function
+# compares what actually runs rather than a grep's impression of it.
+extracted_body() {
+  python3 "${REPO_ROOT}/tests/extract_fn.py" "${1}" "${2}"
+}
+
+# write_recipe_state <path> <value> - the recipe's keys= line with PARALLEL set to
+# exactly <value>, which may be a figure no box could serve (0, seven, -3), or `-` for
+# the keys= line with no PARALLEL key at all. write_recipe above takes only a figure
+# the reader would accept, so the states that have to be refused need their own writer.
+write_recipe_state() {
+  if [ "${2}" = "-" ]; then
+    printf '%s\n' 'keys="CONTEXT=262144 KV_DTYPE=int8 \' \
+      'TENSORFOLD_PREFILL_ROWS=2048"' >"${1}"
+  else
+    printf '%s\n' "keys=\"PARALLEL=${2} CONTEXT=262144 KV_DTYPE=int8 \\" \
+      'TENSORFOLD_PREFILL_ROWS=2048"' >"${1}"
+  fi
+}
+
+# pinned_profile <path> - the profile the recipe states are priced against: both caps
+# present, so the ceiling phase quotes the smaller of them, and every writer key on a
+# session-pinned alias, which is the one profile state that makes this CLI print the
+# per-box figure it derived (the prose's "one box's PARALLEL <n>" and pinned_ceiling).
+pinned_profile() {
+  write_profile "${1}" 2 6 agent 1 2
+  sed -i 's/^max_concurrent = 2$/max_concurrent = 2\nsampling_limit = 4/' "${1}"
+}
+
+# sibling_parallel <recipe> <checkout> - the per-box figure scripts/spark-verify.sh
+# compares a live box against for that recipe, read off the line its own run prints.
+# curl, ssh and timeout come from the shared stubs and the host is the address
+# tests/bats/spark-verify.bats already stubs, so this half-run dials nothing and writes
+# only inside the scratch checkout it is handed; the run exits non-zero over the stub
+# DOWN verdict, which is why its status is not the answer here.
+sibling_parallel() {
+  local recipe="$1" checkout="$2" out=""
+  out="$(env -u DOCKER_HOST REPO_ROOT="${checkout}" SPARK_RECIPE="${recipe}" \
+    STUB_SSH_RC=1 bash "${REPO_ROOT}/scripts/spark-verify.sh" --no-tests 10.0.0.1 2>&1)" ||
+    true
+  printf '%s\n' "${out}" |
+    sed -nE 's/.*compared against ([1-9][0-9]*) streams.*/\1/p' | head -n 1
+}
+
+@test "subagent-check: derive_default_parallel is still the sibling's body, byte for byte" {
+  # The copy claim this CLI's own @function block makes - "copied line for line", at
+  # scripts/spark-verify.sh:165 - rested on the gate alone: nothing had ever put the
+  # two bodies beside each other. They are compared here as the bytes the extractor
+  # evals, and the third copy of the same function in the tree - the one in
+  # scripts/spark-configure.sh, the recipe's own CLI - is compared the same way, so a
+  # retune that reaches one CLI and not the others is a failing test rather than a
+  # comment that quietly stops being true.
+  local verify="${REPO_ROOT}/scripts/spark-verify.sh"
+  local configure="${REPO_ROOT}/scripts/spark-configure.sh"
+  local here there other cite cited actual
+  if [ ! -f "${verify}" ] || [ ! -f "${configure}" ]; then
+    skip "the sibling CLIs this copy is pinned against are not in the tree"
+  fi
+  here="$(extracted_body "${SCRIPT}" derive_default_parallel)" ||
+    fail "no derive_default_parallel to read in ${SCRIPT}"
+  there="$(extracted_body "${verify}" derive_default_parallel)" ||
+    fail "no derive_default_parallel to read in ${verify}"
+  other="$(extracted_body "${configure}" derive_default_parallel)" ||
+    fail "no derive_default_parallel to read in ${configure}"
+  [ -n "${here}" ] || fail "the extractor answered nothing for ${SCRIPT}"
+  assert_eq "the sibling's body and this copy are the same bytes" "${there}" "${here}"
+  assert_eq "and so is the recipe CLI's copy, the third of the three" "${other}" "${here}"
+
+  # The block cites the sibling by line as well as by name, and a line cite rots the
+  # first time that file grows above the function: the cite is checked against where
+  # the sibling really opens it, so a stale cite fails here instead of misleading the
+  # next reader who goes to the line and finds something else.
+  cite="$(grep -n 'scripts/spark-verify\.sh:[0-9][0-9]*' "${SCRIPT}" | head -n 1)"
+  [ -n "${cite}" ] || fail "the @function block no longer cites the sibling by line"
+  cited="$(printf '%s' "${cite}" | sed -n 's|.*/spark-verify\.sh:\([0-9][0-9]*\).*|\1|p')"
+  actual="$(grep -n '^derive_default_parallel() {$' "${verify}" | head -n 1 | cut -d: -f1)"
+  assert_eq "and the cite names the line the sibling really opens the function at" \
+    "${actual}" "${cited}"
+
+  # Not vacuous: the comparison has teeth, so a body that moved on its own is caught
+  # rather than agreed with. A scratch copy of the sibling gains one statement.
+  local scratch perturbed
+  scratch="$(make_scratch)"
+  perturbed="${scratch}/spark-verify.sh"
+  sed 's/^  local probe=""/  local probe="" perturbed=1/' "${verify}" >"${perturbed}"
+  assert_eq "the scratch sibling really moved" "1" \
+    "$(grep -c 'perturbed=1' "${perturbed}")"
+  if [ "$(extracted_body "${perturbed}" derive_default_parallel)" = "${here}" ]; then
+    fail "a sibling body with one statement added still read as agreement"
+  fi
+}
+
+@test "subagent-check: the figure it derives is the figure the sibling derives for the same recipe" {
+  # The other half of the gap: neither copy had ever been run against a recipe. Both
+  # CLIs are handed the same fixture here, and the number this one prints for a pinned
+  # writer set has to be the number the sibling compares every live box against, in
+  # every state the one keys= line can carry - including the four a box could never
+  # serve, where both answer with the last resort rather than with nothing.
+  local verify="${REPO_ROOT}/scripts/spark-verify.sh"
+  local cfg="${BATS_TEST_TMPDIR}/parity.toml" proxy="${BATS_TEST_TMPDIR}/parity-proxy.yaml"
+  local recipe checkout figure here there state
+  if [ ! -f "${verify}" ]; then
+    skip "scripts/spark-verify.sh is not in the tree"
+  fi
+  use_stubs curl ssh timeout || skip "the curl, ssh and timeout stubs are not available"
+  # spark-verify writes sparks/*.jsonl into the checkout it resolves, so it runs
+  # against a scratch tree that carries the two files it reads by path.
+  checkout="$(make_scratch)"
+  mkdir -p "${checkout}/scripts/lib/probes"
+  printf 'services: {}\n' >"${checkout}/docker-compose.yml"
+  cp "${REPO_ROOT}/scripts/lib/probes/spark-verify.sh" \
+    "${checkout}/scripts/lib/probes/spark-verify.sh"
+  pinned_profile "${cfg}"
+  write_proxy "${proxy}" 2
+  export LITELLM_CONFIG="${proxy}"
+  recipe="${BATS_TEST_TMPDIR}/parity-recipe.sh"
+
+  for state in 3 0 seven -3 -; do
+    write_recipe_state "${recipe}" "${state}"
+    export SPARK_RECIPE="${recipe}"
+    run_check "${cfg}"
+    [ "${status}" -eq 0 ]
+    here="$(printf '%s\n' "${output}" |
+      sed -nE "s/.*one box's PARALLEL ([0-9]+) is the useful width.*/\1/p" |
+      head -n 1)"
+    there="$(sibling_parallel "${recipe}" "${checkout}")"
+    [ -n "${here}" ] ||
+      fail "PARALLEL=${state}: this CLI printed no per-box figure at all"
+    [ -n "${there}" ] ||
+      fail "PARALLEL=${state}: the sibling printed no per-box figure at all"
+    assert_eq "both CLIs put the same per-box figure on a recipe whose PARALLEL=${state}" \
+      "${there}" "${here}"
+    # And a state that changes the figure changes it in both, so the agreement above
+    # cannot be two copies of one remembered literal.
+    if [ "${state}" = "3" ]; then
+      assert_eq "the readable recipe moved both off the last resort" "3" "${here}"
+    fi
+  done
+}
+
+@test "subagent-check: every recipe state lands its figure and leaves the slot ceiling alone" {
+  # The five shapes the one keys= line can carry, run end to end through the CLI
+  # rather than through the extracted function: a figure the recipe really states, and
+  # the four it cannot state (0, a word, a negative, no key at all), each of which has
+  # to leave the last resort standing rather than price a wave at zero streams. The
+  # ceiling note is the machine's own figure - the smaller of the two caps the profile
+  # carries - so it must read the same in every one of those states and never carry a
+  # number that came off the recipe.
+  local cfg="${BATS_TEST_TMPDIR}/states.toml" proxy="${BATS_TEST_TMPDIR}/states-proxy.yaml"
+  local recipe literal state expected json
+  literal="$(last_resort_parallel "${SCRIPT}")"
+  [[ ${literal} =~ ^[1-9][0-9]*$ ]] ||
+    fail "no bare DEFAULT_PARALLEL line to read in ${SCRIPT}"
+  [ "${literal}" != "3" ] ||
+    fail "the last resort is 3, so a recipe stating 3 would prove nothing here"
+  pinned_profile "${cfg}"
+  write_proxy "${proxy}" 2
+  export LITELLM_CONFIG="${proxy}"
+  recipe="${BATS_TEST_TMPDIR}/states-recipe.sh"
+
+  for state in number zero nonnumeric negative absent; do
+    case "${state}" in
+      number)
+        expected=3
+        write_recipe_state "${recipe}" 3
+        ;;
+      zero)
+        expected="${literal}"
+        write_recipe_state "${recipe}" 0
+        ;;
+      nonnumeric)
+        expected="${literal}"
+        write_recipe_state "${recipe}" seven
+        ;;
+      negative)
+        expected="${literal}"
+        write_recipe_state "${recipe}" -3
+        ;;
+      absent)
+        expected="${literal}"
+        write_recipe_state "${recipe}" -
+        ;;
+    esac
+    export SPARK_RECIPE="${recipe}"
+    run_check "${cfg}"
+    [ "${status}" -eq 0 ] ||
+      fail "[${state}] the run left ${status} behind: ${output}"
+    assert_match "[${state}] the prose names the per-box figure the run derived" \
+      "warning: writers ride agent .session-pinned: one box's PARALLEL ${expected} is the useful width." \
+      "${output}"
+    json="$(check_stdout_only "${cfg}" --json)"
+    assert_match "[${state}] and the machine channel carries that same figure" \
+      "\"pinned_ceiling\":${expected}," "${json}"
+    # The ceiling note is the profile's figure in both channels, unchanged by whatever
+    # the recipe said: 2 is the smaller of the max_concurrent = 2 and sampling_limit = 4
+    # this fixture carries, quoted the way the phase quotes a two-cap profile.
+    assert_match "[${state}] the ceiling note still quotes the smaller cap" \
+      'note: slot ceiling = 2, read off max_concurrent .the profile carries both caps, and the smaller is what a spawn queues behind.' \
+      "${output}"
+    assert_match "[${state}] and the machine channel agrees with the note" \
+      '"slot_ceiling":2,' "${json}"
+    assert_not_match "[${state}] and no recipe figure reaches the ceiling note" \
+      'slot ceiling = .*PARALLEL' "${output}"
+    if [ "${state}" = "number" ]; then
+      assert_not_match "[${state}] a recipe that states its figure is not called a fallback" \
+        'the per-box figure is .* by fallback' "${output}"
+    else
+      assert_match "[${state}] the run says the figure is a fallback, not a measurement" \
+        "no recipe was reachable, so the per-box figure is ${literal} by fallback and not a measurement" \
+        "${output}"
+    fi
+  done
+}
+
 @test "subagent-check: the fleet's width arithmetic lives in the lib, not in prose" {
   # recipe_parallel and fleet_stream_count in scripts/lib/spark_recipe.sh derive the
   # per-box and total figures once, and both fleet CLIs read them through that one
