@@ -162,3 +162,64 @@ source_libs() {
   [ -z "${output}" ]
 }
 
+# The PARALLEL check used to sit inline as `case ... '' | NOTSET | [1-5])`, a second,
+# code-level copy of the default the keys= line ships. A box whose recipe was legitimately
+# retuned above that ceiling was reported as though it were still sitting at the default.
+# parallel_drift_note asks recipe_parallel (scripts/lib/spark_recipe.sh) instead, so the
+# recipe keeps the only copy of the figure and a retuned box reads as retuned.
+@test "spark-configure: a recipe above the old [1-5] range is the box's own figure, not drift" {
+  local recipe
+  recipe="${BATS_TEST_TMPDIR}/recipe.sh"
+  printf '%s\n' 'keys="PARALLEL=8 CONTEXT=262144 KV_DTYPE=int8"' >"${recipe}"
+  source_libs
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  load_shell_function "${REPO_ROOT}/scripts/spark-configure.sh" parallel_drift_note
+  SPARK_RECIPE="${recipe}"
+  REPO_ROOT_RESOLVED="${REPO_ROOT}"
+  DEFAULT_PARALLEL=5
+
+  # 8 is above the range the retired case admitted, and it is what the recipe states.
+  run parallel_drift_note 8
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+
+  # 4 is the escape hatch the note itself documents, so it stays quiet below the recipe.
+  run parallel_drift_note 4
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+
+  # Above the recipe's own figure the note is the text this CLI has always emitted.
+  run parallel_drift_note 9
+  [ "${status}" -eq 0 ]
+  assert_eq "the verdict string is byte-identical" \
+    "  note: PARALLEL=9 is above the recipe default the keys= line above states - the escape hatch the recipe documents for a box ALSO running other GPU work is 4, and nothing above the recipe default is supported (see docs/v061.md)" \
+    "${output}"
+}
+
+# The two states that must not speak: a box that states no PARALLEL at all runs start.sh's
+# own default, and a recipe this run cannot reach answers DEFAULT_PARALLEL, which is what
+# the run assumed rather than what the fleet agreed to.
+@test "spark-configure: an unset live PARALLEL and an unreachable recipe each stay their own case" {
+  source_libs
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  load_shell_function "${REPO_ROOT}/scripts/spark-configure.sh" parallel_drift_note
+  SPARK_RECIPE="${BATS_TEST_TMPDIR}/no-such-recipe.sh"
+  REPO_ROOT_RESOLVED="${BATS_TEST_TMPDIR}"
+  DEFAULT_PARALLEL=5
+
+  run parallel_drift_note NOTSET
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+
+  run parallel_drift_note ""
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+
+  # No recipe reachable, so the only figure on offer is the fallback: it prices nothing.
+  run parallel_drift_note 99
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+}
+
