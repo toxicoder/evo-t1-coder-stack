@@ -242,6 +242,13 @@ OPENING_WAVE_PAID_TAIL = (
     "the wave already pays every stream the fleet holds, so say why in "
     "`narrow waves ok:`"
 )
+# The tail for the one narrow opening wave whose idleness the plan itself explains: a
+# task in it holding more files than a micro task carries. The advice names the split,
+# because that split is what buys the seats back.
+OPENING_WAVE_FAT_TAIL = (
+    "split the fat task one file per child and the seats fill, or say why in "
+    "`narrow waves ok:`"
+)
 # The table the pin lives in -- `[subagents.models]`, not `[subagents]` above it and not
 # any other table whose name happens to end in those two words.
 SUBAGENT_MODELS_TABLE_RE = re.compile(r"^\[\s*subagents\.models\s*\]\s*(?:#.*)?$")
@@ -1660,19 +1667,24 @@ def main():
         # run prints as `cost:`, and here the width rule has to know whether the seats
         # it blames are seats the fleet still owns or seats the wave already paid for.
         opening, wave1_streams, wave1_bounded = fill_wave(initial_tasks, slots, fleet)
-        # The width counts producers, through the same exclusion `check_level_width`
-        # uses, and it is compared against the slot ceiling itself. The ceiling used to
-        # be `min(slots, len(producers))` -- the widest wave this plan could ever have
-        # sent -- and that made the rule unaskable for exactly the plan it exists for: a
-        # run with fewer producers than slots never went narrow, it was simply that
-        # small, so a two-producer plan at full ceiling said nothing about width,
-        # while the rulebook and ez-micro-plan.SKILL.md both promise a refusal there.
-        # A genuinely small plan is carried by the `narrow:` waiver below, which is
-        # the documented
-        # way to say the split is already as fine as the change allows. Counting the
-        # `review:` panel on either side still refuses the panel the rulebook makes
-        # mandatory, so it stays excluded from the width.
+        # Both sides of this comparison count producers, through the same exclusion
+        # `check_level_width` uses. The width is what a wave could fill seats with; the
+        # ceiling is the widest wave this plan could ever have sent, which is its own
+        # producer count capped by the slots. Counting the `review:` panel on either
+        # side refuses the panel the rulebook makes mandatory: twelve producers with the
+        # three required skeptics named read as a wave of 12 held against a target of 15,
+        # and 15 counts three tasks that cannot leave until wave 1 lands.
+        #
+        # What the ceiling leaves unrefused is a plan holding fewer producers than the
+        # session has seats, and that is deliberate. Nothing in such a plan can fill the
+        # fleet, so refusing it asks a parent to invent a task to look busy -- the same
+        # reason `fill_wave` bounds a wave at "fleet" just below -- and it punishes the
+        # change that genuinely is one file. Both facts that make an under-wide run
+        # provable are still said out loud: the `ready: | wave: | slots:` line on stderr
+        # carries the two widths a parent quotes into the wave's dispatch note, and the
+        # branch below refuses the one shape where idle seats are the split's own fault.
         panel = panel_ids(dispatch)
+        producers = producers_of(tasks, panel)
         initial_ready = producers_of(
             [
                 task
@@ -1692,7 +1704,7 @@ def main():
             opening_waived = opening_waived or narrow_waves_waived(
                 task, NARROW_TASK_KEY
             )
-        if len(initial_ready) < slots and not opening_waived:
+        if len(initial_ready) < min(slots, len(producers)) and not opening_waived:
             # `fill_wave` bounded the wave at "fleet" when it took the fleet down to its
             # last stream with slots still free and every child already costing one: a
             # finer split cannot buy a stream the boxes do not have, which is the same
@@ -1704,6 +1716,31 @@ def main():
                 "wave 1 is %d tasks wide against %d slots; %s"
                 % (len(initial_ready), slots, tail)
             )
+        elif len(initial_ready) < slots and not opening_waived:
+            # The wave shipped every producer the plan holds and seats still sit empty.
+            # That is the change being smaller than the fleet, which no split repairs --
+            # unless a task in the wave is holding files other children could have taken
+            # at the same time. A task over the micro cap is the rulebook's "fewer,
+            # fatter children" failure, and it is the one under-fan the plan alone can
+            # prove, so this is the branch that refuses it.
+            fat = [
+                task["id"]
+                for task in initial_ready
+                if len(split_list(task.get("owns"))) > OWNS_SOFT_MAX
+            ]
+            if fat:
+                report.error(
+                    "wave 1 is %d tasks wide against %d slots with every producer "
+                    "shipped, and %s %s more than the %d files a micro task carries; %s"
+                    % (
+                        len(initial_ready),
+                        slots,
+                        ", ".join(fat),
+                        "own" if len(fat) > 1 else "owns",
+                        OWNS_SOFT_MAX,
+                        OPENING_WAVE_FAT_TAIL,
+                    )
+                )
     # The stream price of the opening wave is the wave the dispatcher builds, not the
     # sum of the task blocks: the one fill_wave above, over the same level-0 candidates,
     # so the bill is the `cost:` figure this very run prints and it does not move when
