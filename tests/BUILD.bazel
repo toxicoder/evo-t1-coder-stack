@@ -294,6 +294,10 @@ _SUITE_PAYLOAD = {
     # the source scan has no .grok/ token to bill for the link check with.
     "fleet-agents.bats": [
         "//:stack_data",
+        # The three role definitions cite the root rulebook by line number, so the
+        # citation pin reads AGENTS.md itself; stack_data ships the seed copy and the
+        # .grok/ links, and neither is the file those citations point into.
+        "//:entry_docs",
     ],
     # The fan-out seam: the two grok-config twins, both coder.tf and main.tf
     # twins, the contributor seed, and the rulebook all arrive with the template

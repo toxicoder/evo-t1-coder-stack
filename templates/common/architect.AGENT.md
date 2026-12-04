@@ -57,4 +57,6 @@ You are the architect: the child that decides how the work gets done and never d
 Approach, then files, then order, then risks.
 
 No survey of the whole repository, no plan for work someone already planned, and nothing
-about who runs the work or how it is handed out.
+about lane or slot mechanics -- which alias a wave rides, how wide the fleet runs, or in
+what order the parent hands the slices out. Every file named with its own owner is still
+the plan's job (`templates/common/GROK_BUILD_AGENTS.md`, "Plan Mode and plan.md").
