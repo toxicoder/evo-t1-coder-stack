@@ -197,6 +197,30 @@ hdoc_open() {
   printf '%s%s' '<' '<'
 }
 
+# trio_targets -- the six paths the trio body owns, three per home, as
+# home-relative paths. The functional tests below plant a fixture in each and
+# read each back, so this list is their census rather than a copy of the body.
+trio_targets() {
+  local trio_name
+  for trio_name in "${SKILLS[@]}"; do
+    printf '%s\n' ".coder/skills/${trio_name}/SKILL.md" \
+      ".agents/skills/${trio_name}/SKILL.md"
+  done
+}
+
+# render_trio_body <dest> -- render the trio body the way templatefile() does,
+# with the shipped boot logger spliced in. Each payload becomes one inert line,
+# so a reseeded copy can be compared against exactly the bytes the boot was
+# handed and nothing else.
+render_trio_body() {
+  local dest="${1:-}"
+  bats_render_tftpl "${SEED}" "${dest}" \
+    ez_learn_skill=ez-learn-payload-line \
+    ez_skillify_skill=ez-skillify-payload-line \
+    ez_create_skill_skill=ez-create-skill-payload-line || return 1
+  [ -s "${dest}" ]
+}
+
 # main_block <main.tf> <resource type> <resource name> — print one resource block,
 # from its header to the brace that closes it at column zero.
 main_block() {
@@ -211,17 +235,20 @@ main_block() {
 # The shared delivery seam.
 # ---------------------------------------------------------------------------
 
-@test "stack-skills seed: the body seeds all three skills into the coder home only while absent" {
-  # Absent-only is the takeover contract: a file that exists belongs to the
-  # user, so a boot must never write over one. Lose a guard and the next boot
-  # silently rewrites whatever the operator wrote into ~/.coder/skills.
+@test "stack-skills seed: the body seeds all three coder copies behind the reseed guard" {
+  # The reseed guard is the takeover contract, and it has two halves. A file
+  # that exists and carries no stack marker belongs to the user, so a boot must
+  # never write over it; a file that carries the marker belongs to the stack and
+  # has to receive the current payload again, or a rule landed after a
+  # workspace's first boot is invisible there forever. Lose the first half and
+  # the next boot rewrites whatever the operator wrote into ~/.coder/skills.
   # templates/common/ exists once and both twins consume it, so the body is
   # read once here while everything main.tf does with it is checked per twin.
   local i name
   for i in "${!SKILLS[@]}"; do
     name="${SKILLS[i]}"
     assert_contains_file "${name} coder guard" "${SEED}" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" \]; then$'
+      '^if stack_seed_wanted "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md"; then$'
     assert_contains_file "${name} coder mkdir" "${SEED}" \
       'mkdir -p "\$HOME/\.coder/skills/'"${name}"'" 2>/dev/null'
     assert_contains_file "${name} coder cat" "${SEED}" \
@@ -275,7 +302,7 @@ main_block() {
   for i in "${!SEED_SKILLS[@]}"; do
     name="${SEED_SKILLS[i]}"
     assert_contains_file "${name} agents guard" "${SEED}" \
-      '^if \[ ! -f "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" \]; then$'
+      '^if stack_seed_wanted "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md"; then$'
     assert_contains_file "${name} agents mkdir" "${SEED}" \
       'mkdir -p "\$HOME/\.agents/skills/'"${name}"'" 2>/dev/null'
     assert_contains_file "${name} copies the managed coder copy" "${SEED}" \
@@ -329,12 +356,14 @@ main_block() {
 }
 
 @test "stack-skills seed: it never writes a skills file outside an absent guard" {
-  # The whole takeover story rests on "absent-only": an unconditional > to a
-  # skills path silently deletes an operator's edited skill at the next boot,
-  # which is the one thing the marker contract says cannot happen. Walk the
-  # body and refuse any redirect into a skills path that is not inside a guard.
+  # The whole takeover story rests on the guard: an unconditional > to a skills
+  # path silently deletes an operator's edited skill at the next boot, which is
+  # the one thing the marker contract says cannot happen. Walk the body and
+  # refuse any redirect into a skills path that is not inside a guard, in either
+  # of its two forms -- the shared predicate or a bare absent test.
   local bad
   bad="$(awk '
+    /^if stack_seed_wanted "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
     /^if \[ ! -f "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
     /^fi$/ { guard = 0 }
     />.*\/skills\// && !guard { print NR ": " $0; bad = 1 }
@@ -344,6 +373,116 @@ main_block() {
     printf 'FAIL: %s writes a skills path with no absent-guard in front:\n%s' "${SEED}" "${bad}" >&2
     return 1
   fi
+}
+
+@test "stack-skills seed: a boot leaves a marker-free operator copy alone in both homes" {
+  # The guard text above pins the form; only running the rendered body shows the
+  # form is the one the boot reaches. A person who edits a seeded SKILL.md
+  # deletes its stack marker, and that deletion is the signal: a boot that still
+  # wrote here would delete their rewrite on every start, which is the half of
+  # the contract config_seed.sh refuses to break.
+  local rendered home f log n
+  rendered="${BATS_TEST_TMPDIR}/stack-skills.sh"
+  render_trio_body "${rendered}" || {
+    printf 'FAIL: the trio body did not render from the keys the twin passes\n' >&2
+    return 1; }
+  home="${BATS_TEST_TMPDIR}/home"
+  while IFS= read -r f; do
+    mkdir -p "${home}/$(dirname "${f}")"
+    printf 'the operator rewrote this skill\n' >"${home}/${f}"
+  done < <(trio_targets)
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    printf 'FAIL: the trio body failed a home of operator copies: %s\n' "${log}" >&2
+    return 1; }
+  printf '%s\n' "${log}" | grep -q '^== stack skills: start ==$' || {
+    printf 'FAIL: the body never opened its log, so a stalled boot looks clean\n' >&2
+    return 1; }
+  while IFS= read -r f; do
+    assert_contains_file "${f} survived the boot" "${home}/${f}" \
+      'the operator rewrote this skill'
+  done < <(trio_targets)
+  n="$(printf '%s\n' "${log}" |
+    grep -c "^note: .* left alone, a link or the operator's own" || true)"
+  assert_eq "all six copies were named as left alone" "6" "${n}"
+  n="$(printf '%s\n' "${log}" | grep -c '^warning: ' || true)"
+  assert_eq "a home of operator copies produced no warning" "0" "${n}"
+}
+
+@test "stack-skills seed: a marker-carrying stale copy is replaced in both homes" {
+  # The half the absent-only guard could never do. A workspace that booted once
+  # before a seed rule landed holds a copy that carries the marker and the old
+  # text, so the marker says the file is the stack's and the boot owes it the
+  # payload the twin feeds now -- in the managed copy and in its cp twin.
+  local rendered home f log line want i name n
+  rendered="${BATS_TEST_TMPDIR}/stack-skills.sh"
+  render_trio_body "${rendered}" || {
+    printf 'FAIL: the trio body did not render from the keys the twin passes\n' >&2
+    return 1; }
+  home="${BATS_TEST_TMPDIR}/home"
+  while IFS= read -r f; do
+    mkdir -p "${home}/$(dirname "${f}")"
+    printf 'managed-by: evo-t1-coder-stack\nthis copy predates the rule\n' \
+      >"${home}/${f}"
+  done < <(trio_targets)
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    printf 'FAIL: the trio body failed a home of stale stack copies: %s\n' "${log}" >&2
+    return 1; }
+  for i in "${!SKILLS[@]}"; do
+    name="${SKILLS[i]}"
+    want="${name}-payload-line"
+    line="$(cat "${home}/.coder/skills/${name}/SKILL.md")"
+    assert_eq "${name} coder copy holds the current payload" "${want}" "${line}"
+    line="$(cat "${home}/.agents/skills/${name}/SKILL.md")"
+    assert_eq "${name} twin holds those same bytes" "${want}" "${line}"
+  done
+  n="$(printf '%s\n' "${log}" |
+    grep -cE '^ok: .*(SKILL\.md written into the coder skills home|twin copied into the agents skills home)$' || true)"
+  assert_eq "the six stale paths were rewritten and the log says so" "6" "${n}"
+  n="$(printf '%s\n' "${log}" | grep -c '^warning: ' || true)"
+  assert_eq "the refresh ran with nothing to complain about" "0" "${n}"
+}
+
+@test "stack-skills seed: a planted link stays the operator's even when its target carries the marker" {
+  # The -L test has to run BEFORE the marker test, and this fixture is what pins
+  # that order: grep reads straight through a link, so a marker-only guard would
+  # let the boot replace a file outside both homes that a person planted. The
+  # paths nobody sabotaged still seed beside the refusal.
+  local rendered home outside log line
+  rendered="${BATS_TEST_TMPDIR}/stack-skills.sh"
+  render_trio_body "${rendered}" || {
+    printf 'FAIL: the trio body did not render from the keys the twin passes\n' >&2
+    return 1; }
+  home="${BATS_TEST_TMPDIR}/home"
+  outside="${BATS_TEST_TMPDIR}/outside"
+  mkdir -p "${outside}"
+  printf 'managed-by: evo-t1-coder-stack\nnot this boot to rewrite\n' \
+    >"${outside}/coder-learn.md"
+  printf 'mine, and not yours\n' >"${outside}/agents-skillify.md"
+  while IFS= read -r line; do
+    mkdir -p "${home}/$(dirname "${line}")"
+  done < <(trio_targets)
+  ln -s "${outside}/coder-learn.md" "${home}/.coder/skills/ez-learn/SKILL.md"
+  ln -s "${outside}/agents-skillify.md" "${home}/.agents/skills/ez-skillify/SKILL.md"
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    printf 'FAIL: the trio body failed a home holding two planted links: %s\n' "${log}" >&2
+    return 1; }
+  [ -L "${home}/.coder/skills/ez-learn/SKILL.md" ] || {
+    printf 'FAIL: the planted coder link became a real file\n' >&2
+    return 1; }
+  [ -L "${home}/.agents/skills/ez-skillify/SKILL.md" ] || {
+    printf 'FAIL: the planted twin link became a real file\n' >&2
+    return 1; }
+  assert_contains_file "the coder link target keeps its own text" \
+    "${outside}/coder-learn.md" 'not this boot to rewrite'
+  assert_contains_file "the twin link target keeps its own text" \
+    "${outside}/agents-skillify.md" 'mine, and not yours'
+  line="$(cat "${home}/.coder/skills/ez-create-skill/SKILL.md")"
+  assert_eq "the path nobody sabotaged still seeded" \
+    "ez-create-skill-payload-line" "${line}"
+  printf '%s\n' "${log}" | grep -q '^summary: [0-9]* ok, 0 warnings, 0 failed ' || {
+    printf 'FAIL: the boot did not close clean beside the two refusals: %s\n' \
+      "$(printf '%s\n' "${log}" | grep '^summary:' || true)" >&2
+    return 1; }
 }
 
 @test "stack-skills feed: both main.tf twins declare the script gated on the workspace start" {

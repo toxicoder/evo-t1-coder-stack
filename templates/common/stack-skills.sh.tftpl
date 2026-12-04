@@ -14,8 +14,23 @@ set -u
 # own dollar-brace text lands verbatim; no here-doc and no temp file carries it.
 ${boot_log_lib}
 
-# Absent-only contract: a file that already exists belongs to the user, so a healthy
-# workspace writes nothing and the log says so. That log is what an operator reads.
+# Reseed contract, the one scripts/lib/config_seed.sh states and the one
+# stack-fleet.sh.tftpl already ships for the role definitions: absent gets a fresh
+# seed, a copy carrying the stack marker is stack-owned and gets the current payload
+# again, and a copy whose marker a person deleted is theirs and stays untouched.
+# Absent-only alone could not repair a workspace that booted once before a seed rule
+# landed: the guard saw a file, the boot left the stale stack copy alone, and the rule
+# stayed dead there forever. A link stays the operator's as well, and the -L test runs
+# first because grep reads a marker straight through a planted link. The here-doc
+# rewrite is idempotent, so drift is repaired by writing rather than by the cmp -s that
+# config_seed runs across a container. The test is one function called six times,
+# because this body is a coder_script payload measured against a byte bound. That log
+# is still what an operator reads.
+stack_seed_wanted() {
+  ! [ -L "$1" ] &&
+    { [ ! -f "$1" ] || grep -qs 'managed-by: evo-t1-coder-stack' "$1"; }
+}
+
 # The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents copy
 # what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder copy,
 # never a second inline body. The ez- names stay clear of the upstream ones they sit
@@ -32,34 +47,34 @@ boot_begin "stack skills" 2
 boot_stage 1 "the three skills into $HOME/.coder/skills"
 boot_phase "writing each SKILL.md into the coder skills home"
 
-if [ ! -f "$HOME/.coder/skills/ez-learn/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/ez-learn/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-learn" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-learn/SKILL.md" <<'EZ_LEARN_SKILL_MD_EOF'
 ${ez_learn_skill}
 EZ_LEARN_SKILL_MD_EOF
   boot_ok "ez-learn SKILL.md written into the coder skills home"
 else
-  boot_note "ez-learn SKILL.md left alone, the coder copy is the operator's own"
+  boot_note "ez-learn SKILL.md left alone, a link or the operator's own coder copy"
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-skillify/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/ez-skillify/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-skillify" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-skillify/SKILL.md" <<'EZ_SKILLIFY_SKILL_MD_EOF'
 ${ez_skillify_skill}
 EZ_SKILLIFY_SKILL_MD_EOF
   boot_ok "ez-skillify SKILL.md written into the coder skills home"
 else
-  boot_note "ez-skillify SKILL.md left alone, the coder copy is the operator's own"
+  boot_note "ez-skillify SKILL.md left alone, a link or the operator's own coder copy"
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-create-skill/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/ez-create-skill/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-create-skill" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-create-skill/SKILL.md" <<'EZ_CREATE_SKILL_SKILL_MD_EOF'
 ${ez_create_skill_skill}
 EZ_CREATE_SKILL_SKILL_MD_EOF
   boot_ok "ez-create-skill SKILL.md written into the coder skills home"
 else
-  boot_note "ez-create-skill SKILL.md left alone, the coder copy is the operator's own"
+  boot_note "ez-create-skill SKILL.md left alone, a link or the operator's own coder copy"
 fi
 
 boot_stage 2 "the cp twin into $HOME/.agents/skills"
@@ -67,7 +82,7 @@ boot_phase "copying each managed copy into the agents skills home"
 # The cp keeps its 2>/dev/null, so each twin is read back from the file rather
 # assumed: a twin that did not land is a warning, not a silence.
 
-if [ ! -f "$HOME/.agents/skills/ez-learn/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/ez-learn/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-learn" 2>/dev/null
   cp "$HOME/.coder/skills/ez-learn/SKILL.md" \
     "$HOME/.agents/skills/ez-learn/SKILL.md" 2>/dev/null
@@ -77,10 +92,10 @@ if [ ! -f "$HOME/.agents/skills/ez-learn/SKILL.md" ]; then
     boot_warn "ez-learn twin did not land in the agents skills home"
   fi
 else
-  boot_note "ez-learn twin left alone, the agents copy is the operator's own"
+  boot_note "ez-learn twin left alone, a link or the operator's own agents copy"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-skillify/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/ez-skillify/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-skillify" 2>/dev/null
   cp "$HOME/.coder/skills/ez-skillify/SKILL.md" \
     "$HOME/.agents/skills/ez-skillify/SKILL.md" 2>/dev/null
@@ -90,10 +105,10 @@ if [ ! -f "$HOME/.agents/skills/ez-skillify/SKILL.md" ]; then
     boot_warn "ez-skillify twin did not land in the agents skills home"
   fi
 else
-  boot_note "ez-skillify twin left alone, the agents copy is the operator's own"
+  boot_note "ez-skillify twin left alone, a link or the operator's own agents copy"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-create-skill/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/ez-create-skill/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-create-skill" 2>/dev/null
   cp "$HOME/.coder/skills/ez-create-skill/SKILL.md" \
     "$HOME/.agents/skills/ez-create-skill/SKILL.md" 2>/dev/null
@@ -103,7 +118,7 @@ if [ ! -f "$HOME/.agents/skills/ez-create-skill/SKILL.md" ]; then
     boot_warn "ez-create-skill twin did not land in the agents skills home"
   fi
 else
-  boot_note "ez-create-skill twin left alone, the agents copy is the operator's own"
+  boot_note "ez-create-skill twin left alone, a link or the operator's own agents copy"
 fi
 
 # Neither body may wait on the other, so this one proves its own payloads in both homes
