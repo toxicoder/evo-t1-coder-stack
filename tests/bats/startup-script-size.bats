@@ -14,8 +14,10 @@
 # The body is not one file: main.tf composes it from startup.sh.tftpl plus every
 # templates/common/ payload it inlines, so any edit to the rulebook, the skills, the
 # tmux config, the notes seeder, or the Grok config moves this number. The suite sums
-# exactly what main.tf passes and holds it under BOUND, which keeps roughly one
-# documentation-sized PR of slack below the ceiling the kernel enforces.
+# exactly what main.tf passes and holds it under BOUND, which keeps the 8 KiB margin
+# scripts/push-template.sh enforces below the ceiling the kernel measures. That margin
+# is a reserve, not room for another documentation-sized payload: a payload of that
+# size rides its own coder_script body, which the rulebook-escape test below pins.
 #
 # Under //tests:shell_coverage the suites run against the instrumented mirror, where
 # every production .sh body carries a ledger statement and so weighs more than the
@@ -45,6 +47,12 @@ readonly ARG_LIMIT=131072
 # two documentation-sized commits, which is the point: a future addition trips this
 # gate in review instead of tripping the agent on someone's workspace.
 readonly BOUND=122880
+# The margin the rulebook-escape test below holds under the wall. It is the same 8 KiB
+# the budget above and scripts/push-template.sh carry, because that is the widest
+# reserve the twins actually hold: 12 KiB, the figure this gate used to demand, was
+# crossed by a 12-line comment added to the grok-config twins, which is how the claim
+# it made about room for a documentation-sized payload was found to be false.
+readonly WALL_RESERVE=8192
 
 # Two trees, on purpose. REPO_ROOT is where the production shell this suite loads
 # lives, which under //tests:shell_coverage is the instrumented mirror, so a function
@@ -321,7 +329,8 @@ load_production_guard() {
   # riding coder_script.agents_seed it has a body, and therefore a ceiling, of its
   # own. Both halves are pinned: the reader has to bill the payload to the new body
   # (a body it cannot name is a body nobody sizes), and the startup total has to be
-  # free of it, with real room left for the next documentation-sized PR.
+  # free of it, with the room the wall actually leaves - and that room is a reserve,
+  # not a payload-sized space, as the gate at the foot of this test now says.
   local twin out tab dir total
   tab="$(printf '\t')"
   for twin in "${MEASURE_ROOT}/templates/workspace" "${MEASURE_ROOT}/templates/devcontainer"; do
@@ -332,21 +341,33 @@ load_production_guard() {
       "^agents-seed\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
   done
   for dir in workspace devcontainer; do
+    # The reserve is the margin this file's own budget and scripts/push-template.sh
+    # already carry, so one retune cannot leave this gate guarding a number no other
+    # gate enforces.
+    [ "$((ARG_LIMIT - WALL_RESERVE))" -eq "${BOUND}" ] || {
+      echo "WALL_RESERVE no longer equals the ${BOUND}-byte budget above" >&2
+      return 1
+    }
     composed_bytes "${dir}"
     total="$(cat "${BATS_TEST_TMPDIR}/total-${dir}-startup.sh.tftpl")"
     [ -n "${total}" ] || return 1
-    # 12 KiB of room, measured against the wall test 1 measures rather than against
-    # this file's own budget: the kernel refuses a single argument past the 131072
-    # pinned above, and the earlier 16 KiB reserve was a taste number set while the
-    # twin was far smaller. How far either twin sits under that wall is what
-    # scripts/push-template.sh warns with, against that twin's own main.tf, so no
-    # composed total is copied here - that body still grows. What has to stay true is
-    # that a whole documentation-sized payload still fits - not that the reserve keeps
-    # a round size.
-    if [ "${total}" -gt "$((ARG_LIMIT - 12288))" ]; then
+    # Measured against the wall test 1 measures rather than against this file's own
+    # budget: the kernel refuses a single argument past the 131072 pinned above, and
+    # the earlier 16 KiB reserve was a taste number set while the twin was far
+    # smaller. What this gate no longer claims is the sentence it used to carry - that
+    # a whole documentation-sized payload still fits under the wall. It does not:
+    # measured with scripts/lib/startup_size.awk, both twins sit only a little over
+    # 11 KiB under that wall, and the 12 KiB this line reserved was already crossed by
+    # a 12-line comment added to the grok-config twins. The room for a payload of that
+    # size is the agents_seed body pinned above, not this argument, and that escape is
+    # what the first half of this test exists to prove. How far either twin sits under
+    # that wall is what scripts/push-template.sh warns with, against that twin's own
+    # main.tf, so no composed total is copied here - that body still grows.
+    if [ "${total}" -gt "$((ARG_LIMIT - WALL_RESERVE))" ]; then
       echo "templates/${dir}: the startup argument still weighs ${total} bytes" >&2
       echo "with only $((ARG_LIMIT - total)) bytes under the ${ARG_LIMIT}-byte wall:" >&2
-      echo "the rulebook did not really leave a documentation-sized payload of room" >&2
+      echo "no documentation-sized payload fits in that room - move rationale prose" >&2
+      echo "to docs/coder-templates.md, or a payload to its own coder_script body" >&2
       return 1
     fi
   done

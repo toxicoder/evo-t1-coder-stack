@@ -353,3 +353,67 @@ source_libs() {
   PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" bash "${runner}"
   [ "$(stub_log_count git)" -eq 0 ]
 }
+
+@test "startup render: the writer-lane advisory names the alias the config pins" {
+  # The boot says out loud what profile_table and is_unpinned_lane in
+  # scripts/subagent-check.sh judge: writer pins that name a session-pinned alias put
+  # a whole fan-out behind one box's streams. Slice the block out of each twin - both
+  # are independent payload copies, so each is driven rather than grepped once - along
+  # with the sub_prog reader it depends on, and answer from a fixture config so no
+  # alias is ever copied into the twin itself.
+  local twin tpl runner cfg
+  for twin in workspace devcontainer; do
+    tpl="${REPO_ROOT}/templates/${twin}/startup.sh.tftpl"
+    [[ -f ${tpl} ]] || skip "templates/${twin}/startup.sh.tftpl is absent"
+    # Both twins carry both sentences of the note, and neither may lose one silently.
+    # grep -F, not assert_contains_file: the needles carry $, ( and ).
+    run grep -F -e 'boot_note "subagent writers ride $sub_pinned (session-pinned: one box' "${tpl}"
+    [ "${status}" -eq 0 ]
+    run grep -F -e '--var grok_subagents_lane=agent-swarm puts a fan-out on every box (docs/troubleshooting.md#the-writer-roles-ride-a-session-pinned-lane)"' "${tpl}"
+    [ "${status}" -eq 0 ]
+
+    runner="${BATS_TEST_TMPDIR}/${twin}-lane-advisory.sh"
+    {
+      printf '%s\n' 'set -u' 'boot_note() { printf "note: %s\n" "$*"; }'
+      grep -m1 '^  sub_prog=' "${tpl}"
+      awk '/# writer-lane advisory:/{on=1} on{print} on && $0=="  fi"{exit}' "${tpl}"
+    } >"${runner}"
+
+    cfg="${BATS_TEST_TMPDIR}/${twin}-home/.grok"
+    mkdir -p "${cfg}"
+
+    # Every writer key on a session-pinned alias: the note, naming the alias the file
+    # carries rather than one this suite remembers.
+    printf '%s\n' '[subagents]' 'max_concurrent = 15' '' '[subagents.models]' \
+      'general-purpose = "agent"' 'implementer = "agent"' 'documenter = "agent"' \
+      'tester = "agent"' >"${cfg}/config.toml"
+    run env HOME="${BATS_TEST_TMPDIR}/${twin}-home" bash "${runner}"
+    [ "${status}" -eq 0 ]
+    assert_match "${twin}: a fully pinned writer set is named" \
+      'note: subagent writers ride agent \(session-pinned: one box.s streams are the useful width\) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box' \
+      "${output}"
+
+    # The shipped swarm lane places a wave on every box, so the boot stays quiet.
+    printf '%s\n' '[subagents.models]' 'general-purpose = "agent-swarm"' \
+      'implementer = "agent-swarm"' 'documenter = "agent-swarm"' \
+      'tester = "agent-swarm"' >"${cfg}/config.toml"
+    run env HOME="${BATS_TEST_TMPDIR}/${twin}-home" bash "${runner}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ]
+
+    # One writer left on a pinned alias while the rest spread is the split the CLI
+    # grades; the boot prints nothing for it, so a note here stays an advisory.
+    printf '%s\n' '[subagents.models]' 'general-purpose = "agent-swarm"' \
+      'implementer = "agent"' >"${cfg}/config.toml"
+    run env HOME="${BATS_TEST_TMPDIR}/${twin}-home" bash "${runner}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ]
+
+    # No pins at all is the unkeyed state, which has its own finding in the CLI, and
+    # a boot note that named no alias would read as a lane nobody chose.
+    printf '%s\n' '[subagents]' 'max_concurrent = 15' >"${cfg}/config.toml"
+    run env HOME="${BATS_TEST_TMPDIR}/${twin}-home" bash "${runner}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ]
+  done
+}
