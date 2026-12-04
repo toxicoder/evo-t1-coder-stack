@@ -1,0 +1,69 @@
+#!/bin/sh
+# tftpl: coder_script body; the /ez-micro-plan readiness checker is interpolated from the
+# map main.tf passes, into a quoted here-doc so no shell text inside it is expanded.
+# Why the checker rides a body of its own rather than travelling in
+# ez-micro-plan-seed.sh.tftpl beside the skill: the agent execs every body as one
+# argument, Linux caps one argument at 131072 bytes, and this tree's gate holds every
+# body to 122880 -- BOUND in tests/bats/startup-script-size.bats. The checker alone is
+# larger than the room left in that bound once the planner skill and the interpolated
+# library are billed, so the checker buys its own ceiling with its own coder_script
+# resource, which is the escape the rulebook took in coder_script "agents_seed". No
+# figure is copied here on purpose: these files change with any edit to the skill or the
+# checker, so a hand-kept number is stale the moment it is written. The reader that bills
+# each body against the files it inlines is scripts/lib/startup_size.awk, and it reads a
+# twin's own main.tf -- a .tftpl handed to it yields no record at all. It prints no total
+# itself, because its gate, tests/bats/startup-script-size.bats, prints nothing on a green
+# run. One call per figure:
+#   awk -f scripts/lib/startup_size.awk templates/workspace/main.tf |
+#     awk -F'\t' -v b=BODY '$1==b{print $2}' | sort -u |
+#     xargs -I{} sh -c 'cat templates/workspace/{} 2>/dev/null ||
+#       cat templates/common/{}' | wc -c
+# Name the body in b= and the twin you are reading in both templates/ paths; see
+# docs/coder-templates.md#the-one-argument-ceiling.
+set -u
+
+# The library arrives as one map value main.tf passes. Terraform does not re-interpolate
+# a map value, so its own dollar-brace text lands here verbatim: no here-doc, no temp
+# file, and every comment in this file spells that token out instead of writing it.
+${boot_log_lib}
+
+# Absent-only contract, identical to the planner body's: a file that already exists
+# belongs to the user, so a healthy workspace writes nothing; the log names what it wrote
+# and what it left to the operator. The ~/.coder copy is what the Coder Agents chat reads
+# and the ~/.agents copy what the Grok Build CLI reads; the twin is always a cp of the
+# managed ~/.coder copy, never a second inline body. The checker sits under scripts/ in
+# both homes because the skill body names the ~/.agents path and the chat agent reads the
+# same skill from ~/.coder. This body seeds only the checker: the skill itself stays with
+# the planner body, and neither body waits on the other, because each creates its own
+# directory and reads back only what it owns.
+
+boot_begin "micro-plan checker" 1
+
+boot_stage 1 "the readiness checker the planner shells out to"
+
+if [ ! -f "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" ]; then
+  mkdir -p "$HOME/.coder/skills/ez-micro-plan/scripts" 2>/dev/null
+  cat >"$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" <<'EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF'
+${ez_micro_plan_plan_check}
+EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
+  boot_ok "ez-micro-plan plan_check.py"
+else
+  boot_note "ez-micro-plan plan_check.py is the operator's own"
+fi
+
+if [ ! -f "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" ]; then
+  mkdir -p "$HOME/.agents/skills/ez-micro-plan/scripts" 2>/dev/null
+  cp "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" \
+    "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" 2>/dev/null
+fi
+
+# The twin cp runs with its errors quieted, so the outcome is read back instead of
+# trusted: a checker missing from either home here is a seed that failed quietly.
+for d in .coder .agents; do
+  [ -f "$HOME/$d/skills/ez-micro-plan/scripts/plan_check.py" ] ||
+    boot_warn "no $d copy of ez-micro-plan/scripts/plan_check.py"
+done
+
+boot_summary
+
+exit 0

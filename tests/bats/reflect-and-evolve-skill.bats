@@ -36,7 +36,7 @@
 #
 # Usage: bazelisk test //tests:bats_reflect_and_evolve_skill_test   (from any cwd)
 # Safety: reads templates/common/reflect-and-evolve.SKILL.md, its checklist page and its
-#         sweeper, the .grok/ link, the stack-skills seed that lays the two helpers down, the
+#         sweeper, the .grok/ link, the reflect-seed body that lays the two helpers down, the
 #         fixture session tree under tests/bats/fixtures/, and the docs page;
 #         writes only per-test scratch under BATS_TEST_TMPDIR. Never touches a real ~/.grok
 #         session store, and never runs the sweeper without --home pointing at one of these.
@@ -51,7 +51,7 @@ SKILL=""
 SKILL_LINK=""
 CHECKLIST=""
 SWEEPER=""
-SEED=""
+REFLECT_SEED=""
 FIXTURE=""
 DOC_PAGE=""
 
@@ -97,9 +97,10 @@ setup() {
   SKILL_LINK="${REPO_ROOT}/.grok/skills/reflect-and-evolve/SKILL.md"
   CHECKLIST="${REPO_ROOT}/templates/common/reflect-and-evolve.checklist.md"
   SWEEPER="${REPO_ROOT}/templates/common/reflect-and-evolve.session_signals.py"
-  # The stack seed is what lays the two helpers down under the skill's own home, which is the
-  # path the body's References section sends a reader to.
-  SEED="${REPO_ROOT}/templates/common/stack-skills.sh.tftpl"
+  # The reflection seed body is what lays this family down under the skill's own home, which
+  # is the path the body's References section sends a reader to. The authoring trio stays in
+  # stack-skills.sh.tftpl and lays down nothing here, so every seed claim reads this body.
+  REFLECT_SEED="${REPO_ROOT}/templates/common/reflect-seed.sh.tftpl"
   # The fixture is this suite's own tree, so it is reached from the suite directory rather
   # than by re-spelling the suite path.
   FIXTURE="${BATS_TEST_DIRNAME}/fixtures/reflect-and-evolve-skill"
@@ -1002,10 +1003,10 @@ RFE_ZERO_CHECK
 
 @test "reflect_and_evolve_skill: every file the skill ships is pure ASCII with no carriage return" {
   local file checked=0
-  # The shipped set is the three templates/common/ payloads the stack seed renders: the body,
-  # its checklist page, and its sweeper. Runfiles hand these over as symlinks into the source
-  # tree, so the file test reads the bytes that actually ship, and the count is checked or an
-  # empty set would satisfy the loop.
+  # The shipped set is the three templates/common/ payloads the reflect-seed body renders:
+  # the body, its checklist page, and its sweeper. Runfiles hand these over as symlinks into
+  # the source tree, so the file test reads the bytes that actually ship, and the count is
+  # checked or an empty set would satisfy the loop.
   for file in "${SKILL}" "${CHECKLIST}" "${SWEEPER}"; do
     [[ -f "${file}" ]] || continue
     assert_ascii "${file}" || return 1
@@ -1017,13 +1018,15 @@ RFE_ZERO_CHECK
   }
   # Each helper ships into the skill's own home, which is the path the body's References
   # section sends a reader to: a payload that stopped being seeded leaves that path missing
-  # while the body still reads fine.
+  # while the body still reads fine. The reflection seed body is the only writer of all
+  # three, since the family left stack-skills.sh.tftpl for one coder_script of its own.
   local home
   for home in \
+    '.coder/skills/reflect-and-evolve/SKILL.md' \
     '.coder/skills/reflect-and-evolve/references/checklist.md' \
     '.coder/skills/reflect-and-evolve/scripts/session_signals.py'; do
-    grep -qF -- "\$HOME/${home}" "${SEED}" || {
-      echo "stack-skills.sh.tftpl never lays down \$HOME/${home}" >&2
+    grep -qF -- "\$HOME/${home}" "${REFLECT_SEED}" || {
+      echo "reflect-seed.sh.tftpl never lays down \$HOME/${home}" >&2
       return 1
     }
   done

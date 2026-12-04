@@ -918,12 +918,12 @@ resource "coder_script" "agents_seed" {
   })
 }
 
-# The stack's five skill commands, with the sweeper and the two checklists the two
-# reflection runbooks shell out to, seeded by their own body rather than by the startup
-# script: every coder_script.script is a separate execve with its own single-argument
-# ceiling, which is what keeps the payloads above inside the budget. The body writes
-# each absent skill into ~/.coder/skills (the Coder Agents chat) and copies the twin
-# into ~/.agents/skills (the Grok Build CLI). docs/coder-templates.md#the-one-argument-ceiling.
+# The stack's three authoring skill commands, seeded by their own body rather than by the
+# startup script: every coder_script.script is a separate execve with its own
+# single-argument ceiling, which is what keeps the payloads above inside the budget. The
+# body writes each absent skill into ~/.coder/skills (the Coder Agents chat) and copies
+# the twin into ~/.agents/skills (the Grok Build CLI). The two reflection runbooks ride a
+# body of their own below. docs/coder-templates.md#the-one-argument-ceiling.
 resource "coder_script" "stack_skills" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
@@ -934,10 +934,32 @@ resource "coder_script" "stack_skills" {
   # Inlined here, not through a local: the size readers credit a body by the
   # path.module names inside its own block.
   script = templatefile("${path.module}/stack-skills.sh.tftpl", {
+    boot_log_lib          = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_learn_skill        = chomp(file("${path.module}/ez-learn.SKILL.md"))
+    ez_skillify_skill     = chomp(file("${path.module}/ez-skillify.SKILL.md"))
+    ez_create_skill_skill = chomp(file("${path.module}/ez-create-skill.SKILL.md"))
+  })
+}
+
+# The two reflection runbooks, with the sweeper and the two checklists they shell out to,
+# ride a body of their own for the reason the rulebook and the dispatch planner each ride
+# one: the agent execs each body as one argument, Linux caps one argument at 131072 bytes,
+# and this tree's gate holds every exec'd body to 122880. With the authoring trio and the
+# interpolated library billed above, the family no longer fit inside that bound beside
+# them, so a second resource is what buys it a second ceiling rather than a trim of a
+# runbook. Same absent-only contract, same two homes; each body reads back only the
+# payloads it writes, because coder_script bodies are not ordered against each other.
+resource "coder_script" "reflect_skills" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the reflection runbooks"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/reflect-seed.sh.tftpl", {
     boot_log_lib                       = chomp(file("${path.module}/boot-log.lib.sh"))
-    ez_learn_skill                     = chomp(file("${path.module}/ez-learn.SKILL.md"))
-    ez_skillify_skill                  = chomp(file("${path.module}/ez-skillify.SKILL.md"))
-    ez_create_skill_skill              = chomp(file("${path.module}/ez-create-skill.SKILL.md"))
     reflect_and_evolve_skill           = chomp(file("${path.module}/reflect-and-evolve.SKILL.md"))
     reflect_and_evolve_repo_skill      = chomp(file("${path.module}/reflect-and-evolve-repo.SKILL.md"))
     reflect_and_evolve_session_signals = chomp(file("${path.module}/reflect-and-evolve.session_signals.py"))
@@ -1014,8 +1036,31 @@ resource "coder_script" "ez_micro_plan_command" {
   # Inlined here, not through a local: the size readers credit a body by the
   # path.module names inside its own block.
   script = templatefile("${path.module}/ez-micro-plan-seed.sh.tftpl", {
+    boot_log_lib        = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_micro_plan_skill = chomp(file("${path.module}/ez-micro-plan.SKILL.md"))
+  })
+}
+
+# The planner's readiness checker rides a body of its own for the reason the planner
+# itself, and the rulebook above, each ride one: the agent execs each body as one
+# argument, Linux caps one argument at 131072 bytes, and this tree's gate holds every
+# exec'd body to 122880. The checker is on its own larger than the room the body above
+# has left once the planner skill and the interpolated library are billed, so it buys a
+# second ceiling the way coder_script "agents_seed" did rather than by trimming content
+# out of the skill. It seeds only the checker, under scripts/ in both homes; the skill
+# stays where it is and neither body waits on the other. Same absent-only contract, same
+# two homes.
+resource "coder_script" "ez_micro_plan_check" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the dispatch readiness checker"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/ez-micro-plan-check-seed.sh.tftpl", {
     boot_log_lib             = chomp(file("${path.module}/boot-log.lib.sh"))
-    ez_micro_plan_skill      = chomp(file("${path.module}/ez-micro-plan.SKILL.md"))
     ez_micro_plan_plan_check = chomp(file("${path.module}/ez-micro-plan.plan_check.py"))
   })
 }

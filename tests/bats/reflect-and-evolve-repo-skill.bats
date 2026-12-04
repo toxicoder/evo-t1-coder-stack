@@ -69,8 +69,10 @@ CHECKLIST_REF='~/.agents/skills/reflect-and-evolve-repo/references/checklist.md'
 SWEEPER_REF='~/.agents/skills/reflect-and-evolve/scripts/session_signals.py'
 CHECKLIST_PATH="templates/common/reflect-and-evolve-repo.checklist.md"
 SWEEPER_PATH="templates/common/reflect-and-evolve.session_signals.py"
-# The stack seed is what lays both helpers down under the skill's home.
-SEED_PATH="templates/common/stack-skills.sh.tftpl"
+# The reflection seed body is what lays both helpers down under the skill's home: the
+# reflection family rides reflect-seed.sh.tftpl and the authoring trio stayed in
+# stack-skills.sh.tftpl, so this suite reads the body that actually carries its payloads.
+SEED_PATH="templates/common/reflect-seed.sh.tftpl"
 
 # The ten headings the contract pins, in the order the runbook runs them. A heading that is
 # renamed or moved silently shortens the procedure, so the claim is the ordered list.
@@ -565,9 +567,9 @@ tracked_source_for() {
   # breaks whatever later consumes the bytes, so the count is checked too or an empty tree
   # would satisfy the loop.
   local file checked=0
-  # The shipped set is the two templates/common/ payloads the stack seed renders for this
-  # skill: the body and its checklist page. Runfiles hand them over as symlinks into the
-  # source tree, so the file test reads the bytes that actually ship.
+  # The shipped set is the two templates/common/ payloads the reflection seed body renders
+  # for this skill: the body and its checklist page. Runfiles hand them over as symlinks
+  # into the source tree, so the file test reads the bytes that actually ship.
   for file in "${SKILL}" "${CHECKLIST}"; do
     [[ -f "${file}" ]] || continue
     assert_ascii "${file}" || return 1
@@ -580,7 +582,7 @@ tracked_source_for() {
   # And the checklist has to reach the home the body names, not just exist beside the body:
   # a payload that stopped being seeded leaves the reader's path missing.
   grep -qF -- '$HOME/.coder/skills/reflect-and-evolve-repo/references/checklist.md' "${SEED}" || {
-    echo "stack-skills.sh.tftpl never lays down the checklist under the skill's own home" >&2
+    echo "reflect-seed.sh.tftpl never lays down the checklist under the skill's own home" >&2
     return 1
   }
 }

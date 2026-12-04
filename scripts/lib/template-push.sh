@@ -20,22 +20,39 @@
 #     seed payloads (GROK_BUILD_AGENTS.md, vscode-alt.svg, notes-setup.sh,
 #     tmux.conf, the two terminal helpers, the Coder Agents skill/instructions,
 #     the ez- skill trio (ez-learn.SKILL.md, ez-skillify.SKILL.md,
-#     ez-create-skill.SKILL.md), the reflect pair (reflect-and-evolve.SKILL.md
+#     ez-create-skill.SKILL.md) and their stack-skills.sh.tftpl seed body, the
+#     reflect pair (reflect-and-evolve.SKILL.md
 #     with its checklist and its session_signals.py helper,
 #     reflect-and-evolve-repo.SKILL.md with its checklist) and their
-#     stack-skills.sh.tftpl seed body, the repository-command skills
+#     reflect-seed.sh.tftpl seed body, the repository-command skills
 #     (ez-bazel-first.SKILL.md with its two helpers, ez-strong-types.SKILL.md
-#     with its one, and ez-trunk-based-repo.SKILL.md with none) and their
+#     with its one, stack-repo-commands.SKILL.md with none, and
+#     ez-trunk-based-repo.SKILL.md with none) and their
 #     stack-repo-skills.sh.tftpl seed body, the /ez-micro-plan planner
-#     (ez-micro-plan.SKILL.md with its one helper) and its
-#     ez-micro-plan-seed.sh.tftpl seed body, which that family needs of its own
-#     because the four payloads above pass the one-argument ceiling with it in,
+#     (ez-micro-plan.SKILL.md with its one helper) and its two seed bodies,
+#     ez-micro-plan-seed.sh.tftpl and ez-micro-plan-check-seed.sh.tftpl, which
+#     that family needs of its own because the four payloads above pass the
+#     one-argument ceiling with them in,
 #     trunk-refactor.SKILL.md and its
 #     trunk-refactor-seed.sh.tftpl seed body, which that family needs of its own
 #     because the five payloads together pass the one-argument ceiling, the fleet
 #     suite (six agent
 #     definitions *.AGENT.md, three persona overlays *.PERSONA.toml, four
-#     parent-side skills *.SKILL.md) and its stack-fleet.sh.tftpl seed body,
+#     parent-side skills *.SKILL.md) and its stack-fleet.sh.tftpl seed body, the
+#     advisor suite (documenter.AGENT.md, documenter.SKILL.md, and the four
+#     advisor runbooks performance-optimizer.SKILL.md, debugger.SKILL.md,
+#     migrator.SKILL.md, ez-code-index.SKILL.md with its
+#     ez-code-index.code_index.py helper) and its stack-advisors.sh.tftpl seed
+#     body, the four hook guards with their manifest and deny list
+#     (hooks.evo-t1-hooks.json, hooks.deny-patterns.txt, hooks.secret-guard.sh,
+#     hooks.dangerous-command-guard.sh, hooks.post-edit-format.sh,
+#     hooks.selective-test-runner.sh) and their stack-hooks.sh.tftpl seed body,
+#     the boot-time zone stamp (boot-log.lib.sh, the tz-setup.sh.tftpl body, and
+#     the tz.sh entry it installs), the terminal-launchers.sh.tftpl body that
+#     lays those two terminal helpers, and the stack-workflows.sh.tftpl body with
+#     the four workflow modules it inlines (debug-fix.workflow.js,
+#     fleet-verify.workflow.js, implement-reviewed.workflow.js,
+#     open-bugs.workflow.js),
 #     mcp-cache-proxy.json, the agents-seed.sh.tftpl body that writes
 #     ~/.grok/AGENTS.md from GROK_BUILD_AGENTS.md, the infisical-secrets.sh.tftpl
 #     body that fetches the workspace's credentials at boot, and
@@ -83,19 +100,29 @@ fi
 # vscode-alt.svg, notes-setup.sh, tmux.conf, grok-build-terminal.sh,
 # vscode-terminal-tmux.sh, grok-build-delegation.SKILL.md, ez-learn.SKILL.md,
 # ez-skillify.SKILL.md, ez-create-skill.SKILL.md, stack-skills.sh.tftpl,
+# reflect-seed.sh.tftpl,
 # ez-bazel-first.SKILL.md, ez-bazel-first.owned_files_check.py,
 # ez-bazel-first.glob_budget.py, ez-strong-types.SKILL.md,
 # ez-strong-types.type_baseline.py, ez-trunk-based-repo.SKILL.md,
 # ez-micro-plan.SKILL.md, ez-micro-plan.plan_check.py,
+# ez-micro-plan-seed.sh.tftpl, ez-micro-plan-check-seed.sh.tftpl,
 # stack-repo-commands.SKILL.md,
 # reflect-and-evolve.SKILL.md, reflect-and-evolve.session_signals.py,
 # reflect-and-evolve.checklist.md, reflect-and-evolve-repo.SKILL.md,
 # reflect-and-evolve-repo.checklist.md, trunk-refactor.SKILL.md,
+# trunk-refactor-seed.sh.tftpl,
 # explorer.AGENT.md, architect.AGENT.md, implementer.AGENT.md, tester.AGENT.md,
 # reviewer.AGENT.md, security-auditor.AGENT.md,
 # thorough-researcher.PERSONA.toml, senior-implementer.PERSONA.toml,
 # skeptical-reviewer.PERSONA.toml, feature-implementation.SKILL.md,
 # skeptical-review.SKILL.md, security-audit.SKILL.md, bug-hunt.SKILL.md,
+# documenter.AGENT.md, documenter.SKILL.md, performance-optimizer.SKILL.md,
+# debugger.SKILL.md, migrator.SKILL.md, ez-code-index.SKILL.md,
+# ez-code-index.code_index.py, stack-advisors.sh.tftpl,
+# hooks.evo-t1-hooks.json, hooks.deny-patterns.txt, hooks.secret-guard.sh,
+# hooks.dangerous-command-guard.sh, hooks.post-edit-format.sh,
+# hooks.selective-test-runner.sh, stack-hooks.sh.tftpl,
+# boot-log.lib.sh, tz-setup.sh.tftpl, tz.sh,
 # stack-repo-skills.sh.tftpl, terminal-launchers.sh.tftpl, stack-fleet.sh.tftpl,
 # stack-workflows.sh.tftpl (the coder_script "stack_workflows" body) with the four
 # workflow modules it inlines (debug-fix.workflow.js, fleet-verify.workflow.js,
@@ -211,12 +238,14 @@ template_push_one() {
     infisical-secrets.sh.tftpl \
     agents-seed.sh.tftpl \
     stack-skills.sh.tftpl \
+    reflect-seed.sh.tftpl \
     boot-log.lib.sh \
     tz-setup.sh.tftpl \
     tz.sh \
     terminal-launchers.sh.tftpl \
     stack-repo-skills.sh.tftpl \
     ez-micro-plan-seed.sh.tftpl \
+    ez-micro-plan-check-seed.sh.tftpl \
     trunk-refactor-seed.sh.tftpl \
     stack-advisors.sh.tftpl \
     stack-hooks.sh.tftpl \

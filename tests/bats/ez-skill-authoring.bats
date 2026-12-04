@@ -39,7 +39,9 @@
 # Usage: bazelisk test //tests:bats_ez_skill_authoring_test   (from any cwd)
 # Safety: reads templates/common/{ez-learn,ez-skillify,ez-create-skill,
 # feature-implementation,skeptical-review,security-audit,bug-hunt}.SKILL.md,
-# templates/common/stack-skills.sh.tftpl, templates/common/stack-fleet.sh.tftpl,
+# templates/common/stack-skills.sh.tftpl, templates/common/reflect-seed.sh.tftpl,
+# templates/common/{reflect-and-evolve,reflect-and-evolve-repo}.SKILL.md,
+# templates/common/stack-fleet.sh.tftpl,
 # both main.tf twins, both startup.sh.tftpl twins, scripts/lib/config_seed.sh,
 # scripts/lib/startup_size.awk, the root BUILD file, README.md/AGENTS.md and the
 # docs tree. Writes nothing.
@@ -51,6 +53,7 @@ load 'test_helper'
 
 REPO_ROOT=""
 SEED=""
+REFLECT_SEED=""
 FLEET_SEED=""
 REPO_SEED=""
 TRUNK_SEED=""
@@ -60,11 +63,28 @@ SKILLS=(ez-learn ez-skillify ez-create-skill)
 TAGS=(EZ_LEARN_SKILL_MD_EOF EZ_SKILLIFY_SKILL_MD_EOF EZ_CREATE_SKILL_SKILL_MD_EOF)
 KEYS=(ez_learn_skill ez_skillify_skill ez_create_skill_skill)
 
-# Every skill the stack seed ships a SKILL.md heredoc for. The trio works on this stack and
-# the reflection pair joined it, so the heredoc count below is read off THIS list rather than
-# from a literal: a payload that joins the seed without joining the list is a red test, which
-# is the only thing that keeps the count honest as the seed grows.
-SEED_SKILLS=(ez-learn ez-skillify ez-create-skill reflect-and-evolve reflect-and-evolve-repo)
+# Every skill the stack seed body ships a SKILL.md heredoc for. The count below is read off
+# THIS list rather than from a literal: a payload that joins the seed without joining the list
+# is a red test, which is the only thing that keeps the count honest as the seed grows.
+SEED_SKILLS=("${SKILLS[@]}")
+
+# The two reflection runbooks, which since the split ride their own body,
+# templates/common/reflect-seed.sh.tftpl, rendered by coder_script "reflect_skills" in both
+# twins. They owe the twin rule above just as the trio does -- one quoted SKILL.md heredoc per
+# skill on the coder side and a cp on the agents side -- so the same assertions run over this
+# body with this list, and the tier census below reads their tier off it.
+REFLECT_SKILLS=(reflect-and-evolve reflect-and-evolve-repo)
+
+# The five payloads that body inlines, each under the main.tf map key it travels
+# in and the templates/common/ file it reads. The two lists run in parallel; the
+# sweeper and the checklists ride alongside the pair, so they owe the same feed
+# and size invariants the trio and the quartet do.
+REFLECT_KEYS=(reflect_and_evolve_skill reflect_and_evolve_repo_skill
+  reflect_and_evolve_session_signals reflect_and_evolve_checklist
+  reflect_and_evolve_repo_checklist)
+REFLECT_PAYLOADS=(reflect-and-evolve.SKILL.md reflect-and-evolve-repo.SKILL.md
+  reflect-and-evolve.session_signals.py reflect-and-evolve.checklist.md
+  reflect-and-evolve-repo.checklist.md)
 
 # The fleet quartet: four parent-side runbooks seeded by coder_script
 # "stack_fleet" from templates/common/stack-fleet.sh.tftpl. That body is a
@@ -79,7 +99,7 @@ ALL_SKILLS=("${SKILLS[@]}" "${FLEET_SKILLS[@]}")
 
 # The three bodies that moved out of skills/<name>/SKILL.md into templates/common/, which is
 # why the label guard below covers them even though the shape loops above do not: the reflection
-# pair rides the stack seed and trunk-refactor rides the repository seed, and every target a
+# pair rides the reflection seed and trunk-refactor rides the repository seed, and every target a
 # payload prints is a command an operator is told to run.
 TEMPLATED_SKILLS=(reflect-and-evolve reflect-and-evolve-repo trunk-refactor)
 
@@ -134,6 +154,7 @@ if "user-invocable" in data and data["user-invocable"] is not True:
 setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
   SEED="${REPO_ROOT}/templates/common/stack-skills.sh.tftpl"
+  REFLECT_SEED="${REPO_ROOT}/templates/common/reflect-seed.sh.tftpl"
   FLEET_SEED="${REPO_ROOT}/templates/common/stack-fleet.sh.tftpl"
   REPO_SEED="${REPO_ROOT}/templates/common/stack-repo-skills.sh.tftpl"
   # The fifth seed body, and the reason this ladder is a ladder: /trunk-refactor
@@ -265,6 +286,27 @@ main_block() {
     n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${SEED}" || true)"
     assert_eq "${name} never gets its own heredoc on the agents side" "0" "${n}"
   done
+  # The reflection pair moved to its own body, and the rule travels with it: the pair is
+  # counted against that body rather than dropped from the census, so a second heredoc on the
+  # agents side or a lost SKILL.md heredoc there fails here exactly as it does above. Its
+  # companion heredocs (the sweeper and the two checklists) are not skills and so are not in
+  # this count, which reads only the quoted *_SKILL_MD_EOF tags.
+  n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_SKILL_MD_EOF'" "${REFLECT_SEED}" || true)"
+  assert_eq "the reflection body holds one quoted heredoc per seeded runbook" \
+    "${#REFLECT_SKILLS[@]}" "${n}"
+  for i in "${!REFLECT_SKILLS[@]}"; do
+    name="${REFLECT_SKILLS[i]}"
+    assert_contains_file "${name} agents guard" "${REFLECT_SEED}" \
+      '^if \[ ! -f "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" \]; then$'
+    assert_contains_file "${name} agents mkdir" "${REFLECT_SEED}" \
+      'mkdir -p "\$HOME/\.agents/skills/'"${name}"'" 2>/dev/null'
+    assert_contains_file "${name} copies the managed coder copy" "${REFLECT_SEED}" \
+      'cp "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" \\'
+    assert_contains_file "${name} lands it in the agents home" "${REFLECT_SEED}" \
+      '"\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" 2>/dev/null'
+    n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${REFLECT_SEED}" || true)"
+    assert_eq "${name} never gets its own heredoc on the agents side" "0" "${n}"
+  done
 }
 
 @test "stack-skills seed: the file is a plain-ASCII POSIX sh coder_script body" {
@@ -375,6 +417,104 @@ main_block() {
     # A body this reader cannot name is one it cannot size.
     assert_not_match "${twin} never reports the new body as unmeasurable" \
       "^stack-skills\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
+  done
+}
+
+@test "reflect-skills feed: both main.tf twins declare the script gated on the workspace start" {
+  # The split only buys a second ceiling while the resource exists in both twins
+  # and actually runs: with no count the body re-runs on every plan, with no
+  # run_on_start a freshly started workspace has no reflection runbook to find,
+  # and a wrong agent_id sends the body to an agent that does not exist so the
+  # apply fails. Same four claims the trio pins, read off the reflection block.
+  local twin block
+  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+    block="$(main_block "${twin}/main.tf" coder_script reflect_skills)"
+    [ -n "${block}" ] || {
+      printf 'FAIL: %s has no coder_script "reflect_skills" block\n' "${twin}/main.tf" >&2
+      return 1; }
+    assert_match "${twin} gates the reflection seed on start_count" \
+      'count[[:space:]]+=[[:space:]]+data\.coder_workspace\.me\.start_count' "${block}"
+    assert_match "${twin} targets the main agent" \
+      'agent_id[[:space:]]+=[[:space:]]+coder_agent\.main\.id' "${block}"
+    assert_match "${twin} runs it on start" \
+      'run_on_start[[:space:]]+=[[:space:]]+true' "${block}"
+    assert_match "${twin} renders the shared reflection seed body" \
+      'script = templatefile\("\$\{path\.module\}/reflect-seed\.sh\.tftpl"' "${block}"
+  done
+}
+
+@test "reflect-skills feed: the five payloads are chomped and live inside that block alone" {
+  # The same two failures the trio and the quartet pin, and they are the reason a
+  # renamed key is invisible everywhere else: startup_size.awk bills a payload by
+  # its path.module filename, never by the map key, so a key renamed away from the
+  # name the body interpolates still passes the ceiling guard while the body
+  # renders an empty file. In-block placement is the other half -- a key moved
+  # behind a local. stops being counted by either byte reader, so the bytes ride
+  # the argument unmeasured -- and chomp keeps the trailing newline the heredoc
+  # closes on out of the seeded file.
+  local twin block agent i key esc total
+  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+    block="$(main_block "${twin}/main.tf" coder_script reflect_skills)"
+    [ -n "${block}" ] || {
+      printf 'FAIL: %s has no coder_script "reflect_skills" block\n' "${twin}/main.tf" >&2
+      return 1; }
+    agent="$(main_block "${twin}/main.tf" coder_agent main)"
+    for i in "${!REFLECT_KEYS[@]}"; do
+      key="${REFLECT_KEYS[i]}"
+      esc="${REFLECT_PAYLOADS[i]//./\\.}"
+      assert_match "${twin} chomps ${key} from its payload, inside the block" \
+        "${key}[[:space:]]+=[[:space:]]+chomp\(file\(\"\\\$\{path\.module\}/${esc}\"\)\)" "${block}"
+      # The map key must appear once in the whole file, and inside the block: a
+      # copy left behind in the startup_script map ships the bytes twice and
+      # spends the headroom this split was made to buy.
+      total="$(grep -cF -- "${key}" "${twin}/main.tf" || true)"
+      assert_eq "${twin} feeds ${key} exactly once, out of the startup map" "1" "${total}"
+      if printf '%s' "${agent}" | grep -Fq -- "${key}"; then
+        printf 'FAIL: %s still inlines %s into coder_agent.main startup_script\n' \
+          "${twin}/main.tf" "${key}" >&2
+        return 1
+      fi
+    done
+  done
+}
+
+@test "reflect-skills feed: each payload reaches the body as its map key, once" {
+  # The feed above proves main.tf fills the key; this proves the body renders it.
+  # A key nothing interpolates ships an empty runbook while its bytes still travel
+  # in the argument, so the size guard stays green and the command is simply gone
+  # -- and a key interpolated twice spends the headroom twice.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local i key n
+  for i in "${!REFLECT_KEYS[@]}"; do
+    key="${REFLECT_KEYS[i]}"
+    assert_contains_file "${key} is rendered by the reflection body" "${REFLECT_SEED}" \
+      "\\\$\{${key}\}"
+    n="$(grep -cF -- "\${${key}}" "${REFLECT_SEED}" || true)"
+    assert_eq "${key} is rendered exactly once by the reflection body" "1" "${n}"
+  done
+}
+
+@test "reflect-skills size: the new body is measured in both twins, not invisible to the guard" {
+  # The guard that keeps the escape hatch honest for the second skill body:
+  # startup_size.awk is what scripts/push-template.sh reads to refuse an argument
+  # past MAX_ARG_STRLEN before the workspace boots, so a body it emits no record
+  # for is a body nobody measures, and it surfaces as a workspace that fails to
+  # boot with "A startup script has failed" instead of as a failed push.
+  local twin out i esc tab
+  tab="$(printf '\t')"
+  [[ -f "${REPO_ROOT}/scripts/lib/startup_size.awk" ]] ||
+    skip "startup_size.awk is not reachable under ${REPO_ROOT}/scripts/lib"
+  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+    out="$(awk -f "${REPO_ROOT}/scripts/lib/startup_size.awk" "${twin}/main.tf")"
+    for i in "${!REFLECT_PAYLOADS[@]}"; do
+      esc="${REFLECT_PAYLOADS[i]//./\\.}"
+      assert_match "${twin} measures ${REFLECT_PAYLOADS[i]} inside the reflection body" \
+        "^reflect-seed\.sh\.tftpl${tab}${esc}\$" "${out}"
+    done
+    # A body this reader cannot name is one it cannot size.
+    assert_not_match "${twin} never reports the reflection body as unmeasurable" \
+      "^reflect-seed\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
   done
 }
 
@@ -558,7 +698,9 @@ main_block() {
   # Two tiers, and the seed body that delivers a payload decides which one it is -
   # this file names no tier list of its own. The trio comes off
   # templates/common/stack-skills.sh.tftpl and works ON this stack, so it names
-  # this stack's own CLIs and is answerable for them. The quartet comes off
+  # this stack's own CLIs and is answerable for them. So is the reflection pair,
+  # which since the split rides the sibling body
+  # templates/common/reflect-seed.sh.tftpl. The quartet comes off
   # stack-fleet.sh.tftpl and is seeded into every workspace of every repository, so
   # no target this repo declares can be its requirement: a runbook that demanded
   # //:test-fast was a runbook that only worked in one repository. What the general
@@ -580,6 +722,10 @@ main_block() {
     f="$(payload_path "${name}")"
     if grep -qF -- "${name}/SKILL.md" "${SEED}"; then
       tier=stack
+    elif grep -qF -- "${name}/SKILL.md" "${REFLECT_SEED}"; then
+      # The reflection pair works ON this stack too, so it stays stack-tier now that it
+      # rides reflect-seed.sh.tftpl instead of the body above.
+      tier=stack
     elif grep -qF -- "${name}/SKILL.md" "${FLEET_SEED}"; then
       tier=general
     elif grep -qF -- "${name}/SKILL.md" "${REPO_SEED}"; then
@@ -587,8 +733,9 @@ main_block() {
     elif grep -qF -- "${name}/SKILL.md" "${TRUNK_SEED}"; then
       tier=repository
     else
-      printf 'FAIL: %s is seeded by none of %s, %s or %s, so its tier cannot be read off the tree\n' \
-        "${f}" "${SEED}" "${FLEET_SEED}" "${REPO_SEED}" >&2
+      printf 'FAIL: %s is seeded by none of %s, %s, %s, %s or %s, so its tier cannot be read off the tree\n' \
+        "${f}" "${SEED}" "${REFLECT_SEED}" "${FLEET_SEED}" "${REPO_SEED}" \
+        "${TRUNK_SEED}" >&2
       return 1
     fi
 

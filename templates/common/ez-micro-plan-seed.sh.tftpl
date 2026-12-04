@@ -1,17 +1,20 @@
 #!/bin/sh
-# tftpl: coder_script body; the two /ez-micro-plan payloads are interpolated from the map
-# main.tf passes, each into a quoted here-doc so no shell text inside one is expanded.
+# tftpl: coder_script body; the /ez-micro-plan skill is interpolated from the map main.tf
+# passes, into a quoted here-doc so no shell text inside it is expanded.
 # Why this family rides its own script rather than stack-repo-skills.sh.tftpl: the agent
 # execs every body as one argument, Linux caps one argument at 131072 bytes, and this
 # tree's gate holds every body to 122880 -- BOUND in tests/bats/startup-script-size.bats.
 # The planner's two payloads are heavy enough that folding them back into the shared
 # repository-skills body carries that body past the bound, which is the whole reason for
-# the second resource. No figure is copied here on purpose: two of these files change
-# with any edit to the skill or the checker, so a hand-kept number is stale the moment it
-# is written. The reader that bills each body against the files it inlines is
-# scripts/lib/startup_size.awk, and it reads a twin's own main.tf -- a .tftpl handed to it
-# yields no record at all. It prints no total itself, because its gate,
-# tests/bats/startup-script-size.bats, prints nothing on a green run. One call per figure:
+# the second resource. This body carries only the skill: the readiness checker outgrew
+# even this bound and rides ez-micro-plan-check-seed.sh.tftpl, the third body in the
+# family, the way the rulebook rides agents-seed.sh.tftpl. No figure is copied here on
+# purpose: two of these files change with any edit to the skill or the checker, so a
+# hand-kept number is stale the moment it is written. The reader that bills each body
+# against the files it inlines is scripts/lib/startup_size.awk, and it reads a twin's own
+# main.tf -- a .tftpl handed to it yields no record at all. It prints no total itself,
+# because its gate, tests/bats/startup-script-size.bats, prints nothing on a green run.
+# One call per figure:
 #   awk -f scripts/lib/startup_size.awk templates/workspace/main.tf |
 #     awk -F'\t' -v b=BODY '$1==b{print $2}' | sort -u |
 #     xargs -I{} sh -c 'cat templates/workspace/{} 2>/dev/null ||
@@ -31,11 +34,13 @@ ${boot_log_lib}
 # copy what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder
 # copy, never a second inline body. A skill whose body shells out to a helper gets
 # that helper under scripts/ in both homes, because the body names the ~/.agents path
-# and the chat agent reads the same body from ~/.coder.
+# and the chat agent reads the same body from ~/.coder -- and the helper this one
+# shells out to is seeded by its own body, which creates that scripts/ directory
+# itself, so neither body can leave the other without a file.
 
 boot_begin "micro-plan planner" 1
 
-boot_stage 1 "the dispatch planner and its readiness checker"
+boot_stage 1 "the dispatch planner"
 
 if [ ! -f "$HOME/.coder/skills/ez-micro-plan/SKILL.md" ]; then
   mkdir -p "$HOME/.coder/skills/ez-micro-plan" 2>/dev/null
@@ -53,25 +58,12 @@ if [ ! -f "$HOME/.agents/skills/ez-micro-plan/SKILL.md" ]; then
     "$HOME/.agents/skills/ez-micro-plan/SKILL.md" 2>/dev/null
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" ]; then
-  mkdir -p "$HOME/.coder/skills/ez-micro-plan/scripts" 2>/dev/null
-  cat >"$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" <<'EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF'
-${ez_micro_plan_plan_check}
-EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
-  boot_ok "ez-micro-plan plan_check.py"
-else
-  boot_note "ez-micro-plan plan_check.py is the operator's own"
-fi
-
-if [ ! -f "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" ]; then
-  mkdir -p "$HOME/.agents/skills/ez-micro-plan/scripts" 2>/dev/null
-  cp "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" \
-    "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" 2>/dev/null
-fi
-
 # The twin cp runs with its errors quieted, so the outcome is read back instead of
-# trusted: an artifact missing from either home here is a seed that failed quietly.
-for f in ez-micro-plan/SKILL.md ez-micro-plan/scripts/plan_check.py; do
+# trusted: a skill missing from either home here is a seed that failed quietly. The
+# checker is read back by the body that writes it, not here: coder_script bodies are
+# not ordered against each other, and a readback of another body's file would warn on
+# a start that only hasn't run that body yet.
+for f in ez-micro-plan/SKILL.md; do
   [ -f "$HOME/.coder/skills/$f" ] || boot_warn "no coder copy of $f"
   [ -f "$HOME/.agents/skills/$f" ] || boot_warn "no agents twin of $f"
 done
