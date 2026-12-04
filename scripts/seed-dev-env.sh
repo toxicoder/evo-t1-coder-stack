@@ -220,12 +220,8 @@ seed_read_template_number() {
 #   always-approve), and the seven fan-out knobs GROK_SUBAGENTS_LANE, GROK_EXPLORE_LANE,
 #   GROK_PLAN_LANE, GROK_REVIEW_LANE, GROK_SUBAGENT_MAX_CONCURRENT, GROK_SWARM_WIDTH and
 #   GROK_SUBAGENT_MAX_DEPTH (1 off, 2 the default, 3 the ceiling). An unusable value
-#   falls back to its default and is noted on stderr. DEFAULT_FLEET_WIDTH and
-#   DEFAULT_PARALLEL answer only a run whose checkout cannot be reached;
-#   DEFAULT_TEMPLATE_WIDTH and DEFAULT_TEMPLATE_WIDTH_BOUND answer only a run whose
-#   templates/workspace/coder.tf cannot be read, and each such fallback prints that
-#   owner's path (named by TEMPLATE_TF when it is read under another path) beside the
-#   figure it fell back to.
+#   falls back to its default and is noted on stderr; the DEFAULT_* constants answer
+#   only a run that reaches no checkout or no template, naming their owner instead.
 # Arguments:
 #   $1 - the grok-config.toml.tftpl source
 #   $2 - the destination file to write
