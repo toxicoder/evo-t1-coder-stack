@@ -1748,26 +1748,30 @@ CITE_DENY=(
   return "${missing}"
 }
 
-# The line-number cites the three role definitions still carry, each as
-# "<role payload>|<target>:<line>|<phrase>". The phrase is a word of the very
-# sentence that cites it, and it is what makes a bare numeral checkable: the numeral
-# says where to look and the phrase says what has to be there when the reader gets
-# there, so a re-wrap of the cited document that slides the rule off that line turns
-# this suite red instead of leaving a child to read a paragraph about something else.
-# AGENTS.md:506 is the no-static-token-or-PAT sentence the Secrets hunt points at,
-# AGENTS.md:503 the sole-transport sentence the Egress hunt points at, and
-# trunk-feature-flags.md:53 the no-secret-in-a-committed-file rule beside the first.
-ROLE_CITES=(
-  'templates/common/tester.AGENT.md|AGENTS.md:293|cached pass'
-  'templates/common/security-auditor.AGENT.md|AGENTS.md:506|template'
-  'templates/common/security-auditor.AGENT.md|.grok/rules/trunk-feature-flags.md:53|committed file'
-  'templates/common/security-auditor.AGENT.md|AGENTS.md:503|transport'
+# Every repo document a role definition cites, each as
+# "<role payload>|<doc path>|<section title>|<phrase>". The section title is the form
+# this contract survives in: a numeral says where to look on the day it is written and
+# a heading says where the rule lives while the document keeps growing, which is why
+# the scan below refuses the numeric form outright. The phrase is a word of the very
+# sentence that cites it, and it is what makes a bare heading checkable: it has to sit
+# inside the named section and inside the citing paragraph, so a heading that outlives
+# the rule beneath it turns this suite red instead of leaving a child to read a
+# paragraph about something else.
+# "Done Means" is the cached-pass sentence tester points at; "GitHub auth" and
+# "Secrets, gates, and scope" are the no-token-in-a-committed-file rule in the seed and
+# in the non-negotiables, both cited by the Secrets hunt; and "One front door" is the
+# sole-transport sentence the Egress hunt points at.
+ROLE_DOC_CITES=(
+  'templates/common/tester.AGENT.md|templates/common/GROK_BUILD_AGENTS.md|Done Means|cached pass'
+  'templates/common/security-auditor.AGENT.md|templates/common/GROK_BUILD_AGENTS.md|GitHub auth|token'
+  'templates/common/security-auditor.AGENT.md|.grok/rules/trunk-feature-flags.md|Secrets, gates, and scope|committed file'
+  'templates/common/security-auditor.AGENT.md|docs/litellm-routing.md|One front door|one base URL'
 )
 
-# The definitions this contract covers -- the three that still point by number. The
-# other four name a seed section or nothing at all, and the scan reads them all so a
-# new numeric cite cannot arrive beside the set unannounced.
-CITED_ROLES=(tester security-auditor architect)
+# The definitions this contract reads: all seven, so a numeric cite cannot arrive
+# beside the set unannounced, and a payload can leave the table only by dropping its
+# pointer with it.
+CITED_ROLES=(architect documenter explorer implementer reviewer security-auditor tester)
 
 # @function role_line_cites
 # Print one "<role label>|<citing line>|<target>:<line>" row per repo-relative
@@ -1803,93 +1807,154 @@ role_line_cites() {
   ' "${2}"
 }
 
-@test "rulebook: every line-number cite in the three role files lands on its rule" {
-  # The section above refuses a numeric pointer into the seed, because a section title
-  # does not move and a numeral does. Three of these four pointers had already moved --
-  # onto the GitHub-auth session count, onto a coverage heading, and onto a flag rule
-  # about owner and expiry -- and each told a child to go read a rule about something
-  # else. These three files still cite the repo's own documents by number, so the
-  # number is kept honest by the phrase: it must sit on the cited line and it must come
-  # from the citing paragraph. A cite whose phrase moved, a cite that vanished, and a
-  # new cite with no phrase declared behind it are each a failure here.
-  local role decl drest drole dspec dkw row rrole rrest rlineno rspec target line cfile cline para
-  local seen=""
+@test "rulebook: no role definition cites a repo document by line number" {
+  # The section above refuses a numeric pointer into the rulebook seed, because a
+  # section title does not move and a numeral does. These payloads were the last place
+  # the refused form survived: three of the four pointers this contract replaced had
+  # already slid -- onto the GitHub-auth session count, onto a coverage heading, and
+  # onto a flag rule about owner and expiry -- and each told a child to go read a rule
+  # about something else. A numeral is also unfalsifiable until a child follows it,
+  # which is the wrong place to find out. The durable form is the heading named in
+  # ROLE_DOC_CITES, and the test after this one is what keeps it honest.
+  local role payload row rl rrline rspec missing=0
   local -a found=()
   for role in "${CITED_ROLES[@]}"; do
+    payload="$(definition_path "${role}")"
+    [[ -s "${payload}" ]] || {
+      printf 'FAIL: the %s definition is not reachable at %s, so this scan proved nothing\n' \
+        "${role}" "${payload}" >&2
+      return 1; }
     while IFS= read -r row; do
       [[ -n "${row}" ]] && found+=("${row}")
-    done < <(role_line_cites "templates/common/${role}.AGENT.md" "$(definition_path "${role}")")
+    done < <(role_line_cites "templates/common/${role}.AGENT.md" "${payload}")
   done
-  (( ${#found[@]} > 0 )) || {
-    printf 'FAIL: %s carried no repo-relative line-number cite, so this scan proved nothing\n' \
-      "${CITED_ROLES[*]}" >&2
-    return 1; }
-
-  for row in "${found[@]}"; do
-    rrole="${row%%|*}"
-    rrest="${row#*|}"
-    rlineno="${rrest%%|*}"
-    rspec="${rrest#*|}"
-    seen+="${rrole}|${rspec}"$'\n'
-    dkw=""
-    for decl in "${ROLE_CITES[@]}"; do
-      drole="${decl%%|*}"
-      drest="${decl#*|}"
-      dspec="${drest%%|*}"
-      dkw="${drest#*|}"
-      [[ "${drole}" == "${rrole}" && "${dspec}" == "${rspec}" ]] && break
-      dkw=""
+  if (( ${#found[@]} > 0 )); then
+    for row in "${found[@]}"; do
+      IFS='|' read -r rl rrline rspec <<<"${row}"
+      printf 'FAIL: %s line %s cites %s by number; name the section that holds the rule\n' \
+        "${rl}" "${rrline}" "${rspec}" >&2
     done
-    [[ -n "${dkw}" ]] || {
-      printf 'FAIL: %s line %s cites %s with no phrase declared; add its ROLE_CITES row so the pointer is checkable\n' \
-        "${rrole}" "${rlineno}" "${rspec}" >&2
-      return 1; }
+    missing=1
+  fi
+  return "${missing}"
+}
 
-    target="${rspec%:*}"
-    line="${rspec##*:}"
-    cfile="${REPO_ROOT}/${target}"
-    [[ -f "${cfile}" ]] || {
-      printf 'FAIL: %s cites %s and %s is not in this suite runfiles - the runfiles lost //:entry_docs\n' \
-        "${rrole}" "${rspec}" "${cfile}" >&2
-      return 1; }
-    cline="$(sed -n "${line}p" "${cfile}")"
-    [[ -n "${cline}" ]] || {
-      printf 'FAIL: %s cites %s and that document ends before line %s\n' \
-        "${rrole}" "${rspec}" "${line}" >&2
-      return 1; }
-
-    # The citing sentence, not just the citing line: these bullets wrap, and the word
-    # that names the rule sits on the line above the pointer as often as below it.
-    para="$(awk -v n="${rlineno}" '
-      { rows[NR] = $0 }
-      END {
-        first = n
-        last = n
-        while (first > 1 && rows[first - 1] !~ /^[[:space:]]*$/) { first-- }
-        while (last < NR && rows[last + 1] !~ /^[[:space:]]*$/) { last++ }
-        out = ""
-        for (i = first; i <= last; i++) { out = out (i > first ? " " : "") rows[i] }
-        print out
+# @function role_section_body
+# Print the body of one section of a markdown document: every line after the heading
+# whose text matches, up to the next heading at that heading's own level or higher, so
+# the subsections beneath a "##" heading belong to it. A title the document does not
+# carry prints nothing.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the document to read
+#   $2 - the section title, matched against the heading text exactly
+# Outputs:
+#   The section body, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+role_section_body() {
+  awk -v want="${2}" '
+    BEGIN { inside = 0; keep = 0 }
+    $0 ~ /^#+ / {
+      level = 0; rest = $0
+      while (substr(rest, 1, 1) == "#") { level++; rest = substr(rest, 2) }
+      title = rest
+      sub(/^[[:space:]]+/, "", title)
+      sub(/[[:space:]]+$/, "", title)
+      if (!inside) {
+        if (title == want) { inside = 1; keep = level }
+        next
       }
-    ' "${REPO_ROOT}/${rrole}")"
+      if (level <= keep) { inside = 0 }
+      next
+    }
+    inside { print }
+  ' "${1}"
+}
 
-    printf '%s' "${cline}" | grep -qiF -- "${dkw}" || {
-      printf 'FAIL: %s cites %s for "%s" and line %s of %s does not hold it: %s\n' \
-        "${rrole}" "${rspec}" "${dkw}" "${line}" "${target}" "${cline}" >&2
-      return 1; }
-    printf '%s' "${para}" | grep -qiF -- "${dkw}" || {
-      printf 'FAIL: the phrase "%s" pinned to %s is no sentence of %s line %s, so it pins nothing\n' \
-        "${dkw}" "${rspec}" "${rrole}" "${rlineno}" >&2
-      return 1; }
-  done
+# @function citing_paragraph
+# Print the whole paragraph one line of a document sits in, blank-line delimited, so a
+# wrapped bullet is read as the sentence it is rather than the single line the pointer
+# happened to land on.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the document to read
+#   $2 - the 1-based line the pointer sits on
+# Outputs:
+#   The paragraph, its lines joined with single spaces, on stdout
+# Returns:
+#   0 always
+citing_paragraph() {
+  awk -v n="${2}" '
+    { rows[NR] = $0 }
+    END {
+      first = n
+      last = n
+      while (first > 1 && rows[first - 1] !~ /^[[:space:]]*$/) { first-- }
+      while (last < NR && rows[last + 1] !~ /^[[:space:]]*$/) { last++ }
+      out = ""
+      for (i = first; i <= last; i++) { out = out (i > first ? " " : "") rows[i] }
+      print out
+    }
+  ' "${1}"
+}
 
-  for decl in "${ROLE_CITES[@]}"; do
-    drole="${decl%%|*}"
-    drest="${decl#*|}"
-    dspec="${drest%%|*}"
-    printf '%s\n' "${seen}" | grep -qxF -- "${drole}|${dspec}" || {
-      printf 'FAIL: ROLE_CITES declares %s pointing at %s and that cite is gone from the payload\n' \
-        "${drole}" "${dspec}" >&2
+@test "rulebook: every repo section a role definition cites still holds its rule" {
+  # The other half of the contract. A heading that outlives the rule beneath it is as
+  # useless as a numeral that slid, so each declared row is read three ways: the payload
+  # carries the citation in its exact "<path>", "<section>" spelling, the named section
+  # exists in the named document and still holds the phrase, and the phrase is a
+  # sentence of the citing paragraph. A pointer that was deleted, a heading that was
+  # renamed, and a rule rewritten past its phrase each fail here rather than in the
+  # child's session, which is the only place they used to be found.
+  local row drole ddoc dsect dphrase payload cite lineno para hit
+  local -a lines=()
+  (( ${#ROLE_DOC_CITES[@]} > 0 )) || {
+    printf 'FAIL: ROLE_DOC_CITES is empty, so this scan proves nothing\n' >&2
+    return 1; }
+  for row in "${ROLE_DOC_CITES[@]}"; do
+    IFS='|' read -r drole ddoc dsect dphrase <<<"${row}"
+    payload="${REPO_ROOT}/${drole}"
+    [[ -f "${REPO_ROOT}/${ddoc}" ]] || {
+      printf 'FAIL: %s cites %s and that document is not in this suite runfiles\n' \
+        "${drole}" "${ddoc}" >&2
+      return 1; }
+    cite="${ddoc}\`, \"${dsect}"
+    # The flattened payload, so a re-wrap of the citation across two lines is never
+    # mistaken for a deleted pointer.
+    tr '\n' ' ' <"${payload}" | grep -qF -- "${cite}" || {
+      printf 'FAIL: %s carries no (%s, "%s") citation, so its ROLE_DOC_CITES row is stale\n' \
+        "${drole}" "${ddoc}" "${dsect}" >&2
+      return 1; }
+    lines=()
+    while IFS= read -r lineno; do
+      [[ -n "${lineno}" ]] && lines+=("${lineno}")
+    done < <(grep -nF -- "${ddoc}" "${payload}" | cut -d: -f1)
+    (( ${#lines[@]} > 0 )) || {
+      printf 'FAIL: %s never names %s, so its ROLE_DOC_CITES row is stale\n' \
+        "${drole}" "${ddoc}" >&2
+      return 1; }
+    grep -qE "^#+ ${dsect}[[:space:]]*$" -- "${REPO_ROOT}/${ddoc}" || {
+      printf 'FAIL: %s cites %s section "%s" and that document has no such heading\n' \
+        "${drole}" "${ddoc}" "${dsect}" >&2
+      return 1; }
+    role_section_body "${REPO_ROOT}/${ddoc}" "${dsect}" |
+      grep -qiF -- "${dphrase}" || {
+      printf 'FAIL: the phrase "%s" is no longer in %s section "%s", so the pointer points at a heading and nothing else\n' \
+        "${dphrase}" "${ddoc}" "${dsect}" >&2
+      return 1; }
+    hit=0
+    for lineno in "${lines[@]}"; do
+      para="$(citing_paragraph "${payload}" "${lineno}")"
+      if printf '%s' "${para}" | grep -qiF -- "${dphrase}"; then
+        hit=1
+      fi
+    done
+    (( hit == 1 )) || {
+      printf 'FAIL: the phrase "%s" pinned to %s is no sentence of any paragraph of %s that names it, so it pins nothing\n' \
+        "${dphrase}" "${ddoc}" "${drole}" >&2
       return 1; }
   done
 }

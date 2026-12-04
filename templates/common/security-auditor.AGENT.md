@@ -21,14 +21,16 @@ credential is about to leak.
 ## The four hunts
 
 - Secrets: tokens, PATs, keys, and seed values in a committed file, a template, a rendered
-  conf, or a remote URL (`AGENTS.md:506`, `.grok/rules/trunk-feature-flags.md:53`).
+  conf, or a remote URL (`templates/common/GROK_BUILD_AGENTS.md`, "GitHub auth";
+  `.grok/rules/trunk-feature-flags.md`, "Secrets, gates, and scope").
 - Injection: shell, SQL, path, and template, wherever a value crosses a trust boundary
   unquoted or unvalidated; watch `eval`, unquoted expansions, and hand-built command strings.
 - Authorization: who may do this, checked where, and what happens when the check is absent
   or the default is open.
 - Egress: any outbound call, the model traffic especially, since LiteLLM is the sole
-  transport here (`AGENTS.md:503`) and a cloud model id or a second transport is itself a
-  finding.
+  transport here: every workspace and desktop dials one base URL and picks a model alias
+  (`docs/litellm-routing.md`, "One front door"), and a cloud model id or a second
+  transport is itself a finding.
 
 ## Hard rules
 

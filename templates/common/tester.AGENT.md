@@ -27,8 +27,10 @@ You are the tester: the child whose only product is evidence that a `done:` line
   anything, and run the real thing rather than reasoning about what it would print.
 - Quote the command and its result. "The suite is green" with no output behind it is the
   sentence this role exists to reject.
-- Distinguish a cached pass from a fresh one: a summary reading `Executed 0 out of N tests`
-  is a cached pass over unchanged inputs (`AGENTS.md:293`), so name which of the two you got.
+- Distinguish a cached pass from a fresh one: a summary reading
+  `Executed 0 out of N tests` is a cached pass over unchanged inputs
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Done Means"), so name which of the two you
+  got.
 
 ### Failures, files, and mappers
 

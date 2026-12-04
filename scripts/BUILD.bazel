@@ -287,6 +287,9 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
         "lib/probes/spark-configure.sh",
         "lib/spark.sh",
+        # The recipe lib this CLI reads the PARALLEL default and the stream count off,
+        # the same lib spark-verify sources.
+        "lib/spark_recipe.sh",
     ],
     "spark-monitor": [
         "lib/common.sh",
@@ -509,6 +512,10 @@ _SCRIPT_PAYLOAD = {
     ],
     "spark-configure": [
         "//:compose_file",
+        # Reached through lib/spark_recipe.sh, which counts the swarm deployments in
+        # the proxy config. The scan reads every sourced lib, so the group is declared
+        # here even though spark-configure names no litellm path itself.
+        "//litellm:config",
     ],
     "spark-monitor": [
         # The bundle's payload tree, which is the group the gate's token map accepts

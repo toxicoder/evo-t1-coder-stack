@@ -294,10 +294,11 @@ _SUITE_PAYLOAD = {
     # the source scan has no .grok/ token to bill for the link check with.
     "fleet-agents.bats": [
         "//:stack_data",
-        # The three role definitions cite the root rulebook by line number, so the
-        # citation pin reads AGENTS.md itself; stack_data ships the seed copy and the
-        # .grok/ links, and neither is the file those citations point into.
-        "//:entry_docs",
+        # The role definitions cite repo documents by section title, and one of
+        # those documents is the routing page the Egress hunt points at; stack_data
+        # ships the seed copy, the role payloads, and the .grok/ links, and the docs
+        # tree is the pair that citation reads.
+        "//docs:content",
     ],
     # The fan-out seam: the two grok-config twins, both coder.tf and main.tf
     # twins, the contributor seed, and the rulebook all arrive with the template
@@ -313,6 +314,10 @@ _SUITE_PAYLOAD = {
         "//:templates_payload",
         "//:entry_docs",
         "//docs:content",
+        # The twins this suite pins now name scripts/lib/spark_recipe.sh as the one
+        # authority for the box's stream ceiling, and the scan follows that script into
+        # the proxy config it counts deployments in.
+        "//litellm:config",
     ],
     "grok-subagent-slots.bats": [
         # The six reseed rows scripts/lib/config_seed.sh lists for the reflection
@@ -575,7 +580,15 @@ _SUITE_PAYLOAD = {
     "setup-host.bats": [
         "//images/dev:tool_versions",
     ],
-    "spark-configure.bats": [],
+    # The escape-hatch note this suite asserts names docs/v061.md, and the source scan
+    # reads a citation inside an assertion string as a read, so the docs tree is owed
+    # here. The proxy config arrives with the CLI's own lib chain: the suite sources
+    # scripts/spark-configure.sh, which sources lib/spark_recipe.sh, which counts the
+    # swarm deployments in that config.
+    "spark-configure.bats": [
+        "//docs:content",
+        "//litellm:config",
+    ],
     # Nothing beyond _BATS_COMMON except the docs tree: the DOWN-verdict assertions quote
     # the routing page the CLI cites as the source of the health-filter claim, and the
     # source scan reads that citation in an assertion string as a read.
