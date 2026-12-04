@@ -588,6 +588,262 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(record["ctx%"], 8)
         self.assertEqual(record["age"], "-")
 
+    # -- the fan-out note -------------------------------------------------------
+
+    def test_the_sweep_notes_the_fan_out_the_store_records(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["read_file", "spawn_subagent"]})
+        self.add("bbbb2222", {"generated_title": "the child",
+                              "session_kind": "subagent"},
+                 {"turnCount": 2, "primaryModelId": "agent-swarm"})
+        self.add("cccc3333", {"generated_title": "never dispatched"},
+                 {"turnCount": 1, "toolsUsed": ["read_file"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("note: fan-out: 1 of 3 sessions called spawn_subagent; "
+                      "child sessions on lanes: agent-swarm=1", out)
+        self.assertIn("summary: 3 ok, 0 warnings, 0 failed", out,
+                      "the note is a note, not a warning or a failure")
+
+    def test_a_sweep_with_no_fan_out_evidence_prints_no_fan_out_line(self) -> None:
+        self.add("aaaa1111", {"generated_title": "one"}, {"turnCount": 2})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("fan-out:", out + err,
+                         "silence is the claim when the store never dispatched")
+
+    def test_a_fan_out_with_no_child_session_in_the_store_says_none(self) -> None:
+        self.add("aaaa1111", {"generated_title": "one"},
+                 {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("note: fan-out: 1 of 1 sessions called spawn_subagent; "
+                      "child sessions on lanes: none", out)
+
+    def test_the_lane_mix_is_ranked_and_capped(self) -> None:
+        self.add("aaaa1111", {"generated_title": "one"},
+                 {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
+        for index in range(1, 9):
+            kind = "subagent_resume" if index == 8 else "subagent"
+            self.add("b%07d" % index, {"generated_title": "child",
+                                       "session_kind": kind},
+                     {"turnCount": 1, "primaryModelId": "lane-%d" % index})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        notes = [line for line in (out + err).splitlines()
+                 if line.startswith("note: fan-out:")]
+        self.assertEqual(1, len(notes), out + err)
+        self.assertIn("1 of 9 sessions called spawn_subagent", notes[0])
+        self.assertIn("lane-1=1, lane-2=1, lane-3=1, lane-4=1, lane-5=1, lane-6=1, "
+                      "+2 more", notes[0], "the mix is ranked then capped")
+        self.assertNotIn("lane-7", notes[0])
+
+    def test_a_lane_comes_from_the_summary_when_signals_name_none(self) -> None:
+        self.add("aaaa1111", {"generated_title": "child", "session_kind": "subagent",
+                              "current_model_id": "agent-explore"},
+                 {"turnCount": 1})
+        self.add("bbbb2222", {"generated_title": "orphan",
+                              "session_kind": "subagent_resume"}, {"turnCount": 1})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("child sessions on lanes: agent-explore=1, unknown=1", out)
+
+    def test_a_tool_list_that_is_not_a_list_reads_as_no_tools(self) -> None:
+        self.assertEqual([], self.module.as_str_list({}, "toolsUsed"))
+        self.assertEqual([], self.module.as_str_list(
+            {"toolsUsed": "spawn_subagent"}, "toolsUsed"))
+        self.assertEqual(["a"], self.module.as_str_list(
+            {"toolsUsed": ["a", 3, None]}, "toolsUsed"))
+
+    # -- the width this machine declared --------------------------------------
+
+    def profile(self, body: str) -> pathlib.Path:
+        """The profile home's `config.toml`, where the two `[subagents]` widths live."""
+        path = self.home / "config.toml"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def fan_out_notes(self, *texts: str) -> list[str]:
+        """Every `note: fan-out:` line the run printed, which has to be exactly one."""
+        return [line for line in "\n".join(texts).splitlines()
+                if line.startswith("note: fan-out:")]
+
+    def test_both_width_keys_read_and_the_smaller_of_the_two_is_answered(self) -> None:
+        path = self.profile("[subagents]\nmax_concurrent = 8\nsampling_limit = 5\n")
+        self.assertEqual({"max_concurrent": 8, "sampling_limit": 5},
+                         self.module.read_subagent_widths(str(path)))
+        self.assertEqual(5, self.module.subagent_slots(str(path)),
+                         "a spawn queues behind the lower cap, not the key met first")
+
+    def test_the_smaller_key_wins_whichever_order_it_is_written_in(self) -> None:
+        path = self.profile("[subagents]\nsampling_limit = 9\nmax_concurrent = 2\n")
+        self.assertEqual({"max_concurrent": 2, "sampling_limit": 9},
+                         self.module.read_subagent_widths(str(path)))
+        self.assertEqual(2, self.module.subagent_slots(str(path)))
+
+    def test_max_concurrent_alone_is_answered_without_the_other_key(self) -> None:
+        path = self.profile("[subagents]\nmax_concurrent = 3\n")
+        self.assertEqual({"max_concurrent": 3},
+                         self.module.read_subagent_widths(str(path)))
+        self.assertEqual(3, self.module.subagent_slots(str(path)))
+
+    def test_sampling_limit_alone_is_answered_without_the_other_key(self) -> None:
+        path = self.profile("[subagents] # the fan-out ceiling\nsampling_limit = 4\n")
+        self.assertEqual({"sampling_limit": 4},
+                         self.module.read_subagent_widths(str(path)))
+        self.assertEqual(4, self.module.subagent_slots(str(path)))
+
+    def test_a_width_outside_the_subagents_table_is_not_a_width(self) -> None:
+        path = self.profile(
+            "max_concurrent = 7\n"
+            "[subagents]\n"
+            "sampling_limit = 6\n"
+            "[subagents.models]\n"
+            "max_concurrent = 99\n"
+            "sampling_limit = 1\n"
+        )
+        self.assertEqual({"sampling_limit": 6},
+                         self.module.read_subagent_widths(str(path)),
+                         "the sibling table's keys must not reach the result")
+        self.assertEqual(6, self.module.subagent_slots(str(path)))
+
+    def test_a_width_that_is_not_a_whole_positive_number_never_enters(self) -> None:
+        path = self.profile(
+            "[subagents]\n"
+            'max_concurrent = "8"\n'
+            "sampling_limit =\n"
+            "max_concurrent = 0\n"
+            "sampling_limit = -2\n"
+            "# max_concurrent = 12\n"
+        )
+        self.assertEqual({}, self.module.read_subagent_widths(str(path)))
+        self.assertEqual(self.module.SLOTS_DEFAULT,
+                         self.module.subagent_slots(str(path)))
+
+    def test_the_first_value_wins_when_one_key_is_written_twice(self) -> None:
+        path = self.profile("[subagents]\nmax_concurrent = 4\nmax_concurrent = 2\n")
+        self.assertEqual({"max_concurrent": 4},
+                         self.module.read_subagent_widths(str(path)),
+                         "the reader keeps the first value per key")
+
+    def test_a_profile_that_is_absent_answers_the_shipped_default(self) -> None:
+        missing = str(self.home / "config.toml")
+        self.assertEqual({}, self.module.read_subagent_widths(missing))
+        self.assertEqual(self.module.SLOTS_DEFAULT, self.module.subagent_slots(missing))
+        self.add("aaaa1111", {"generated_title": "one"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots"],
+                         self.fan_out_notes(out, err),
+                         "a profile that never rendered still prints a denominator")
+
+    def test_a_profile_that_cannot_be_opened_answers_the_default_too(self) -> None:
+        self.assertEqual({}, self.module.read_subagent_widths(str(self.home)))
+        self.assertEqual(self.module.SLOTS_DEFAULT,
+                         self.module.subagent_slots(str(self.home)))
+
+    def test_the_peak_is_priced_against_the_smaller_declared_width(self) -> None:
+        self.profile("[subagents]\nmax_concurrent = 8\nsampling_limit = 3\n")
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
+        base = NOW - timedelta(minutes=10)
+        for index in range(1, 6):
+            self.add("b%07d" % index,
+                     {"generated_title": "child", "session_kind": "subagent",
+                      "created_at": iso(base),
+                      "last_active_at": iso(base + timedelta(seconds=index))},
+                     {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 6 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent-swarm=5; "
+                          "peak 5 of 3 slots"],
+                         self.fan_out_notes(out, err))
+
+    # -- how many children were live at one instant ---------------------------
+
+    def spans(self, *pairs: tuple[int, int]) -> list[tuple[datetime, datetime]]:
+        """Windows as second offsets from the suite's own clock, so none drift."""
+        return [(NOW + timedelta(seconds=start), NOW + timedelta(seconds=end))
+                for start, end in pairs]
+
+    def test_two_children_whose_spans_overlap_count_together(self) -> None:
+        self.assertEqual(2, self.module.peak_children(self.spans((0, 10), (5, 15))))
+
+    def test_two_children_that_only_touch_at_an_endpoint_count_together(self) -> None:
+        self.assertEqual(2, self.module.peak_children(self.spans((0, 5), (5, 10))),
+                         "second-granular stamps hand off exactly, they do not miss")
+
+    def test_two_children_that_never_meet_count_apart(self) -> None:
+        self.assertEqual(1, self.module.peak_children(self.spans((0, 5), (6, 10))))
+
+    def test_one_child_peaks_at_one_and_no_child_peaks_at_zero(self) -> None:
+        self.assertEqual(1, self.module.peak_children(self.spans((0, 1))))
+        self.assertEqual(0, self.module.peak_children([]))
+
+    def test_the_sweep_orders_the_events_it_was_handed(self) -> None:
+        windows = self.spans((30, 40), (0, 35), (0, 20), (10, 12))
+        self.assertEqual(3, self.module.peak_children(windows))
+        self.assertEqual(3, self.module.peak_children(list(reversed(windows))),
+                         "the peak is the set of windows, not the order they arrived in")
+
+    def test_a_child_dated_by_both_stamps_spans_the_two(self) -> None:
+        start, end = NOW - timedelta(hours=1), NOW
+        self.assertEqual((start, end),
+                         self.module.child_window({"created_at": iso(start),
+                                                   "last_active_at": iso(end)}))
+
+    def test_that_pair_is_ordered_whichever_way_the_store_wrote_it(self) -> None:
+        start, end = NOW - timedelta(hours=1), NOW
+        self.assertEqual((start, end),
+                         self.module.child_window({"created_at": iso(end),
+                                                   "last_active_at": iso(start)}))
+
+    def test_a_child_with_one_stamp_is_a_window_closed_at_both_ends(self) -> None:
+        moment = NOW - timedelta(minutes=5)
+        self.assertEqual((moment, moment),
+                         self.module.child_window({"last_active_at": iso(moment)}))
+        created = NOW - timedelta(minutes=9)
+        self.assertEqual((created, created),
+                         self.module.child_window({"created_at": iso(created)}))
+
+    def test_a_child_the_store_dates_nothing_is_left_out_of_the_sweep(self) -> None:
+        self.assertIsNone(self.module.child_window({}))
+        self.assertIsNone(self.module.child_window(
+            {"created_at": "yesterday", "last_active_at": 7}))
+
+    def test_the_sweep_peaks_over_the_children_it_can_date_only(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
+        self.add("bbbb2222", {"generated_title": "dated", "session_kind": "subagent",
+                              "last_active_at": iso(NOW - timedelta(minutes=2))},
+                 {"turnCount": 1, "primaryModelId": "agent"})
+        self.add("cccc3333", {"generated_title": "undated",
+                              "session_kind": "subagent"},
+                 {"turnCount": 1, "primaryModelId": "agent"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent=2; peak 1 of 15 slots"],
+                         self.fan_out_notes(out, err),
+                         "the lane mix keeps the child the sweep could not date")
+
+    def test_a_run_with_no_fan_out_evidence_prints_no_note_line_at_all(self) -> None:
+        for index in range(1, 4):
+            self.add("a%07d" % index,
+                     {"generated_title": "quiet", "num_messages": 3,
+                      "last_active_at": iso(NOW - timedelta(minutes=index))},
+                     {"turnCount": index, "toolsUsed": ["read_file", "grep"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        notes = [line for line in (out + err).splitlines()
+                 if line.startswith("note: ")]
+        self.assertEqual([], notes,
+                         "a store that never dispatched claims nothing at all")
+        self.assertIn("summary: 3 ok, 0 warnings, 0 failed", out)
+
     def test_templates_common_ships_exactly_the_helpers_the_suites_drive(self) -> None:
         shipped = sorted(path.name for path in HELPERS.glob("*.py"))
         self.assertEqual(shipped, sorted(SHIPPED_HELPERS),

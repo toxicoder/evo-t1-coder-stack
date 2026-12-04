@@ -26,6 +26,7 @@ Exit codes: 0 a run that read the store (or found no store), 2 usage error.
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, NamedTuple, Optional, Sequence, TextIO, Tuple, Union
@@ -36,6 +37,32 @@ TITLE_MAX = 48
 LINE_MAX = 120
 SUMMARY_NAME = "summary.json"
 SIGNALS_NAME = "signals.json"
+
+# The fan-out facts the store really keeps. No key anywhere in signals.json counts a
+# spawn, a child or a subagent (measured over the live store), so the honest statement is
+# which sessions dispatched, which lanes the child sessions in the same store ran on, and
+# how many of those children the store dates as live at one instant -- never how many
+# children one dispatch asked for, because `toolsUsed` is already de-duplicated.
+SPAWN_TOOL = "spawn_subagent"
+CHILD_KINDS = ("subagent", "subagent_resume")
+LANE_MAX = 6
+# The two timestamps one session may carry. `last_active_at` is the one this program reads
+# everywhere else; `created_at` is read on the chance the store dates the open end too, and
+# a child carrying only the first is a window closed at both ends.
+CREATED_KEY = "created_at"
+ACTIVE_KEY = "last_active_at"
+# Where this machine says how wide one session's fan-out may run. The pair is the one
+# scripts/subagent-check.sh's `session_width` prices and ez-micro-plan.plan_check.py's
+# `resolve_session_slots` answers, read the same way: hand-parsed lines, no TOML library,
+# because the question is two numbers inside one table. SLOTS_DEFAULT is that checker's
+# shipped fallback, so a profile that never rendered still answers a denominator.
+GROK_CONFIG_NAME = "config.toml"
+SUBAGENT_SLOT_KEYS = ("max_concurrent", "sampling_limit")
+SLOTS_DEFAULT = 15
+SUBAGENT_TABLE_RE = re.compile(r"^\[\s*subagents\s*\]\s*(?:#.*)?$")
+SUBAGENT_SLOT_LINE_RE = re.compile(
+    r'^\s*"?(%s)"?\s*=\s*([0-9]+)\s*(?:#.*)?$' % "|".join(SUBAGENT_SLOT_KEYS)
+)
 
 # One width per column, so the numbers line up under the header tokens
 # sid8 title turns tools toolfail errors regen compaction ctx% age
@@ -291,8 +318,140 @@ def sort_key(row: Row) -> Tuple[int, int, float, str]:
     return (-row.score, 0, -row.last_active.timestamp(), row.sid)
 
 
+def as_str_list(doc: Dict[str, JsonValue], key: str) -> List[str]:
+    """Read one list of strings, dropping anything in it that is not a string.
+
+    `toolsUsed` is the de-duplicated list of tool names one session called, and it is the
+    only trace a fan-out leaves on disk: it says that a session dispatched, never how many
+    children it dispatched. A store that wrote the field as a bare string is unreadable
+    rather than hostile, so it reads as no list.
+    """
+    value = doc.get(key)
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def read_subagent_widths(path: str) -> Dict[str, int]:
+    """The two `[subagents]` width keys the profile carries, first value per key.
+
+    Parsed by hand the way scripts/subagent-check.sh reads the same block: this program
+    ships stdlib only and the question is two numbers inside one table, not a document
+    that needs a TOML library. A key spelled any way that is not a whole positive number
+    -- quoted, empty, negative, or 0 -- never enters the result, because none of those is
+    a width a spawn could queue behind.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return {}
+    widths: Dict[str, int] = {}
+    in_table = False
+    for line in lines:
+        if SUBAGENT_TABLE_RE.match(line):
+            in_table = True
+        elif line.lstrip().startswith("["):
+            in_table = False
+        elif in_table:
+            match = SUBAGENT_SLOT_LINE_RE.match(line)
+            if match is None:
+                continue
+            key = match.group(1)
+            value = int(match.group(2))
+            if value > 0 and key not in widths:
+                widths[key] = value
+    return widths
+
+
+def subagent_slots(config_path: str) -> int:
+    """How many children one session may have in flight on this machine.
+
+    A profile carrying both keys is answered the SMALLER, as `session_width` in
+    scripts/subagent-check.sh and `resolve_session_slots` in ez-micro-plan.plan_check.py
+    both do: a spawn queues behind the lower cap, so a peak priced against the first key
+    the reader happened to meet would call a wave that fit one cap wide while the other sat
+    at half of it. Where neither key reads, the shipped default stands, so the line always
+    carries a denominator.
+    """
+    widths = read_subagent_widths(config_path)
+    caps = [widths[key] for key in SUBAGENT_SLOT_KEYS if key in widths]
+    return min(caps) if caps else SLOTS_DEFAULT
+
+
+def child_window(
+    summary: Dict[str, JsonValue],
+) -> Optional[Tuple[datetime, datetime]]:
+    """The span one child session was live, or None when the store dates nothing.
+
+    The store keeps one timestamp per session, so a child carrying only `last_active_at`
+    is a window closed at both ends and overlaps another child only when the two were
+    recorded in the same second -- which is what a wave dispatched in one breath looks
+    like. A child with no usable timestamp is left out of the sweep rather than guessed a
+    span, because an invented span would price the whole fan-out on one session's absence.
+    """
+    stamps: List[datetime] = []
+    for key in (CREATED_KEY, ACTIVE_KEY):
+        moment = parse_time(as_str(summary, key))
+        if moment is not None:
+            stamps.append(moment)
+    if not stamps:
+        return None
+    return (min(stamps), max(stamps))
+
+
+def peak_children(windows: Sequence[Tuple[datetime, datetime]]) -> int:
+    """The most child sessions live at one instant, swept over their intervals.
+
+    Ends are swept after starts at the same instant, so two children that merely touch at
+    one timestamp count together: the store's timestamps are second-granular, and children
+    that handed off exactly are not children that never met.
+    """
+    events: List[Tuple[datetime, int]] = []
+    for start, end in windows:
+        events.append((start, 1))
+        events.append((end, -1))
+    events.sort(key=lambda event: (event[0], -event[1]))
+    live = 0
+    peak = 0
+    for _, delta in events:
+        live += delta
+        if live > peak:
+            peak = live
+    return peak
+
+
+def fan_out_note(
+    seen: int, spawned: int, lanes: Dict[str, int], peak: int, slots: int
+) -> str:
+    """One `fan-out:` line: who dispatched, which lanes children rode, the widest instant.
+
+    The mix is ranked busiest lane first, and its counts sum to the child sessions the
+    sweep kept, so no separate child total is printed to disagree with it. A store of
+    thousands of sessions can name a dozen aliases, so the mix is capped at LANE_MAX. The
+    peak is priced against the width this machine declared, so a run that filled every slot
+    reads differently from one that never passed two.
+    """
+    ranked = sorted(lanes.items(), key=lambda item: (-item[1], item[0]))
+    shown = ["%s=%d" % (name, count) for name, count in ranked[:LANE_MAX]]
+    if not shown:
+        shown = ["none"]
+    elif len(ranked) > LANE_MAX:
+        shown.append("+%d more" % (len(ranked) - LANE_MAX))
+    return (
+        "fan-out: %d of %d sessions called %s; child sessions on lanes: %s; "
+        "peak %d of %d slots"
+        % (spawned, seen, SPAWN_TOOL, ", ".join(shown), peak, slots)
+    )
+
+
 def collect(
-    store: str, repo: str, since: Optional[timedelta], now: datetime, report: Report
+    store: str,
+    repo: str,
+    since: Optional[timedelta],
+    now: datetime,
+    report: Report,
+    slots: int,
 ) -> List[Row]:
     """Read every session directory under store; count each skip into the report."""
     try:
@@ -306,6 +465,9 @@ def collect(
 
     rows: List[Row] = []
     seen = 0
+    spawned = 0
+    lanes: Dict[str, int] = {}
+    windows: List[Tuple[datetime, datetime]] = []
     for name in names:
         session = os.path.join(store, name)
         if not os.path.isdir(session) or name.startswith("."):
@@ -339,9 +501,27 @@ def collect(
         ):
             continue
         rows.append(row)
+        # The fan-out tally covers the kept rows only, so its denominator is the same set
+        # of sessions the table and the summary line speak for.
+        if SPAWN_TOOL in as_str_list(signals, "toolsUsed"):
+            spawned += 1
+        if as_str(summary, "session_kind") in CHILD_KINDS:
+            lane = (
+                as_str(signals, "primaryModelId")
+                or as_str(summary, "current_model_id")
+                or "unknown"
+            )
+            lanes[lane] = lanes.get(lane, 0) + 1
+            window = child_window(summary)
+            if window is not None:
+                windows.append(window)
 
     if seen == 0:
         report.note("no sessions for %s" % repo)
+    elif spawned or lanes:
+        # No line at all when the store holds no fan-out evidence: a sweep of sessions
+        # that never dispatched has nothing to claim, and silence is the claim.
+        report.note(fan_out_note(seen, spawned, lanes, peak_children(windows), slots))
     # Stable on purpose: the names arrive sorted, so a tie that reaches the id leg keeps
     # the sessions in that order rather than in whatever order the directory came back in.
     rows.sort(key=sort_key)
@@ -395,7 +575,8 @@ def run(
     """Sweep one repository's store and print the table or the JSON lines."""
     report = Report(out if not as_json else err)
     since = timedelta(days=since_days) if since_days >= 0 else None
-    rows = collect(sessions_dir(home, repo), repo, since, now, report)
+    slots = subagent_slots(os.path.join(home, GROK_CONFIG_NAME))
+    rows = collect(sessions_dir(home, repo), repo, since, now, report, slots)
     kept = rows[:limit]
     report.ok = len(kept)
 
