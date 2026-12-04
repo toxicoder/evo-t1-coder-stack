@@ -245,8 +245,15 @@ subagents_block() {
   done
 }
 
-@test "subagent width: both coder.tf twins ship their own 15 and validate the override" {
-  local file block
+@test "subagent width: both coder.tf twins ship the seed's own width and validate the override" {
+  local file block seed shipped
+  seed="${REPO_ROOT}/scripts/seed-dev-env.sh"
+  fleet_source_ready "${seed}" || return 1
+  shipped="$(seed_slots_default "${seed}")"
+  [[ "${shipped}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "cannot derive the shipped session width from ${seed}" >&2
+    return 1
+  }
   for file in "${CODER_TWINS[@]}"; do
     # Assert inside the variable block: grok_swarm_width carries the identical
     # default     = 15 line two blocks above, so a file-wide grep cannot tell the
@@ -256,13 +263,15 @@ subagents_block() {
       echo "${file} has no grok_subagent_max_concurrent variable, so the width is a literal" >&2
       return 1
     }
-    # 15 outright, not null: the width is this variable's own number on every lane.
-    # A null default tied it to grok_swarm_width, so an operator who shrank the
-    # fleet's ceiling also narrowed every queue beside it.
-    [[ "${block}" == *'default     = 15'* ]] || {
-      echo "${file} does not ship the width as the variable's own 15" >&2
-      return 1
-    }
+    # The shipped figure, not null: the width is this variable's own number on every
+    # lane. A null default tied it to grok_swarm_width, so an operator who shrank the
+    # fleet's ceiling also narrowed every queue beside it. The figure is read off the
+    # seed's own assignment rather than typed here, because the seed is the copy that
+    # really reaches a rendered [subagents] table and a twin holding any other number
+    # is the drift this comparison exists to catch -- a literal here would keep
+    # agreeing with the old width after the render moved.
+    require_session_width 'the twin width default' "${file}" \
+      "$(tf_subagent_width_default "${file}")" "${shipped}" || return 1
     # The == null arm is the explicit-null opt-in: it is what makes passing null
     # legal, which is the one case that hands the width to grok_swarm_width. The
     # rest of the condition is the 1..32 bound on every explicit value.
@@ -487,15 +496,28 @@ subagents_block() {
   [ "${status}" -eq 0 ]
   run grep -F 'GROK_SUBAGENT_MAX_CONCURRENT' "${seed}"
   [ "${status}" -eq 0 ]
-  # The width stays an overridable variable, and its own default is the shipped 15:
-  # not a lane-conditional 4, and not GROK_SWARM_WIDTH, which a contributor home
-  # could shrink alone. A home that sized itself at one box could not run the swarm
-  # a session there can name on any spawn.
-  run grep -F 'GROK_SUBAGENT_MAX_CONCURRENT:-15' "${seed}"
-  [ "${status}" -eq 0 ] || {
-    echo "seed-dev-env.sh no longer defaults a contributor home to the variable's own 15" >&2
+  # The width stays an overridable variable, and its own default is the figure the seed
+  # ships: not a lane-conditional pinned width, and not GROK_SWARM_WIDTH, which a
+  # contributor home could shrink alone. A home that sized itself at one box could not
+  # run the swarm a session there can name on any spawn. The figure is read out of the
+  # seed's own assignment rather than written down here, so a seed that moves the width
+  # moves this assertion with it instead of leaving it agreeing with the old number.
+  local shipped
+  shipped="$(seed_slots_default "${seed}")"
+  [[ "${shipped}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "cannot derive the shipped session width from ${seed}" >&2
     return 1
   }
+  run grep -F "GROK_SUBAGENT_MAX_CONCURRENT:-${shipped}" "${seed}"
+  [ "${status}" -eq 0 ] || {
+    echo "seed-dev-env.sh no longer defaults a contributor home to the width it ships" >&2
+    return 1
+  }
+  # The not-a-count path assigns the same figure a second time, on the branch no render
+  # walks, so a seed that moved the :- default would strand this copy behind it in
+  # silence. Same witness, held the same way.
+  require_session_width 'the not-a-count width re-assignment' "${seed}" \
+    "$(seed_slots_fallback "${seed}")" "${shipped}" || return 1
   if grep -qF 'slots="4"' "${seed}"; then
     echo "seed-dev-env.sh re-introduced the pinned-lane width of 4" >&2
     return 1
@@ -979,6 +1001,65 @@ seed_slots_default() {
   sed -n 's/^[[:space:]]*slots="\${GROK_SUBAGENT_MAX_CONCURRENT:-\([1-9][0-9]*\)}"$/\1/p' "${1}"
 }
 
+# tf_subagent_width_default <file> - the width a coder.tf twin ships for the session's
+# own ceiling, read inside the grok_subagent_max_concurrent block: the neighbouring
+# grok_swarm_width block carries the identical default line, and a file-wide grep
+# cannot tell the two variables apart.
+tf_subagent_width_default() {
+  awk '/^variable "grok_subagent_max_concurrent" \{/,/^\}/' "${1}" \
+    | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p'
+}
+
+# seed_slots_fallback <file> - the figure the seed re-assigns when the operator's
+# GROK_SUBAGENT_MAX_CONCURRENT is not a count: a second copy of the width in the same
+# file as the :- default, on the one path no render walks, so a seed that moved the
+# default would strand this copy behind it without failing anything. Read off the line
+# the note above hands to, because the ceiling clamp below assigns another figure to
+# the same variable and a file-wide grep would answer both.
+seed_slots_fallback() {
+  awk '/is not a count - using the shipped width/ {
+         getline
+         gsub(/[^0-9]/, "")
+         print
+         exit
+       }' "${1}"
+}
+
+# session_width_literal_lines <file> - print the lines that price the session's own
+# width off a figure typed into the suite rather than read out of the copy that ships
+# it. A typed figure is a second truth: when a render or a seed moves the width the
+# assertion keeps comparing the old number with itself and still reports agreement,
+# which is the silent half of the drift the fleet width's own scan refuses. A line
+# naming one of the readers above, or sitting beside the text that names the fleet's
+# own variable, the depth default, or a retired figure, is the file quoting a source
+# rather than remembering one.
+session_width_literal_lines() {
+  local file="${1}"
+  local -a banned=(
+    'GROK_SUBAGENT_MAX_CONCURRENT:-[1-9]'
+    'SLOTS_DEFAULT[[:space:]]*=[[:space:]]*[1-9]'
+    "== \*'default[[:space:]]*=[[:space:]]*[1-9]"
+  )
+  local exempt='seed_slots_default|checker_slots_default|tf_subagent_width_default|seed_slots_fallback|require_session_width|grok_swarm_width|grok_subagent_max_depth|depth|retired|pinned-lane'
+  local pattern line n from ctx
+  for pattern in "${banned[@]}"; do
+    while IFS= read -r line; do
+      [[ "${line}" == *:* ]] || continue
+      n="${line%%:*}"
+      from=1
+      if [ "${n}" -gt 2 ]; then
+        from=$((n - 2))
+      fi
+      ctx="$(sed -n "${from},$((n + 2))p" "${file}")"
+      if printf '%s\n' "${ctx}" | grep -qE -- "${exempt}"; then
+        continue
+      fi
+      printf '%s:%s:%s\n' "${file}" "${n}" "${line#*:}"
+    done < <(grep -nE -- "${pattern}" "${file}" || true)
+  done
+  return 0
+}
+
 # require_session_width <what> <file> <value> <shipped> - one copy of the session's width
 # against the figure the seeder ships. Same rule as require_fleet_width: a copy that
 # parsed to nothing fails rather than agreeing, because a grep that matched nothing reads
@@ -1069,6 +1150,57 @@ require_session_width() {
     echo "moving SLOTS_DEFAULT to ${off} still read as agreement" >&2
     return 1
   fi
+}
+
+@test "subagent width: the suite prices the session's width only from a read" {
+  # Every figure this suite compares the session's width against lives in
+  # scripts/seed-dev-env.sh, templates/common/ez-micro-plan.plan_check.py, or a coder.tf
+  # twin, and comes back through one of the readers above. Anywhere the suite types the
+  # figure instead, a seed or a render that moves the width leaves the assertion
+  # comparing the old number with itself and still reporting agreement -- the silent
+  # half of the drift, which no failing comparison can catch later.
+  local offenders
+  offenders="$(session_width_literal_lines "${BATS_TEST_FILENAME}")"
+  [[ -z "${offenders}" ]] || {
+    echo "this suite types the session's own width where a reader should answer it; use seed_slots_default, seed_slots_fallback, checker_slots_default, or tf_subagent_width_default" >&2
+    printf '%s\n' "${offenders}" >&2
+    return 1
+  }
+}
+
+@test "subagent width: a planted width figure in the suite is refused" {
+  # A scan that matched nothing at all reads exactly like a clean file, so the shapes it
+  # refuses are planted one each into a scratch copy of this very file and have to come
+  # back convicted. Each plant is built from the derived witness, so the figure is not
+  # written down in this suite even to prove the gate refuses it.
+  local scratch copy seed shipped before after
+  scratch="$(make_scratch)"
+  copy="${scratch}/planted.bats"
+  seed="${REPO_ROOT}/scripts/seed-dev-env.sh"
+  fleet_source_ready "${BATS_TEST_FILENAME}" || return 1
+  fleet_source_ready "${seed}" || return 1
+  cp "${BATS_TEST_FILENAME}" "${copy}" || return 1
+  shipped="$(seed_slots_default "${seed}")"
+  [[ "${shipped}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "cannot derive the shipped session width from ${seed}" >&2
+    return 1
+  }
+  before="$(session_width_literal_lines "${copy}" | wc -l)"
+  {
+    printf '\n'
+    printf '@test "planted shapes" {\n'
+    printf "  run grep -F 'GROK_SUBAGENT_MAX_CONCURRENT:-%s' \"\${seed}\"\n" "${shipped}"
+    printf "  [[ \"\${block}\" == *'default     = %s'* ]]\n" "${shipped}"
+    printf '  SLOTS_DEFAULT=%s\n' "${shipped}"
+    printf '%s\n' '}'
+  } >>"${copy}"
+  after="$(session_width_literal_lines "${copy}" | wc -l)"
+  [ "${after}" -eq "$((before + 3))" ] || {
+    printf 'planting three typed width figures moved the scan from %s to %s, so one of the shapes is invisible\n' \
+      "${before}" "${after}" >&2
+    session_width_literal_lines "${copy}" >&2
+    return 1
+  }
 }
 
 # The two figures the rendered [subagents] table carries, and the two vocabularies that
@@ -1931,6 +2063,30 @@ const limit = Number.isFinite(Number(args?.limit))
     return 1
   }
   fleet_source_ready "${REPO_ROOT}/scripts/spark-verify.sh" || return 1
+}
+
+@test "retired fleet width: both main.tf twins and both grok-config twins are pages the scan reads" {
+  # The other half of the set arrives by glob, and the glob skips a path it cannot see
+  # instead of failing, so a renamed directory would drop these four silently and the
+  # remembered box-times-streams product typed back into one of their sizing comments
+  # would pass every gate in the repository. These are the twins a lane change rewrites
+  # the fan-out sizing prose in, so membership is asserted by name the way the verifier
+  # CLI's is rather than trusted to the wildcard still matching.
+  local file wanted found
+  for wanted in "${MAIN_TWINS[@]}" "${CONFIG_TWINS[@]}"; do
+    found=1
+    for file in "${WIDTH_DOCS[@]}"; do
+      if [[ "${file}" == "${wanted}" ]]; then
+        found=0
+      fi
+    done
+    (( found == 0 )) || {
+      printf 'FAIL: %s is not in WIDTH_DOCS, so a fleet width typed into that twin stays green; the glob in setup() stopped matching it\n' \
+        "${wanted#"${REPO_ROOT}/"}" >&2
+      return 1
+    }
+    fleet_source_ready "${wanted}" || return 1
+  done
 }
 
 @test "retired fleet width: a planted figure is refused in the Spark verifier's own prose" {
