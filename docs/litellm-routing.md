@@ -340,17 +340,22 @@ whole group instead of queueing behind one box.
   five absent from that map, so each keeps falling back to the global
   `optional_pre_call_checks: ["session_affinity"]` in that same `router_settings` block and one
   session id resolves to one box for the life of the conversation.
-- What that split costs a 12-wide wave. On any of the four lifted aliases `least-busy`
-  spreads the 12 across the group's three boxes (`id: agent-swarm-spark-1/2/3`, the same
-  triple `fleet_stream_count` counts in `scripts/subagent-check.sh`), so each box is
-  asked for a quarter of the wave and the ceiling that wave meets is the fleet's stream
-  count. On any of the five kept aliases all 12 carry that workspace's one
-  `x-litellm-session-id` and resolve to the single box that key reached, so the useful width
-  there is one box's `PARALLEL` - the figure `recipe_parallel` reads
-  (`scripts/lib/spark_recipe.sh`) off the recipe line `scripts/spark-configure.sh` writes
-  - and everything past it waits on that box while the other two stay reachable and idle. The
-  four Arc rows are pinned the same way and it decides nothing there, because each is a
-  single deployment.
+- What that split costs a wave, worked at 12 wide as an example only: the width a session
+  really dispatches at is the `slot ceiling = <n>` line `bazelisk run //scripts:subagent-check`
+  prints under `-> the ceiling`, and the ceiling that wave meets is the fleet's own stream
+  count that same run prints under `-> the width` (swarm deployments x PARALLEL), so read both
+  figures there rather than remembering them here. On any of the four lifted aliases
+  `least-busy` spreads the wave across every `id: agent-swarm-spark-` deployment in
+  `litellm/config.yaml` - the box count `fleet_stream_count` multiplies by the per-box figure
+  `recipe_parallel` reads (`scripts/lib/spark_recipe.sh`) off the recipe line
+  `scripts/spark-configure.sh` writes - so each box is asked for its share of the wave and the
+  ceiling that wave meets is the fleet's stream count. On any of the five kept aliases all 12
+  carry that workspace's one `x-litellm-session-id` and resolve to the single box that key
+  reached, so the useful width there is one box's `PARALLEL` - the same `recipe_parallel`
+  figure, which that CLI prints when it prices a session-pinned lane under `-> the lanes` - and
+  everything past it waits on that box while the other boxes stay reachable and idle. The four
+  Arc rows are pinned the same way and it decides nothing there, because each is a single
+  deployment.
 
 #### The Arc summary row
 

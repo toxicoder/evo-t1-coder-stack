@@ -77,12 +77,13 @@ Spawn one read-only child per suspicion in one turn, dispatched with
 prompt text -- on `agent-explore`, the cheap mapping lane. Naming that value is the difference: the
 pin is matched on it alone, so a child this skill asks for by role name alone is a
 `general-purpose` child on the `general-purpose` key's pin, whatever lane you meant it to ride. The
-width is the ready set the `/ez-micro-plan` checker prints --
-`python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- capped by the
-smaller of `[subagents] max_concurrent` and `sampling_limit` in `~/.grok/config.toml`, the
-ceiling the stack's `subagent-check` probe prints in its `check_ceiling` phase and carries
-as `slot_ceiling` under `--json`; a wave that comes back narrower than the free
-slots is a split too coarse to dispatch: split the suspicions again before you send anything. What
+width is the whole ready set the `/ez-micro-plan` checker prints --
+`python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- shipped as wide as
+the `slot ceiling = <n>` line the stack's `subagent-check` probe (`scripts/subagent-check.sh`)
+prints under its `-> the ceiling` heading (that run takes the smaller of `[subagents] max_concurrent`
+and `sampling_limit` off the profile and carries the same figure as `slot_ceiling` under `--json`),
+and a wave narrower than that ceiling comes back reported rather than shipped: one `narrow:` line
+naming the width and the reason, then split the suspicions and dispatch again. What
 has to hold is the disjointness, not the count -- no two children may price the same line. Start from
 the two families below and add one per suspicion the baseline names:
 
