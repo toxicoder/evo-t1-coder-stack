@@ -94,6 +94,20 @@ Collect real signal specific to this project:
     capacity the operator paid for and that run threw away. The line prints only when the store
     holds fan-out evidence at all, so no line means no run here ever dispatched. Quote the shape
     and never copy a digit out of it: a count you cannot re-print cannot decide a wave
+
+    That fold reaches only the store filed under the profile's own worktrees root, so a run whose
+    fleet worked in git worktrees the isolation layer did not create - a hand-made `git worktree
+    add` scratch, which is how a contributor flow works in a repo like this one - owes the sweep
+    those stores. Pass each one with `--store <path>`, repeatable, taking a store directory path
+    or its bare escaped name under `~/.grok/sessions/`; a value that names no store is refused
+    with one `error:` line and a non-zero exit. A declared store that contributes sessions earns
+    one further line, printed right after the fan-out note: `note: sweep declared <k> store[s]
+    adding <s> session[s] - the peak above folds them`. Handing those worktrees over is what turns
+    `peak <p> of <slots>` from a narrow reading into a measurement, and the ceiling it is measured
+    against is the figure `bazelisk run //scripts:subagent-check` prints. A sweep that folded
+    nothing and printed no widening tail is a reason to go look for the worktrees before
+    concluding the run under-fanned: a peak you cannot explain is not a finding about the run, and
+    no figure enters this repo's report that a command does not print.
   - Inconsistencies in style, architecture, or practice
 - Check the existing `scripts/`, the `Makefile`, the Bazel targets, `.githooks/pre-commit`, and the
   CI workflow for gaps. Make is a shim here, so a Makefile-only fix says nothing new.
@@ -226,8 +240,11 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
   - What the sweeper's `note: fan-out:` line answered, which the problems table has to carry:
     with fan-out evidence in the store and its `peak <p>` sitting below `<slots>`, that is a
     finding, and it lands with a named remedy - cut the work finer until a wave fills every
-    slot, or record the reason the checker asks for in a `narrow:` line; with no fan-out evidence
-    in the store, the report says so on one line and goes no further
+    slot, the count `bazelisk run //scripts:subagent-check` prints as `slot ceiling = <n>` and
+    the cap `plan_check.py --ready` holds its ready set to, or record the reason the checker asks
+    for in a `narrow:` line. A wider wave 1 alone does not pay it: a slot a landing child frees
+    is refilled from a fresh `plan_check.py --ready` run in that same turn. With no fan-out
+    evidence in the store, the report says so on one line and goes no further
   - The changes made, with file paths and a brief rationale for each
   - Why each change improves the project going forward
   - Any recommended follow-up or residual risk

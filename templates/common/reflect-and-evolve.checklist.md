@@ -95,6 +95,17 @@ A missing line is a follow-up, not a change.
   cut the work finer until a wave fills every slot, or record the reason that checker asks for - a `narrow: <reason>` on
   the task or on the wave, or `narrow waves ok:` at plan level. Quote the shape and never a digit out of it: a count you
   cannot re-print cannot decide a wave.
+
+  - That line folds children only from the store filed under the profile's own worktrees root, so a run whose fleet
+    worked in git worktrees the isolation layer did not create owes the sweep those stores: `--store <path>`,
+    repeatable, taking a store directory path or its bare escaped name under `~/.grok/sessions/`, a value that names no
+    store refused with one `error:` line and a non-zero exit, and a declared store that contributes sessions earning one
+    further line right after the fan-out note - `note: sweep declared <k> store[s] adding <s> session[s] - the peak
+    above folds them`. Passing them is what turns `peak <p> of <slots>` from a narrow reading into a measurement, the
+    ceiling it is read against being the `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check`
+    prints. A sweep that folded nothing and printed no widening tail is a reason to go look for the worktrees before
+    concluding the run under-fanned: a peak you cannot explain is not a finding about the run, and no figure belongs in
+    the report that a command does not print.
 - One seam: the one file and section where the rule is read, proven the only home by `grep -rn '<the new phrase>' ~/.grok/AGENTS.md
   AGENTS.md .grok/rules/ skills/ templates/common/` (your phrase in place of the placeholder); where two pages must carry it, one is the source and the other points at it.
 - A way to tell it fired: a Bats assertion, a gate command, or a greppable marker a later session leaves behind. Name it now:

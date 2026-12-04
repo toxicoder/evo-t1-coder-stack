@@ -77,6 +77,21 @@ Collect as much real signal as possible before proposing changes:
     paid for and that run threw away. The line prints only when the store holds fan-out
     evidence at all, so no line means no run here ever dispatched. Quote the shape and never
     copy a digit out of it: a count you cannot re-print cannot decide a wave.
+
+    The sweep folds children only from the store filed under the profile's own worktrees root, so
+    a run whose fleet worked in git worktrees the isolation layer did not create - a hand-made
+    `git worktree add` scratch, which is how a contributor flow works here - owes the sweep those
+    stores. Pass each one with `--store <path>`, repeatable, taking a store directory path or its
+    bare escaped name under `~/.grok/sessions/`; a value that names no store is refused with one
+    `error:` line and a non-zero exit. A declared store that contributes sessions earns one
+    further line, printed right after the fan-out note: `note: sweep declared <k> store[s] adding
+    <s> session[s] - the peak above folds them`. Handing those worktrees over is what turns
+    `peak <p> of <slots>` from a narrow reading into a measurement, and the ceiling it is read
+    against is the `[subagents] max_concurrent` figure the command beside it prints: `bazelisk run
+    //scripts:subagent-check`. A sweep that folded nothing and printed no widening tail is a
+    reason to go look for the worktrees before concluding the run under-fanned: a peak you cannot
+    explain is not a finding about the run, and no figure enters the report that a command does
+    not print.
   - `~/.grok/memory/<slug>-<hash8>/sessions/*.md` for the session logs written
     by `/ez-learn`
   - `~/.grok/notes/<host>/<owner>/<repo>/notes.md` for stored notes
@@ -184,10 +199,15 @@ these in order.
    places your children, a shipped default does not.
 2. Route by `subagent_type` against the seven seeded role definitions, and name it on every
    dispatch, a headless one included.
-3. Split until the first wave fills every slot: `grep -A4 '^\[subagents\]' ~/.grok/config.toml`
-   gives `max_concurrent`, the slots you must fill. Read the `cost: <n> streams of <fleet>`
-   line that `plan_check.py --ready` prints on stderr before you dispatch. A half-empty first
-   wave means the split is too coarse: split again.
+3. Split until the first wave fills every slot: `bazelisk run //scripts:subagent-check` prints
+   `slot ceiling = <n>`, the cap a spawn queues behind and the slots you must fill, and
+   `plan_check.py --ready` caps its ready set at that same figure. Keep
+   `grep -A4 '^\[subagents\]' ~/.grok/config.toml` for the raw keys alone, for when the profile
+   itself is the suspect. Read the `cost: <n> streams of <fleet>` line that
+   `plan_check.py --ready` prints on stderr before you dispatch. A half-empty first wave means
+   the split is too coarse: split again -- and a wider wave 1 alone cannot satisfy the rule,
+   because a slot a landing child frees is refilled from a fresh `plan_check.py --ready` run in
+   that same turn, never from the set you read before wave 1.
 4. Pay for the tree: sum `1 + spawns` over the in-flight tasks and keep that total at or under
    the `fleet:` figure that `plan_check.py --ready` prints beside its `cost:` line.
 5. Buy `max_depth` with `grep -A4 '^\[subagents\]' ~/.grok/config.toml`, then use it: a
