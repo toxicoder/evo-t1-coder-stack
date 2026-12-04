@@ -37,6 +37,12 @@ TITLE_MAX = 48
 LINE_MAX = 120
 SUMMARY_NAME = "summary.json"
 SIGNALS_NAME = "signals.json"
+# How the store spells one repository's directory: under `sessions/`, with every slash of
+# the cwd escaped. A worktree-isolated child is filed the same way under its worktree path
+# instead, which is why the sweep reads more than one directory (see worktree_child_stores).
+SESSIONS_DIR_NAME = "sessions"
+ESCAPED_SEP = "%2F"
+WORKTREES_SEGMENT = "worktrees"
 
 # The fan-out facts the store really keeps. No key anywhere in signals.json counts a
 # spawn, a child or a subagent (measured over the live store), so the honest statement is
@@ -45,6 +51,9 @@ SIGNALS_NAME = "signals.json"
 # children one dispatch asked for, because `toolsUsed` is already de-duplicated.
 SPAWN_TOOL = "spawn_subagent"
 CHILD_KINDS = ("subagent", "subagent_resume")
+# The mix stays capped so one line stays one screen, and the cut carries the number of
+# sessions the suppressed aliases hold: a hidden lane holding a third of the children is
+# not the finding a hidden lane holding two is, and only the count tells them apart.
 LANE_MAX = 6
 # The two timestamps one session may carry. `last_active_at` is the one this program reads
 # everywhere else; `created_at` is read on the chance the store dates the open end too, and
@@ -275,7 +284,58 @@ def clean_title(raw: str) -> str:
 
 def sessions_dir(home: str, repo: str) -> str:
     """The store path for one repository: every slash in the cwd becomes %2F."""
-    return os.path.join(home, "sessions", repo.replace("/", "%2F"))
+    return os.path.join(home, SESSIONS_DIR_NAME, repo.replace("/", ESCAPED_SEP))
+
+
+def is_worktree_root(candidate: str, repo_base: str) -> bool:
+    """Does the worktree directory `candidate` belong to the repository `repo_base`?
+
+    A worktree is filed under a directory named for the workspace that owns it, so the
+    repository's name sits at the end of the segment -- alone, or behind a separator. A
+    name merely glued onto a longer one is a different repository's worktree.
+    """
+    if candidate == repo_base:
+        return True
+    if not candidate.endswith(repo_base):
+        return False
+    return candidate[len(candidate) - len(repo_base) - 1] in "-_"
+
+
+def worktree_child_stores(home: str, repo: str, main_store: str) -> List[str]:
+    """Sibling store directories holding children that ran in a worktree of their own.
+
+    A worktree-isolated child runs with its cwd under the profile's worktrees root rather
+    than the repository's, so the store files its records under that escaped path and a
+    sweep of the repository's own directory never meets it -- the fleet this stack tells a
+    parent to build would be the fleet this instrument under-counts. The names come out of
+    the listing and are never rebuilt by hand: the store's own spelling of an escaped path
+    is the only spelling that matches, and a guessed one is how a sibling gets missed.
+
+    `main_store` is excluded, because sweeping a worktree's own cwd must not read the same
+    session directory twice and call the duplicate a wider wave.
+    """
+    root = os.path.join(home, SESSIONS_DIR_NAME)
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    base = os.path.basename(os.path.normpath(repo))
+    if not base:
+        return []
+    stores: List[str] = []
+    for name in names:
+        candidate = os.path.join(root, name)
+        if candidate == main_store:
+            continue
+        parts = name.split(ESCAPED_SEP)
+        if WORKTREES_SEGMENT not in parts:
+            continue
+        at = len(parts) - 1 - parts[::-1].index(WORKTREES_SEGMENT)
+        # .../<worktrees>/<worktree root>/<at least one segment of the child's cwd>
+        if len(parts) < at + 2 or not is_worktree_root(parts[at + 1], base):
+            continue
+        stores.append(candidate)
+    return stores
 
 
 def row_for(
@@ -422,57 +482,84 @@ def peak_children(windows: Sequence[Tuple[datetime, datetime]]) -> int:
 
 
 def fan_out_note(
-    seen: int, spawned: int, lanes: Dict[str, int], peak: int, slots: int
+    seen: int,
+    spawned: int,
+    lanes: Dict[str, int],
+    peak: int,
+    slots: int,
+    widened: int = 0,
 ) -> str:
     """One `fan-out:` line: who dispatched, which lanes children rode, the widest instant.
 
     The mix is ranked busiest lane first, and its counts sum to the child sessions the
     sweep kept, so no separate child total is printed to disagree with it. A store of
-    thousands of sessions can name a dozen aliases, so the mix is capped at LANE_MAX. The
-    peak is priced against the width this machine declared, so a run that filled every slot
-    reads differently from one that never passed two.
+    thousands of sessions can name a dozen aliases, so the mix is capped at LANE_MAX, and
+    the cut says how many sessions the suppressed aliases carry -- whether the hidden lane
+    matters is a question only that number answers. The peak is priced against the width
+    this machine declared, so a run that filled every slot reads differently from one that
+    never passed two. When the sweep folded in the children the store filed under their
+    worktrees, the line says how many it gained, so a widened sweep is never mistaken for
+    a store that always held that many.
     """
     ranked = sorted(lanes.items(), key=lambda item: (-item[1], item[0]))
     shown = ["%s=%d" % (name, count) for name, count in ranked[:LANE_MAX]]
     if not shown:
         shown = ["none"]
     elif len(ranked) > LANE_MAX:
-        shown.append("+%d more" % (len(ranked) - LANE_MAX))
-    return (
+        hidden = sum(count for _, count in ranked[LANE_MAX:])
+        shown.append("+%d more (%d sessions)" % (len(ranked) - LANE_MAX, hidden))
+    line = (
         "fan-out: %d of %d sessions called %s; child sessions on lanes: %s; "
         "peak %d of %d slots"
         % (spawned, seen, SPAWN_TOOL, ", ".join(shown), peak, slots)
     )
+    if widened:
+        line += "; sweep widened with %d worktree child session%s" % (
+            widened,
+            "" if widened == 1 else "s",
+        )
+    return line
 
 
 def collect(
-    store: str,
+    stores: Sequence[str],
     repo: str,
     since: Optional[timedelta],
     now: datetime,
     report: Report,
     slots: int,
 ) -> List[Row]:
-    """Read every session directory under store; count each skip into the report."""
-    try:
-        names = sorted(os.listdir(store))
-    except FileNotFoundError:
-        report.note("no sessions for %s" % repo)
-        return []
-    except OSError as exc:
-        report.fail("cannot read %s: %s" % (store, exc))
-        return []
+    """Read every session directory under each store; count each skip into the report.
+
+    The stores arrive with the repository's own directory first and then the sibling
+    directories the worktree-isolated children were filed under. Every one of them feeds
+    the same ranking, the same lane mix and the same peak, and a session past the first
+    store is what the note has to declare as the widened sweep.
+    """
+    entries: List[Tuple[str, str]] = []
+    for store in stores:
+        try:
+            names = sorted(os.listdir(store))
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            report.fail("cannot read %s: %s" % (store, exc))
+            return []
+        entries.extend((store, name) for name in names)
+    widened_stores = frozenset(stores[1:])
 
     rows: List[Row] = []
-    seen = 0
+    met = 0
+    judged = 0
+    widened = 0
     spawned = 0
     lanes: Dict[str, int] = {}
     windows: List[Tuple[datetime, datetime]] = []
-    for name in names:
+    for store, name in entries:
         session = os.path.join(store, name)
         if not os.path.isdir(session) or name.startswith("."):
             continue
-        seen += 1
+        met += 1
         try:
             summary = load_json_object(os.path.join(session, SUMMARY_NAME))
             signals = load_json_object(os.path.join(session, SIGNALS_NAME))
@@ -501,8 +588,11 @@ def collect(
         ):
             continue
         rows.append(row)
-        # The fan-out tally covers the kept rows only, so its denominator is the same set
-        # of sessions the table and the summary line speak for.
+        # The denominator is exactly the set the table and the summary line speak for: a
+        # directory the sweep skipped, or a session past the window, is in neither.
+        judged += 1
+        if store in widened_stores:
+            widened += 1
         if SPAWN_TOOL in as_str_list(signals, "toolsUsed"):
             spawned += 1
         if as_str(summary, "session_kind") in CHILD_KINDS:
@@ -516,12 +606,16 @@ def collect(
             if window is not None:
                 windows.append(window)
 
-    if seen == 0:
+    if met == 0:
         report.note("no sessions for %s" % repo)
     elif spawned or lanes:
         # No line at all when the store holds no fan-out evidence: a sweep of sessions
         # that never dispatched has nothing to claim, and silence is the claim.
-        report.note(fan_out_note(seen, spawned, lanes, peak_children(windows), slots))
+        report.note(
+            fan_out_note(
+                judged, spawned, lanes, peak_children(windows), slots, widened
+            )
+        )
     # Stable on purpose: the names arrive sorted, so a tie that reaches the id leg keeps
     # the sessions in that order rather than in whatever order the directory came back in.
     rows.sort(key=sort_key)
@@ -576,7 +670,9 @@ def run(
     report = Report(out if not as_json else err)
     since = timedelta(days=since_days) if since_days >= 0 else None
     slots = subagent_slots(os.path.join(home, GROK_CONFIG_NAME))
-    rows = collect(sessions_dir(home, repo), repo, since, now, report, slots)
+    own_store = sessions_dir(home, repo)
+    stores = [own_store] + worktree_child_stores(home, repo, own_store)
+    rows = collect(stores, repo, since, now, report, slots)
     kept = rows[:limit]
     report.ok = len(kept)
 

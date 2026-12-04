@@ -635,7 +635,8 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(1, len(notes), out + err)
         self.assertIn("1 of 9 sessions called spawn_subagent", notes[0])
         self.assertIn("lane-1=1, lane-2=1, lane-3=1, lane-4=1, lane-5=1, lane-6=1, "
-                      "+2 more", notes[0], "the mix is ranked then capped")
+                      "+2 more (2 sessions)", notes[0],
+                      "the mix is ranked, then capped, then says what the cut holds")
         self.assertNotIn("lane-7", notes[0])
 
     def test_a_lane_comes_from_the_summary_when_signals_name_none(self) -> None:
@@ -843,6 +844,192 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual([], notes,
                          "a store that never dispatched claims nothing at all")
         self.assertIn("summary: 3 ok, 0 warnings, 0 failed", out)
+
+    # -- the denominator, the capped mix, and the worktree-isolated children ----
+
+    def worktree_store(self, child: str, root: str = "workspace-repo") -> pathlib.Path:
+        """One sibling store the sweep files a worktree-isolated child under.
+
+        Such a child runs with its cwd under the profile's worktrees root rather than the
+        repository's, so the store names its directory after that path. The escaped name is
+        spelled out here rather than asked of the program, the way the fixture store is.
+        FIXTURE_REPO's basename is `repo`, so the default root belongs to it.
+        """
+        cwd = "/home/coder/.grok/worktrees/%s/%s" % (root, child)
+        store = self.home / "sessions" / cwd.replace("/", "%2F")
+        store.mkdir(parents=True, exist_ok=True)
+        return store
+
+    def add_in(self, store: pathlib.Path, sid: str, summary: JsonDict | None = None,
+               signals: JsonDict | None = None) -> pathlib.Path:
+        """Create one session directory in a store the caller names, not the fixture's."""
+        session = store / sid
+        session.mkdir(parents=True)
+        for filename, body in documents(summary, signals).items():
+            (session / filename).write_text(body, encoding="utf-8")
+        return session
+
+    def test_the_fan_out_denominator_is_the_sessions_the_report_judged(self) -> None:
+        # Two directories the sweep skipped and one session past the window: none of the
+        # three is in the table or the summary count, so none may be in the denominator
+        # either, or the note reports a sweep its own rows contradict.
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
+        self.add("bbbb2222", {"generated_title": "the child",
+                              "session_kind": "subagent"},
+                 {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        self.add("cccc3333", {"generated_title": "quiet"}, {"turnCount": 1})
+        self.add("dddd4444")  # neither document: skipped with a warning
+        self.add("eeee5555", None, {}, extra={"summary.json": "{truncated"})
+        self.add("ffff6666", {"last_active_at": "2020-01-01T00:00:00Z"},
+                 {"turnCount": 1, "toolsUsed": ["spawn_subagent"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent-swarm=1; "
+                          "peak 0 of 15 slots"],
+                         self.fan_out_notes(out, err),
+                         "of six directories the sweep judged three")
+        self.assertIn("summary: 3 ok, 2 warnings, 0 failed", out)
+
+    def test_the_capped_mix_names_the_sessions_the_cut_aliases_carry(self) -> None:
+        self.add("aaaa1111", {"generated_title": "one"},
+                 {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
+        # Six aliases hold five children each and stay on the line; two more hold six
+        # between them and do not. Only the printed count tells a reader whether what
+        # went by the cap could have changed the finding.
+        slot = 0
+        for index, count in enumerate([5, 5, 5, 5, 5, 5, 4, 2], start=1):
+            for _ in range(count):
+                slot += 1
+                self.add("b%07d" % slot, {"generated_title": "child",
+                                          "session_kind": "subagent"},
+                         {"turnCount": 1, "primaryModelId": "lane-%d" % index})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        notes = self.fan_out_notes(out, err)
+        self.assertEqual(1, len(notes), out + err)
+        self.assertIn("1 of 37 sessions called spawn_subagent", notes[0])
+        self.assertIn("lane-1=5, lane-2=5, lane-3=5, lane-4=5, lane-5=5, lane-6=5, "
+                      "+2 more (6 sessions)", notes[0])
+        self.assertNotIn("lane-7=", notes[0])
+
+    def test_the_sweep_folds_in_children_isolated_in_their_own_worktrees(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
+        base = NOW - timedelta(minutes=5)
+        for index in (1, 2):
+            self.add_in(self.worktree_store("subagent-%02d" % index),
+                        "b%07d" % index,
+                        {"generated_title": "isolated child",
+                         "session_kind": "subagent",
+                         "created_at": iso(base),
+                         "last_active_at": iso(base + timedelta(seconds=index))},
+                        {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent-swarm=2; "
+                          "peak 2 of 15 slots; "
+                          "sweep widened with 2 worktree child sessions"],
+                         self.fan_out_notes(out, err),
+                         "children filed elsewhere still set the peak they belonged to")
+        self.assertIn("isolated child", out, "the folded children are rows as well")
+        self.assertIn("summary: 3 ok, 0 warnings, 0 failed", out)
+
+    def test_a_sweep_widened_by_a_single_child_says_so_in_the_singular(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        self.add_in(self.worktree_store("subagent-01"), "bbbb2222",
+                    {"generated_title": "isolated", "session_kind": "subagent",
+                     "last_active_at": iso(NOW)},
+                    {"turnCount": 1, "primaryModelId": "agent-explore"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 2 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent-explore=1; "
+                          "peak 1 of 15 slots; "
+                          "sweep widened with 1 worktree child session"],
+                         self.fan_out_notes(out, err))
+
+    def test_an_empty_worktree_store_widens_the_sweep_by_nothing(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        self.worktree_store("subagent-empty")
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots"],
+                         self.fan_out_notes(out, err),
+                         "a sibling directory holding nothing widened the sweep by zero")
+
+    def test_another_repositories_worktree_children_are_left_out(self) -> None:
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        self.add_in(self.worktree_store("subagent-01", root="workspace-other"),
+                    "bbbb2222",
+                    {"generated_title": "not mine", "session_kind": "subagent",
+                     "last_active_at": iso(NOW)},
+                    {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("not mine", out, "another repo's fleet is not this repo's")
+        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots"],
+                         self.fan_out_notes(out, err))
+
+    def test_a_worktree_root_belonging_to_the_repo_ends_with_its_name(self) -> None:
+        is_root = self.module.is_worktree_root
+        self.assertTrue(is_root("repo", "repo"))
+        self.assertTrue(is_root("workspace-repo", "repo"))
+        self.assertTrue(is_root("lane_repo", "repo"))
+        self.assertFalse(is_root("myrepo", "repo"), "a name glued on is another repo")
+        self.assertFalse(is_root("repo-extra", "repo"), "the name has to end the segment")
+
+    def test_the_worktree_siblings_are_read_out_of_the_store_listing(self) -> None:
+        own = self.module.sessions_dir(str(self.home), FIXTURE_REPO)
+        self.store()  # the repo's own directory: a store, never a worktree sibling
+        mine = self.worktree_store("subagent-01")
+        self.worktree_store("subagent-02", root="workspace-other")
+        worktrees = "/home/coder/.grok/worktrees"
+        bare = self.home / "sessions" / worktrees.replace("/", "%2F")
+        bare.mkdir(parents=True)  # the root itself is no child's cwd
+        rooted = self.home / "sessions" / ("%s/repo" % worktrees).replace("/", "%2F")
+        rooted.mkdir(parents=True)  # a child whose cwd is the worktree root
+        (self.home / "sessions" / "plain-file").write_text("", encoding="utf-8")
+        self.assertEqual([str(rooted), str(mine)],
+                         self.module.worktree_child_stores(str(self.home),
+                                                           FIXTURE_REPO, own),
+                         "only this repo's worktree children, in the store's own spelling")
+        self.assertEqual([], self.module.worktree_child_stores(str(self.home), "/", own),
+                         "a repo path with no basename names no worktree")
+        self.assertEqual([str(rooted)],
+                         self.module.worktree_child_stores(str(self.home),
+                                                           FIXTURE_REPO, str(mine)),
+                         "the store being swept is never its own sibling")
+        self.assertEqual([], self.module.worktree_child_stores(
+            str(self.home / "absent"), FIXTURE_REPO, own),
+            "a profile with no sessions/ answers no siblings rather than raising")
+
+    def test_sweeping_a_worktrees_own_cwd_never_reads_it_twice(self) -> None:
+        child_cwd = "/home/coder/.grok/worktrees/workspace-repo/subagent-01"
+        self.add_in(self.worktree_store("subagent-01"), "aaaa1111",
+                    {"generated_title": "isolated", "session_kind": "subagent",
+                     "last_active_at": iso(NOW)},
+                    {"turnCount": 1, "primaryModelId": "agent"})
+        self.add_in(self.worktree_store("subagent-02"), "bbbb2222",
+                    {"generated_title": "sibling", "session_kind": "subagent",
+                     "last_active_at": iso(NOW)},
+                    {"turnCount": 1, "primaryModelId": "agent"})
+        code, out, err = call_run(self.module, str(self.home), child_cwd)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("summary: 1 ok, 0 warnings, 0 failed", out,
+                      "the swept store is read once, not again as its own sibling")
+        self.assertEqual(["note: fan-out: 0 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent=1; peak 1 of 15 slots"],
+                         self.fan_out_notes(out, err),
+                         "a child cwd ends in the child's own name, so it names no "
+                         "sibling set: the widened sweep is a repository's view")
 
     def test_templates_common_ships_exactly_the_helpers_the_suites_drive(self) -> None:
         shipped = sorted(path.name for path in HELPERS.glob("*.py"))
