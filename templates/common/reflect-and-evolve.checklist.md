@@ -123,9 +123,14 @@ A missing line is a follow-up, not a change.
 ### Prove the seeded bytes are the booted bytes
 
 `A way to tell it fired` buys a green gate over the tracked seed, and a green gate over a seed says nothing about the bytes a
-workspace boots. Seven `coder_script` bodies lay their payloads absent-only, so a rule can land on `main`, pass `//:test-fast`,
-and never reach one running session (measured: a 483-line booted copy of a page beside its 931-line seed, on a path the runbook
-then tells the reader to execute). No change is live, and no report may call it live, on a gate pass alone. Answer every
+workspace boots. A `coder_script` body whose guard is absent-only -- `[ ! -f ]` with no marker probe -- lays its payload
+exactly once, so a rule can land on `main`, pass `//:test-fast`, and never reach one running session. How many bodies sit
+behind that guard is not a figure this page carries and not one any command prints: `tests/bats/seed-reseed.bats` refuses the
+shape outright, so the count you are allowed to rely on is zero and the gate is what says so. No line count belongs here
+either: run `wc -l templates/common/<seed> <booted>` over the pair the sub-claim
+below names and quote both numbers off that command. The drift this step exists for was exactly such a pair -- a booted copy
+sitting beside a seed of some other length, on a path the runbook then tells the reader to execute -- and only those two
+counts print it. No change is live, and no report may call it live, on a gate pass alone. Answer every
 sub-claim below off a command you ran, over at least the surfaces this change edited; a drift you cannot fix is reported as
 drift, never rounded up to a pass.
 
