@@ -63,9 +63,16 @@ Collect as much real signal as possible before proposing changes:
     sessions by friction
 
     Read the one `note: fan-out:` line it prints beside the table. Its shape is `note: fan-out:
-    <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>;
-    peak <p> of <slots> slots`. `peak <p>` is the widest fan-out this machine ever ran - the
-    largest number of children live at one instant in any one session - and `<slots>` is this
+    <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[,
+    ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree
+    child session[s]]`. The mix names at most six lanes, busiest first, and the fold entry carries
+    the session count the suppressed aliases hold - whether a hidden lane matters is a question
+    only that count answers. `<total>` counts only the sessions the sweep could judge, so a
+    directory it skipped or a session aged out of the window cannot hold the dispatch rate down.
+    The widening tail prints only when the sweep folded in children the store filed under their
+    worktrees, which is what tells a widened sweep apart from a store that always held that many.
+    `peak <p>` is the widest fan-out this machine ever ran - the largest number of children live
+    at one instant in any one session - and `<slots>` is this
     machine's `[subagents] max_concurrent`, so a peak below the slots is capacity the operator
     paid for and that run threw away. The line prints only when the store holds fan-out
     evidence at all, so no line means no run here ever dispatched. Quote the shape and never

@@ -81,9 +81,15 @@ A missing line is a follow-up, not a change.
 - Cost removed: the future session cost in the units the table reports (calls, turns, failures, compactions) plus the
   measured fan-out width, and what the next session stops doing. That width is admissible on the sweeper's own one-line
   reading, so name the line that prints it:
-  `note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>; peak <p> of
-  <slots> slots`, where `peak <p>` is the widest fan-out this machine ever ran and `<slots>` is the
-  `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check` prints. A peak under the slots is idle
+  `note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][,
+  +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]`, where
+  `peak <p>` is the widest fan-out this machine ever ran and `<slots>` is the
+  `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check` prints. The mix names at most six lanes
+  and the fold entry carries the session count the rest hold, so a reader can tell whether the lanes hidden from it
+  matter; `<total>` counts only the sessions the sweep could judge, so a skipped directory or an aged-out session
+  cannot understate the dispatch rate; and the widening tail marks a sweep that folded in the children the store filed
+  under their worktrees, which is the only thing that separates it from a store that always held that many. A peak
+  under the slots is idle
   capacity, so it enters the report on its own: that line measures the machine, not one session, so the three-row count
   under Ruling a pattern in does not gate it. Its remedy is one of two, and `/ez-micro-plan`'s checker decides which:
   cut the work finer until a wave fills every slot, or record the reason that checker asks for - a `narrow: <reason>` on
