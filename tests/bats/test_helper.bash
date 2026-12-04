@@ -62,14 +62,27 @@ bats_repo_root_from_cwd() {
 # can invent, so when it names one that is a real checkout, it decides; a value that
 # names no checkout is refused rather than silently overruled, because the quiet version
 # of that mistake is the one that was already made here.
+#
+# Being a checkout is not the same as being THIS run's mirror, and a hand-set
+# EVO_COV_MIRROR pointed at any other checkout used to steer every suite there while
+# bats_source_repo_root refused that same environment -- the disagreement coverage-hermetic.bats
+# unsets the variable to avoid. So the mirror also has to carry the harness's own
+# signature: the sentinel instrument.py writes into it, or the EVO_COV_SOURCE_ROOT
+# shell_cov.sh exports beside it. Neither is a secret, and neither is something a stray
+# export of one variable produces by accident.
 bats_canonical_repo_root() {
   local here dir
   if [ -n "${EVO_COV_MIRROR:-}" ]; then
-    if [ -f "${EVO_COV_MIRROR}/docker-compose.yml" ] && [ -d "${EVO_COV_MIRROR}/tests/bats" ]; then
+    if [ ! -f "${EVO_COV_MIRROR}/docker-compose.yml" ] || [ ! -d "${EVO_COV_MIRROR}/tests/bats" ]; then
+      printf 'FAIL: bats_canonical_repo_root: EVO_COV_MIRROR=%s holds no docker-compose.yml or tests/bats\n' "${EVO_COV_MIRROR}" >&2
+      return 1
+    fi
+    if [ -f "${EVO_COV_MIRROR}/${BATS_COV_SOURCE_SENTINEL}" ] || [ -n "${EVO_COV_SOURCE_ROOT:-}" ]; then
       printf '%s' "${EVO_COV_MIRROR}"
       return 0
     fi
-    printf 'FAIL: bats_canonical_repo_root: EVO_COV_MIRROR=%s holds no docker-compose.yml or tests/bats\n' "${EVO_COV_MIRROR}" >&2
+    printf 'FAIL: bats_canonical_repo_root: EVO_COV_MIRROR=%s carries no %s and no EVO_COV_SOURCE_ROOT, so nothing shows it is the mirror this run instrumented\n' \
+      "${EVO_COV_MIRROR}" "${BATS_COV_SOURCE_SENTINEL}" >&2
     return 1
   fi
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || here=""
@@ -99,24 +112,37 @@ bats_canonical_repo_root() {
 BATS_COV_SOURCE_SENTINEL=".evo-cov-source-root"
 
 # bats_source_repo_root_sentinel -- print the checkout the mirror in this environment was
-# built from, read from the sentinel instrument.py leaves at the mirror's root. Looked
-# for beside the mirror and beside this helper's own loaded copy, because under the
-# harness the helper is loaded from the runfiles tree beside the mirror rather than from
-# inside it. Empty when no sentinel names a real checkout.
+# built from, read from the sentinel instrument.py leaves at the mirror's root. Only the
+# mirror's own file speaks for the mirror: with EVO_COV_MIRROR set nothing else is read,
+# because a sentinel sitting somewhere else describes some other tree and used to be able
+# to answer for this one. With no mirror in the environment the sentinel beside this
+# helper's own loaded copy still counts -- that is how a copied-out instrumented tree
+# names where it came from -- but only when the tree it sits in IS that checkout or sits
+# below it: the directory two levels above every scratch tree is not provenance, and a
+# single stray file there must not decide which checkout a byte gate grades. Empty when
+# no candidate is provenanced or its value names no checkout.
 bats_source_repo_root_sentinel() {
-  local tree cand value
-  tree="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || tree=""
-  for cand in "${EVO_COV_MIRROR:-}" "${tree}" "${tree}/.."; do
-    [ -n "${cand}" ] || continue
-    [ -f "${cand}/${BATS_COV_SOURCE_SENTINEL}" ] || continue
-    IFS= read -r value <"${cand}/${BATS_COV_SOURCE_SENTINEL}" || return 1
-    [ -n "${value}" ] || continue
-    if [ -f "${value}/docker-compose.yml" ] && [ -d "${value}/tests/bats" ]; then
-      printf '%s' "${value}"
-      return 0
-    fi
-  done
-  return 1
+  local cand value cand_dir value_dir
+  if [ -n "${EVO_COV_MIRROR:-}" ]; then
+    cand="${EVO_COV_MIRROR}"
+  else
+    cand="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || cand=""
+  fi
+  [ -n "${cand}" ] || return 1
+  [ -f "${cand}/${BATS_COV_SOURCE_SENTINEL}" ] || return 1
+  IFS= read -r value <"${cand}/${BATS_COV_SOURCE_SENTINEL}" || return 1
+  [ -n "${value}" ] || return 1
+  [ -f "${value}/docker-compose.yml" ] && [ -d "${value}/tests/bats" ] || return 1
+  if [ -z "${EVO_COV_MIRROR:-}" ]; then
+    cand_dir="$(cd "${cand}" >/dev/null 2>&1 && pwd -P)" || return 1
+    value_dir="$(cd "${value}" >/dev/null 2>&1 && pwd -P)" || return 1
+    case "${cand_dir}/" in
+      "${value_dir}/"*) ;;
+      *) return 1 ;;
+    esac
+  fi
+  printf '%s' "${value}"
+  return 0
 }
 
 # bats_source_repo_root - print the repo root whose FILE BYTES are what the stack
