@@ -30,6 +30,23 @@
 # reason the two docs-site files are: litellm/ ships exactly one .py -- the proxy
 # callback compose bind-mounts beside the config -- and a directory entry would type
 # whatever a later change drops next to it without this list saying so.
+#
+# templates/common is the one directory entry that is not first-party-run-in-repo
+# Python: it is the six seeded skill helpers this stack copies into a workspace
+# skill home, and they are typed as the set they ship as. The root sat in no
+# runner target, so none of the six were ever type-checked while the gate still
+# printed its closing line; opening it found 200 errors in four of them. Those
+# four are exempted by name in mypy.ini under the documented debt ratchet -- each
+# [mypy-...] section names only the codes that file owes and the comment above it
+# says what retires it, and tests/bats/mypy-lint.bats refuses an exemption without
+# that comment and refuses a list that grows past the count pinned there. Two of
+# the six (ez-code-index.code_index.py, reflect-and-evolve.session_signals.py) are
+# clean under the profile today, so they are gated from this change onward.
+#
+# The data edge that entry owes :mypy is //templates/common:payload, the only
+# public group in that package (it globs the whole tree, .py included): add it to
+# the data list of sh_test(name = "mypy") in lints/BUILD.bazel, or the runfiles
+# under a sandboxed run no longer equal the list below.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=check_tool.sh disable=SC1091
@@ -51,6 +68,8 @@ targets=(
   docs-site/scripts/gen_nav.py
   docs-site/test_gen_nav.py
   litellm/compaction_router.py
+  # The seeded skill helpers: typed as a set, exempted per file in mypy.ini.
+  templates/common
 )
 # The cache goes outside the checkout: a gate that leaves a cache directory
 # behind is one a developer then has to reason about when it is stale, and this

@@ -474,11 +474,15 @@ _SUITE_PAYLOAD = {
     # binds to the tests/bats/ exclusion it names when it enumerates .py files.
     "mypy-lint.bats": [
         "bazel_deps.py",
+        # The runner's targets list names this program and the seeded root, so the suite
+        # that drives the runner reads both through it and owes both in runfiles.
+        "homepage_config_check.py",
         "//:bazel_files",
         "//:mypy_config",
         "//docs-site:python_sources",
         "//lints:runners",
         "//litellm:config",
+        "//templates/common:payload",
         "//tests:all_bats",
         "//tests:coverage_tools",
         "//tests:python_sources",
@@ -657,6 +661,9 @@ _SUITE_PAYLOAD = {
         # against the shipped deployment list, not against the fallback the CLI prints
         # when the config is unreachable.
         "//:templates_payload",
+        # The ceiling phase points a reader at the one program that measures the fan-out
+        # peak, and the suite asserts on that pointer by opening the program it names.
+        "//:skill_sources",
         "//docs:content",
         "//litellm:config",
     ],

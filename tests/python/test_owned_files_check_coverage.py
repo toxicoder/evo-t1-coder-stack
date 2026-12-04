@@ -45,7 +45,7 @@ import sys
 import tempfile
 import types
 import unittest
-from typing import Union
+from typing import Union, cast
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 HELPERS = REPO_ROOT / "templates" / "common"
@@ -73,6 +73,7 @@ SUMMARY_RE = re.compile(
 
 JsonValue = Union["JsonDict", "JsonArray", str, int, float, bool, None]
 JsonDict = dict[str, "JsonValue"]
+JsonArray = list["JsonValue"]
 
 HELPER_PATH = HELPERS / SUBJECT
 
@@ -419,7 +420,7 @@ class OwnedFilesCheckCoverageTest(unittest.TestCase):
         state = {"owned": owned}
         real_run = subprocess.run
 
-        def fake_run(cmd, **kwargs):  # noqa: ANN001 - mirrors subprocess.run
+        def fake_run(cmd: list[str], **kwargs: object) -> FakeProc:
             if cmd[0] == "git":
                 return FakeProc("\0".join(tracked) + "\0")
             return FakeProc("\n".join(state["owned"]) + "\n")
@@ -429,7 +430,7 @@ class OwnedFilesCheckCoverageTest(unittest.TestCase):
 
         def as_program(*flags: str) -> int:
             saved = (subprocess.run, sys.argv)
-            subprocess.run = fake_run
+            setattr(subprocess, "run", fake_run)
             sys.argv = [str(HELPER_PATH), "--root", str(scratch), *flags]
             try:
                 with contextlib.redirect_stdout(io.StringIO()), \
@@ -437,7 +438,8 @@ class OwnedFilesCheckCoverageTest(unittest.TestCase):
                     runpy.run_path(str(HELPER_PATH), run_name="__main__")
             except SystemExit as exc:
                 self.assertIsInstance(exc.code, int)
-                return int(exc.code)
+                status: int = cast(int, exc.code)
+                return status
             finally:
                 subprocess.run, sys.argv = saved
             self.fail("the program returned instead of exiting")

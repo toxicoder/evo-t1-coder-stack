@@ -42,7 +42,7 @@ import sys
 import tempfile
 import types
 import unittest
-from typing import Union
+from typing import Union, cast
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 HELPERS = REPO_ROOT / "templates" / "common"
@@ -351,7 +351,8 @@ class GlobBudgetCoverageTest(unittest.TestCase):
                     runpy.run_path(str(HELPER_PATH), run_name="__main__")
             except SystemExit as exc:
                 self.assertIsInstance(exc.code, int)
-                return int(exc.code)
+                status: int = cast(int, exc.code)
+                return status
             finally:
                 sys.argv = saved
             self.fail("the program returned instead of exiting")

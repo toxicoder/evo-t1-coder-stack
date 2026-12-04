@@ -125,6 +125,10 @@ sh_test(
     data = [
         "//:mypy_config",
         "//docs-site:python_sources",
+        # The six seeded helper programs the runner now opens: templates/common joined
+        # the targets list, and a target the scan cannot bill for is a runner entry that
+        # reads nothing in the hermetic runfiles.
+        "//templates/common:payload",
         "//litellm:compaction_router.py",
         "//scripts:py_programs",
         "//tests:python_sources",
