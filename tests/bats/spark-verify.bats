@@ -474,3 +474,84 @@ transferred_assignments() {
   [ "$(stub_log_count curl)" -eq 0 ]
   [ "$(stub_log_count ssh)" -eq 0 ]
 }
+
+# last_resort_parallel <file> - the per-box figure this CLI answers with when no recipe
+# is reachable: the one bare DEFAULT_PARALLEL=<n> assignment it carries. Read off the
+# file rather than remembered here, so a retune lands in this suite in the same commit
+# it lands in the CLI.
+last_resort_parallel() {
+  sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${1}" | head -n 1
+}
+
+# require_recipe_parallel <label> <file> <derived> - one last-resort copy against the
+# PARALLEL the recipe really states. A copy that parsed to nothing fails rather than
+# agreeing, because a grep that matched nothing must never report a match.
+require_recipe_parallel() {
+  local label="${1}" file="${2}" derived="${3}" value
+  value="$(last_resort_parallel "${file}")"
+  if [[ ! ${value} =~ ^[1-9][0-9]*$ ]]; then
+    printf 'FAIL: %s: no DEFAULT_PARALLEL line to read in %s\n' "${label}" "${file}" >&2
+    return 1
+  fi
+  if [ "${value}" != "${derived}" ]; then
+    printf 'FAIL: %s: %s answers %s where the recipe states %s\n' \
+      "${label}" "${file}" "${value}" "${derived}" >&2
+    return 1
+  fi
+}
+
+@test "spark-verify: derive_default_parallel takes the recipe's figure and keeps the literal only for an unreadable recipe" {
+  # One owner for the per-box figure: this CLI used to range 5 beside the recipe that
+  # states it, so a bump the recipe got and this file did not left every box compared
+  # against a ceiling no box was given. The literal stays only for a run that cannot
+  # read the recipe at all, and the derivation proves it by asking recipe_parallel with
+  # the fallback pinned to 0 -- a figure no keys= line can carry.
+  local scratch
+  scratch="$(make_scratch)"
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  load_shell_function "${SCRIPT}" derive_default_parallel
+
+  recipe_with_parallel "${scratch}" 3
+  SPARK_RECIPE="${scratch}/scripts/spark-configure.sh"
+  REPO_ROOT_RESOLVED="${scratch}"
+  DEFAULT_PARALLEL=5
+  derive_default_parallel
+  assert_eq "a readable recipe owns the figure" "3" "${DEFAULT_PARALLEL}"
+
+  SPARK_RECIPE="${scratch}/no-such-recipe.sh"
+  DEFAULT_PARALLEL=5
+  derive_default_parallel
+  assert_eq "an unreadable recipe leaves the last resort alone" "5" "${DEFAULT_PARALLEL}"
+}
+
+@test "spark-verify: its last-resort per-box figure is the recipe's own PARALLEL" {
+  # The agreement the fleet's arithmetic is billed on, pinned rather than assumed: the
+  # figure this CLI falls back to has to be the one the recipe states, read through the
+  # production reader rather than a remembered constant. The scratch half carries the
+  # teeth, so a comparison that matched nothing cannot pass as agreement.
+  local derived scratch copy
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  SPARK_RECIPE="${REPO_ROOT}/scripts/spark-configure.sh"
+  REPO_ROOT_RESOLVED="${REPO_ROOT}"
+  DEFAULT_PARALLEL=0
+  derived="$(recipe_parallel)"
+  if [[ ! ${derived} =~ ^[1-9][0-9]*$ ]]; then
+    printf 'FAIL: no PARALLEL to read off the recipe in scripts/spark-configure.sh\n' >&2
+    return 1
+  fi
+  require_recipe_parallel "spark-verify.sh" "${SCRIPT}" "${derived}" || return 1
+
+  scratch="$(make_scratch)"
+  mkdir -p "${scratch}/scripts"
+  copy="${scratch}/scripts/spark-verify.sh"
+  cp "${SCRIPT}" "${copy}"
+  sed -i "s/^DEFAULT_PARALLEL=${derived}\$/DEFAULT_PARALLEL=$(( derived + 1 ))/" "${copy}"
+  assert_eq "the perturbed copy really moved" \
+    "$(( derived + 1 ))" "$(last_resort_parallel "${copy}")"
+  if require_recipe_parallel "perturbed copy" "${copy}" "${derived}"; then
+    printf 'FAIL: a copy a recipe bump left behind still read as agreement\n' >&2
+    return 1
+  fi
+}

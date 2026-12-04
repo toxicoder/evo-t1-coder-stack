@@ -109,6 +109,39 @@ fi
 # shellcheck source=/dev/null
 source "${SPARK_RECIPE_LIB}"
 
+# The DEFAULT_PARALLEL set above is the last resort and nothing more: it is a copy of
+# the PARALLEL= in this script's own keys= line further down, and it speaks only for a
+# run that cannot read that recipe at all. Everywhere else the figure is the recipe's
+# own, filled in below, so a retune that forgets this copy cannot leave a verdict here
+# pricing a fleet against a per-box ceiling no box was ever given. The two are pinned
+# to each other by tests/bats/spark-configure.bats, which reads the keys= line through
+# the same recipe_parallel the verdicts use and convicts a copy a bump left behind.
+#
+# @function derive_default_parallel
+# Overwrite the last-resort per-box figure with the PARALLEL the recipe actually
+# states, so the literal above is only ever what an unreadable recipe answers with.
+# The recipe is asked through recipe_parallel with the fallback pinned to 0 -- a figure
+# no keys= line can carry -- which is how this tells "the recipe states 3" apart from
+# "there was no recipe to read": the second answer leaves the literal alone instead of
+# mistaking an unreadable recipe for a box that serves no streams at all.
+# Globals:
+#   DEFAULT_PARALLEL, SPARK_RECIPE, REPO_ROOT_RESOLVED, recipe_parallel
+# Arguments:
+#   None
+# Outputs:
+#   Sets DEFAULT_PARALLEL when the recipe states a figure; prints nothing
+# Returns:
+#   0, always
+derive_default_parallel() {
+  local probe="" saved="${DEFAULT_PARALLEL}"
+  DEFAULT_PARALLEL=0
+  probe="$(recipe_parallel)"
+  DEFAULT_PARALLEL="${saved}"
+  [[ ${probe} =~ ^[1-9][0-9]*$ ]] || return 0
+  DEFAULT_PARALLEL="${probe}"
+}
+derive_default_parallel
+
 # The twelve settings this script owns. The defaults are the recipe's own and stay as
 # shipped in the keys= line below - the one copy recipe_parallel in
 # scripts/lib/spark_recipe.sh reads (a PARALLEL of 4 is the escape hatch for a box
