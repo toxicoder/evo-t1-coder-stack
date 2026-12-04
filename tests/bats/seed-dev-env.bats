@@ -75,12 +75,20 @@ load_seed_api() {
     head -n 1)"
   DEFAULT_FLEET_WIDTH="$(sed -n 's/^DEFAULT_FLEET_WIDTH=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" |
     head -n 1)"
+  # The two template-figure fallbacks likewise: the width and its ceiling are read
+  # off templates/workspace/coder.tf, and these answer only such a run.
+  DEFAULT_TEMPLATE_WIDTH="$(sed -n 's/^DEFAULT_TEMPLATE_WIDTH=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" |
+    head -n 1)"
+  DEFAULT_TEMPLATE_WIDTH_BOUND="$(
+    sed -n 's/^DEFAULT_TEMPLATE_WIDTH_BOUND=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" | head -n 1
+  )"
   # seed_render_grok_config looks up tftpl_strip_gates.awk next to SELF_DIR.
   SELF_DIR="${REPO_ROOT}/scripts"
   local name
   for name in \
     usage \
     resolve_repo_root \
+    seed_read_template_number \
     seed_render_grok_config \
     seed_write_helpers \
     seed_write_notes_lib \
@@ -1531,4 +1539,97 @@ served_model_aliases() {
         "$(lane_key_value "${out}" "${key}")"
     done < <(lane_key_set "${sets[i]}")
   done
+}
+
+@test "seed-dev-env: the width and its ceiling come from the template that owns them" {
+  # The seeder used to type 15 and 32 into the render, so a contributor home printed a
+  # width and a bound nobody had read, and stayed silently wrong the day coder.tf
+  # moved. Both figures now come from the template's own create-form variable through
+  # seed_read_template_number, so a fixture whose owner says 9 under a bound of 12 has
+  # to render 9 and clamp at 12 -- neither of which a remembered 15/32 can pass.
+  load_seed_api
+  local real scratch root fixture out notes
+  real="${REPO_ROOT}"
+  scratch="$(make_scratch)"
+  root="${scratch}/owned"
+  mkdir -p "${root}/templates/workspace"
+  : >"${root}/docker-compose.yml"
+  fixture="${root}/templates/workspace/coder.tf"
+  cat >"${fixture}" <<'TF'
+variable "grok_swarm_width" {
+  type        = number
+  description = "The fleet ceiling. The prose ships 20 and allows up to 7."
+  default     = 9
+  validation {
+    condition     = var.grok_swarm_width >= 1 && var.grok_swarm_width <= 12
+    error_message = "grok_swarm_width must be a whole number between 1 and 7."
+  }
+}
+
+variable "grok_subagent_max_concurrent" {
+  type        = number
+  description = "In-flight subagents. The prose ships 20 and allows up to 7."
+  default     = 9
+  validation {
+    condition     = var.grok_subagent_max_concurrent == null || (var.grok_subagent_max_concurrent >= 1 && var.grok_subagent_max_concurrent <= 12)
+    error_message = "grok_subagent_max_concurrent must be 20 or a number between 1 and 7."
+  }
+}
+TF
+
+  # The reader itself, on the owner's own block: the prose numbers that name other
+  # figures in the same variable answer nothing, only the assignment and the bound do.
+  local REPO_ROOT_RESOLVED="${root}" TEMPLATE_TF=""
+  assert_eq "the owner's default" "9" \
+    "$(seed_read_template_number grok_subagent_max_concurrent default)"
+  assert_eq "the owner's bound" "12" \
+    "$(seed_read_template_number grok_subagent_max_concurrent max)"
+  assert_eq "each variable carries its own bound" "12" \
+    "$(seed_read_template_number grok_swarm_width max)"
+  assert_eq "an unknown variable answers nothing" "" \
+    "$(seed_read_template_number grok_no_such_knob default)"
+  assert_eq "an unknown field answers nothing" "" \
+    "$(seed_read_template_number grok_swarm_width nonsense)"
+  REPO_ROOT_RESOLVED="${scratch}/nowhere"
+  assert_eq "an owner this run cannot read answers nothing" "" \
+    "$(seed_read_template_number grok_subagent_max_concurrent default)"
+
+  # The render takes the owner's figure: 9 is neither the remembered 15 nor any number
+  # this file ships, so only a read can produce it.
+  out="${scratch}/config.toml"
+  TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
+  assert_fixed "the width is the owner's 9" "${out}" 'max_concurrent = 9'
+  assert_not_fixed "no remembered width survives" "${out}" 'max_concurrent = 15'
+
+  # An absurd width clamps on the owner's bound, and the note carries that bound and
+  # the owner's path, so a reader can go check the file the number came from.
+  notes="$(TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" GROK_SUBAGENT_MAX_CONCURRENT='99' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_fixed "the clamp lands on the owner's 12" "${out}" 'max_concurrent = 12'
+  assert_match "the clamp names its bound" "is past the fleet's ceiling of 12" "${notes}"
+  assert_match "the clamp names the owner" "templates/workspace/coder.tf" "${notes}"
+  assert_match "and prints the value it writes" "using 12" "${notes}"
+
+  # A value the render could not take falls back to the owner's default, and says which
+  # owner it fell back from rather than quoting a shipped constant.
+  notes="$(TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" GROK_SUBAGENT_MAX_CONCURRENT='many' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_fixed "the fallback is the owner's 9" "${out}" 'max_concurrent = 9'
+  assert_match "the fallback names its owner" "the template's width 9" "${notes}"
+
+  # The fleet key is clamped by its own variable's bound, read from the same file.
+  notes="$(TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" GROK_SWARM_WIDTH='99' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_match "the fleet key clamps on its own bound" \
+    "is past the fleet's ceiling of 12" "${notes}"
+
+  # No readable owner is a stated condition, never a silent constant: the run prints
+  # the path it tried beside the figure it fell back to.
+  notes="$(TEMPLATE_TF="${scratch}/gone.tf" REPO_ROOT="${root}" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_match "the missing owner is named" "gone.tf" "${notes}"
+  assert_match "with the constant it fell back to" \
+    "the width falls back to the seeder's own ${DEFAULT_TEMPLATE_WIDTH}" "${notes}"
+  assert_fixed "and the width still lands" "${out}" "max_concurrent = ${DEFAULT_TEMPLATE_WIDTH}"
 }

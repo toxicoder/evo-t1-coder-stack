@@ -67,6 +67,16 @@ unset JSON_MODE
 DEFAULT_PARALLEL=5
 DEFAULT_FLEET_WIDTH=15
 
+# The last resort for the two figures the workspace template owns about the width: the
+# create-form default of grok_subagent_max_concurrent, and the ceiling its validation
+# puts on that knob and on grok_swarm_width. Both belong to coder.tf, which
+# seed_read_template_number reads, so these answer only a run that reaches no template
+# at all -- and that run prints the owner's path beside the figure it fell back to, so a
+# constant never reads as a measurement. tests/bats/seed-dev-env.bats holds both against
+# the template's own text, so a retune there moves this pair in the same commit.
+DEFAULT_TEMPLATE_WIDTH=15
+DEFAULT_TEMPLATE_WIDTH_BOUND=32
+
 # @function usage
 # Print the flag list on stdout, so a typo prints something readable.
 # Globals:
@@ -146,6 +156,52 @@ resolve_repo_root() {
   return 5
 }
 
+# @function seed_read_template_number
+# Print one number the workspace template owns about a fan-out variable: its shipped
+# `default`, or the upper bound its `validation` condition allows. coder.tf is the
+# owner of both figures -- the create-form variable there decides what every workspace
+# gets -- so a contributor home that retyped either one diverged from the template the
+# moment the template moved. Ask the owner instead of remembering.
+# Only a line whose first token is `default` and only a `<=` inside a `condition`
+# answer, because the descriptions in that file name other numbers as prose. An empty
+# answer means this run reached no template or the template names no such figure, and
+# the caller then says so beside the constant it falls back to.
+# Globals:
+#   REPO_ROOT_RESOLVED, TEMPLATE_TF (the coder.tf read under another path)
+# Arguments:
+#   $1 - the Terraform variable name, e.g. grok_subagent_max_concurrent
+#   $2 - the field: default | max
+# Outputs:
+#   The number on stdout, nothing when the owner cannot answer
+# Returns:
+#   0, always
+seed_read_template_number() {
+  local name="${1:-}" field="${2:-}" tf="" block="" number=""
+  tf="${TEMPLATE_TF:-${REPO_ROOT_RESOLVED:-}/templates/workspace/coder.tf}"
+  [[ ${name} =~ ^[a-z_][a-z0-9_]*$ ]] || return 0
+  [[ ${field} == "default" || ${field} == "max" ]] || return 0
+  [ -n "${tf}" ] && [ -r "${tf}" ] || return 0
+  block="$(awk -v varname="${name}" '
+    $0 ~ "^variable \"" varname "\"[[:space:]]*\\{" { inblk = 1 }
+    inblk { print }
+    inblk && $0 ~ /^}/ { exit }
+  ' "${tf}" 2>/dev/null)" || block=""
+  [ -n "${block}" ] || return 0
+  if [[ ${field} == "default" ]]; then
+    number="$(printf '%s\n' "${block}" |
+      sed -nE 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*([1-9][0-9]*)[[:space:]]*$/\1/p' |
+      head -n 1)" || number=""
+  else
+    number="$(printf '%s\n' "${block}" |
+      grep -E '^[[:space:]]*condition' |
+      grep -oE '<=[[:space:]]*[1-9][0-9]*' |
+      head -n 1 |
+      grep -oE '[1-9][0-9]*')" || number=""
+  fi
+  [[ ${number} =~ ^[1-9][0-9]*$ ]] || return 0
+  printf '%s' "${number}"
+}
+
 # @function seed_render_grok_config
 # Render grok-config.toml.tftpl for a contributor home with the contributor
 # defaults fixed here (no Coder Terraform variables): github,
@@ -165,7 +221,11 @@ resolve_repo_root() {
 #   GROK_PLAN_LANE, GROK_REVIEW_LANE, GROK_SUBAGENT_MAX_CONCURRENT, GROK_SWARM_WIDTH and
 #   GROK_SUBAGENT_MAX_DEPTH (1 off, 2 the default, 3 the ceiling). An unusable value
 #   falls back to its default and is noted on stderr. DEFAULT_FLEET_WIDTH and
-#   DEFAULT_PARALLEL answer only a run whose checkout cannot be reached.
+#   DEFAULT_PARALLEL answer only a run whose checkout cannot be reached;
+#   DEFAULT_TEMPLATE_WIDTH and DEFAULT_TEMPLATE_WIDTH_BOUND answer only a run whose
+#   templates/workspace/coder.tf cannot be read, and each such fallback prints that
+#   owner's path (named by TEMPLATE_TF when it is read under another path) beside the
+#   figure it fell back to.
 # Arguments:
 #   $1 - the grok-config.toml.tftpl source
 #   $2 - the destination file to write
@@ -182,8 +242,9 @@ seed_render_grok_config() {
   local proxy_lit="" proxy_path="" lane="" slots="" depth="" fleet_width=""
   local explore_lane="" plan_lane="" review_lane="" theme="" mode=""
   local -a theme_sed=()
-  # The fan-out knobs. The width is this seeder's own shipped default - what coder.tf
-  # defaults grok_subagent_max_concurrent to - and the fleet ceiling it matches on every
+  # The fan-out knobs. The width and both ceilings are read off the template's own
+  # create-form variables in templates/workspace/coder.tf rather than typed here, and
+  # the fleet ceiling is the one the width matches on every
   # lane, because agent-swarm is ungated in the rendered config and a session whose
   # default lane is pinned can still name it on any spawn. An operator who pins every
   # lane to one box lowers it here; GROK_SWARM_WIDTH feeds the `# fleet-width:` echo
@@ -213,21 +274,45 @@ seed_render_grok_config() {
     note "no reachable checkout to price the fleet on - the fleet-width echo uses ${DEFAULT_FLEET_WIDTH}"
     fleet_derived="${DEFAULT_FLEET_WIDTH}"
   fi
+  # The width's own default and the two ceilings below belong to the template's
+  # create-form variables, so they are read there instead of retyped here:
+  # templates/workspace/coder.tf ships the `default` and the `validation` bound for
+  # grok_subagent_max_concurrent, and the bound for grok_swarm_width. A home that
+  # remembered either figure quietly diverged from every workspace the day the
+  # template moved. A seeder constant answers only a run that reaches no template,
+  # and that run names the owner's path beside the figure it fell back to.
+  local tf_owner="${TEMPLATE_TF:-${REPO_ROOT_RESOLVED}/templates/workspace/coder.tf}"
+  local width_default="" width_bound="" swarm_bound=""
+  width_default="$(seed_read_template_number grok_subagent_max_concurrent default)"
+  width_bound="$(seed_read_template_number grok_subagent_max_concurrent max)"
+  swarm_bound="$(seed_read_template_number grok_swarm_width max)"
+  if [[ ! ${width_default} =~ ^[1-9][0-9]*$ ]]; then
+    note "no template default for grok_subagent_max_concurrent at ${tf_owner} - the width falls back to the seeder's own ${DEFAULT_TEMPLATE_WIDTH}"
+    width_default="${DEFAULT_TEMPLATE_WIDTH}"
+  fi
+  if [[ ! ${width_bound} =~ ^[1-9][0-9]*$ ]]; then
+    note "no template bound for grok_subagent_max_concurrent at ${tf_owner} - the ceiling falls back to the seeder's own ${DEFAULT_TEMPLATE_WIDTH_BOUND}"
+    width_bound="${DEFAULT_TEMPLATE_WIDTH_BOUND}"
+  fi
+  if [[ ! ${swarm_bound} =~ ^[1-9][0-9]*$ ]]; then
+    note "no template bound for grok_swarm_width at ${tf_owner} - the ceiling falls back to the seeder's own ${DEFAULT_TEMPLATE_WIDTH_BOUND}"
+    swarm_bound="${DEFAULT_TEMPLATE_WIDTH_BOUND}"
+  fi
   fleet_width="${GROK_SWARM_WIDTH:-${fleet_derived}}"
   if [[ ! ${fleet_width} =~ ^[1-9][0-9]*$ ]]; then
     note "GROK_SWARM_WIDTH='${fleet_width}' is not a count - using the fleet's own ${fleet_derived}"
     fleet_width="${fleet_derived}"
-  elif ((fleet_width > 32)); then
-    note "GROK_SWARM_WIDTH='${fleet_width}' is past the fleet's ceiling - using 32"
-    fleet_width="32"
+  elif ((fleet_width > swarm_bound)); then
+    note "GROK_SWARM_WIDTH='${fleet_width}' is past the fleet's ceiling of ${swarm_bound} (${tf_owner}) - using ${swarm_bound}"
+    fleet_width="${swarm_bound}"
   fi
-  slots="${GROK_SUBAGENT_MAX_CONCURRENT:-15}"
+  slots="${GROK_SUBAGENT_MAX_CONCURRENT:-${width_default}}"
   if [[ ! ${slots} =~ ^[1-9][0-9]*$ ]]; then
-    note "GROK_SUBAGENT_MAX_CONCURRENT='${slots}' is not a count - using the shipped width 15"
-    slots="15"
-  elif ((slots > 32)); then
-    note "GROK_SUBAGENT_MAX_CONCURRENT='${slots}' is past the fleet's ceiling - using 32"
-    slots="32"
+    note "GROK_SUBAGENT_MAX_CONCURRENT='${slots}' is not a count - using the template's width ${width_default} (${tf_owner})"
+    slots="${width_default}"
+  elif ((slots > width_bound)); then
+    note "GROK_SUBAGENT_MAX_CONCURRENT='${slots}' is past the fleet's ceiling of ${width_bound} (${tf_owner}) - using ${width_bound}"
+    slots="${width_bound}"
   fi
   depth="${GROK_SUBAGENT_MAX_DEPTH:-2}"
   if [[ ! ${depth} =~ ^[0-9]+$ ]]; then

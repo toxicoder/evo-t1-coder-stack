@@ -512,15 +512,24 @@ subagents_block() {
     echo "cannot derive the shipped session width from ${seed}" >&2
     return 1
   }
-  run grep -F "GROK_SUBAGENT_MAX_CONCURRENT:-${shipped}" "${seed}"
+  # The width stays an operator override, and the figure behind that override comes from
+  # the template rather than from a copy the seeder keeps. Both halves are pinned: the
+  # knob is still there, and the seam that fills it is the read of the owner's default.
+  run grep -F 'slots="${GROK_SUBAGENT_MAX_CONCURRENT:-${width_default}}"' "${seed}"
   [ "${status}" -eq 0 ] || {
-    echo "seed-dev-env.sh no longer defaults a contributor home to the width it ships" >&2
+    echo "seed-dev-env.sh no longer defaults a contributor home to the width it derives" >&2
     return 1
   }
-  # The not-a-count path assigns the same figure a second time, on the branch no render
-  # walks, so a seed that moved the :- default would strand this copy behind it in
-  # silence. Same witness, held the same way.
-  require_session_width 'the not-a-count width re-assignment' "${seed}" \
+  run grep -F 'seed_read_template_number grok_subagent_max_concurrent default' "${seed}"
+  [ "${status}" -eq 0 ] || {
+    echo "seed-dev-env.sh no longer asks the workspace template for the width it ships" >&2
+    return 1
+  }
+  # The seeder keeps one width of its own, for the run that reaches no checkout. It is a
+  # second copy of the figure on the one path no render walks, so a template retune that
+  # forgot it strands a contributor home behind the render in silence. Same witness, held
+  # the same way.
+  require_session_width "the seeder's last-resort width" "${seed}" \
     "$(seed_slots_fallback "${seed}")" "${shipped}" || return 1
   if grep -qF 'slots="4"' "${seed}"; then
     echo "seed-dev-env.sh re-introduced the pinned-lane width of 4" >&2
@@ -997,12 +1006,26 @@ checker_slots_default() {
   sed -n 's/^SLOTS_DEFAULT[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p' "${1}"
 }
 
-# seed_slots_default <file> - the seeder's shipped width, read off the assignment rather
-# than off the note beside it: the note is prose and the assignment is what reaches the
-# rendered config. The ${...} form is what separates this line from the fallback
-# re-assignment below it, which carries the bare number.
+# seed_slots_default <seed> [tf] - the width the seeder ships. The seeder no longer
+# remembers this figure: it asks the workspace template for
+# grok_subagent_max_concurrent's create-form default, so the witness moved with the fact
+# and this read follows the path the seeder itself names on its tf_owner line. A seeder
+# that stops asking the owner, or stops naming where it asked, answers nothing and every
+# caller refuses rather than agreeing with nothing. The optional second argument points
+# the read at a scratch copy of the template, which is how the teeth test moves the width
+# without editing the checkout.
 seed_slots_default() {
-  sed -n 's/^[[:space:]]*slots="\${GROK_SUBAGENT_MAX_CONCURRENT:-\([1-9][0-9]*\)}"$/\1/p' "${1}"
+  local seed="${1}" tf="${2:-}" owner=""
+  [[ -r "${seed}" ]] || return 0
+  if [[ -z "${tf}" ]]; then
+    owner="$(sed -n \
+      's|^[[:space:]]*local tf_owner=.*RESOLVED\}/\(templates/.*\)}"$|\1|p' \
+      "${seed}" |
+      head -n 1)" || owner=""
+    [[ -n "${owner}" ]] || return 0
+    tf="${REPO_ROOT}/${owner}"
+  fi
+  tf_subagent_width_default "${tf}"
 }
 
 # tf_subagent_width_default <file> - the width a coder.tf twin ships for the session's
@@ -1014,19 +1037,14 @@ tf_subagent_width_default() {
     | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p'
 }
 
-# seed_slots_fallback <file> - the figure the seed re-assigns when the operator's
-# GROK_SUBAGENT_MAX_CONCURRENT is not a count: a second copy of the width in the same
-# file as the :- default, on the one path no render walks, so a seed that moved the
-# default would strand this copy behind it without failing anything. Read off the line
-# the note above hands to, because the ceiling clamp below assigns another figure to
-# the same variable and a file-wide grep would answer both.
+# seed_slots_fallback <file> - the width the seeder hands itself when it reaches no
+# checkout to ask. It sat on the not-a-count re-assignment while the seeder remembered a
+# width of its own; now the template owns the real figure, this is the seeder's
+# last-resort constant, and holding it to the owner's number is what makes a template
+# retune that left the constant behind a failing test rather than a contributor home that
+# quietly sizes itself another way.
 seed_slots_fallback() {
-  awk '/is not a count - using the shipped width/ {
-         getline
-         gsub(/[^0-9]/, "")
-         print
-         exit
-       }' "${1}"
+  sed -n 's/^DEFAULT_TEMPLATE_WIDTH[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p' "${1}"
 }
 
 # session_width_literal_lines <file> - print the lines that price the session's own
@@ -1102,18 +1120,21 @@ require_session_width() {
 
 @test "subagent width: a perturbed slots copy turns the agreement red" {
   # The test above is as happy on a grep that matched nothing as on a real agreement, so
-  # the readers show their teeth here on scratch copies of the very same two files,
+  # the readers show their teeth here on scratch copies of the very same three files,
   # through the very same readers. Each copy has to read green before it is moved, or the
   # red would only prove the fixture was broken; and the moved value is derived plus one,
   # so no copy of the number is written down here to break.
-  local scratch seed checker shipped off
+  local scratch seed checker owner shipped off
   scratch="$(make_scratch)"
   seed="${scratch}/seed-dev-env.sh"
   checker="${scratch}/plan_check.py"
+  owner="${scratch}/coder.tf"
   fleet_source_ready "${REPO_ROOT}/scripts/seed-dev-env.sh" || return 1
   fleet_source_ready "${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py" || return 1
+  fleet_source_ready "${REPO_ROOT}/templates/workspace/coder.tf" || return 1
   cp "${REPO_ROOT}/scripts/seed-dev-env.sh" "${seed}" || return 1
   cp "${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py" "${checker}" || return 1
+  cp "${REPO_ROOT}/templates/workspace/coder.tf" "${owner}" || return 1
   shipped="$(seed_slots_default "${seed}")"
   [[ "${shipped}" =~ ^[1-9][0-9]*$ ]] || {
     echo "cannot derive the shipped session width from ${seed}" >&2
@@ -1123,26 +1144,36 @@ require_session_width() {
 
   require_session_width 'SLOTS_DEFAULT' "${checker}" \
     "$(checker_slots_default "${checker}")" "${shipped}" || return 1
+  require_session_width "the seeder's last-resort width" "${seed}" \
+    "$(seed_slots_fallback "${seed}")" "${shipped}" || return 1
 
   # Each move is confirmed through the reader before it is trusted to bite: a sed that
   # matched nothing would leave the copy green and the comparison green, which the test
-  # would read as the reader having no teeth.
-  sed -i 's/GROK_SUBAGENT_MAX_CONCURRENT:-[1-9][0-9]*/GROK_SUBAGENT_MAX_CONCURRENT:-'"${off}"'/' "${seed}"
-  [[ "$(seed_slots_default "${seed}")" == "${off}" ]] || {
-    echo "the seed copy still reads its shipped width as something other than ${off}" >&2
+  # would read as the reader having no teeth. The template owns the width now, so the copy
+  # that moves is the template copy the seeder's own read is pointed at.
+  sed -i '/^variable "grok_subagent_max_concurrent" [{]/,/^[{]$/ s/^\([[:space:]]*default[[:space:]]*=[[:space:]]*\)[1-9][0-9]*$/\1'"${off}"'/' "${owner}"
+  [[ "$(seed_slots_default "${seed}" "${owner}")" == "${off}" ]] || {
+    echo "the owner copy still ships the width as something other than ${off}" >&2
     return 1
   }
   if require_session_width 'SLOTS_DEFAULT' "${checker}" \
-    "$(checker_slots_default "${checker}")" "$(seed_slots_default "${seed}")"; then
-    echo "moving the seed's shipped width to ${off} still read as agreement" >&2
+    "$(checker_slots_default "${checker}")" "$(seed_slots_default "${seed}" "${owner}")"; then
+    echo "moving the owner's width to ${off} still read as agreement" >&2
+    return 1
+  fi
+  # The seeder's last-resort constant is the third copy of the figure, and a render that
+  # moved without it has to read as disagreement from this side as well.
+  if require_session_width "the seeder's last-resort width" "${seed}" \
+    "$(seed_slots_fallback "${seed}")" "${off}"; then
+    echo "the seeder still agreed with an owner width of ${off}" >&2
     return 1
   fi
 
-  # Moved back to the seed's figure and the checker moved instead: the same comparison
-  # has to fail from either side, or one of the two readers is reading nothing.
-  cp "${REPO_ROOT}/scripts/seed-dev-env.sh" "${seed}" || return 1
+  # Back to the owner's figure, and the checker moved instead: the same comparison has to
+  # fail from either side, or one of the two readers is reading nothing.
+  cp "${REPO_ROOT}/templates/workspace/coder.tf" "${owner}" || return 1
   require_session_width 'SLOTS_DEFAULT' "${checker}" \
-    "$(checker_slots_default "${checker}")" "$(seed_slots_default "${seed}")" || return 1
+    "$(checker_slots_default "${checker}")" "$(seed_slots_default "${seed}" "${owner}")" || return 1
 
   sed -i 's/^SLOTS_DEFAULT[[:space:]]*=[[:space:]]*[1-9][0-9]*$/SLOTS_DEFAULT = '"${off}"'/' "${checker}"
   [[ "$(checker_slots_default "${checker}")" == "${off}" ]] || {
