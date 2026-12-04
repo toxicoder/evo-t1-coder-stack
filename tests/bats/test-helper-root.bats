@@ -203,3 +203,58 @@ cov_mirror() {
   [[ ${out} == *'EVO_COV_SOURCE_ROOT'* ]] \
     || { printf 'FAIL: the refusal does not name the missing half: %s\n' "${out}" >&2; return 1; }
 }
+
+# A scratch tree that reads as a checkout to the resolvers: the marker and the suite
+# directory, nothing else.
+fake_checkout() {
+  local dir
+  dir="$(make_scratch)/checkout"
+  mkdir -p "${dir}/tests/bats"
+  printf 'version: "3"\n' >"${dir}/docker-compose.yml"
+  printf '%s' "${dir}"
+}
+
+@test "test_helper: the mirror's own sentinel names the shipping tree when the harness exports nothing" {
+  # The harness used to need a second exported name for this, and a caller that forgot it
+  # graded the instrumented copy in silence. instrument.py writes the sentinel into the
+  # mirror itself, so the mirror describes where it came from and a byte or line gate
+  # finds the shipping tree without being handed it.
+  local mirror shipping got
+  mirror="$(cov_mirror)"
+  shipping="$(fake_checkout)"
+  printf '%s\n' "${shipping}" >"${mirror}/.evo-cov-source-root"
+  got="$(EVO_COV_SOURCE_ROOT= EVO_COV_MIRROR="${mirror}" bats_source_repo_root)" \
+    || { printf 'FAIL: a mirror that carries its own source root was refused\n' >&2; return 1; }
+  [[ ${got} == "${shipping}" ]] \
+    || { printf 'FAIL: the sentinel said [%s] and the resolver answered [%s]\n' "${shipping}" "${got}" >&2; return 1; }
+}
+
+@test "test_helper: a mirror whose sentinel names no checkout is refused, not followed" {
+  # A sentinel is still just a path a harness wrote. Read it into a tree that holds no
+  # marker and the gate is back to measuring something that is not the checkout, so the
+  # half-set refusal has to fire rather than a silent fallthrough to the canonical root.
+  local mirror junk out rc=0
+  mirror="$(cov_mirror)"
+  junk="$(make_scratch)/nowhere"
+  mkdir -p "${junk}"
+  printf '%s\n' "${junk}" >"${mirror}/.evo-cov-source-root"
+  out="$(EVO_COV_SOURCE_ROOT= EVO_COV_MIRROR="${mirror}" bats_source_repo_root 2>&1)" || rc=$?
+  [[ ${rc} -ne 0 ]] \
+    || { printf 'FAIL: a sentinel naming [%s] still answered [%s]\n' "${junk}" "${out}" >&2; return 1; }
+  [[ ${out} == *'EVO_COV_SOURCE_ROOT'* ]] \
+    || { printf 'FAIL: the refusal does not name the missing half: %s\n' "${out}" >&2; return 1; }
+}
+
+@test "test_helper: a mirror can never be the tree a byte gate grades" {
+  # The refusal the whole resolver exists for, stated as an invariant instead of left to
+  # the branches: even a sentinel that points back at the mirror is stopped, because the
+  # instrumented copies there sit below different lines than the file that ships.
+  local mirror out rc=0
+  mirror="$(cov_mirror)"
+  printf '%s\n' "${mirror}" >"${mirror}/.evo-cov-source-root"
+  out="$(EVO_COV_SOURCE_ROOT= EVO_COV_MIRROR="${mirror}" bats_source_repo_root 2>&1)" || rc=$?
+  [[ ${rc} -ne 0 ]] \
+    || { printf 'FAIL: the resolver answered the mirror it was handed: [%s]\n' "${out}" >&2; return 1; }
+  [[ ${out} == *"${mirror}"* ]] \
+    || { printf 'FAIL: the refusal does not name the mirror it rejected: %s\n' "${out}" >&2; return 1; }
+}

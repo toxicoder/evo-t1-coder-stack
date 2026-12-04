@@ -92,17 +92,49 @@ bats_canonical_repo_root() {
   return 1
 }
 
+# The mirror names its own origin in this file, written by
+# tests/coverage/instrument.py::SOURCE_SENTINEL beside the ledger statement it adds.
+# Both sides spell the name here so the pair is one grep apart, and the pin in
+# tests/bats/test-helper-root.bats fails if either renames it.
+BATS_COV_SOURCE_SENTINEL=".evo-cov-source-root"
+
+# bats_source_repo_root_sentinel -- print the checkout the mirror in this environment was
+# built from, read from the sentinel instrument.py leaves at the mirror's root. Looked
+# for beside the mirror and beside this helper's own loaded copy, because under the
+# harness the helper is loaded from the runfiles tree beside the mirror rather than from
+# inside it. Empty when no sentinel names a real checkout.
+bats_source_repo_root_sentinel() {
+  local tree cand value
+  tree="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || tree=""
+  for cand in "${EVO_COV_MIRROR:-}" "${tree}" "${tree}/.."; do
+    [ -n "${cand}" ] || continue
+    [ -f "${cand}/${BATS_COV_SOURCE_SENTINEL}" ] || continue
+    IFS= read -r value <"${cand}/${BATS_COV_SOURCE_SENTINEL}" || return 1
+    [ -n "${value}" ] || continue
+    if [ -f "${value}/docker-compose.yml" ] && [ -d "${value}/tests/bats" ]; then
+      printf '%s' "${value}"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # bats_source_repo_root - print the repo root whose FILE BYTES are what the stack
 # ships. Under tests/coverage/shell_cov.sh the suites run against an instrumented
 # mirror (bats_runner.sh points REPO_ROOT at it) so production .sh bodies record
 # coverage, which makes every instrumented copy larger than the file that ships. A
-# gate that measures a payload's size has to count the shipping bytes, so it asks
-# here instead. Non-zero when EVO_COV_SOURCE_ROOT is set at something that is not a
-# repo root: a byte gate that quietly fell back to the mirror would measure the
-# harness, so the handoff is checked rather than trusted.
+# gate that measures a payload's size or counts a function's lines has to read the
+# shipping bytes, so it asks here instead. Three answers, in order: the EVO_COV_SOURCE_ROOT
+# the harness exports, the sentinel instrument.py wrote into the mirror, then the plain
+# canonical root. Non-zero when EVO_COV_SOURCE_ROOT is set at something that is not a
+# repo root, when the harness names a mirror that carries neither a source root nor a
+# sentinel, and whenever the answer would be the mirror itself: a byte or line gate that
+# quietly fell back to the instrumented copy measures the harness, so the handoff is
+# checked rather than trusted.
 bats_source_repo_root() {
-  local dir
-  if [ -z "${EVO_COV_SOURCE_ROOT:-}" ] && [ -n "${EVO_COV_MIRROR:-}" ]; then
+  local dir sentinel mirror
+  sentinel="$(bats_source_repo_root_sentinel)" || sentinel=""
+  if [ -z "${EVO_COV_SOURCE_ROOT:-}" ] && [ -n "${EVO_COV_MIRROR:-}" ] && [ -z "${sentinel}" ]; then
     printf 'FAIL: bats_source_repo_root: the harness set EVO_COV_MIRROR=%s with no EVO_COV_SOURCE_ROOT, so a byte gate would measure the instrumented copy\n' "${EVO_COV_MIRROR}" >&2
     return 1
   fi
@@ -112,10 +144,24 @@ bats_source_repo_root() {
       printf 'FAIL: bats_source_repo_root: EVO_COV_SOURCE_ROOT=%s holds no docker-compose.yml or tests/bats\n' "${dir}" >&2
       return 1
     fi
-    printf '%s' "${dir}"
-    return 0
+  elif [ -n "${sentinel}" ]; then
+    dir="${sentinel}"
+  else
+    dir="$(bats_canonical_repo_root)" || return 1
   fi
-  bats_canonical_repo_root
+  # Whichever branch answered, the answer cannot be the tree the suites execute: an
+  # instrumented copy sits below different lines than the file that ships, so a gate
+  # handed the mirror convicts correct cites (or acquits stale ones) for the harness's
+  # own insertion. Refuse rather than grade the harness.
+  if [ -n "${EVO_COV_MIRROR:-}" ]; then
+    mirror="$(cd "${EVO_COV_MIRROR}" >/dev/null 2>&1 && pwd)" || mirror=""
+    if [ -n "${mirror}" ] && [ "${dir}" = "${mirror}" ]; then
+      printf 'FAIL: bats_source_repo_root: the shipping root resolved to %s, which is the mirror the harness runs its suites from; instrumented copies there carry the harness line, not the shipping line\n' "${dir}" >&2
+      return 1
+    fi
+  fi
+  printf '%s' "${dir}"
+  return 0
 }
 
 # make_scratch — print a fresh per-test scratch directory (BATS removes the

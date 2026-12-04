@@ -5453,11 +5453,11 @@ max_depth = 2
       if (prev != "") { print prev, pstart, NR - 1 }
       prev = name; pstart = NR
     }
-    END { if (prev != "") { print prev, pstart, NR } }' "${SCRIPT}")"
+    END { if (prev != "") { print prev, pstart, NR } }' "${script_src}")"
 
   while read -r fn n; do
     [ -n "${fn}" ] || continue
-    line="$(sed -n "${n}p" "${SCRIPT}")"
+    line="$(sed -n "${n}p" "${script_src}")"
     if printf '%s\n' "${line}" | grep -Eq "^[[:space:]]*${fn}\(\)[[:space:]]*\{"; then
       continue
     fi
@@ -5478,7 +5478,7 @@ max_depth = 2
   done <<<"${pairs}"
 
   if [ "${#stale[@]}" -gt 0 ]; then
-    msg="stale cite(s) in docs/troubleshooting.md - each number below names the wrong line:"
+    msg="stale cite(s) in docs/troubleshooting.md - each number below names the wrong line of ${src_root}/scripts/subagent-check.sh, the tree this gate graded:"
     for row in "${stale[@]}"; do
       msg="${msg}
     ${row}"
