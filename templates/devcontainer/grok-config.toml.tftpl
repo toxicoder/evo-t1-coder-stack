@@ -448,6 +448,18 @@ limit_behavior = "queue"
 # figure is typed here, because //scripts:subagent-check weighs the width above against
 # the fleet and docs/litellm-routing.md holds the prose.
 [subagents.models]
+# Placement, read here where the pins are rather than four lines above: the four writer
+# keys (general-purpose, implementer, documenter, tester) ride grok_subagents_lane, whose
+# shipped default is the unpinned `agent-swarm` lane, so a wave of writers is placed over
+# every reachable Spark box. Rolling that --var back to a session-pinned alias costs the
+# wave its spread: a pinned conversation carries one x-litellm-session-id, LiteLLM keeps
+# that conversation on the box it first landed on, and the useful width is that one box's
+# streams -- a wave wider than it deepens the box's queue instead of buying capacity. The
+# fleet's width is the reachable box count times the PARALLEL= key of
+# scripts/spark-configure.sh, derived by recipe_parallel in scripts/lib/spark_recipe.sh,
+# and is never a number typed here: the echo in [subagents] above renders it, and
+# //scripts:subagent-check and the boot advisory both recompute it. The mapper pair and
+# the skeptic pair ride separate --vars, so no single knob moves the whole fleet.
 general-purpose = "${grok_subagents_lane}"
 explore = "${grok_explore_lane}"
 plan = "${grok_plan_lane}"

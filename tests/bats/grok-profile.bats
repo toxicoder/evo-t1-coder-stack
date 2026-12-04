@@ -640,6 +640,40 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: the pins themselves carry the placement meaning in both config twins" {
+  # The width's own comment sits four lines above this table, so whoever greps the rendered
+  # file for what a pin costs used to land on bare key/value lines. The note has to sit
+  # inside [subagents.models], name the lane the writers ride and what a session-pinned lane
+  # costs, and point the fleet's width at its source instead of repeating a figure: a
+  # comment that carries the number becomes the copy nobody re-derives.
+  local twin tf claim note
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    note="$(awk '/^\[subagents\.models\][[:space:]]*$/{f=1;next} /^[[:space:]]*#/{if(f)print;next} f{exit}' "${tf}")"
+    if [ -z "${note}" ]; then
+      printf 'FAIL: %s: [subagents.models] opens with no note at all\n' "${tf}" >&2
+      return 1
+    fi
+    for claim in 'grok_subagents_lane' 'one box' 'PARALLEL' 'scripts/spark-configure.sh'; do
+      if ! printf '%s\n' "${note}" | grep -qF -- "${claim}"; then
+        printf 'FAIL: %s: the [subagents.models] note never names %s\n%s\n' \
+          "${tf}" "${claim}" "${note}" >&2
+        return 1
+      fi
+    done
+    if printf '%s\n' "${note}" | grep -qE '[0-9]'; then
+      printf 'FAIL: %s: the [subagents.models] note restates a fleet figure as a literal\n%s\n' \
+        "${tf}" "${note}" >&2
+      return 1
+    fi
+    if printf '%s\n' "${note}" | grep -qE '^#[[:space:]]*fleet-width:'; then
+      printf 'FAIL: %s: the [subagents.models] note shadows the fleet-width echo the boot and //scripts:subagent-check read\n' \
+        "${tf}" >&2
+      return 1
+    fi
+  done
+}
+
 @test "grok_profile: the four writer keys move on one lane variable in both config twins" {
   # The writers are the group that queues behind the parent when nothing pins them, so the
   # claim is not that each has a lane but that all four share one knob: turning
