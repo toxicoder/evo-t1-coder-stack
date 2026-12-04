@@ -1609,7 +1609,7 @@ print("|".join(str(d[k]) for k in
   write_plan
   check
   [[ ${status} -eq 0 ]] || report_status
-  assert_not_match "the waiver silenced the level warning" 'tasks wide against' "${output}"
+  assert_not_match "the waiver silenced the level refusal" 'tasks wide against' "${output}"
   assert_match "the plan still reported clean" '0 errors, 0 warnings' "${output}"
 }
 

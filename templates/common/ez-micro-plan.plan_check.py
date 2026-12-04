@@ -4,10 +4,14 @@
 # re-materialize this copy; editing the copy in a home invites it being restored.
 """Check a micro-plan before a fleet is dispatched, and print the ready wave.
 
-The gate for a fan-out that is meant to fill every subagent slot. A plan whose
-opening wave is narrower than the fleet leaves slots idle for the whole run and is
-refused outright; a later level of the `needs:` graph that could not have filled the
-slots warns instead, because there the graph often rightly runs one task deep. Two
+The gate for a fan-out that is meant to fill every subagent slot. A wave narrower
+than the slots still free -- the opening wave, or any later level of the `needs:`
+graph -- leaves the fleet idle for the whole run and is refused outright by
+`report.error`; neither the opening rule nor the level rule has a warning path, and
+a level the wave could not have widened anyway (the fleet ran out of streams, or
+every task in it is already thin) stays silent rather than blamed. Only a written
+reason waives one: `narrow: <why>` on a task block of that wave, or the plan-wide
+`narrow waves ok:` line. Two
 ready tasks that share a file collide the moment both are spawned, so both are
 refused here rather than discovered at wave 3.
 
@@ -1748,7 +1752,7 @@ def main():
             "rather than queued, so narrow the wave or land a running task first "
             f"({wave_streams} streams in the wave + {in_flight} already running)"
         )
-    ready_count = sum(1 for task in tasks if dispatchable(task, states))
+    ready_count = len([task for task in tasks if dispatchable(task, states)])
     failed = bool(report.errors) or (args.strict and bool(report.warnings))
     if args.json:
         print(
