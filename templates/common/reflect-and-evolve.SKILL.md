@@ -254,14 +254,37 @@ command you did not run is not a claim.
     further
   - Fleet saturation, on its own line, quoted from the sweeper's `note: fan-out:` line and from
     nothing else: `<n> of <total> sessions called spawn_subagent`, the lane mix as
-    `<alias>=<count>` busiest first, and the widest instant as `peak <p> of <slots> slots`. Name
-    the source of every figure on that same line - the sweeper's note for the dispatch count, the
-    lane mix and the peak, `bazelisk run //scripts:subagent-check` for the ceiling the peak is
-    priced against. A summary that leaves any of them out is an incomplete report, and so is one
-    that reports a peak with no denominator beside it: a bare count of children cannot say how
-    much of the fleet the run filled. Type no width, box count, or stream count in yourself - a
-    figure no command printed is not a measurement, and the figure sitting in the report is what
-    keeps an under-fanned run an admissible finding rather than a hunch
+    `<alias>=<count>` busiest first, and the widest instant as `peak <p> of <slots> slots`. Copy
+    every figure exactly as that note prints it, tail included - the note is the measurement, and
+    the report transcribes it. A summary that leaves any of them out is an incomplete report, and
+    so is one that reports a peak with no denominator beside it: a bare count of children cannot
+    say how much of the fleet the run filled. Type no width, box count, or stream count in
+    yourself - a figure no command printed is not a measurement, and the figure sitting in the
+    report is what keeps an under-fanned run an admissible finding rather than a hunch. Three
+    cases the note itself settles:
+    - A store holding more aliases than the note names collapses the tail into
+      `+N more (M sessions)`, and that collapsed tail is the mix. Transcribe it verbatim, and
+      never name or invent an alias the note left out: the hidden session count is the only fact
+      the sweep holds about those lanes, so an invented alias is a figure no command printed.
+    - The peak is priced against the `<slots>` figure that same note prints, and nothing else -
+      the sweeper resolves that ceiling off the profile itself, so pricing the peak against a
+      figure read off anything else prices a different machine. Attribute it by naming the
+      sweeper's note as the source of `<slots>`, then cross-check it against
+      `bazelisk run //scripts:subagent-check` and quote from that run the line carrying the
+      ceiling, `note: slot ceiling = <n>, read off <key>`, naming the key that line reads off.
+      Where that denominator came from the sweeper's own shipped default rather than the profile,
+      copy beside it the fallback disclosure the sweeper prints itself, so a defaulted ceiling
+      never reads as one this machine declared.
+      Where the same run calls one box's `PARALLEL` figure the useful width for a session-pinned
+      writer set, report it as a clause of its own attributed to the line that printed it, and
+      keep it out of the peak's denominator: the slot ceiling is what the peak is priced against,
+      and the narrower figure says what that lane could deliver, which is a different claim.
+    - When the sweep printed no `note: fan-out:` line at all - a store that held no readable
+      session, or a `--store` the sweeper refused - mark saturation unmeasured on that same line,
+      and quote verbatim whatever line stands in place of that note, the sweeper's own `error:`
+      line or the `note:` line it printed instead, beside the closing `summary:` line the run
+      ended on. Carry the unreadable store as a follow-up finding rather than a clean run, and
+      fill nothing in from memory, from another store, or from another command.
   - Changes made (with file paths)
   - Why each change should improve future sessions
   - Any recommended follow-up or residual risks

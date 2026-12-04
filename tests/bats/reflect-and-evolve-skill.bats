@@ -1554,7 +1554,15 @@ saturation_bullet() {
 # saturation_gaps <file> - print one line per sub-claim the bullet fails to answer, and nothing
 # when it answers all of them. Every needle is a phrase the bullet has to carry verbatim,
 # because the requirement is only real if it names each figure, its source, and the omission
-# that makes a report incomplete.
+# that makes a report incomplete. The last seven needles cover the three store shapes the
+# sweeper actually hands back, measured against this box: a store holding more aliases than the
+# note names prints a collapsed tail rather than a full mix, so the bullet has to say the tail IS
+# the mix; the note resolves its own denominator off the profile, so the bullet has to pin which
+# ceiling the peak is priced against and how the agent attributes it, keeping the narrower
+# per-box figure the same CLI prints for a pinned writer set out of that denominator; and a store
+# with nothing readable in it, or a --store the sweeper refused, prints no fan-out note at all,
+# so the bullet has to say what to quote and what to mark unmeasured instead of leaving an agent
+# to invent a number or quietly drop the line.
 saturation_gaps() {
   local bullet pair needle why before after
   bullet="$(saturation_bullet "${1}")"
@@ -1573,10 +1581,18 @@ saturation_gaps() {
     'sessions called spawn_subagent|the dispatch count' \
     '<alias>=<count>|the lane mix, busiest first' \
     'peak <p> of <slots> slots|the widest instant carrying its denominator' \
-    '//scripts:subagent-check|the CLI the peak is priced against' \
+    '//scripts:subagent-check|the CLI the ceiling is cross-checked against' \
     'incomplete report|the omission that leaves the report incomplete' \
     'no denominator beside it|the bare child count that cannot say how much of the fleet ran' \
-    'Type no width, box count, or stream count|the refusal of a figure no command printed'; do
+    'Type no width, box count, or stream count|the refusal of a figure no command printed' \
+    'as that note prints it|the rule that each figure is transcribed as the note prints it' \
+    '+N more (M sessions)|the collapsed tail a store richer than the note alias cap prints' \
+    'figure that same note prints, and nothing else|the one ceiling the peak is priced against' \
+    'note: slot ceiling = <n>, read off <key>|the ceiling line quoted off the slot-ceiling CLI' \
+    'the fallback disclosure the sweeper prints|the shipped-default denominator told on itself' \
+    'keep it out of the peak|the narrower per-box width held out of the peak denominator' \
+    'in place of that note|what to quote when the sweep printed no fan-out note at all' \
+    'mark saturation unmeasured|the absent-note run answered unmeasured instead of guessed'; do
     needle="${pair%%|*}"
     why="${pair##*|}"
     grep -qF -- "${needle}" <<<"${bullet}" || echo "missing ${why}: ${needle}"
@@ -1631,4 +1647,50 @@ saturation_gaps() {
       return 1
     }
   done
+}
+
+@test "reflect_and_evolve_skill: each store shape the sweeper can hand back is a load-bearing clause" {
+  # The perturbation probe for the three store shapes the sweeper actually returns, measured
+  # against a real store, a store holding nothing readable, and a refused --store: a lane mix the
+  # note truncates, a peak that could be priced against either ceiling, and a sweep that printed
+  # no fan-out note at all. Each phrase is lifted out of its own line, so deleting it has to
+  # reopen exactly the gap it answers and no other, and the untouched seed has to answer every
+  # one of them. Same probe shape as the figure checks above.
+  local copy gaps
+  for needle in \
+    'as that note prints it' \
+    '+N more (M sessions)' \
+    'figure that same note prints, and nothing else' \
+    'note: slot ceiling = <n>, read off <key>' \
+    'the fallback disclosure the sweeper prints' \
+    'keep it out of the peak' \
+    'in place of that note' \
+    'mark saturation unmeasured'; do
+    copy="${BATS_TEST_TMPDIR}/skill-store-shape-$(tr -dc a-z0-9 </dev/urandom | head -c 6).md"
+    cp "${SKILL}" "${copy}"
+    sed -i "s|${needle}||" "${copy}"
+    grep -qF -- "${needle}" "${copy}" && {
+      echo "the probe did not remove '${needle}'" >&2
+      return 1
+    }
+    gaps="$(saturation_gaps "${copy}")"
+    [[ -n "${gaps}" ]] || {
+      echo "removing '${needle}' reopened nothing" >&2
+      return 1
+    }
+    [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+      echo "removing '${needle}' reopened more than its own gap:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+    grep -qF -- "${needle}" <<<"${gaps}" || {
+      echo "removing '${needle}' did not name its own store-shape gap; got:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+  done
+  [[ -z "$(saturation_gaps "${SKILL}")" ]] || {
+    echo "the seed as written does not answer every store-shape sub-claim" >&2
+    return 1
+  }
 }
