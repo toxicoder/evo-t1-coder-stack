@@ -62,7 +62,7 @@ scratch_home() {
   # The global ez-bazel-first copy the earlier boot left behind, and the shape
   # it has to be left in for the retirement below to mean anything: all six
   # files still carry the stack marker, because seed_retire_renamed deletes only
-  # a copy reads as managed (scripts/lib/config_seed.sh:485). Plant them without
+  # a copy reads as managed (scripts/lib/config_seed.sh:512). Plant them without
   # the marker and a retire that deletes nothing looks exactly like success.
   mkdir -p "${1}/.coder/skills/ez-bazel-first/scripts" \
     "${1}/.agents/skills/ez-bazel-first/scripts"
@@ -122,9 +122,13 @@ scratch_home() {
   # (6), which are the only rows the seeder has to carry as exec: rather than file:.
   # Then the workflow family: the four saved workflow modules the picker reads out of
   # ~/.grok/workflows (4), each a module the runner imports rather than execs.
+  # Then the two boot-written home files this change adds: code-server's
+  # per-workspace User settings.json, which is that same editor-settings payload
+  # rendered a second time (1), and the context7 cache-proxy config the profile
+  # seed writes under ~/.grok (1).
   # The count is a claim about the manifest, so a target that quietly
   # disappears from config_seed.sh fails here before anything else notices.
-  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 75 ]
+  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 77 ]
   # ~/.grok is per workspace now, so config.toml (the model list, the
   # session-affinity key, the Grok theme) is rendered by the workspace itself and
   # has no row here: a shared reseed of it is precisely what the per-workspace
@@ -135,6 +139,17 @@ scratch_home() {
   assert_match "settings.json is a reseed target" '~/.shared/vscode/settings\.json' "${lines}"
   assert_match "the rendered payload is the editor settings" \
     'render:templates/workspace/settings\.json\.tftpl' "${lines}"
+  # The two files a workspace boot writes into the home and no other list knows,
+  # pinned row-for-row rather than by the total alone: the boot moves
+  # code-server's User settings.json into place at
+  # templates/workspace/startup.sh.tftpl:230 and writes the cache-proxy config at
+  # :344, and both are absent-only there, so this manifest is the only thing that
+  # can put either back after that boot ran. A row dropped here is a file no CLI
+  # can repair, which the count alone would only catch by accident.
+  assert_match "the code-server user settings are a reseed target" \
+    $'~/.local/share/code-server/User/settings\.json\trender:templates/workspace/settings\.json\.tftpl' "${lines}"
+  assert_match "the context7 cache-proxy config is a reseed target" \
+    $'~/.grok/mcp-cache-proxy/config\.json\tfile:templates/common/mcp-cache-proxy\.json' "${lines}"
   # Home-relative targets keep dev-only paths (scripts/, tests/) out of any
   # workspace volume: an absolute target would put this script's trust
   # boundary in the wrong place.
@@ -470,7 +485,7 @@ scratch_home() {
   # The stack's own stale global ez-bazel-first copies are gone, all six of them.
   # The fixture planted each with the marker on, which is what makes this a claim
   # rather than a silence: seed_retire_renamed deletes only a copy that reads as
-  # managed (scripts/lib/config_seed.sh:485), so a retire run against a marker-free
+  # managed (scripts/lib/config_seed.sh:512), so a retire run against a marker-free
   # file would leave it in place and print nothing. The skill has exactly one home
   # now -- the repository tier stack-repo-skills.sh.tftpl writes -- so every global
   # path the earlier boot created has to be named here and in the log.
@@ -555,14 +570,14 @@ coder-ws2-dind-sidecar'
 import json, sys
 d = json.load(sys.stdin)
 assert d["dry_run"] is False and d["force"] is False, d
-# The seventy-five reseed targets, plus the seven stale stack-owned copies this
+# The seventy-seven reseed targets, plus the seven stale stack-owned copies this
 # home was planted with and the reseed retired: the /learn copy (its ~/.agents
 # twin is user-owned, so it earns no entry) and the six global ez-bazel-first
 # files the earlier boot left behind. Every target earns exactly one entry, the
 # user-owned tmux.conf included, so this count is the size of the manifest read
 # back through the JSON channel: a target dropped from config_seed.sh drops an
 # entry and fails here, and so does a retire list row that stops reporting.
-assert len(d["entries"]) == 82, [e["target"] for e in d["entries"]]
+assert len(d["entries"]) == 84, [e["target"] for e in d["entries"]]
 # A seeded entry names its target home-relative but already stripped the tilde
 # (the seeder prints the path it rooted at the home), while a retired entry
 # keeps the ~/ spelling it is listed under. Check the nested helpers and the
@@ -589,6 +604,8 @@ for want in [".coder/skills/ez-strong-types/scripts/type_baseline.py",
              ".coder/skills/reflect-and-evolve-repo/references/checklist.md",
              ".coder/skills/trunk-refactor/SKILL.md",
              ".agents/skills/trunk-refactor/SKILL.md",
+             ".local/share/code-server/User/settings.json",
+             ".grok/mcp-cache-proxy/config.json",
              ".grok/agents/reviewer.md",
              ".grok/personas/skeptical-reviewer.toml"]:
     assert want in targets, (want, targets)
