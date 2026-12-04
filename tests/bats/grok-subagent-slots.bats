@@ -450,7 +450,84 @@ subagents_block() {
       echo "${file} renders grok_swarm_width without validating the count" >&2
       return 1
     }
+    width_message_figures_ok "${file}" 'grok_swarm_width' || return 1
   done
+}
+
+@test "subagent width: neither twin's validation names a figure its own condition does not state" {
+  # Both width variables used to carry the shipped figure inside their own error_message as
+  # well as inside their default, and nothing compared the two, so retuning a default left
+  # the sentence telling an operator a number the form no longer ships. Terraform gives a
+  # validation no way to read its variable's default, so the fix is that the message owns no
+  # such copy: the bound is the figure it may print, because the condition beside it states
+  # that one too. Asserted for both width variables in both twins, each figure read off its
+  # own block, so this suite holds no width of its own to agree with itself.
+  local file
+  for file in "${CODER_TWINS[@]}"; do
+    width_message_figures_ok "${file}" 'grok_subagent_max_concurrent' || return 1
+  done
+}
+
+@test "subagent width: a validation that quotes a figure its condition does not state is refused" {
+  # The test above reads through three readers, and a reader that answers nothing reads
+  # exactly like a clean file, so each side is shown on a scratch copy of the workspace twin
+  # through those same readers. The copy has to read green before anything moves it, or a
+  # red would only prove the fixture was broken; and every figure planted here is derived
+  # out of the copy, never typed.
+  local scratch copy name default bound
+  scratch="$(make_scratch)"
+  copy="${scratch}/coder.tf"
+  name='grok_subagent_max_concurrent'
+  cp "${REPO_ROOT}/templates/workspace/coder.tf" "${copy}" || return 1
+  width_message_figures_ok "${copy}" "${name}" || return 1
+  default="$(tf_variable_default "${copy}" "${name}")"
+  [[ "${default}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "the copy ships no readable ${name} default to plant" >&2
+    return 1
+  }
+
+  # The drift shape the twin shipped: the message names its own shipped default, which is
+  # not one of the bounds its condition states.
+  sed -i "/^variable \"${name}\" [{]/,/^}/ s/must be a whole number/must be ${default} (the shipped default), another whole number/" "${copy}"
+  [[ "$(tf_variable_error_message "${copy}" "${name}")" == *"${default}"* ]] || {
+    echo "the planted copy does not name ${default}, so the plant matched nothing" >&2
+    return 1
+  }
+  if width_message_figures_ok "${copy}" "${name}"; then
+    echo "a message that names its own shipped default ${default} still read as clean" >&2
+    return 1
+  fi
+
+  # The same sentence gone stale the other way: the bound moves and the message keeps the
+  # figures it was written with, so it no longer states what the condition enforces.
+  cp "${REPO_ROOT}/templates/workspace/coder.tf" "${copy}" || return 1
+  bound="$(tf_variable_bounds "${copy}" "${name}" | tail -n 1)"
+  [[ "${bound}" =~ ^[1-9][0-9]*$ ]] || {
+    echo "the copy states no upper bound to move" >&2
+    return 1
+  }
+  sed -i "/^variable \"${name}\" [{]/,/^}/ s/<= ${bound}/<= $((bound + 1))/" "${copy}"
+  [[ "$(tf_variable_bounds "${copy}" "${name}" | tail -n 1)" == "$((bound + 1))" ]] || {
+    echo "the copy still states the bound ${bound}, so the move matched nothing" >&2
+    return 1
+  }
+  if width_message_figures_ok "${copy}" "${name}"; then
+    echo "a message still naming ${bound} after the bound moved read as clean" >&2
+    return 1
+  fi
+
+  # And the case the fix buys: the default moves alone, the message keeps passing, because
+  # it holds no copy of the figure that could go stale.
+  cp "${REPO_ROOT}/templates/workspace/coder.tf" "${copy}" || return 1
+  sed -i "/^variable \"${name}\" [{]/,/^}/ s/^\([[:space:]]*default[[:space:]]*=[[:space:]]*\)[1-9][0-9]*$/\1$((default + 1))/" "${copy}"
+  [[ "$(tf_variable_default "${copy}" "${name}")" == "$((default + 1))" ]] || {
+    echo "the copy still ships the default ${default}, so the retune matched nothing" >&2
+    return 1
+  }
+  width_message_figures_ok "${copy}" "${name}" || {
+    echo "retuning ${name}'s default alone made its message read as drift, so the message still carries the figure" >&2
+    return 1
+  }
 }
 
 @test "swarm lane: every generated config can reach agent-swarm whatever the default lane" {
@@ -1035,6 +1112,58 @@ seed_slots_default() {
 tf_subagent_width_default() {
   awk '/^variable "grok_subagent_max_concurrent" \{/,/^\}/' "${1}" \
     | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p'
+}
+
+# tf_variable_default <file> <variable> - the number a coder.tf variable block ships as its
+# own default, read inside that block alone for the same reason as the reader above.
+tf_variable_default() {
+  sed -n "/^variable \"${2}\" [{]/,/^}/p" "${1}" \
+    | sed -n 's/^[[:space:]]*default[[:space:]]*=[[:space:]]*\([1-9][0-9]*\)[[:space:]]*$/\1/p'
+}
+
+# tf_variable_error_message <file> <variable> - the error_message that block's validation
+# carries, with the quotes off.
+tf_variable_error_message() {
+  sed -n "/^variable \"${2}\" [{]/,/^}/p" "${1}" \
+    | sed -n 's/^[[:space:]]*error_message[[:space:]]*=[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p'
+}
+
+# tf_variable_bounds <file> <variable> - the figures that block's own condition states, one
+# per line. They are the only numbers its message may print: the condition is what enforces
+# a bound, so a figure the condition does not state can only have come off the default line.
+tf_variable_bounds() {
+  sed -n "/^variable \"${2}\" [{]/,/^}/p" "${1}" \
+    | sed -n 's/^[[:space:]]*condition[[:space:]]*=[[:space:]]*\(.*\)[[:space:]]*$/\1/p' \
+    | grep -oE '[0-9]+' || true
+}
+
+# width_message_figures_ok <file> <variable> - 0 when every figure the block's error_message
+# prints is one its own condition states, 1 with the offending figure on stderr otherwise.
+# Terraform cannot reference a variable's own default from inside that variable's validation,
+# so any other figure the message names is a hand-typed copy of it: the default line is the
+# one a retune moves, and the sentence keeps telling the operator a width the form no longer
+# ships. The condition beside it is the copy the validation does share, so that is what the
+# message is held to.
+width_message_figures_ok() {
+  local file="${1}" name="${2}" message bounds figure
+  message="$(tf_variable_error_message "${file}" "${name}")"
+  [[ -n "${message}" ]] || {
+    echo "${file}: ${name} has no validation error_message to hold to its condition" >&2
+    return 1
+  }
+  bounds="$(tf_variable_bounds "${file}" "${name}")"
+  [[ -n "${bounds}" ]] || {
+    echo "${file}: ${name} states no bound for its message to agree with" >&2
+    return 1
+  }
+  while IFS= read -r figure; do
+    [[ -n "${figure}" ]] || continue
+    if ! printf '%s\n' "${bounds}" | grep -qx -- "${figure}"; then
+      echo "${file}: ${name}'s error_message names ${figure}, a figure its own condition never states; a validation cannot reference the default line, so that copy is the drift" >&2
+      return 1
+    fi
+  done < <(printf '%s\n' "${message}" | grep -oE '[0-9]+' || true)
+  return 0
 }
 
 # seed_slots_fallback <file> - the width the seeder hands itself when it reaches no

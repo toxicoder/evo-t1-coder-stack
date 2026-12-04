@@ -84,7 +84,7 @@ variable "grok_subagent_max_concurrent" {
   default     = 15
   validation {
     condition     = var.grok_subagent_max_concurrent == null || (var.grok_subagent_max_concurrent >= 1 && var.grok_subagent_max_concurrent <= 32)
-    error_message = "grok_subagent_max_concurrent must be 15 (the shipped default), another whole number between 1 and 32, or null to take grok_swarm_width, the fleet's width."
+    error_message = "grok_subagent_max_concurrent must be a whole number between 1 and 32, or null to take grok_swarm_width, the fleet's width."
   }
 }
 
