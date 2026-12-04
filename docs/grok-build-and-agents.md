@@ -600,10 +600,16 @@ implements these four by destination directory, and nothing crosses over:
   `coder_script "ez_micro_plan_command"`. It converts nothing - it is the parent's
   dispatch protocol for a fan-out of subagents: a repo-local plan at
   `.grok/plans/<slug>/plan.md`, the change split into micro tasks, layered context briefs
-  beside it, and a check that refuses an opening wave too narrow to fill the session's
-  subagent slots and warns for a later level of the `needs:` graph that could have
-  filled them. A wave narrow because few tasks are unblocked there is the right shape,
-  so the warning never asks a parent to invent tasks.
+  beside it, and a check that refuses an opening wave which left the session's subagent
+  slots idle while work sat unblocked behind it, and warns for a later level of the
+  `needs:` graph that could have filled them. The target is the plan's own producer count
+  capped by the slots, with the `review:` panel off both sides of it, so a wave narrow
+  because the plan holds less work than the session has seats is the right shape and
+  nothing here asks a parent to invent tasks; what is refused is work that waited on
+  nothing and stayed behind, and a wave that shipped everything while a task inside it
+  held more files than a micro task carries. The two refusals, the small-plan reading, and
+  the widths that say which way a wave went are under
+  [Cutting the plan and dispatching the wave](#cutting-the-plan-and-dispatching-the-wave).
   - It split out of `coder_script.stack_repo_skills` for the ceiling, not the job: the
     agent execs each `coder_script.script` as one argument under a single-argument bound
     ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)), and these two
@@ -1345,14 +1351,42 @@ dispatched beside a live depth-2 spawner has to be priced at the load it really 
 boxes.
 
 The ids are the dispatchable set, and the width of the wave they describe is settled before
-any of them print: every wave whose task count is below `slots` is refused, because
-`limit_behavior = "queue"` makes an under-wide wave silent and the idle seats belong to the
-split rather than to the boxes. The plan clears that refusal by recording why - a
-`narrow: <reason>` line on the task or on the wave, or the plan-level `narrow waves ok:` in
-`## Dispatch` - and the value has to be a reason: a bare `narrow:` with nothing after the
-colon clears nothing (`narrow_waves_waived` is the one reader both the opening-wave refusal
-and `check_level_width` consult). An under-wide wave is therefore a line you read off the
-checker, never a feeling about the plan.
+any of them print - against a target the plan itself sets, not against the session's seats
+alone. The wave is held to the plan's own producer count capped by `slots`, with the
+`review:` panel kept off both sides of that comparison (`panel_ids` and `producers_of` in
+`templates/common/ez-micro-plan.plan_check.py`): a skeptic that needs every producer is
+never work a split could have put in wave 1, so charging the panel's seats to the opening
+wave, or counting them as the work the wave should have reached, refused the very panel the
+rulebook makes mandatory. `limit_behavior = "queue"` makes an under-wide wave silent, so what
+the checker refuses is the two shapes where the idle seats are the split's own fault. The
+first is work that waited on nothing and stayed behind - a level-0 producer the wave could
+have taken and did not - printed as `wave 1 is <n> tasks wide against <s> slots; the fleet
+idles, so split the coarse tasks further, or say why in narrow waves ok:`, and when the wave
+had already spent every stream the fleet holds that tail says so instead of advising a split
+no child can be paid for (`opening_wave_tail`, over the `bounded_by` the one `fill_wave` call
+returns). The second is a wave that shipped every producer the plan holds while the seats
+still sat empty and one task inside it owned more paths than a micro task carries - more than
+the three files `OWNS_SOFT_MAX` allows - and that refusal names the task ids and tells the
+parent to split the fat task one file per child, because that split is what buys the seats
+back (`OPENING_WAVE_FAT_TAIL`).
+
+What neither branch refuses is a plan whose whole producer count sits below the session's
+slots. Nothing in such a plan can fill the fleet, so refusing it asks a parent to invent a
+task to look busy and punishes the change that genuinely is one file; the seats sit empty
+because the work is small, which is the same reading `fill_wave` takes when it bounds a wave
+at the fleet rather than at the split. Those runs are unrefused, not hidden. The two widths
+are the stderr pair `--ready` writes above - `ready: <n> | wave: <n> | slots: <s>` and
+`cost: <n> streams of <m>` - and both belong quoted into that wave's dispatch note; the
+ceiling they are measured against is the one `bazelisk run //scripts:subagent-check` prints
+on its `-> the ceiling` phase, which this page does not keep and the plan does not get to
+remember.
+
+Either branch is cleared by a reason rather than a switch: a `narrow: <reason>` line on the
+task or on the wave, or the plan-level `narrow waves ok:` in `## Dispatch` - and the value
+has to be a reason: a bare `narrow:` with nothing after the colon clears nothing
+(`narrow_waves_waived` is the one reader both the opening-wave refusal and `check_level_width`
+consult). An under-wide wave is therefore a line you read off the checker, never a feeling
+about the plan.
 
 Placement is the third thing that gate asks about, and the plan answers it in its own
 `## Dispatch`: the optional `writers lane:` key records the alias the render's
@@ -1412,7 +1446,9 @@ this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
 //scripts:subagent-check` quotes as `slot_ceiling` on its `-> the ceiling` phase, which is the
 smaller of that key and `sampling_limit` and so parts from `<slots>` the moment a profile
 carries both. A peak that sits well under it is the fleet
-idling on a split that never went wide, which is what the checker above refuses a plan for; a
+idling on a split that never went wide, which is what the checker above refuses a plan for
+once the plan held work back rather than ran out of it - a peak under the ceiling on a plan
+that ships every producer it holds is the honest small change, not a finding; a
 peak at it says the wave filled the session and the split was already fine. Compare the two
 figures against each other and quote both, because a peak with no ceiling next to it is just
 another digit.
@@ -1445,11 +1481,16 @@ It also refuses:
 - a dependency cycle or an unknown dependency id
 - a lane or context file that does not exist on disk
 - a task without a `## Ledger` row
-- a wave narrower than its level could have filled: `min(slots, task count)` at wave 1, and
-  `min(slots, tasks ready at that level)` at every later level of the `needs:` graph, so a
-  small plan is not scolded for being small, but a coarse one is. The opening wave is an
-  error and a later level a warning, since a later level has no width until the levels above
-  it have run. The `review:` panel level is exempt - its task needs everything, so it is
+- a wave narrower than its level could have filled. Wave 1 is measured against the plan's
+  own producer count capped by the slots - `min(slots, producers)` with the `review:` panel
+  off both sides, `panel_ids` and `producers_of` again - and it is refused only for the two
+  shapes the split owns: producers that waited on nothing and stayed behind, and a wave that
+  shipped every producer while a task inside it held more than the three files a micro task
+  carries (`OWNS_SOFT_MAX`). A plan holding fewer producers than the session has seats is not
+  refused, because nothing in it can fill the fleet. At every later level of the `needs:`
+  graph the same arithmetic is a warning, since a later level has no width until the levels
+  above it have run. The rule scolds a coarse plan, never a small one. The
+  `review:` panel level is exempt - its task needs everything, so it is
   narrow by construction - and the rule is waived for a plan that means to run narrow: a
   `narrow: <reason>` line on the task or on the wave, or `narrow waves ok:` in `## Dispatch`,
   each carrying a reason, since a bare `narrow:` waives nothing. The check needs two candidates to compare at all: it stays
