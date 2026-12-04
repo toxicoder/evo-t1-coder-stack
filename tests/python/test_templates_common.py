@@ -5,8 +5,8 @@
 executed, and it discovers its suites from `tests/python/test_*.py`
 (tests/coverage/py_cov.sh). Bats bills nothing to it, so a helper program that
 only a `.bats` file drives sits in py_report.py's "never executed by any suite"
-bucket and fails the per-module floor the moment its directory joins the
-`--expect` chain.
+bucket and fails the seeded floor py_cov.sh now decides over
+`--expect templates/common`.
 
 Five of the six helpers under templates/common/ are driven by
 tests/python/test_skill_helpers.py. This module drives the sixth,
@@ -55,9 +55,11 @@ MODULE_NAME = "reflect_session_signals"
 # skip. The same rule tests/python/test_skill_helpers.py applies to its five.
 PAYLOAD_LABEL = "//templates/common:payload"
 
-# Every helper the payload ships, and the suite that drives it. The floor is
-# decided per directory, so a seventh .py has to be driven by one of these two
-# suites before templates/common can join py_cov.sh's --expect chain.
+# Every helper the payload ships, and the suite that drives it. py_cov.sh decides
+# the floor per directory and already passes --expect templates/common, so this
+# group is inside the denominator: a seventh .py has to be driven by one of these
+# two suites, or py_report.py bills it never executed by any suite and the seeded
+# floor fails it.
 SHIPPED_HELPERS = {
     "ez-bazel-first.glob_budget.py": "test_skill_helpers.py",
     "ez-bazel-first.owned_files_check.py": "test_skill_helpers.py",
@@ -590,7 +592,8 @@ class SessionSignalsTest(unittest.TestCase):
         shipped = sorted(path.name for path in HELPERS.glob("*.py"))
         self.assertEqual(shipped, sorted(SHIPPED_HELPERS),
                          "a new helper needs a suite that executes it before "
-                         "templates/common can join py_cov.sh's --expect chain")
+                         "py_cov.sh's seeded floor at templates/common bills it "
+                         "never executed by any suite")
 
 
 if __name__ == "__main__":

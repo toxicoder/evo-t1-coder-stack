@@ -9,13 +9,18 @@ its real `main()`, the way tests/python/test_owned_files_check.py loads its
 subject, so their exit codes, summary lines, and refusal messages are both pinned
 here and measured.
 
-Two seams still hold that measurement out of the gate's printed report, and neither
-is a test decision: //tests:py_coverage carries no data edge to
-//templates/common:payload, so under `bazelisk test` the programs never arrive in
-the runfiles tree, where this suite fails naming that label rather than skipping
-past it (the same rule py_cov.sh applies to a suite directory that is missing); and
-tests/coverage/py_cov.sh passes no `--expect templates/common` to py_report.py, so
-the five sit outside the denominator the floor is decided over.
+Both seams that once held that measurement out of the gate's printed report are
+closed, and neither was a test decision: //tests:py_coverage carries
+//templates/common:payload in its data, so the programs do arrive in the runfiles
+tree under `bazelisk test`, and one that is absent fails here naming that label
+rather than skipping past it (the same rule py_cov.sh applies to a missing suite
+directory); and tests/coverage/py_cov.sh passes `--expect templates/common` to
+py_report.py, so the five sit inside the denominator the floor is decided over.
+That group carries its own floor, below the shipped 100%: py_cov.sh holds shipped
+modules to ${EVO_PY_COV_MIN:-100} and the seeded helpers to 99, because
+ez-micro-plan.plan_check.py sits at 99.5% with five of its statements and branches
+no suite drives yet, so 100% there is a red gate rather than a covered file. Raise
+the seeded floor once a suite drives those lines; never lower it.
 
 One exception is stubbed: owned_files_check's `owned_paths` is replaced with a
 fixed set, because the real one shells out to `bazelisk query //...`. Everything

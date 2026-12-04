@@ -3,7 +3,8 @@
 # ## subagent-check.sh - prove the subagent width a session actually gets
 #
 # The stack renders [subagents] in every workspace's ~/.grok/config.toml from
-# var.grok_subagent_max_concurrent, which ships 15 outright on every lane. A
+# var.grok_subagent_max_concurrent, whose shipped default is the fleet width
+# fleet_stream_count in scripts/lib/spark_recipe.sh derives, on every lane. A
 # --parameter given to `coder start`/`coder update` for a key that really is a
 # `coder_parameter`, or a --var pinned on the template, outlives the run that
 # passed it: it persists in the Coder database, every later start reuses it, and
@@ -16,14 +17,14 @@
 #
 # The render writes its own diagnosis: the `# fleet-width:` comment above
 # max_concurrent, from var.grok_swarm_width, so the pair can disagree. A rendered
-# `# fleet-width: 15` over `max_concurrent = 4` is the whole finding. This CLI
+# comment over a narrower max_concurrent is the whole finding. This CLI
 # reads that pair, the writers' lane in [subagents.models], and the depth, and
 # answers what the fan-out of a session started from this profile would get.
 #
 # That comment is a record of the fleet as the render saw it, not a measurement of
 # the fleet there now: a retuned recipe or a swarm deployment taken out of
-# litellm/config.yaml leaves `# fleet-width: 15` certifying a ten-stream fleet
-# forever. So where the comment is present and the derived count disagrees with it,
+# litellm/config.yaml leaves that comment certifying a fleet nobody runs any more.
+# So where the comment is present and the derived count disagrees with it,
 # the comment gets the finding, both numbers are printed, the remedy is named, and
 # that finding is the width's single verdict. Which of the two directions is the
 # dangerous one is not symmetric: a comment claiming MORE streams than the fleet

@@ -134,7 +134,10 @@ models_lines() {
 # write_profile <path> [width] [fleet] [lane] [marker] [depth] - the [subagents]
 # block as templates/*/grok-config.toml.tftpl renders it, which is the pair this
 # CLI reads: the `# fleet-width:` comment directly above max_concurrent. The width
-# renders from var.grok_subagent_max_concurrent, which ships 15 outright, and the
+# renders from var.grok_subagent_max_concurrent, whose shipped default is the
+# fleet's own stream count - the per-box figure recipe_parallel in
+# scripts/lib/spark_recipe.sh reads off the recipe, times the deployments the
+# swarm alias places, as //scripts:subagent-check derives it - and the
 # ceiling comment from var.grok_swarm_width, so the two can disagree, which is why
 # this fixture writes both numbers by hand. Each argument takes `-` to mean "this
 # file never got that line", which is how the missing-key branches get a fixture
@@ -799,6 +802,34 @@ load_cli_functions() {
   export SPARK_RECIPE="${recipe7}"
   assert_eq "the derived count follows the perturbed figure" "14" \
     "$(fleet_stream_count)"
+}
+
+@test "subagent-check: the fleet's width arithmetic lives in the lib, not in prose" {
+  # recipe_parallel and fleet_stream_count in scripts/lib/spark_recipe.sh derive the
+  # per-box and total figures once, and both fleet CLIs read them through that one
+  # copy, so a comment that spells the product out - a box count times a PARALLEL
+  # value, or the render's own width figure - is a second copy that outlives the
+  # fleet it describes. That copy is exactly the drift the stale-comment finding
+  # exists to catch, so neither file's prose may carry a number the lib derives.
+  local configure="${REPO_ROOT}/scripts/spark-configure.sh"
+  local remembered='[0-9]+ ?x ?[0-9]+|[0-9]+ ?\* ?[0-9]+|fleet-width: [0-9]+|ships [0-9]+ outright|recipe default of [0-9]+|PARALLEL [0-9]+ is the recipe default'
+  if [ ! -f "${configure}" ]; then
+    skip "scripts/spark-configure.sh is not in the tree"
+  fi
+  assert_eq "the CLI's header and help name the deriving functions, never the product" "0" \
+    "$(grep -Ec "${remembered}" "${SCRIPT}")"
+  assert_eq "and the recipe's own comments and its generated override header agree" "0" \
+    "$(grep -Ec "${remembered}" "${configure}")"
+
+  # Not vacuous: a re-introduced literal is the state this refuses, so the same scan
+  # has to catch one written back into a scratch copy of the CLI's header.
+  local reintroduced="${BATS_TEST_TMPDIR}/subagent-check.remembered.sh"
+  {
+    printf '%s\n' '# A 3 x 5 fleet leaves # fleet-width: 15 certifying it forever.'
+    cat "${SCRIPT}"
+  } >"${reintroduced}"
+  assert_eq "and the scan refuses the copy that spells the arithmetic out" "1" \
+    "$(grep -Ec "${remembered}" "${reintroduced}")"
 }
 
 @test "subagent-check: a fleet-width the fleet still agrees with keeps the width ok" {
