@@ -1589,8 +1589,8 @@ assert_link_to() {
   # marker guard silently rewrites an operator's own persona, an unquoted
   # delimiter expands the body, and an unclosed tag truncates the script. The
   # guard and the heredoc cannot be inferred from the definition loop above: a
-  # persona block whose guard was copy-pasted from a skills block is absent-only,
-  # which is the wrong contract for this home.
+  # persona block that lost its marker test is absent-only, which is the wrong
+  # contract for this home: a stale overlay shapes its role forever.
   [[ -f "${SEED}" ]] || {
     printf 'FAIL: the fleet seed body is missing at %s\n' "${SEED}" >&2
     return 1; }
@@ -1620,29 +1620,44 @@ assert_link_to() {
   done
 }
 
-@test "fleet seed: each skill reaches both homes and the agents copy is a cp, never a second body" {
+@test "fleet seed: each skill reaches both homes marker-aware, and the agents copy is a cp, never a second body" {
   # The two skill homes are two consumers of ONE file: the Coder Agents chat reads
   # ~/.coder/skills/ and the Grok Build CLI reads ~/.agents/skills/. If the
   # ~/.agents side grew its own heredoc the two drift the moment one is edited,
-  # and first-match-wins discovery decides which one the CLI actually runs. Skills
-  # are absent-only, unlike the two homes above: a SKILL.md that exists belongs to
-  # the user.
+  # and first-match-wins discovery decides which one the CLI actually runs. Both
+  # writes ride the same marker contract as the two homes above, through the one
+  # guard this body declares: an absent-only test there is what kept a workspace on
+  # the seed of its first boot, and the boot that proves it is the test after this.
   [[ -f "${SEED}" ]] || {
     printf 'FAIL: the fleet seed body is missing at %s\n' "${SEED}" >&2
     return 1; }
   local i name n
+  # One guard for all eight writes: eight copies of the three-line contract would be the
+  # cheaper edit and the heavier body, and this is the one body that has to fit in a
+  # single execve argument.
+  assert_contains_file "the skill contract sits in one function" "${SEED}" \
+    '^seed_skill_target\(\) {$'
+  assert_contains_file "the skill guard refuses a symlinked destination" "${SEED}" \
+    'boot_warn "refusing to write: \$1 is a symlink"'
+  assert_contains_file "the skill guard asks the marker" "${SEED}" \
+    "grep -qs 'managed-by: evo-t1-coder-stack' \"\\\$1\""
+  assert_contains_file "the skill guard leaves a marker-free copy to its owner" "${SEED}" \
+    'left alone \(the operator.s own\)"'
+  assert_contains_file "the skill guard refuses a twin whose managed source is gone" "${SEED}" \
+    'left alone \(no managed source\)"'
+  assert_contains_file "the one guard makes the parent dir for all eight writes" "${SEED}" \
+    'mkdir -p "\$(\(dirname "\$1"\))" 2>/dev/null'
+
   for i in "${!SKILLS[@]}"; do
     name="${SKILLS[i]}"
-    assert_contains_file "${name} coder guard" "${SEED}" \
-      '^if ! \[ -L "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" \][[:space:]]*\\$'
-    assert_contains_file "${name} coder mkdir" "${SEED}" \
-      'mkdir -p "\$HOME/\.coder/skills/'"${name}"'" 2>/dev/null'
+    assert_contains_file "${name} coder write runs under the contract" "${SEED}" \
+      '^if seed_skill_target "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md"; then$'
     assert_contains_file "${name} coder cat" "${SEED}" \
       'cat >"\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" '"$(hdoc_open)"
-    assert_contains_file "${name} agents guard" "${SEED}" \
-      '^if ! \[ -L "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" \][[:space:]]*\\$'
-    assert_contains_file "${name} agents mkdir" "${SEED}" \
-      'mkdir -p "\$HOME/\.agents/skills/'"${name}"'" 2>/dev/null'
+    assert_contains_file "${name} agents write names its managed source" "${SEED}" \
+      '^if seed_skill_target "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" \\$'
+    assert_contains_file "${name} names the coder copy as that source" "${SEED}" \
+      '^  "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md"; then$'
     assert_contains_file "${name} copies the managed coder copy" "${SEED}" \
       'cp "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" \\'
     assert_contains_file "${name} lands it in the agents home" "${SEED}" \
@@ -1650,7 +1665,80 @@ assert_link_to() {
 
     n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${SEED}" || true)"
     assert_eq "${name} never gets its own heredoc on the agents side" "0" "${n}"
+    # The regression this block exists for: a skill write that fell back to bare
+    # existence reads absent-only and freezes that runbook for the life of the box.
+    n="$(grep -cE -- '^ *&& \[ ! -f "\$HOME/\.(coder|agents)/skills/' "${SEED}" || true)"
+    assert_eq "${name} never falls back to an absent-only guard" "0" "${n}"
   done
+}
+
+@test "fleet seed: a stale marker copy is reseeded and the operator's own skill survives" {
+  # The defect, pinned where it is the only thing that can be seen: eight absent-only
+  # guards let a workspace that booted once run November's feature-implementation,
+  # skeptical-review, security-audit and bug-hunt however many fixes landed on main, and
+  # every static grep over the body stayed green doing it. So this home is rendered and
+  # booted, with one operator-owned pair planted in both skill homes and one stale
+  # stack-owned pair beside it: the first has to survive byte for byte, the second go.
+  local home rendered i log
+  home="$(mktemp -d "${BATS_TEST_TMPDIR}/marker-home.XXXXXX")"
+  rendered="${BATS_TEST_TMPDIR}/rendered-fleet-marker.sh"
+  local -a pairs=()
+  for i in "${!AGENT_KEYS[@]}"; do
+    pairs+=("${AGENT_KEYS[i]}=fleet-payload-${AGENT_KEYS[i]}")
+  done
+  for i in "${!PERSONA_KEYS[@]}"; do
+    pairs+=("${PERSONA_KEYS[i]}=fleet-payload-${PERSONA_KEYS[i]}")
+  done
+  for i in "${!SKILL_KEYS[@]}"; do
+    pairs+=("${SKILL_KEYS[i]}=fleet-payload-${SKILL_KEYS[i]}")
+  done
+  bats_render_tftpl "${SEED}" "${rendered}" "${pairs[@]}" || {
+    printf 'FAIL: the fleet body did not render from the keys the twin passes\n' >&2
+    return 1; }
+
+  mkdir -p "${home}/.coder/skills/bug-hunt" "${home}/.agents/skills/bug-hunt" \
+    "${home}/.coder/skills/security-audit" "${home}/.agents/skills/security-audit"
+  # Marker deleted: the operator took this runbook over, in both homes.
+  printf -- '---\nname: bug-hunt\n---\nthe operator rewrote this runbook\n' \
+    >"${home}/.coder/skills/bug-hunt/SKILL.md"
+  cp "${home}/.coder/skills/bug-hunt/SKILL.md" "${home}/.agents/skills/bug-hunt/SKILL.md"
+  # Marker intact but stale: the stack's own copy, predating every fix since.
+  printf -- '---\nname: security-audit\n---\n<!-- managed-by: evo-t1-coder-stack -->\nthe stale seeded text\n' \
+    >"${home}/.coder/skills/security-audit/SKILL.md"
+  cp "${home}/.coder/skills/security-audit/SKILL.md" \
+    "${home}/.agents/skills/security-audit/SKILL.md"
+
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    printf 'FAIL: the fleet body failed a home holding operator and stale skill copies: %s\n' \
+      "${log}" >&2
+    return 1; }
+
+  assert_contains_file "the operator's coder copy survives the boot" \
+    "${home}/.coder/skills/bug-hunt/SKILL.md" 'the operator rewrote this runbook'
+  assert_contains_file "its agents twin survives the boot too" \
+    "${home}/.agents/skills/bug-hunt/SKILL.md" 'the operator rewrote this runbook'
+  # Silent is not enough: an operator whose file is kept has to read that fact off the
+  # boot log, the way a refusal is narrated.
+  printf '%s\n' "${log}" | grep -q \
+    '\.coder/skills/bug-hunt/SKILL\.md left alone (the operator.s own)' || {
+    printf 'FAIL: the boot wrote no note about leaving the operator copy alone: %s\n' \
+      "${log}" >&2
+    return 1; }
+
+  assert_contains_file "the stale coder copy is reseeded" \
+    "${home}/.coder/skills/security-audit/SKILL.md" 'fleet-payload-security_audit_skill'
+  assert_contains_file "the stale agents twin is re-copied from it" \
+    "${home}/.agents/skills/security-audit/SKILL.md" 'fleet-payload-security_audit_skill'
+  if grep -qF -- 'the stale seeded text' "${home}/.coder/skills/security-audit/SKILL.md"; then
+    printf 'FAIL: the stale marker-carrying coder copy survived the boot\n' >&2
+    return 1
+  fi
+  # The twin stays a cp of the managed copy, so the two homes hold one version -- the
+  # frozen pair T214 counted across this box is what an absent-only guard lets stand.
+  cmp -s "${home}/.coder/skills/security-audit/SKILL.md" \
+    "${home}/.agents/skills/security-audit/SKILL.md" || {
+    printf 'FAIL: the agents twin no longer matches the managed coder copy\n' >&2
+    return 1; }
 }
 
 @test "fleet seed: the body holds thirteen quoted heredocs and renders each map key exactly once" {
@@ -1775,20 +1863,26 @@ assert_link_to() {
   stage="$(printf '%s\n' "${log}" | grep -c '^== stack fleet: stage [0-9]*/4: ' || true)"
   assert_eq "the run opened every stage the fleet body declares" "4" "${stage}"
 
-  # Sixteen is the claim, not a count read back off the log: one for the four roots, five
-  # role definitions (the planted link at explorer.md is refused), three overlays, and
-  # seven of the eight skill writes -- the ~/.coder bug-hunt copy is the dangling link
-  # this home plants, and its ~/.agents twin is the cp that runs from a source the body
-  # never created. Zero warnings and zero failed is the half a presence check cannot see:
-  # a soft failure anywhere in the run lands in these three numbers and nowhere else.
-  printf '%s\n' "${log}" | grep -q '^summary: 16 ok, 0 warnings, 0 failed ' || {
-    printf 'FAIL: the fleet body did not close with the sixteen writes this home expects: %s\n' \
+  # Fifteen writes and one refusal is the claim, not a count read back off the log: one
+  # for the four roots, five role definitions (the planted link at explorer.md is
+  # refused), three overlays, and six of the eight skill writes -- the ~/.coder bug-hunt
+  # copy is the dangling link this home plants, so it is refused out loud as the warning,
+  # and its ~/.agents twin is the write that stands down for want of a managed source.
+  # Zero failed is the half a presence check cannot see: a soft failure anywhere in the
+  # run lands in these three numbers and nowhere else.
+  printf '%s\n' "${log}" | grep -q '^summary: 15 ok, 1 warnings, 0 failed ' || {
+    printf 'FAIL: the fleet body did not close with the fifteen writes this home expects: %s\n' \
       "$(printf '%s\n' "${log}" | grep '^summary:' || true)" >&2
     return 1; }
   # And the logger is the only thing that spoke: mkdir and cp keep their stderr to
   # themselves, so anything the verbs did not print is the shell complaining beside the
   # narration, which is how a write that failed for the wrong reason used to look clean.
-  quiet="$(printf '%s\n' "${log}" | bats_strip_boot_lines || true)"
+  # One line the strip keeps on purpose belongs to this home: the planted dangling link at
+  # bug-hunt's ~/.coder copy is refused out loud, which is the whole point of a refusal.
+  # Anything else beside the narration is still the shell complaining.
+  quiet="$(printf '%s\n' "${log}" \
+    | grep -v '^warning: refusing to write: .* is a symlink$' \
+    | bats_strip_boot_lines || true)"
   [ -z "${quiet}" ] || {
     printf 'FAIL: the fleet body printed beside its own narration: %s\n' "${quiet}" >&2
     return 1; }
