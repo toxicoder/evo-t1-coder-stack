@@ -121,3 +121,85 @@ decoy_tree() {
   [[ $(cd "${got}" && pwd -P) == "${target}" ]] \
     || { printf 'FAIL: through the symlink the resolver named [%s], not the checkout at [%s]\n' "${got}" "${target}" >&2; return 1; }
 }
+
+# cov_mirror -- make the directory tests/coverage/shell_cov.sh hands the suites when it
+# wants to count which production functions ever ran: the checkout marker, a tests/bats
+# directory, and nothing else. Stands in for the instrumented mirror, whose copies differ
+# from the shipping ones only by the ledger statement in every function body.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   Absolute path of the stand-in mirror on stdout
+# Returns:
+#   0 always
+cov_mirror() {
+  local dir
+  dir="$(make_scratch)/mirror"
+  mkdir -p "${dir}/tests/bats"
+  printf 'version: "3"\n' >"${dir}/docker-compose.yml"
+  printf '%s' "${dir}"
+}
+
+@test "test_helper: the coverage mirror outranks the anchor, which is what the ledger needs" {
+  # The runner hands REPO_ROOT to the mirror and this resolver used to ignore it: under
+  # tests/coverage/shell_cov.sh the helper's own bytes sit in the runfiles tree beside
+  # the mirror, so every suite executed the uninstrumented copy, the ledger stayed empty,
+  # and the gate that answers "which functions ever ran" answered 11 of 768 over a run
+  # that had just passed 2957 tests.
+  local mirror got
+  mirror="$(cov_mirror)"
+  # Without the handoff the anchor decides, or the case below proves nothing: a resolver
+  # that simply always answered the cwd would pass it for the wrong reason.
+  [[ "$(bats_canonical_repo_root)" == "${REPO_ROOT}" ]] \
+    || { printf 'FAIL: with no mirror named the resolver did not name this checkout [%s], so the handoff case is vacuous\n' "${REPO_ROOT}" >&2; return 1; }
+  got="$(EVO_COV_MIRROR="${mirror}" bats_canonical_repo_root)" \
+    || { printf 'FAIL: the resolver refused the mirror the harness named\n' >&2; return 1; }
+  [[ ${got} == "${mirror}" ]] \
+    || { printf 'FAIL: with EVO_COV_MIRROR=[%s] the resolver named [%s]; the suites would run the uninstrumented copy and the ledger would stay empty\n' "${mirror}" "${got}" >&2; return 1; }
+}
+
+@test "test_helper: a mirror that names no checkout is refused, not overruled" {
+  # A stale or mistyped mirror path has to stop the run. Answering the tree beside it is
+  # the failure this resolver already made once, and it was invisible: the suites stayed
+  # green while measuring nothing.
+  local bogus out rc=0
+  bogus="$(make_scratch)/stale-mirror"
+  mkdir -p "${bogus}"
+  out="$(EVO_COV_MIRROR="${bogus}" bats_canonical_repo_root 2>&1)" || rc=$?
+  [[ ${rc} -ne 0 ]] \
+    || { printf 'FAIL: a mirror holding no marker still answered [%s] instead of refusing\n' "${out}" >&2; return 1; }
+  [[ ${out} == *'EVO_COV_MIRROR'* ]] \
+    || { printf 'FAIL: the refusal does not name the variable it rejected: %s\n' "${out}" >&2; return 1; }
+  [[ ${out} == *"${bogus}"* ]] \
+    || { printf 'FAIL: the refusal does not name the value it was handed: %s\n' "${out}" >&2; return 1; }
+}
+
+@test "test_helper: the resolver and the runner read the mirror from one name" {
+  # Two halves of one harness: bats_runner.sh points REPO_ROOT at the mirror and this
+  # resolver points at it too. Either side renaming the variable leaves the other
+  # executing the instrumented copy while this one reads the tree beside it.
+  local body
+  body="$(declare -f bats_canonical_repo_root)"
+  [[ ${body} == *'EVO_COV_MIRROR'* ]] \
+    || { printf 'FAIL: the canonical resolver no longer reads EVO_COV_MIRROR, the variable bats_runner.sh already trusts\n' >&2; return 1; }
+  grep -Fq 'REPO_ROOT="${EVO_COV_MIRROR}"' "${REPO_ROOT}/tests/bats_runner.sh" \
+    || { printf 'FAIL: bats_runner.sh no longer hands REPO_ROOT to EVO_COV_MIRROR, so the resolver honours a variable nothing sets\n' >&2; return 1; }
+}
+
+@test "test_helper: a byte gate cannot be left holding a mirror and no shipping tree" {
+  # The handoff is two variables and the missing half is the dangerous one: with only the
+  # mirror named, a size gate falls through to the instrumented copy and grades the
+  # harness's bytes as if they shipped.
+  local mirror out rc=0
+  mirror="$(cov_mirror)"
+  # Both halves are named here on purpose: under the coverage harness the real
+  # EVO_COV_SOURCE_ROOT is already in the environment, and a case that merely declined to
+  # set it would be testing nothing.
+  out="$(EVO_COV_SOURCE_ROOT= EVO_COV_MIRROR="${mirror}" bats_source_repo_root 2>&1)" || rc=$?
+  [[ ${rc} -ne 0 ]] \
+    || { printf 'FAIL: a mirror named with no EVO_COV_SOURCE_ROOT still answered [%s]\n' "${out}" >&2; return 1; }
+  [[ ${out} == *'EVO_COV_SOURCE_ROOT'* ]] \
+    || { printf 'FAIL: the refusal does not name the missing half: %s\n' "${out}" >&2; return 1; }
+}

@@ -51,8 +51,27 @@ bats_repo_root_from_cwd() {
 # bats_runner.sh names) and the cwd walk -- each demanding a real checkout marker plus a
 # tests/bats directory, so a scratch decoy cannot satisfy them and a runtime the anchor
 # does not cover still resolves rather than skipping a whole suite away.
+#
+# One thing outranks the anchor: the coverage harness. tests/coverage/shell_cov.sh hands
+# every suite an instrumented mirror whose function bodies each append one line to the
+# invocation ledger, and bats_runner.sh points REPO_ROOT at it. This resolver reads its
+# own bytes, and under that harness its own bytes sit in the runfiles tree next to the
+# mirror rather than inside it, so the suites executed the uninstrumented copy and the
+# ledger stayed empty -- a gate that measures which functions ever ran was measuring a
+# tree no suite touched. The harness names the mirror in an environment variable no cwd
+# can invent, so when it names one that is a real checkout, it decides; a value that
+# names no checkout is refused rather than silently overruled, because the quiet version
+# of that mistake is the one that was already made here.
 bats_canonical_repo_root() {
   local here dir
+  if [ -n "${EVO_COV_MIRROR:-}" ]; then
+    if [ -f "${EVO_COV_MIRROR}/docker-compose.yml" ] && [ -d "${EVO_COV_MIRROR}/tests/bats" ]; then
+      printf '%s' "${EVO_COV_MIRROR}"
+      return 0
+    fi
+    printf 'FAIL: bats_canonical_repo_root: EVO_COV_MIRROR=%s holds no docker-compose.yml or tests/bats\n' "${EVO_COV_MIRROR}" >&2
+    return 1
+  fi
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || here=""
   if [ -n "${here}" ] && [ -f "${here}/docker-compose.yml" ] && [ -d "${here}/tests/bats" ]; then
     printf '%s' "${here}"
@@ -83,6 +102,10 @@ bats_canonical_repo_root() {
 # harness, so the handoff is checked rather than trusted.
 bats_source_repo_root() {
   local dir
+  if [ -z "${EVO_COV_SOURCE_ROOT:-}" ] && [ -n "${EVO_COV_MIRROR:-}" ]; then
+    printf 'FAIL: bats_source_repo_root: the harness set EVO_COV_MIRROR=%s with no EVO_COV_SOURCE_ROOT, so a byte gate would measure the instrumented copy\n' "${EVO_COV_MIRROR}" >&2
+    return 1
+  fi
   if [ -n "${EVO_COV_SOURCE_ROOT:-}" ]; then
     dir="${EVO_COV_SOURCE_ROOT}"
     if [ ! -f "${dir}/docker-compose.yml" ] || [ ! -d "${dir}/tests/bats" ]; then
