@@ -49,8 +49,9 @@
 # HOME is pinned to the same scratch so the default path resolves to nothing.
 #
 # Usage: bazelisk test //tests:bats_subagent_check_test   (from any cwd)
-# Safety: reads the script, scripts/lib/common.sh, and the
-# scripts/lib/spark_recipe.sh the script sources; writes only under the per-test
+# Safety: reads the script, scripts/lib/common.sh, the
+# scripts/lib/spark_recipe.sh the script sources, and docs/troubleshooting.md as
+# data for the cite pin at the foot of this file; writes only under the per-test
 # scratch tree.
 
 bats_require_minimum_version 1.5.0
@@ -5297,4 +5298,78 @@ max_depth = 2
     "${SLOT_CEILING}"
   assert_not_match "no peak figure appears anywhere in the phase" 'peak [0-9]' \
     "$(cat "${out}")"
+}
+
+# The operator page cites this CLI by function name AND line number, and a line number
+# is a position: every edit above it slides the cite into whichever function lives there
+# next, which is how a reader twice landed in a neighbouring function's body. The pair is
+# pinned here rather than watched by eye. The shape the page writes is
+#   (`<fn>`, `scripts/subagent-check.sh:<N>`)
+# and each pair must resolve at line N either to `<fn>() {` (a definition cite) or to a
+# line still inside that function's own body (the page's mid-function cites, which point
+# at one behaviour inside a phase). A function's body is read as the run of lines from its
+# own column-0 definition up to the line before the next one.
+@test "subagent-check: every cite the operator page pays to this CLI names its own function" {
+  local page="${REPO_ROOT}/docs/troubleshooting.md"
+  local pairs fn n line body start end count ranges row msg nameless
+  local stale=()
+
+  [ -f "${page}" ] || fail "docs/troubleshooting.md is not in this run's tree"
+
+  pairs="$(grep -oE '`[a-zA-Z_][a-zA-Z0-9_]*`, `scripts/subagent-check\.sh:[0-9]+`' "${page}" |
+    sed -E 's/`//g; s#, scripts/subagent-check\.sh:# #')"
+
+  # Non-vacuity: the page ships nine pairs today, so a rewrite into any other cite
+  # shape would satisfy the loop below by harvesting nothing at all.
+  count="$(printf '%s\n' "${pairs}" | grep -c . || true)"
+  [ "${count}" -ge 6 ] ||
+    fail "harvested only ${count} cites of the shape (\`<fn>\`, \`scripts/subagent-check.sh:<N>\`) from docs/troubleshooting.md - the page ships nine, so the shape this pin reads has been rewritten"
+
+  # A cite that names no function - (`scripts/subagent-check.sh:<N>`) - quotes the
+  # CLI's own printed prose or a comment line rather than a definition, so no line of
+  # this test can judge it. It is skipped out loud and counted, never silently
+  # unmatched: should one ever grow a function name, the paired harvest above picks it
+  # up, and should every cite lose its name, the non-vacuity floor above fires.
+  nameless="$(grep -cF '(`scripts/subagent-check.sh:' "${page}" || true)"
+  printf 'note: %s line(s) carry a nameless cite of the shape (`scripts/subagent-check.sh:<N>`), skipped by design - no function is named inside the tuple, so no line here can judge them\n' "${nameless}" >&3
+
+  # One pass over the CLI maps every top-level function to the body it owns.
+  ranges="$(awk '
+    /^[a-zA-Z_][a-zA-Z0-9_]*\(\)[[:space:]]*\{/ {
+      name = $1; sub(/\(.*/, "", name)
+      if (prev != "") { print prev, pstart, NR - 1 }
+      prev = name; pstart = NR
+    }
+    END { if (prev != "") { print prev, pstart, NR } }' "${SCRIPT}")"
+
+  while read -r fn n; do
+    [ -n "${fn}" ] || continue
+    line="$(sed -n "${n}p" "${SCRIPT}")"
+    if printf '%s\n' "${line}" | grep -Eq "^[[:space:]]*${fn}\(\)[[:space:]]*\{"; then
+      continue
+    fi
+    body="$(printf '%s\n' "${ranges}" | awk -v fn="${fn}" '$1 == fn { print $2, $3 }')"
+    if [ -z "${body}" ]; then
+      stale+=("(\`${fn}\`, \`scripts/subagent-check.sh:${n}\`): the CLI declares no such function")
+      continue
+    fi
+    start="${body%% *}"
+    end="${body##* }"
+    if [ "${n}" -lt "${start}" ] || [ "${n}" -gt "${end}" ]; then
+      stale+=("(\`${fn}\`, \`scripts/subagent-check.sh:${n}\`): line ${n} reads \"${line}\" and sits inside another function's body - \`${fn}() {\` is at line ${start}")
+      continue
+    fi
+    if [ -z "${line//[[:space:]]/}" ]; then
+      stale+=("(\`${fn}\`, \`scripts/subagent-check.sh:${n}\`): line ${n} is blank, so the cite points at nothing inside ${fn}")
+    fi
+  done <<<"${pairs}"
+
+  if [ "${#stale[@]}" -gt 0 ]; then
+    msg="stale cite(s) in docs/troubleshooting.md - each number below names the wrong line:"
+    for row in "${stale[@]}"; do
+      msg="${msg}
+    ${row}"
+    done
+    fail "${msg}"
+  fi
 }

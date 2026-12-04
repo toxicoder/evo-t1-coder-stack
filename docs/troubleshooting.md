@@ -2508,7 +2508,7 @@ coder start <workspace>                 # that start re-renders config.toml from
   `max_concurrent = <n> is above the fleet width <fleet> - past the fleet's streams the
   extra spawns queue in LiteLLM` - a `warning:` of its own, counted in the summary and
   printed as a warning row by the sweep, an `error:` under `--strict`
-  (`over_fleet_finding`, `scripts/subagent-check.sh:1059`). It used to be a note counted
+  (`over_fleet_finding`, `scripts/subagent-check.sh:1086`). It used to be a note counted
   among the ok rows, which is how a workspace wider than every stream the fleet held came
   to close a sweep clean.
   - The fleet still has to hold the wave: past its streams
