@@ -252,6 +252,16 @@ command you did not run is not a claim.
     finer until a wave fills every slot, or record the reason the checker asks for in a `narrow:`
     line; with no fan-out evidence in the store, the report says so on one line and goes no
     further
+  - Fleet saturation, on its own line, quoted from the sweeper's `note: fan-out:` line and from
+    nothing else: `<n> of <total> sessions called spawn_subagent`, the lane mix as
+    `<alias>=<count>` busiest first, and the widest instant as `peak <p> of <slots> slots`. Name
+    the source of every figure on that same line - the sweeper's note for the dispatch count, the
+    lane mix and the peak, `bazelisk run //scripts:subagent-check` for the ceiling the peak is
+    priced against. A summary that leaves any of them out is an incomplete report, and so is one
+    that reports a peak with no denominator beside it: a bare count of children cannot say how
+    much of the fleet the run filled. Type no width, box count, or stream count in yourself - a
+    figure no command printed is not a measurement, and the figure sitting in the report is what
+    keeps an under-fanned run an admissible finding rather than a hunch
   - Changes made (with file paths)
   - Why each change should improve future sessions
   - Any recommended follow-up or residual risks

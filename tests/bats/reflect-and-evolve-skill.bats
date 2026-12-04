@@ -1423,3 +1423,210 @@ seed_boot_gaps() {
     return 1
   }
 }
+
+# report_shape_section <file> - print the step-5 body, from just under its heading to the next
+# heading of either level. That is where the runbook lists the lines the run report has to carry,
+# so every saturation claim is graded against that slice alone: the same words sitting in some
+# other section of the page would answer nothing.
+report_shape_section() {
+  subsection "${1}" "### 5. Validate and Summarize"
+}
+
+# report_shape_gaps <file> - print one line per sub-claim the report shape fails to answer, and
+# nothing when it answers all of them. Each needle is a phrase the required-lines list has to
+# carry verbatim: a run is only forced to state what fraction of its fleet it used if the page
+# names the note it quotes, the three figures that note prints, the rule that an omitted figure
+# makes the report incomplete, the refusal of a peak with no denominator, and the command that
+# prints that denominator. No needle is a digit and no needle is a lane count - the seed points at
+# the sweeper's note and at scripts/subagent-check.sh's CLI for every number, so a needle that
+# quoted a figure would pin a number this suite cannot derive. The last two claims sit outside
+# that slice on purpose: the digit scan is the seed's own no-hand-typed-figure rule over the
+# section, and the change-table row is what makes an under-fanned run a category a run can file.
+report_shape_gaps() {
+  local file="${1}" step pair needle why digits
+  step="$(report_shape_section "${file}")"
+  if [[ -z "${step}" ]]; then
+    echo "no '### 5. Validate and Summarize' section in ${file}"
+    return 0
+  fi
+  for pair in \
+    'quoted from the sweeper|the sweeper note named as the only source of the figures' \
+    'sessions called spawn_subagent|the dispatch count over the sessions the sweep judged' \
+    '<alias>=<count>|the lane mix the children rode' \
+    'peak <p> of <slots> slots|the peak carried with the denominator it was measured against' \
+    'is an incomplete report|the rule that a summary without the figures is not a report' \
+    'no denominator beside it|the refusal of a peak that names no slot ceiling' \
+    '//scripts:subagent-check|the command named as the source of the ceiling' \
+    'no width, box count, or stream count|the refusal of a figure typed in by hand' \
+    'admissible finding|the under-fanned run admitted as a finding the report has to carry'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+  # A literal count of slots, boxes, streams, children, or waves in the report shape is a figure
+  # no command printed: the note and the CLI answer those, so the seed carries placeholders only.
+  digits="$(grep -nE '[0-9]+[[:space:]]+(slots?|boxes?|streams?|children|waves?)|(slots?|boxes?|streams?|children|waves?)[[:space:]]+[0-9]+' <<<"${step}" || true)"
+  [[ -z "${digits}" ]] || echo "a figure typed into the report shape instead of quoted: ${digits}"
+  grep -qE '^\| Under-fanned run \|' "${file}" ||
+    echo "missing the change-table row that makes an under-fanned run a filing category"
+}
+
+@test "reflect_and_evolve_skill: the step-5 report shape has to quote the run's fleet saturation" {
+  local gaps
+  # The measured failure this claim exists for: a fleet run finishes, reports success, and never
+  # says how much of its fan-out ceiling it used, so an under-fanned run reads as a healthy one.
+  # The sweeper already prints the figures beside its ranked table, so the body's job is only to
+  # make the run carry them.
+  gaps="$(report_shape_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the step-5 report shape does not require every figure the sweeper's fan-out note prints" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: dropping a saturation line or typing a figure reopens that gap" {
+  # The perturbation probe for the claim above: each needle is read off the line that carries it,
+  # so deleting that line has to reopen exactly the gap it answers, and a hand-typed count has to
+  # reopen only the no-hand-figure rule. A probe that stayed green would mean the claim matched
+  # prose sitting anywhere in the page rather than in the report shape.
+  local probe gaps i=0
+  for needle in \
+    'quoted from the sweeper' \
+    'sessions called spawn_subagent' \
+    '<alias>=<count>' \
+    'peak <p> of <slots> slots' \
+    'is an incomplete report' \
+    'no denominator beside it' \
+    '//scripts:subagent-check' \
+    'no width, box count, or stream count' \
+    'admissible finding'; do
+    probe="${BATS_TEST_TMPDIR}/skill-no-figure-$((i += 1)).md"
+    grep -vF -- "${needle}" "${SKILL}" >"${probe}"
+    gaps="$(report_shape_gaps "${probe}")"
+    printf '%s\n' "${gaps}" | grep -qF -- "${needle}" || {
+      echo "deleting the line carrying '${needle}' left that claim green; gaps: ${gaps:-none}" >&2
+      return 1
+    }
+  done
+  probe="${BATS_TEST_TMPDIR}/skill-no-underfanned-row.md"
+  grep -vF -- '| Under-fanned run |' "${SKILL}" >"${probe}"
+  gaps="$(report_shape_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'the change-table row' || {
+    echo "deleting the Under-fanned run row left it green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  probe="${BATS_TEST_TMPDIR}/skill-typed-width.md"
+  awk '/^  - Fleet saturation/ {
+         print
+         print "    The run filled 15 slots across 3 boxes and held 5 streams at once."
+         next
+       }
+       { print }' "${SKILL}" >"${probe}"
+  gaps="$(report_shape_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'typed into the report shape' || {
+    echo "typing a slot, box, and stream count into the report shape left that rule green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  [[ "$(printf '%s\n' "${gaps}" | wc -l)" -eq 1 ]] || {
+    echo "the injected figures reopened more than the typed-figure gap: ${gaps}" >&2
+    return 1
+  }
+}
+
+# The saturation claim in the run report. A fleet run that never says what fraction of its
+# lanes it used reads as a healthy run, which is how an under-fanned session stays invisible
+# to the person who reads the report. These two claims read the requirement off the step that
+# defines the report shape rather than trusting that the sentence exists somewhere.
+
+# saturation_bullet <file> - print the Fleet saturation bullet of the step-5 summary list,
+# sliced from the list it belongs to. Scoped on purpose: the same words in another step of the
+# procedure would answer nothing, and the claim is only load-bearing inside the report shape.
+saturation_bullet() {
+  subsection "${1}" "### 5. Validate and Summarize" | awk '
+    /^  - Fleet saturation/ { on = 1 }
+    on && /^  - / && !/Fleet saturation/ { exit }
+    on { print }'
+}
+
+# saturation_gaps <file> - print one line per sub-claim the bullet fails to answer, and nothing
+# when it answers all of them. Every needle is a phrase the bullet has to carry verbatim,
+# because the requirement is only real if it names each figure, its source, and the omission
+# that makes a report incomplete.
+saturation_gaps() {
+  local bullet pair needle why before after
+  bullet="$(saturation_bullet "${1}")"
+  if [[ -z "${bullet}" ]]; then
+    echo "no '  - Fleet saturation' bullet inside the step-5 summary list"
+    return 0
+  fi
+  before="$(grep -n 'Fleet saturation, on its own line' <<<"${bullet}" | head -1 | cut -d: -f1)"
+  after="$(awk '/^  - Changes made \(with file paths\)/ { print NR; exit }' \
+    <<<"$(subsection "${1}" "### 5. Validate and Summarize")")"
+  if [[ -z "${before}" || -z "${after}" || "${before}" -ge "${after}" ]]; then
+    echo "the bullet does not sit inside the summary list above Changes made: bullet=${before:-none} changes=${after:-none}"
+  fi
+  for pair in \
+    'note: fan-out:|the sweeper note it quotes, and quotes from nothing else' \
+    'sessions called spawn_subagent|the dispatch count' \
+    '<alias>=<count>|the lane mix, busiest first' \
+    'peak <p> of <slots> slots|the widest instant carrying its denominator' \
+    '//scripts:subagent-check|the CLI the peak is priced against' \
+    'incomplete report|the omission that leaves the report incomplete' \
+    'no denominator beside it|the bare child count that cannot say how much of the fleet ran' \
+    'Type no width, box count, or stream count|the refusal of a figure no command printed'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${bullet}" || echo "missing ${why}: ${needle}"
+  done
+}
+
+@test "reflect_and_evolve_skill: the run report quotes its fleet saturation" {
+  local gaps copies
+  copies="$(grep -c '^  - Fleet saturation' "${SKILL}")"
+  [[ "${copies}" == "1" ]] || {
+    echo "the saturation requirement is not exactly one bullet of the report: ${copies} copies" >&2
+    return 1
+  }
+  gaps="$(saturation_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the saturation bullet does not answer every sub-claim above" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: dropping a figure, its source, or its denominator turns that claim red" {
+  # The perturbation probe: each figure is lifted out of its own line rather than the line
+  # being deleted, because the seed carries several figures on one wrapped line and a whole-line
+  # cut would reopen two gaps at once. Removing one phrase has to reopen exactly its own gap.
+  local copy gaps
+  for needle in \
+    'peak <p> of <slots> slots' \
+    '//scripts:subagent-check' \
+    'Type no width, box count, or stream count' \
+    '<alias>=<count>'; do
+    copy="${BATS_TEST_TMPDIR}/skill-$(tr -dc a-z0-9 </dev/urandom | head -c 6).md"
+    cp "${SKILL}" "${copy}"
+    sed -i "s|${needle}||" "${copy}"
+    grep -qF -- "${needle}" "${copy}" && {
+      echo "the probe did not remove '${needle}'" >&2
+      return 1
+    }
+    gaps="$(saturation_gaps "${copy}")"
+    [[ -n "${gaps}" ]] || {
+      echo "removing '${needle}' reopened nothing" >&2
+      return 1
+    }
+    [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+      echo "removing '${needle}' reopened more than its own gap:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+    grep -qF -- "${needle}" <<<"${gaps}" || {
+      echo "removing '${needle}' did not name its own gap; got:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+  done
+}
