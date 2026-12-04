@@ -191,6 +191,7 @@ _SUITE_PAYLOAD = {
     # and runs every verb under sh/bash/dash, so the only repo payload it opens is that
     # one file. The clock it stubs and every fixture it writes live under
     # BATS_TEST_TMPDIR, which is why this owes no stub and no fixture group.
+    "bats-runner.bats": [],
     "boot-log.bats": [
         # The library itself, plus both main.tf twins: the wiring tests derive the list of
         # narrating bodies out of the two coder_script maps rather than a hard-coded one,
