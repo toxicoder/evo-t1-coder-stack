@@ -30,8 +30,10 @@
 # marker.
 #
 # This suite pins the whole seam from both ends: the stack-skills body carries
-# the absent-only seed guard, the quoted EZ_LEARN_SKILL_MD_EOF heredoc and the
-# twin copy; the startup twins carry neither, but keep the delegation seed and
+# the reseed predicate guard (stack_seed_wanted, which reseeds a copy that still
+# carries the stack marker and leaves a link or an operator's own copy alone),
+# the quoted EZ_LEARN_SKILL_MD_EOF heredoc and the twin copy; the startup twins
+# carry neither, but keep the delegation seed and
 # the retirement loop; both main.tf twins feed ez_learn_skill, chomped, into
 # that new body and no longer into the startup_script map; the one common
 # payload parses as a skill (frontmatter first, managed-by marker below it,
@@ -87,13 +89,20 @@ payload_section() {
   awk -v want="$1" '$0 ~ "^## .*" want {f=1; next} /^## /{f=0} f' "${PAYLOAD}"
 }
 
-@test "ez-learn seed: the stack-skills body seeds the coder copy only while it is absent" {
-  # The absent-only guard is what lets an operator keep their own /ez-learn: the
-  # body never overwrites a file that exists, so an edited copy that dropped the
-  # stack marker stays theirs. Deleting the file does not take over - the body
-  # simply writes the stack's copy back at the next start.
-  run grep -F 'if [ ! -f "$HOME/.coder/skills/ez-learn/SKILL.md" ]; then' "${SEED}"
+@test "ez-learn seed: the stack-skills body guards the coder copy with the reseed predicate" {
+  # stack_seed_wanted is what lets an operator keep their own /ez-learn: the call
+  # refuses a link and refuses a real file whose marker a person deleted, so an
+  # edited copy stays theirs, while a stack copy that carries the marker gets the
+  # current payload again. The needle pins the call together with its target path,
+  # so it proves this write is the guarded one for THIS home and not some other
+  # skill's guard; a bare keyword match would pass with the guard aimed elsewhere.
+  run grep -F 'stack_seed_wanted "$HOME/.coder/skills/ez-learn/SKILL.md"' "${SEED}"
   [ "${status}" -eq 0 ]
+  # And the guard has to be the predicate, not the old absent-only test: plain
+  # [ ! -f ] could not repair a workspace that booted once before a seed rule
+  # landed, so that form must not come back for this target.
+  run grep -F 'if [ ! -f "$HOME/.coder/skills/ez-learn/SKILL.md" ]; then' "${SEED}"
+  [ "${status}" -ne 0 ]
   run grep -F 'mkdir -p "$HOME/.coder/skills/ez-learn" 2>/dev/null' "${SEED}"
   [ "${status}" -eq 0 ]
   run grep -F 'cat >"$HOME/.coder/skills/ez-learn/SKILL.md"' "${SEED}"
@@ -116,11 +125,16 @@ payload_section() {
 }
 
 @test "ez-learn seed: the .agents twin is a cp of the managed copy" {
-  # ~/.agents/skills/ is the CLI-side spelling. Copying only while absent, and
-  # only from the ~/.coder copy, keeps one live source under the stack's
-  # first-match-wins dedupe and leaves a hand-placed CLI-side skill alone.
-  run grep -F 'if [ ! -f "$HOME/.agents/skills/ez-learn/SKILL.md" ]; then' "${SEED}"
+  # ~/.agents/skills/ is the CLI-side spelling. The twin is copied only under the
+  # same reseed contract, and only from the ~/.coder copy, which keeps one live
+  # source under the stack's first-match-wins dedupe and leaves a hand-placed
+  # CLI-side skill (or a planted link) alone. Pinning the predicate call with the
+  # AGENTS path is what makes this the twin's own guard: a call aimed at the coder
+  # path would seed the twin over an operator's own CLI-side copy.
+  run grep -F 'stack_seed_wanted "$HOME/.agents/skills/ez-learn/SKILL.md"' "${SEED}"
   [ "${status}" -eq 0 ]
+  run grep -F 'if [ ! -f "$HOME/.agents/skills/ez-learn/SKILL.md" ]; then' "${SEED}"
+  [ "${status}" -ne 0 ]
   run grep -F 'mkdir -p "$HOME/.agents/skills/ez-learn" 2>/dev/null' "${SEED}"
   [ "${status}" -eq 0 ]
   run grep -F 'cp "$HOME/.coder/skills/ez-learn/SKILL.md"' "${SEED}"
