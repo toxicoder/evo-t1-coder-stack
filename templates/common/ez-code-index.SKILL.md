@@ -106,8 +106,11 @@ Reading the index is the mapper's job, not the parent's.
 - A mapper on `agent-explore` reads `code-index.md` and reports the rows that answer the question
   with `path:line`, which keeps the tree out of the parent's context.
 - A wave of writers on `agent-swarm` gets the digest -- the top-directory tables plus the symbols
-  inside each writer's owned paths -- in its brief, so five children do not each spend five calls
-  rediscovering one map.
+  inside each writer's owned paths -- in its brief, so no child spends five calls rediscovering
+  one map, whatever its width, and the width to write is `min(slots, ready tasks)`: the `ready:`
+  and `slots:` figures `plan_check.py` prints before it dispatches, `slots` being the ceiling
+  `[subagents] max_concurrent` in `~/.grok/config.toml`, which
+  `bazelisk run //scripts:subagent-check` also prints.
 - The skeptic on `agent-review` never trusts an index claim: it re-reads each one at `path:line`
   before it marks the claim kept.
 
