@@ -147,11 +147,14 @@ scratch_home() {
   # The five files a workspace boot writes into the home and no other list knows,
   # pinned row-for-row rather than by the total alone: the boot moves
   # code-server's User settings.json into place at
-  # templates/workspace/startup.sh.tftpl:230 and writes the cache-proxy config at
-  # :344, publishes the notes library at :166-171, and the shared launcher body
-  # writes both ~/.grok/bin launchers in templates/common/terminal-launchers.sh.tftpl
-  # behind launcher_wanted() -- all of them absent-only there, so this manifest is
-  # the only thing that
+  # templates/workspace/startup.sh.tftpl:230 and publishes the notes library at
+  # :166-171, both rewritten every start -- only the settings file spares a
+  # symlink -- then writes the cache-proxy config at :344 and, from the shared
+  # body in templates/common/terminal-launchers.sh.tftpl, both ~/.grok/bin
+  # launchers. Those three go through stack_seed_wanted() and launcher_wanted(),
+  # each of which refreshes a stack-marked copy in place and leaves a symlink or
+  # the operator's marker-free file alone; none of the five is absent-only, so
+  # this manifest is the only thing that
   # can put any one back after that boot ran. A row dropped here is a file no CLI
   # can repair, which the count alone would only catch by accident.
   assert_match "the code-server user settings are a reseed target" \
