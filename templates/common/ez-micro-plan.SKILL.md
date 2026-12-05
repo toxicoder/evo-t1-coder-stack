@@ -457,6 +457,11 @@ L0 is the shared cache and it is frozen before wave 1:
   the child has not just looked at. A symlink or a tracked file on the receiving end is
   truncated in place before the child learns it aimed wrong, and the budget the child
   spends restoring it is budget that never reached its own deliverable.
+- the git rule for a child in a checkout a fleet shares: it runs no git mutation, and a
+  restore is never the recovery step for its own edit. An uncommitted edit wiped by a
+  `git checkout --` is gone, and a gate that ran while the file was unpatched prints a
+  confident verdict about bytes nobody wrote. Recovery is a copy of the edit under the
+  scratch directory, re-applied and hashed on both sides of the long run.
 
 Anything two children both need belongs here; anything one child needs belongs in L2 or
 its prompt.
