@@ -64,7 +64,7 @@ SHIPPED_HELPERS = {
     "ez-bazel-first.glob_budget.py": "test_skill_helpers.py",
     "ez-bazel-first.owned_files_check.py": "test_skill_helpers.py",
     "ez-code-index.code_index.py": "test_skill_helpers.py",
-    "ez-micro-plan.plan_check.py": "test_skill_helpers.py",
+    "ez-micro-plan.plan_check.py": "test_skill_helpers.py + test_templates_common.py",
     "ez-strong-types.type_baseline.py": "test_skill_helpers.py",
     PROGRAM: "test_templates_common.py",
 }
@@ -1531,6 +1531,330 @@ class SessionSignalsTest(unittest.TestCase):
                          "a new helper needs a suite that executes it before "
                          "py_cov.sh's seeded floor at templates/common bills it "
                          "never executed by any suite")
+
+
+# The plan checker this suite drives alongside tests/python/test_skill_helpers.py, and the
+# module name this load uses. The waiver family under `## Waiver` is driven from here as
+# well as from tests/bats/ez-micro-plan-width.bats, because Bats bills no statement and no
+# branch to //tests:py_coverage, and py_cov.sh holds every helper under templates/common/
+# to the seeded floor it prints at `-> seeded helpers`.
+PLAN_CHECKER = "ez-micro-plan.plan_check.py"
+PLAN_CHECKER_MODULE = "ez_micro_plan_waiver_checker"
+
+# One whole micro-plan in the shape the fat-tail refusal answers for: two producers that
+# wait on nothing ship the opening wave, so every producer the plan holds is on the fleet
+# while `slots: 4` leaves two seats empty, and T01 holds four files against the checker's
+# OWNS_SOFT_MAX of three. It is otherwise the clean fixture the checker's own suite pins,
+# so the only finding these tests read is the one each of them asks about.
+FAT_TAIL_PLAN = """# Micro-plan: waiver-fixture
+
+<!-- ez-micro-plan v1 -->
+
+## Goal
+Add the fixture lane to the search helper and cover it.
+- A1: the resolver answers -- check: `grep -q resolve_lane scripts/lib/a.sh`
+
+## Dispatch
+- lane: agent-swarm
+- slots: 4
+- fleet: 15
+- cap source: [subagents] max_concurrent in ~/.grok/config.toml
+- review: T03, T90, T91
+- parent keeps: tests/BUILD.bazel
+
+## Lanes
+| lane | owns | role | brief | notes |
+|---|---|---|---|---|
+| src | scripts/lib/ | general-purpose | ctx/L1-src.md | writer lane |
+| map | - | explore | ctx/L1-map.md | skeptic lane |
+
+## Tasks
+
+### T01 -- add the resolver, its reader, and the lane map
+- lane: src
+- role: general-purpose
+- owns: scripts/lib/a.sh, scripts/lib/b.sh, scripts/lib/c.sh, scripts/lib/d.sh
+- reads: L0, L1-src
+- needs: none
+- calls: 8
+- done: `grep -q resolve_lane scripts/lib/a.sh`
+- report: results/T01.md
+
+### T02 -- cover the resolver
+- lane: src
+- role: general-purpose
+- owns: tests/bats/fixture.bats
+- reads: L0, L1-src
+- needs: none
+- calls: 8
+- done: `bats tests/bats/fixture.bats`
+- report: results/T02.md
+
+### T03 -- independently review the whole change
+- lane: map
+- role: explore
+- owns: -
+- reads: L0, L1-map
+- needs: T01, T02
+- calls: 6
+- done: results/T03.md quotes each producer's own done command and its result
+- report: results/T03.md
+
+### T90 -- proof angle, re-runs each producer's done check
+- lane: map
+- role: explore
+- owns: -
+- reads: L0, L1-map
+- needs: T01, T02
+- calls: 6
+- done: results/T90.md quotes each producer's own done command and its result
+- report: results/T90.md
+
+### T91 -- adversary angle, breaks the change
+- lane: map
+- role: explore
+- owns: -
+- reads: L0, L1-map
+- needs: T01, T02
+- calls: 6
+- done: results/T91.md names the edge state the change leaves broken
+- report: results/T91.md
+
+## Ledger
+| task | state | wave | slot | result | verified |
+|---|---|---|---|---|---|
+| T01 | ready | - | - | - | no |
+| T02 | ready | - | - | - | no |
+| T03 | ready | - | - | - | no |
+| T90 | ready | - | - | - | no |
+| T91 | ready | - | - | - | no |
+
+## Not doing
+- no change to the LiteLLM config and no new model deployment
+"""
+
+
+def call_plan_checker(module: types.ModuleType, argv: list[str]) -> tuple[int, str, str]:
+    """Run the plan checker's `main()` the way its CLI does.
+
+    `main()` reads argparse off the process rather than a parameter, so argv is set the
+    way a shell invocation sets it -- and argv[0] is the checker's own file name, because
+    the answer line names the copy of itself that replied.
+    """
+    saved = (sys.argv, sys.stdout, sys.stderr)
+    out, err = io.StringIO(), io.StringIO()
+    sys.argv = [PLAN_CHECKER, *argv]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = int(module.main())
+            except SystemExit as exc:  # argparse refuses a bad flag
+                code = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv, sys.stdout, sys.stderr = saved
+    return code, out.getvalue(), err.getvalue()
+
+
+class PlanWaiverTest(unittest.TestCase):
+    """The `## Waiver` family of templates/common/ez-micro-plan.plan_check.py.
+
+    The fat-tail branch is the one under-fan the plan alone proves, so the waiver is the
+    only thing that can clear it, and it has two halves: a reason in words that
+    `waiver_value` refuses to accept as a placeholder, and an instrument
+    `narrow_waiver_instrument` only accepts from the list it can re-run. Both halves are
+    read per plan and per wave by `fat_tail_waived`, which is what decides the refusal.
+    """
+
+    module: types.ModuleType
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.module = load_helper(PLAN_CHECKER, PLAN_CHECKER_MODULE)
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="evo-t1-plan-waiver-")
+        self.addCleanup(self._tmp.cleanup)
+        self.plan_dir = pathlib.Path(self._tmp.name) / ".grok" / "plans" / "waiver-fixture"
+        (self.plan_dir / "ctx").mkdir(parents=True)
+        (self.plan_dir / "results").mkdir()
+        for name, body in (("L0.md", "# contract\n"), ("L1-src.md", "# src lane\n"),
+                           ("L1-map.md", "# map lane\n")):
+            (self.plan_dir / "ctx" / name).write_text(body, encoding="utf-8")
+        # A path no fixture writes, so the checker falls back to its shipped default
+        # instead of opening this machine's own ~/.grok/config.toml.
+        self.grok_config = str(pathlib.Path(self._tmp.name) / "no-profile" / "config.toml")
+
+    def plan(self, body: str = FAT_TAIL_PLAN) -> str:
+        path = self.plan_dir / "plan.md"
+        path.write_text(body, encoding="utf-8")
+        return str(path)
+
+    def check(self, body: str, *flags: str) -> tuple[int, str, str]:
+        return call_plan_checker(self.module, [self.plan(body), "--config",
+                                               self.grok_config, *flags])
+
+    def waived(self, *bullets: str) -> str:
+        """The fat plan carrying a `## Waiver` section of exactly these bullets."""
+        section = "".join("- %s\n" % bullet for bullet in bullets)
+        return FAT_TAIL_PLAN.replace(
+            "\n## Lanes\n", "\n## Waiver\n%s\n## Lanes\n" % section, 1
+        )
+
+    def narrow(self, body: str, task_id: str, reason: str) -> str:
+        """Put one wave's own `narrow: <reason>` line on one task block."""
+        anchor = "- report: results/%s.md\n" % task_id
+        self.assertIn(anchor, body)
+        return body.replace(anchor, anchor + "- narrow: %s\n" % reason, 1)
+
+    def sections(self, *bullets: str) -> dict[str, list[str]]:
+        """One `## Waiver` section as `split_sections` would hand it to the reader."""
+        return {self.module.NARROW_WAIVER_SECTION: ["- %s" % b for b in bullets]}
+
+    def test_the_plan_fixture_without_a_waiver_is_refused_three_ways(self) -> None:
+        # The baseline every case below reads against: with no `## Waiver` at all the fat
+        # wave is refused by the waiver reader (no instrument, no reason) and by the width
+        # rule, so a waiver that clears it has to answer all three.
+        code, out, err = self.check(FAT_TAIL_PLAN)
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(3, len(error_lines(out, err)), out + err)
+        self.assertIn("names no instrument the checker can re-run", out)
+        self.assertIn("waives the fat wave but states no reason", out)
+        self.assertIn("with every producer shipped, and T01 owns more than the 3 files",
+                      out)
+        self.assertIn(self.module.OPENING_WAVE_FAT_TAIL, out)
+
+    def test_a_waiver_naming_a_real_instrument_clears_the_fat_wave(self) -> None:
+        body = self.waived("narrow waves ok: the three boxes were already saturated",
+                           "instrument: cost-line")
+        code, out, err = self.check(body)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual([], error_lines(out, err), out + err)
+        self.assertNotIn("Waiver", out + err)
+
+    def test_a_waiver_without_an_instrument_names_the_four_it_accepts(self) -> None:
+        # A reason alone is half a waiver: the plan still has to name a measurement, and
+        # the refusal lists the four it would have re-run.
+        body = self.waived("narrow waves ok: the three boxes were already saturated")
+        code, out, err = self.check(body)
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(2, len(error_lines(out, err)), out + err)
+        self.assertIn("names no instrument the checker can re-run", out)
+        for instrument in self.module.NARROW_WAIVER_INSTRUMENTS:
+            self.assertIn(instrument, out,
+                          "the refusal has to list what would have answered")
+        self.assertNotIn("states no reason", out,
+                         "the plan did state one, so the refusal says only what is missing")
+
+    def test_an_instrument_off_the_list_names_nothing_checkable(self) -> None:
+        for named in ("vibes", "cost line", "costline", "the cost line"):
+            with self.subTest(instrument=named):
+                report = self.module.Report()
+                sections = self.sections(
+                    "narrow waves ok: the three boxes were already saturated",
+                    "instrument: %s" % named,
+                )
+                self.assertIsNone(
+                    self.module.narrow_waiver_instrument(sections, report),
+                    "an instrument off the list is the nothing the rule asks for",
+                )
+                self.assertEqual(1, len(report.errors), report.errors)
+                self.assertIn("names no instrument the checker can re-run",
+                              report.errors[0])
+
+    def test_each_listed_instrument_is_read_back_by_its_own_name(self) -> None:
+        for named in self.module.NARROW_WAIVER_INSTRUMENTS:
+            with self.subTest(instrument=named):
+                report = self.module.Report()
+                sections = self.sections("instrument: %s" % named)
+                self.assertEqual(
+                    named, self.module.narrow_waiver_instrument(sections, report),
+                    "the reader answers the measurement a reviewer can re-run",
+                )
+                self.assertEqual([], report.errors)
+
+    def test_a_placeholder_reason_is_the_empty_value_wearing_a_word(self) -> None:
+        for placeholder in self.module.NARROW_WAVES_UNWAIVED:
+            with self.subTest(reason=placeholder):
+                body = self.waived("narrow waves ok: %s" % placeholder,
+                                   "instrument: ready-line")
+                code, out, err = self.check(body)
+                self.assertEqual(code, 1, out + err)
+                self.assertIn("waives the fat wave but states no reason", out)
+                self.assertIn("T01 owns more than the 3 files", out)
+
+    def test_the_fat_task_cannot_waive_its_own_tail(self) -> None:
+        body = self.narrow(self.waived("instrument: subagent-check"),
+                           "T01", "one file per child is not possible")
+        code, out, err = self.check(body)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("the `narrow:` reason waiving the fat wave is written by T01", out)
+        self.assertIn("the fat task cannot waive its own tail", out)
+
+    def test_a_thin_task_s_narrow_line_speaks_for_its_wave(self) -> None:
+        body = self.narrow(self.waived("instrument: subagents-table"),
+                           "T02", "the second producer is one bats file")
+        code, out, err = self.check(body)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual([], error_lines(out, err), out + err)
+
+    def test_the_waiver_reader_answers_both_halves_apart(self) -> None:
+        # The returned value, not just the printed line: the two halves are decided
+        # separately, and each missing half prints its own refusal.
+        both = self.sections("narrow waves ok: the boxes were saturated",
+                             "instrument: cost-line")
+        report = self.module.Report()
+        self.assertTrue(
+            self.module.fat_tail_waived(both, [{"id": "T01"}], ["T01"], report))
+        self.assertEqual([], report.errors)
+
+        reason_only = self.sections("narrow waves ok: the boxes were saturated")
+        report = self.module.Report()
+        self.assertFalse(
+            self.module.fat_tail_waived(reason_only, [{"id": "T01"}], ["T01"], report))
+        self.assertEqual(1, len(report.errors), report.errors)
+        self.assertIn("names no instrument", report.errors[0])
+
+        # A `narrow:` line on the fat task is a reason the waiver reader will not take,
+        # and it says who wrote it rather than saying the reason is missing.
+        instrument_only = self.sections("instrument: ready-line")
+        self_waived = [{"id": "T01", "narrow": "the split is impossible"}]
+        report = self.module.Report()
+        self.assertFalse(
+            self.module.fat_tail_waived(instrument_only, self_waived, ["T01"], report))
+        self.assertEqual(1, len(report.errors), report.errors)
+        self.assertIn("written by T01", report.errors[0])
+        self.assertIn("cannot waive its own tail", report.errors[0])
+
+        # The same line on a task that is not fat is the wave speaking for itself.
+        thin = [{"id": "T01"}, {"id": "T02", "narrow": "one bats file, nothing to split"}]
+        report = self.module.Report()
+        self.assertTrue(self.module.fat_tail_waived(instrument_only, thin, ["T01"], report))
+        self.assertEqual([], report.errors)
+
+    def test_a_plan_path_with_no_plans_tail_answers_no_root(self) -> None:
+        # The provenance note reads the checkout off the plan's own path shape, so the
+        # walk-up has to stop with None rather than name whatever neighbour holds a
+        # marker, and stop at the mount point rather than spin past it.
+        self.assertIsNone(self.module.plan_repo_root("plan.md"),
+                          "a bare name carries no checkout in it")
+        self.assertIsNone(self.module.plan_repo_root("/plan.md"),
+                          "the walk-up ends at the mount point, not before it")
+
+    def test_the_answer_names_the_seed_the_plan_s_repo_holds(self) -> None:
+        # Two copies of this checker answer on a stack box, and only the seed grows, so
+        # a parent driving the materialized twin has to be able to see it did.
+        repo = pathlib.Path(self._tmp.name) / "seed-repo"
+        plan_dir = repo / ".grok" / "plans" / "waiver-fixture"
+        plan_dir.mkdir(parents=True)
+        plan = plan_dir / "plan.md"
+        plan.write_text(FAT_TAIL_PLAN, encoding="utf-8")
+        twin = repo / "templates" / "common" / PLAN_CHECKER
+        twin.parent.mkdir(parents=True)
+        twin.write_text("# the materialized twin\n", encoding="utf-8")
+        note = self.module.checker_provenance(str(plan))
+        self.assertIn("note: checker", note)
+        self.assertIn("this plan's repo holds", note)
+        self.assertIn(str(twin), note)
 
 
 if __name__ == "__main__":

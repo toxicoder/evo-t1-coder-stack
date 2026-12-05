@@ -1383,9 +1383,7 @@ def narrow_waiver_instrument(sections, report):
     the same words in a paragraph buy nothing.
     """
     waiver = parse_dispatch(sections.get(NARROW_WAIVER_SECTION, []))
-    named = normalize_dispatch_key(
-        waiver.get(NARROW_WAIVER_INSTRUMENT_KEY) or ""
-    )
+    named = normalize_dispatch_key(waiver.get(NARROW_WAIVER_INSTRUMENT_KEY) or "")
     if named in NARROW_WAIVER_INSTRUMENTS:
         return named
     report.error(
@@ -1933,9 +1931,7 @@ def main():
                 for task in initial_ready
                 if len(split_list(task.get("owns"))) > OWNS_SOFT_MAX
             ]
-            if fat and not fat_tail_waived(
-                sections, initial_ready, fat, report
-            ):
+            if fat and not fat_tail_waived(sections, initial_ready, fat, report):
                 report.error(
                     "wave 1 is %d tasks wide against %d slots with every producer "
                     "shipped, and %s %s more than the %d files a micro task carries; %s"
