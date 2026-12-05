@@ -2685,3 +2685,30 @@ pinned_lane_surfaces() {
     }
   done < <(pinned_lane_surfaces)
 }
+
+@test "rulebook: the gate a fleet run drives is the copy inside the tree it is testing" {
+  # Measured this stack's own fleet run: the parent drove its width gate out of
+  # ~/.agents/skills/ez-micro-plan/scripts/plan_check.py -- the copy the workspace BOOTED
+  # with -- while the seed under test in the same checkout had grown past it by more than
+  # a thousand lines. Every "0 errors" that gate printed came from a program that never
+  # enforced the rules the branch was writing, and nothing in the rulebook told the parent
+  # the two could differ. The clause is the fix; these are the words it has to keep.
+  local phrase
+  for phrase in \
+    'the copy that answers from the tree you are changing' \
+    'whatever this workspace booted with' \
+    'which copy ran has stopped being a gate'; do
+    run grep -F -- "${phrase}" "${RULEBOOK}"
+    [ "${status}" -eq 0 ] || {
+      echo "the seed dropped: ${phrase}" >&2
+      return 1
+    }
+  done
+  # Non-vacuous side: the rulebook must not settle for the materialized path alone, which
+  # is the sentence that sent the run down the stale copy in the first place.
+  run grep -F '~/.agents/skills/ez-micro-plan/scripts/plan_check.py' "${RULEBOOK}"
+  [ "${status}" -eq 0 ] || {
+    echo "the seed no longer names the stale copy, so the clause names no path to avoid" >&2
+    return 1
+  }
+}
