@@ -149,8 +149,9 @@ scratch_home() {
   # code-server's User settings.json into place at
   # templates/workspace/startup.sh.tftpl:230 and writes the cache-proxy config at
   # :344, publishes the notes library at :166-171, and the shared launcher body
-  # writes both ~/.grok/bin launchers at templates/common/terminal-launchers.sh.tftpl:39
-  # and :47 -- all of them absent-only there, so this manifest is the only thing that
+  # writes both ~/.grok/bin launchers in templates/common/terminal-launchers.sh.tftpl
+  # behind launcher_wanted() -- all of them absent-only there, so this manifest is
+  # the only thing that
   # can put any one back after that boot ran. A row dropped here is a file no CLI
   # can repair, which the count alone would only catch by accident.
   assert_match "the code-server user settings are a reseed target" \
