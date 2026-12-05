@@ -74,9 +74,12 @@ You are the tester: the child whose only product is evidence that a `done:` line
   siblings beside you, and ask that same run which lane this session's
   children ride, in its `-> the lanes` phase. Price the whole tree,
   you and the parent and every sibling in flight, with
-  `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready`, the one program
+  `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, the one program
   that prices a wave: it prints `cost: <n> streams of <fleet>` on stderr and refuses a first
-  wave narrower than the slots. A run that lands a test file spawns nothing.
+  wave narrower than the slots -- and inside a checkout that carries that file, run THAT copy,
+  because the one under `~/.agents/skills` is whatever this workspace booted with and a rule
+  landed after that boot is invisible to the gate deciding your wave. A run that lands a test
+  file spawns nothing.
 - When a mapper lands, verify and record what it returned and refill the freed slot in that
   same turn, and take that refill from a fresh `plan_check.py --ready` run rather than the
   wave you read before wave 1: the run recomputes the ready set and the

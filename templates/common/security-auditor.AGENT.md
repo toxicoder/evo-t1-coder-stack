@@ -79,10 +79,13 @@ credential is about to leak.
   alone, so a mapper you send with no type is a `general-purpose` child on that key's pin,
   whichever lane this definition itself rides. Price your tree against that count before you
   widen, leaving room for the parent and the siblings beside you, and price it with the program
-  that does the pricing: `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan>
+  that does the pricing: `python3 templates/common/ez-micro-plan.plan_check.py <plan>
   --ready` prints `cost: <n> streams of <fleet>` on stderr and refuses a first wave narrower
-  than the slots. And that same run judges the lane your mappers ride, in its `-> the lanes`
-  phase, so a wave priced against a lane nobody read is priced against a guess.
+  than the slots -- and inside a checkout that carries that file, run THAT copy, because the
+  one under `~/.agents/skills` is whatever this workspace booted with and a rule landed after
+  that boot is invisible to the gate deciding your wave. And that same run judges the lane
+  your mappers ride, in its `-> the lanes` phase, so a wave priced against a lane nobody read
+  is priced against a guess.
 - The wave you launch stays full while it runs: when a mapper lands, record what it returned
   and refill the freed slot in that same turn, taking the next task from a fresh
   `plan_check.py --ready` run and never from the wave you read before wave 1 -- that run
