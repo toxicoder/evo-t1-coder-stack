@@ -77,10 +77,14 @@ Sources are anywhere untrusted text enters:
 - anything from a socket
 
 Spawn one read-only child per entry-point family, and dispatch them across every free slot the
-session has rather than at a width you pick by feel -- the width is the `slot ceiling = <n>` note
-`bazelisk run //scripts:subagent-check` prints, which takes the two caps the profile carries and
-answers the one a spawn actually queues behind, so no key comparison is yours to make, and
-carries the same figure as `slot_ceiling` under `--json` -- dispatched with
+session has rather than at a width you pick by feel -- the width is the smaller of the
+`slot ceiling = <n>` note `bazelisk run //scripts:subagent-check` prints, which takes the two caps
+the profile carries and answers the one a spawn actually queues behind, so no key comparison is
+yours to make, and carries the same figure as `slot_ceiling` under `--json`, and the fleet's own
+stream total, the `-> the width` verdict that same check prints and carries as
+`fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment the record that
+figure is weighed against rather than the source of it -- a mapper holds a model stream like any
+other child, so the stream total binds this wave too -- dispatched with
 `subagent_type: "explorer"` -- a value from the seven seeded definitions; `explore` is a built-in
 type name, not one of them -- on `agent-explore`, the lane for pure mapping, for one table --
 file, line, what it accepts, and who controls the bytes.
@@ -114,13 +118,17 @@ path that should be local-only, is what a quiet exfil looks like.
 Follow every source to the sinks it can reach and record whether a check on the way actually
 constrains it or only appears to. Spawn one read-only child per source family, and dispatch that
 wave across every free slot the session has rather than at a width you pick by feel -- the width
-is the `slot ceiling = <n>` note `bazelisk run //scripts:subagent-check` prints, which takes the
-two caps the profile carries and answers the one a spawn actually queues behind, so no key
-comparison is yours to make, and carries the same figure as `slot_ceiling` under `--json` -- each
-dispatched with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
-role left to the prompt text -- and note that any wave of two or more independent children rides
-`agent-swarm`, which spreads them over every Spark box; only a single child runs on `agent`, in
-one turn.
+is the smaller of the `slot ceiling = <n>` note `bazelisk run //scripts:subagent-check` prints,
+which takes the two caps the profile carries and answers the one a spawn actually queues behind,
+so no key comparison is yours to make, and carries the same figure as `slot_ceiling` under
+`--json`, and the fleet's own stream total, the `-> the width` verdict that same check prints and
+carries as `fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment the
+record that figure is weighed against rather than the source of it -- a mapper holds a model
+stream like any other child, so the stream total binds this wave too -- each dispatched with
+`subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to the
+prompt text -- and note that any wave of two or more independent children rides `agent-swarm`,
+which spreads them over every Spark box only as far as that `fleet_width_derived` total reaches;
+only a single child runs on `agent`, in one turn.
 
 Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
 for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
