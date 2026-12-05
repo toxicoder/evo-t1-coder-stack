@@ -325,9 +325,10 @@ CI home, and it takes the fan-out knobs from the environment while it renders th
 
 #### The width, the fleet ceiling, and the depth
 
-The width default is this knob's
-own shipped 15, the same literal 15 the templates ship on
-`grok_subagent_max_concurrent`, on every lane rather than one number per lane.
+`GROK_SUBAGENT_MAX_CONCURRENT` defaults to the
+literal 15 that `grok_subagent_max_concurrent` ships (its own `default` in
+`templates/workspace/coder.tf`) and the template renders into
+`[subagents] max_concurrent`, on every lane rather than one number per lane.
 The fleet that number is priced against is read here rather than remembered:
 `recipe_parallel` in `scripts/lib/spark_recipe.sh` answers the `PARALLEL` one box
 serves, off the `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` writes,
@@ -339,8 +340,9 @@ operator who pins everything sets `GROK_SUBAGENT_MAX_CONCURRENT` by hand.
 
 `GROK_SWARM_WIDTH` is the fleet's own ceiling, and here it feeds only the
 `# fleet-width:` line the seeder renders beside `max_concurrent` - the same line
-the templates render from `grok_swarm_width`, so the two agree because each one
-ships 15, not because the seeder falls back to the fleet.
+the templates render from `grok_swarm_width`, so the two agree because that
+variable and `grok_subagent_max_concurrent` each ship their own `default` of 15 in
+`templates/workspace/coder.tf`, not because the seeder falls back to the fleet.
 
 Dropping
 `GROK_SWARM_WIDTH` alone now moves that ceiling line and leaves the home at the
