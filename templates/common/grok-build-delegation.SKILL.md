@@ -40,8 +40,12 @@ headless instead of driving the edits yourself, via your shell tool
 
     execute: grok -p "<the task brief, with its acceptance criteria>" --cwd <repo> --permission-mode acceptEdits --max-turns <budget>
 
-Run no more `grok -p` processes at once than the session's free slots, the ceiling
-`bazelisk run //scripts:subagent-check` prints, naming each child's `subagent_type`.
+Run no more `grok -p` processes at once than the session's free slots -- the figure
+`bazelisk run //scripts:subagent-check` prints as `max_concurrent` -- and name the
+`subagent_type` each child needs. Take the smaller of that seat ceiling and the fleet's
+own stream total, the `-> the width` verdict that same check prints: each process here is a
+whole CLI session opening its own model streams on the Spark boxes through LiteLLM, and a
+stream past what those boxes answer is refused rather than queued.
 That fill is standing, not a first-launch rule: when one process exits, run the
 review pass rule 3 requires, then start the next queued task into the slot it left
 in that same turn, so no slot sits idle while work is still queued.
