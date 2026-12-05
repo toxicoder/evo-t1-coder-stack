@@ -112,8 +112,8 @@ globs, no new shared symbols. Any wave of two or more independent writers rides 
 which spreads it over every Spark box up to the `cost:` figure `plan_check.py --ready` prints --
 that figure prices the boxes, not the seats, so the wave itself is `min(slots, ready tasks)`
 wide: `ready tasks` is the ready set that same run returns and `slots` is the ceiling capping
-it, `[subagents] max_concurrent` in `~/.grok/config.toml`, printed by
-`bazelisk run //scripts:subagent-check`; only a single writer runs on `agent`, in one turn. Each
+it, `[subagents] max_concurrent` in `~/.grok/config.toml`, printed by the stack's
+`//scripts:subagent-check` check; only a single writer runs on `agent`, in one turn. Each
 writer gets its owns list, a must-not-touch list, the old and new version strings, a literal done
 command.
 
