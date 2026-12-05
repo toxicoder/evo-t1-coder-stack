@@ -2356,13 +2356,14 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   The single-profile report is one `->` line per question under one
   `== subagent slots ==` section, and each line is printed by its own body in
   `scripts/subagent-check.sh`. Read the phase line before the verdict under it: the
-  profile, the width, the lanes, and the depth answer four different questions, and only
-  the width prices one. `-> the ceiling` is the fifth line and the one an operator of a
-  narrow fleet reads first, because it answers this page's own question: the width the
-  machine really gives a fan-out (the smaller of `[subagents] max_concurrent` and
-  `sampling_limit`, the cap a spawn actually queues behind), which writer roles the pin
-  holds to a single box, and where the measured peak of this machine's fan-outs is
-  printed. It is documented beside that question rather than with the four whose verdicts
+  profile, the width, the wave, the lanes, and the depth answer five different questions,
+  and only the width prices one. `-> the ceiling` is the sixth line and the one an
+  operator of a narrow fleet reads first, because it answers this page's own question:
+  the width the machine really gives a fan-out (the smaller of
+  `[subagents] max_concurrent` and `sampling_limit`, the cap a spawn actually queues
+  behind), which writer roles the pin holds to a single box, and where the measured peak
+  of this machine's fan-outs is
+  printed. It is documented beside that question rather than with the five whose verdicts
   this entry quotes line by line, under
   `### A fleet run fans out narrower than its slots -> the checker refuses it and the
   sweeper measures the peak`. `--all` prints none of these lines - its own contract is one
@@ -2392,6 +2393,15 @@ error: <path> carries neither stack marker
     `sampling_limit` together with the key that number came from, so the verdict is about
     the cap a spawn really queues behind rather than about whichever key a hand edit left
     largest. Its verdicts are the ones this entry quotes above.
+
+  - `-> the wave` (`check_wave`, `scripts/subagent-check.sh`) is the only reading taken
+    while a wave is still running: `live_session_count` counts the `summary.json` files
+    under the store beside the profile that were written inside a freshness window
+    (`LIVE_WINDOW_SECONDS`, 120 s by default), the worktree stores included, and prints
+    `live ~<n> of <slots>`. It is a proxy and says so on its own line -- the store keeps
+    no parent link beyond `session_kind`, so the count covers this parent, another session
+    of the same owner, and a worktree copy alike, and a wave that finished before the
+    window reads as idle. A narrow count is a `warning:`, never a failure.
 
   - `-> the lanes` is one phase line (`check_lanes`, `scripts/subagent-check.sh:1587`)
     with three readers under it, each answering for its own set of the ten routed types,
@@ -2480,9 +2490,9 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
   --all           the fleet sweep: every workspace container on the daemon, which makes it
                   a stack-host run, and the one flag --config cannot be paired with
 
-  sections        == subagent slots ==, then -> the profile, -> the width, -> the lanes,
-                  -> the depth, -> the ceiling, closing with summary: N ok, W warnings,
-                  F failed
+  sections        == subagent slots ==, then -> the profile, -> the width, -> the wave,
+                  -> the lanes, -> the depth, -> the ceiling, closing with
+                  summary: N ok, W warnings, F failed
                   --all prints one section instead, == subagent width sweep ==, then one
                   -> <workspace> (<container>) line and one verdict per workspace
   exit            0 with nothing failed, 1 with a failure (or a warning under --strict),
