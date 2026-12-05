@@ -252,8 +252,13 @@ The two levers that actually move load off a shedding box:
        a parent sums the in-flight `1 + spawns` over every task and keeps that total at or
        below the fleet's stream count (`fleet:` in the plan, 15 by default as `FLEET_DEFAULT`,
        the plan checker's own constant in
-       `templates/common/ez-micro-plan.plan_check.py`, which follows `fleet_stream_count`
-       in `scripts/lib/spark_recipe.sh`).
+       `templates/common/ez-micro-plan.plan_check.py`). That default is derived rather than
+       remembered: `fleet_stream_count` in `scripts/lib/spark_recipe.sh` multiplies the
+       `agent-swarm-spark-` deployments in `litellm/config.yaml` by the per-box streams
+       `recipe_parallel` reads off the recipe, `derive_fleet_width` in
+       `scripts/subagent-check.sh` rescales that product onto the `--parallel` this run
+       trusts, `profile_fleet_width` reads the `# fleet-width:` ceiling line back off the
+       rendered profile, and `bazelisk run //scripts:subagent-check` prints both.
      - That checker refuses a wave whose cost passes the fleet, and the sum is a separate
        figure from the session cap `[subagents] max_concurrent` sets, because a grandchild
        opens its own session.
@@ -470,8 +475,11 @@ whole group instead of queueing behind one box.
 #### Why this lane carries no pin
 
 The fifth Spark group, and the first of the four that carry no pin. Same
-`openai/Qwen3.8-Flash-Next` on the same three boxes, same baked `xhigh`, same tool-calling
-flags and 262144 window - the
+`openai/Qwen3.8-Flash-Next` on the same three boxes -- that count is one
+`agent-swarm-spark-<n>` deployment per box in `litellm/config.yaml`, which is what
+`fleet_stream_count` in `scripts/lib/spark_recipe.sh` counts and what
+`bazelisk run //scripts:subagent-check` prints as the fleet's stream count -- same baked
+`xhigh`, same tool-calling flags and 262144 window - the
 difference is routing state only, so no pin resolves and every request goes to the global
 `least-busy` picker, landing on the healthy box with the fewest requests in flight.
 
