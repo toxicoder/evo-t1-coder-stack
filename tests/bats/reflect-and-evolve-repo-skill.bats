@@ -28,7 +28,9 @@
 # and its run-report skeleton; the sweeper command the body itself prints, run off a session
 # tree built at runtime, against the defaults the page and the program both state; the step-5
 # Fleet saturation bullet, probed phrase by phrase so a deleted clause or a hand-typed figure
-# reopens its own gap; and the docs citation.
+# reopens its own gap; the step-5 checker-provenance bullet, probed the same way so a deleted
+# clause or a page that points the run at the booted plan_check.py reopens its own gap; and the
+# docs citation.
 #
 # There is no fixture and there must not be: the one case that runs the sweeper builds its
 # session tree under BATS_TEST_TMPDIR, because a store written to be provably unopened is not
@@ -1103,6 +1105,152 @@ PY
   }
   [[ -z "$(saturation_gaps "${SKILL}")" ]] || {
     echo "the seed as written does not answer every saturation sub-claim" >&2
+    return 1
+  }
+}
+
+# checker_bullet <file> - the step-5 bullet that names which copy of the plan checker answered,
+# from its '  - Which checker answered' header to the next bullet of the summary list. Same
+# extraction shape as saturation_bullet: the claim lives in that one bullet, so matching prose
+# sitting anywhere else on the page must not satisfy it.
+checker_bullet() {
+  subsection "${1}" "### 5. Validate and Summarize" | awk '
+    /^  - Which checker answered/ { on = 1 }
+    on && /^  - / && !/Which checker answered/ { exit }
+    on { print }'
+}
+
+# checker_provenance_gaps <file> - print one line per sub-claim the checker bullet fails to
+# answer, and nothing when it answers all of them. A repo reflection decides its wave widths out
+# of plan_check.py, and the copy under the CLI skill home enforces only the rules that existed
+# when that workspace booted, so a report that quotes a verdict without naming the file that
+# printed it can certify rules the copy it drove never enforced. Every needle is a phrase the
+# bullet has to carry verbatim and each sits apart from the others, so strip_phrase can lift one
+# out at a time. The counter-literal is the booted checker's own path: naming it as the copy to
+# drive is the failure this bullet exists to refuse, so the page has to carry the tree path and
+# must never carry that one anywhere inside step 5.
+checker_provenance_gaps() {
+  local bullet sec pair needle why before after flat
+  sec="$(subsection "${1}" "### 5. Validate and Summarize")"
+  bullet="$(checker_bullet "${1}")"
+  if [[ -z "${bullet}" ]]; then
+    echo "no '  - Which checker answered' bullet inside the step-5 summary list"
+    return 0
+  fi
+  # Wrapped markdown prose again, so every needle is matched against the bullet refilled onto one
+  # line: checked line by line it would pass only while the seed happened to break its lines
+  # where this suite expects them.
+  flat="$(tr -s '[:space:]' ' ' <<<"${bullet}")"
+  before="$(grep -n '^  - Which checker answered' <<<"${sec}" | head -1 | cut -d: -f1)"
+  after="$(awk '/^  - The changes made/ { print NR; exit }' <<<"${sec}")"
+  if [[ -z "${before}" || -z "${after}" || "${before}" -ge "${after}" ]]; then
+    echo "the bullet does not sit inside the summary list above The changes made: bullet=${before:-none} changes=${after:-none}"
+  fi
+  for pair in \
+    'note: checker <path> (<n> lines)|the provenance line the report has to quote' \
+    'whenever a wave width came from|the run the requirement fires on' \
+    'A copy under|the copy whose verdict cannot answer for the tree' \
+    '~/.agents/skills/|the booted copy named as the suspect' \
+    'enforces only the|the reason that copy is the suspect' \
+    'drive the tree|the instruction to run the copy this repository ships' \
+    'templates/common/ez-micro-plan.plan_check.py|the tree copy named by path' \
+    'certifies a gate it never ran|the refusal of a report that names no checker'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${flat}" || echo "missing ${why}: ${needle}"
+  done
+  if grep -qF -- '~/.agents/skills/ez-micro-plan/scripts/plan_check.py' <<<"${sec}"; then
+    echo "names the booted checker as the one to drive: ~/.agents/skills/ez-micro-plan/scripts/plan_check.py"
+  fi
+}
+
+@test "reflect_and_evolve_repo_skill: the repo run report names the checker that answered" {
+  # Silent failure this claim exists for: a repo fleet run takes its wave widths from
+  # plan_check.py, reports the gate green, and never says which copy printed that verdict -- and
+  # the copy under the CLI skill home is whatever this workspace booted with. The page already
+  # carries the bullet; this is the only thing that keeps a truncated paste or a rewrite that
+  # drops the path from reading as a finished runbook.
+  local gaps copies
+  copies="$(grep -c '^  - Which checker answered' "${SKILL}")"
+  [[ "${copies}" == "1" ]] || {
+    echo "the checker-provenance requirement is not exactly one bullet of the report: ${copies} copies" >&2
+    return 1
+  }
+  gaps="$(checker_provenance_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the checker bullet does not answer every sub-claim above" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_repo_skill: dropping a provenance clause or naming the booted checker reopens that gap" {
+  # The perturbation probe plus the counter-literal. Each phrase is lifted out of its own line
+  # rather than the line being deleted, because the bullet carries several claims on one wrapped
+  # line and a whole-line cut would reopen more than one gap at once; removing one phrase has to
+  # reopen exactly its own gap and no other. The booted checker is then pointed at two ways --
+  # rewritten over the tree path, and added beside it -- because a page that regresses to naming
+  # only ~/.agents/skills/ez-micro-plan/scripts/plan_check.py is the failure this bullet exists to
+  # refuse, and an untouched seed has to answer every sub-claim.
+  local copy gaps needle
+  for needle in \
+    'note: checker <path> (<n> lines)' \
+    'whenever a wave width came from' \
+    'A copy under' \
+    '~/.agents/skills/' \
+    'enforces only the' \
+    'drive the tree' \
+    'templates/common/ez-micro-plan.plan_check.py' \
+    'certifies a gate it never ran'; do
+    copy="${BATS_TEST_TMPDIR}/repo-skill-$(tr -dc a-z0-9 </dev/urandom | head -c 6).md"
+    cp "${SKILL}" "${copy}"
+    strip_phrase "${copy}" "${needle}"
+    if tr -s '[:space:]' ' ' <"${copy}" | grep -qF -- "${needle}"; then
+      echo "the probe did not remove '${needle}'" >&2
+      return 1
+    fi
+    gaps="$(checker_provenance_gaps "${copy}")"
+    [[ -n "${gaps}" ]] || {
+      echo "removing '${needle}' reopened nothing" >&2
+      return 1
+    }
+    [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+      echo "removing '${needle}' reopened more than its own gap:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+    grep -qF -- "${needle}" <<<"${gaps}" || {
+      echo "removing '${needle}' did not name its own gap; got:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+  done
+  copy="${BATS_TEST_TMPDIR}/repo-skill-booted-checker.md"
+  sed 's|templates/common/ez-micro-plan\.plan_check\.py|~/.agents/skills/ez-micro-plan/scripts/plan_check.py|' \
+    "${SKILL}" >"${copy}"
+  gaps="$(checker_provenance_gaps "${copy}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'names the booted checker as the one to drive' || {
+    echo "pointing the run at the booted checker left it green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  copy="${BATS_TEST_TMPDIR}/repo-skill-booted-checker-added.md"
+  awk '/^  - Which checker answered/ {
+         print
+         print "    Run python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready for the verdict."
+         next
+       }
+       { print }' "${SKILL}" >"${copy}"
+  gaps="$(checker_provenance_gaps "${copy}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'names the booted checker as the one to drive' || {
+    echo "adding the booted checker as the copy to drive left it green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+    echo "naming the booted checker beside the tree one reopened more than its own gap: ${gaps}" >&2
+    return 1
+  }
+  [[ -z "$(checker_provenance_gaps "${SKILL}")" ]] || {
+    echo "the seed as written does not answer every checker-provenance sub-claim" >&2
     return 1
   }
 }
