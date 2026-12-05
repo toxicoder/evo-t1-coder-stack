@@ -2243,6 +2243,115 @@ read clean, so the scan convicts nothing"
 ${gaps}"
 }
 
+# gate_verdict_gaps <file> - print one line per figure the gate-verdict rule leaves out
+# of <file>'s own body, and nothing when it states them all. A gate launched as a
+# background task reports the status of the LAST command in it, so a run written
+# `bazelisk test ... > log 2>&1; tail -14 log` answers 0 however red the suite was, and
+# the completion notice for that run says the gate passed. Measured on this branch: a
+# notification reading "completed (exit code: 0)" carried `Executed 111 out of 111 tests:
+# 110 tests pass and 1 fails locally`, and the exit line the run really needed had been
+# swallowed by the tail that made the log readable. The body owes the fix in the same
+# breath as the failure mode, or a parent reads the rule as a style note.
+gate_verdict_gaps() {
+  local file="${1}" body
+  if [[ ! -e ${file} ]]; then
+    printf '%s: the payload is gone, so no gate-verdict duty can be read from it\n' "${file}"
+    return 0
+  fi
+  # Frontmatter is the CLI's metadata, not the prose a parent follows on a dispatch turn.
+  body="$(awk 'FNR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+               fm && /^---[[:space:]]*$/ { fm = 0; next }
+               !fm' "${file}")"
+  printf '%s' "${body}" | grep -qEi -- 'gate that runs in the background|backgrounded gate' ||
+    printf '%s: never names the background gate run, so the parent has no reason to look for this rule\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qEi -- '`tail`|`grep`|tail -|last command' ||
+    printf '%s: never names the follow-on command whose status the run reports, so the trap stays invisible\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'exits? 0|exit code of 0' ||
+    printf '%s: never says the red suite exits 0, which is the whole cost of the trap\n' "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'notice|notification' ||
+    printf '%s: never says the completion notice is what reads green, so the parent trusts the wrong artefact\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qE -- 'rc=\$\?|EXIT=\$\?' ||
+    printf '%s: gives no capture form, so the rule asks for a captured exit code without showing how\n' \
+      "${file}"
+  # The capture alone leaves the notice false: a run that ends in `echo` reports 0 however
+  # red the gate was, which the panel proved by running the shipped form. The rule has to
+  # re-raise the code, not only write it into the log.
+  printf '%s' "${body}" | grep -qF -- 'exit "$rc"' ||
+    printf '%s: captures the code but never re-raises it, so the completion notice still reads 0 on a red gate\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'never the notice|not the notice' ||
+    printf '%s: never tells the parent to distrust the notice, so the rule reads as a second way to read it\n' \
+      "${file}"
+  printf '%s' "${body}" | grep -qEi -- 'read the log' ||
+    printf '%s: never sends the parent to the log, so nothing replaces the notice it just lost\n' \
+      "${file}"
+}
+
+@test "the skill body says a backgrounded gate's verdict is the exit code it captured" {
+  # A fleet reads its own gate out of a background run's completion notice as often as out
+  # of the terminal, and the notice carries the status of whatever the command ended with.
+  # The tail that makes the log readable is what answers, so a red gate arrives as a pass
+  # and the parent records a green it never earned. The body owes the figure and its fix
+  # together, in the same L0 list that already pins the one way to count a Bats run.
+  local body gaps
+  body="${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
+  [[ -f ${body} ]] || fail "the skill body beside the checker is missing"
+  gaps="$(gate_verdict_gaps "${body}")"
+  [[ -z ${gaps} ]] || fail "the skill body leaves a red gate able to announce itself as a pass:
+${gaps}"
+}
+
+@test "the skill body stripped of its gate-verdict rule is refused" {
+  # The non-vacuity half, in the shape the standing-reserve pair above takes it: copy the
+  # body, prove it reads clean, then delete the bullet that carries the rule -- this one
+  # bullet and its continuation lines rather than the whole block, because the rule sits
+  # inside the L0 bullet list and removing the list would convict on every other bullet
+  # beside it -- and require the same scan to answer.
+  local body scratch probe gaps stripped before after
+  body="${REPO_ROOT}/templates/common/ez-micro-plan.SKILL.md"
+  [[ -f ${body} ]] || fail "the skill body beside the checker is missing"
+  scratch="$(make_scratch)"
+  probe="${scratch}/ez-micro-plan.SKILL.md"
+  cp "${body}" "${probe}"
+  gaps="$(gate_verdict_gaps "${probe}")"
+  [[ -z ${gaps} ]] || fail "the copy was refused before anything was stripped, so the
+finding is the payload and not the strip:
+${gaps}"
+  stripped="${scratch}/stripped"
+  awk '
+    { lines[NR] = $0 }
+    END {
+      hit = 0
+      for (i = 1; i <= NR; i++) {
+        if (lines[i] ~ /gate that runs in the background|backgrounded gate/) { hit = i; break }
+      }
+      if (hit == 0) exit 3
+      for (i = 1; i < hit; i++) print lines[i]
+      stop = hit
+      while (stop < NR && lines[stop + 1] !~ /^- / && lines[stop + 1] !~ /^[[:space:]]*$/) {
+        stop++
+      }
+      for (i = stop + 1; i <= NR; i++) print lines[i]
+    }' "${probe}" >"${stripped}" \
+    || fail "the skill body carries no line naming the background gate run, so the strip had
+nothing to remove"
+  before="$(wc -l <"${probe}" | tr -d ' ')"
+  after="$(wc -l <"${stripped}" | tr -d ' ')"
+  [[ ${after} -lt ${before} ]] || fail "stripping the gate-verdict bullet from a copy of the
+skill body removed no line, so the strip proved nothing"
+  gaps="$(gate_verdict_gaps "${stripped}")"
+  [[ -n ${gaps} ]] || fail "a copy of the skill body stripped of its gate-verdict bullet read
+clean, so the scan convicts nothing"
+  # Pinned to one message, not to any gap that mentions an exit code: three of the scan's
+  # messages say "exit" on their own, so a looser match would convict on an unrelated clause
+  # and leave the capture form unguarded.
+  [[ ${gaps} == *'capture form'* ]] || fail "the stripped copy was refused for the wrong reason:
+${gaps}"
+}
+
 # ---------------------------------------------------------------------------
 # The shape of the body that ships this checker. coder_script
 # "ez_micro_plan_command" in both main.tf twins renders EZMP_BODY with the two

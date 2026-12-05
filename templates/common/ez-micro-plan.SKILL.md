@@ -453,6 +453,13 @@ L0 is the shared cache and it is frozen before wave 1:
   count is `grep -cE '^not ok '`. A matcher you invented yourself matches nothing and
   prints a clean tally for a red suite, which is the worst output a fleet can produce:
   every child reads green and the parent merges red.
+- the one way to take a verdict off a gate that runs in the background: the gate's own exit
+  code, captured before any follow-on command and re-raised as the run's own status. A run
+  reports the status of the command it ends with, so one ending in `tail` or `grep` --
+  `bazelisk test ... > log 2>&1; tail log` -- exits 0 on a red suite and its completion
+  notice says the gate passed, and a capture ending in `echo` reports 0 just as surely.
+  Close the command on the code it captured, `... > log 2>&1; rc=$?; echo "GATE_EXIT=$rc" >>
+  log; exit "$rc"`, then read the log, never the notice.
 - where a child's scratch may go, and the rule that a `>` redirect never aims at a path
   the child has not just looked at. A symlink or a tracked file on the receiving end is
   truncated in place before the child learns it aimed wrong, and the budget the child
