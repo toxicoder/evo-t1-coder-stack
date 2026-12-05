@@ -140,7 +140,10 @@ would otherwise force into signatures.
 ### Brief each writer
 
 Launch the ready set the `/ez-micro-plan` checker returns --
-`python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- in one
+`python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, and inside a checkout
+that carries that file run THAT copy, because the one under
+`~/.agents/skills/ez-micro-plan/scripts/` is whatever the workspace booted with and a rule
+landed after that boot is invisible to the gate deciding your wave -- in one
 turn, capped by the smaller of `[subagents] max_concurrent` and `sampling_limit` in
 `~/.grok/config.toml`, the ceiling `bazelisk run //scripts:subagent-check` prints as
 `slot_ceiling` under `--json`, rather than a remembered number. A wave that

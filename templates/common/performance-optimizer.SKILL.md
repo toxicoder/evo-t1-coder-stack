@@ -78,7 +78,10 @@ prompt text -- on `agent-explore`, the cheap mapping lane. Naming that value is 
 pin is matched on it alone, so a child this skill asks for by role name alone is a
 `general-purpose` child on the `general-purpose` key's pin, whatever lane you meant it to ride. The
 width is the whole ready set the `/ez-micro-plan` checker prints --
-`python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready` -- shipped as wide as
+`python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, and inside a checkout
+that carries that file run THAT copy, because the one under
+`~/.agents/skills/ez-micro-plan/scripts/` is whatever the workspace booted with and a rule
+landed after that boot is invisible to the gate deciding your wave -- shipped as wide as
 the `slot ceiling = <n>` line the stack's `subagent-check` probe (`scripts/subagent-check.sh`)
 prints under its `-> the ceiling` heading (that run takes the smaller of `[subagents] max_concurrent`
 and `sampling_limit` off the profile and carries the same figure as `slot_ceiling` under `--json`),
