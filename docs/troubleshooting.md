@@ -2002,11 +2002,19 @@ coder restart <workspace>
   fan-out this machine has actually managed.
 
 - What to run before the fleet goes out -- the dispatch gate the `ez-micro-plan` skill
-  ships, whose canonical seed is `templates/common/ez-micro-plan.plan_check.py`:
+  ships, whose canonical seed is `templates/common/ez-micro-plan.plan_check.py`. Inside a
+  checkout that carries that file, run THAT copy, because the one under `~/.agents/skills`
+  is whatever the workspace booted with and a rule landed after that boot is invisible to
+  the gate deciding your wave -- every run opens stderr with `note: checker <path>
+  (<n> lines)`, and names the checkout's copy when it is not the file that answered:
 
 ```text
-python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py .grok/plans/<slug>/plan.md --ready
+python3 templates/common/ez-micro-plan.plan_check.py .grok/plans/<slug>/plan.md --ready
 ```
+
+  Outside a checkout the booted copy at
+  `~/.agents/skills/ez-micro-plan/scripts/plan_check.py` is the fallback, and it enforces
+  only the rules that existed when the workspace booted.
 
 - What the refusal means, when it will not print the wave:
 

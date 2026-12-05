@@ -1287,14 +1287,20 @@ execs every `coder_script.script` under
 from `templates/common/ez-micro-plan-seed.sh.tftpl` under its own
 `coder_script "ez_micro_plan_command"`.
 
-Its dispatch gate prints the wave to spawn:
+Its dispatch gate prints the wave to spawn, run from the repository root:
 
 ```sh
-python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py \
-  .grok/plans/<slug>/plan.md --ready
+python3 templates/common/ez-micro-plan.plan_check.py .grok/plans/<slug>/plan.md --ready
 ```
 
-That command refuses two live tasks sharing an owned path, a dependency cycle, and a
+Inside a checkout that carries `templates/common/ez-micro-plan.plan_check.py`, run THAT
+copy, because the one under `~/.agents/skills/ez-micro-plan/scripts/plan_check.py` is
+whatever the workspace booted with and a rule landed after that boot is invisible to the
+gate deciding your wave -- every run opens stderr with `note: checker <path> (<n> lines)`,
+and names the checkout's copy when it is not the file that answered. Outside a checkout
+that booted copy is the only one there is, so a width rule newer than the boot needs the
+checkout's file. That command refuses two live tasks sharing an owned path, a dependency
+cycle, and a
 missing brief, and it refuses an opening wave too narrow to fill the session's subagent
 slots. The width rule is not wave 1 alone: any later level of the `needs:` graph whose wave
 comes back narrower than both `slots` and the tasks ready at that level is refused rather than
