@@ -78,8 +78,12 @@ missing one fails the push before the CLI runs.
   `coder_script "terminal_launchers"` with the shared body
   `templates/common/terminal-launchers.sh.tftpl` rather than the startup argument, which
   is the one execve that runs out of room: nothing at boot runs either script, the
-  code-server terminal profile is their only consumer. Helpers use `$folder` (not
-  `$${folder}`) because `file()` contents are not re-interpolated.
+  code-server terminal profile is their only consumer. Neither here-doc runs on sight:
+  the body asks `launcher_wanted` of each path first, so a copy carrying any marker
+  spelling is refreshed, a marker-free one is named once and kept exactly as found, and a
+  file behind a symlink is refused out loud (see
+  [Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)). Helpers
+  use `$folder` (not `$${folder}`) because `file()` contents are not re-interpolated.
 
 #### The skill command seeds and the body that writes them
 
@@ -153,16 +157,22 @@ missing one fails the push before the CLI runs.
   - The bodies name the `~/.agents` spelling of those helpers, which is why the twin copy is
   not optional.
 - `stack-repo-skills.sh.tftpl` is the `coder_script "stack_repo_skills"` body that seeds
-  that family, from eight `chomp(file())` entries: one `SKILL.md` per command plus the four
-  python helpers. It is a second body rather than eight
+  that family (minus `/ez-micro-plan`, whose body sits beside it below) plus
+  `/stack-repo-commands`, from eight `chomp(file())` entries in each twin: one `SKILL.md`
+  per command, the three python helpers those carry, and `boot_log_lib`, written from seven
+  heredocs. It is a second body rather than eight
   more heredocs in the first one for the reason this whole file keeps repeating: each
   `coder_script.script` is its own `execve` argument with its own ceiling, and a family
   that ships helpers grows faster than one that ships a `SKILL.md` each.
 - `trunk-refactor.SKILL.md` is the `/trunk-refactor` command, the procedure form that
   converts a repository onto trunk-based development, and `trunk-refactor-seed.sh.tftpl`
-  is its `coder_script "trunk_refactor_command"` body. It is the one command of that
-  family with a body to itself: the four above already fill most of one argument, and
-  adding a fifth `SKILL.md` to that map is what crossed the bound the first time.
+  is its `coder_script "trunk_refactor_command"` body. It was the first command of that
+  family to buy a body of its own: the four above already fill most of one argument, and
+  adding a fifth `SKILL.md` to that map is what crossed the bound the first time. The
+  `/ez-micro-plan` planner crossed it the same way, and seeds from
+  `ez-micro-plan-seed.sh.tftpl` under `coder_script "ez_micro_plan_command"`, whose map
+  passes three `chomp(file())` entries - the skill, `ez-micro-plan.plan_check.py`, and
+  `boot_log_lib` - into two heredocs.
 
 #### The advisor commands and their body
 
@@ -351,12 +361,15 @@ ever reports the crossing.
 
 Measured on 2026-11-06 with the byte algorithm in `tests/bats/startup-script-size.bats`:
 
-- the widest body is now the devcontainer startup script at 115967 bytes, 6913 clear of
-  the bound, with the workspace twin at 113767 and 9113 clear.
+- the widest body at that reading was the devcontainer startup script, the workspace twin
+  just behind it; which twin leads and how far each sits clear of the bound is what
+  `awk -f scripts/lib/startup_size.awk` against that twin's own `main.tf` prints, and no
+  total is copied here because both of those bodies still exist and still grow.
 - Before the trio moved out that same devcontainer body measured 122389 with only 491
   clear, and `ez-learn.SKILL.md` plus its heredoc accounted for roughly 7 KB of it.
-- The three payloads now travel in their own body, `coder_script.stack_skills`, which
-  composes to 36847 bytes.
+- The three payloads now travel in their own body, `coder_script.stack_skills`, and the
+  same reader prints its total; none is kept here, because that body is where a further
+  skill payload lands.
 
 Measured again on 2026-11-09 after the repository-conversion family landed:
 `coder_script.stack_repo_skills`, carrying three `SKILL.md` payloads and three python
@@ -384,12 +397,39 @@ family body is back to 113597 (9283 clear) and the new body composes to 30210 (9
 clear). This is the ceiling behaving as documented - the fifth payload did not raise
 the wall, it bought a second one.
 
+Measured again on 2026-12-01, after `/ez-micro-plan` left that family for a body of its own.
+Its skill and helper had grown `coder_script.stack_repo_skills` past the 122880 budget, so
+those two payloads now ride `coder_script.ez_micro_plan_command` in
+`templates/workspace/main.tf` and `templates/devcontainer/main.tf` under `display_name`
+"Seed the dispatch planner", and both twins compose each of the two bodies from the same
+`templates/common/` copies. Same rule as the 2026-11-24 entry, tripped by this branch's own
+growth: the family moved rather than the budget moving. No composed total is copied for
+either body: those two payloads change with any edit to the skill or the checker, which
+makes a hand-kept figure stale the moment it is written. Run
+`scripts/lib/startup_size.awk` against the twin you mean - it bills a body by the
+`path.module` files its own block inlines, so a twin is read through its own `main.tf` -
+and `tests/bats/startup-script-size.bats` holds the bound without printing a number. Every
+figure the entries above carry belongs to the day its own entry names, so re-measure before
+quoting one.
+
 #### Escape hatches when a body outgrows the bound
 
 When a body really does need to grow past the budget, the options are:
 
 - **Move the prose out.** Rationale belongs in this file, not in `startup.sh.tftpl`.
   Comments in the template are bytes in everybody's argument; here they cost nothing.
+- **The case that took the first hatch, as the worked example.**
+  `templates/common/reflect-seed.sh.tftpl` crossed the bound the day the reflection
+  checklist gained its fleet-ceiling pairing, and its header comment came out rather than the
+  budget moving. Two facts that header carried, kept here where they are free: the family
+  rides a `coder_script` of its own because the two runbooks, the sweeper and the two
+  checklists they shell out to no longer fit beside the authoring trio and the interpolated
+  library inside one argument -- the same escape the rulebook took in
+  `coder_script "agents_seed"`; and the one call that bills any body is
+  `awk -f scripts/lib/startup_size.awk templates/workspace/main.tf | awk -F'\t' -v b=BODY
+  '$1==b{print $2}' | sort -u | xargs -I{} sh -c 'cat templates/workspace/{} 2>/dev/null ||
+  cat templates/common/{}' | wc -c`, naming the body in `b=` and the twin in both
+  `templates/` paths, because a `.tftpl` handed to that reader yields no record at all.
 - **Stage the payload as a file, not an argument.** The obvious resource does not
   exist: the OSS provider's `ResourcesMap` (`provider/provider.go`) registers
   `coder_agent`, `coder_agent_instance`, `coder_ai_task`, `coder_app`,
@@ -718,13 +758,13 @@ alias (`templates/workspace/coder.tf:19-22`).
 | `litellm_url` | `http://host.docker.internal:4000/v1` | Reached through the Docker host gateway. |
 | `litellm_key` | `""`, `sensitive` | Handed to the workspace as `LITELLM_API_KEY`. Sensitive: pass the LiteLLM master key when creating a workspace. |
 | `grok_default_model` | `agent` | One of the LiteLLM aliases. `agent` is the tool-capable Spark lane (thinking `xhigh` by default, picker `low` / `medium` / `xhigh`); `agent-low` / `agent-medium` / `agent-xhigh` bake the level into the alias. |
-| `grok_subagents_lane` | `agent-swarm` | The Grok catalog key the **writers** run on, rendered into `[subagents.models]` for `general-purpose` (the type a spawn gets when it names none, so every writer in a fan-out) and for the seeded `implementer` and `tester` definitions. It used to carry all three built-in types, which made the swarm lane a lie: the writers inherited the parent's pinned model and queued behind one box anyway. Each other role has a knob of its own now, so this one no longer moves the whole fleet by itself. A `--var` knob only, and the default ships the writers on the unpinned fleet lane, where the least-busy picker places a fan-out across all three boxes; `--var grok_subagents_lane=agent` is the rollback that puts them back on the same pinned lane as the parent session. It chooses placement only; the fan-out width below comes from `grok_subagent_max_concurrent`, and no lane knob moves it. |
+| `grok_subagents_lane` | `agent-swarm` | The Grok catalog key the **writers** run on, rendered into `[subagents.models]` for exactly four keys: `general-purpose` (the built-in type a spawn gets when it names none, so every writer in a fan-out) and the three seeded writer definitions `implementer`, `documenter` and `tester`. It used to carry all three built-in types, which made the swarm lane a lie: the writers inherited the parent's pinned model and queued behind one box anyway. Each other role has a knob of its own now, so this one no longer moves the whole fleet by itself. A `--var` knob only, and the default ships the writers on the unpinned fleet lane, where the least-busy picker places a fan-out across all three boxes; `--var grok_subagents_lane=agent` is the rollback that puts them back on the same pinned lane as the parent session, which carries one session id for the whole wave, so one box serves all of it and the useful width there is that box's `PARALLEL` - the figure `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes, and `bazelisk run //scripts:subagent-check` prints. It chooses placement only; the fan-out width below comes from `grok_subagent_max_concurrent`, and no lane knob moves it. |
 | `grok_explore_lane` | `agent-explore` | The Grok catalog key the read-only mappers run on: `[subagents.models]` for the built-in `explore` type and for the seeded `explorer` definition. `agent-explore` is the second Spark group with no LiteLLM session pin, thinking baked to `low`, so a wave of one-shot mappers is placed across all three boxes instead of queueing behind one box's streams - and the pin was never protecting anything here, because a mapper gets one turn and never re-reads its own prompt, which is what a warm prefix would have paid for. `--var grok_explore_lane=agent-low` keeps `low` with the pin back on; `=agent` sends mapping work at the parent's full depth. A validation block keeps the value one bare catalog key (`templates/workspace/coder.tf:28-31`). |
 | `grok_plan_lane` | `agent` | The Grok catalog key the planner runs on: `[subagents.models]` for the built-in `plan` type and for the seeded `architect` definition. The one role lane that ships **pinned**, deliberately - a planner is a single conversation that re-reads what it just read and whose answer steers every wave after it, so stickiness and depth both pay where spreading would only re-prefill the same history. `--var grok_plan_lane=agent-medium` trades depth for turnaround on a busy fleet; `agent-xhigh` is the other way. Same bare-key validation (`templates/workspace/coder.tf:38-41`). |
 | `grok_review_lane` | `agent-review` | The Grok catalog key the skeptics run on: `[subagents.models]` for `reviewer` and `security-auditor`, the two seeded definitions the mandatory independent-review phase of a multi-file change runs as. `agent-review` bakes thinking to `xhigh` and lifts the session pin the way `agent-swarm` does, so a wave of reviewers spreads over the fleet and each one thinks as hard as the parent session it reports to. It is also the single seam for the cost of that phase: `--var grok_review_lane=agent-medium`, with the alias in `litellm/config.yaml` moved with it, makes every review cheaper without touching the writers, the mappers or the planner. Same bare-key validation (`templates/workspace/coder.tf:48-51`). |
-| `grok_swarm_width` | `15` | The fleet's own ceiling, and the width a workspace gets only when it sets `grok_subagent_max_concurrent = null` on purpose; the width itself is the other variable's own shipped 15, so the cap is 15 on every lane, pinned or unpinned. That 15 is fleet arithmetic, not taste: 3 Spark boxes x `PARALLEL` 5 full-length streams (`scripts/spark-configure.sh`) is everything the fleet can hold at once. It is a plain default rather than a lane-conditional number because `agent-swarm` is always selectable - the `[model."agent-swarm"]` block ships ungated in `grok-config.toml.tftpl`, so a session whose default lane is pinned can still name it on any subagent - and a config sized at one box's `PARALLEL` would cap a swarm the operator had only to ask for. Same 1..32 validation, and above the fleet's 15 streams a number deepens LiteLLM's queue rather than buying capacity (`templates/workspace/coder.tf:54-62`). It also travels into the rendered profile on its own, as the `# fleet-width: 15` line directly above `max_concurrent` inside `[subagents]` (`templates/workspace/grok-config.toml.tftpl:427`, fed by `grok_subagent_fleet_width = var.grok_swarm_width` at `templates/workspace/main.tf:558`), so a profile that a `--var` narrowed still shows the count the fleet was sized at. Shrinking a shared fleet is two knobs now: dropping this one moves that ceiling line alone, so set `grok_subagent_max_concurrent` with it, or 15 streams over a fleet sized at 10 are refused by the box with `NoRoom`. |
-| `grok_subagent_max_concurrent` | `15` | `[subagents] max_concurrent`: how many subagents one session may have in flight. The variable ships its own 15 outright - the fleet ceiling, 3 Spark boxes x `PARALLEL` 5 (`scripts/spark-configure.sh`) - so the width is this variable's own number and tracks no other knob, and the cap is 15 on every lane. `null` is the opt-in that hands the width to `grok_swarm_width` above: `main.tf` renders it as exactly `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width` (`templates/workspace/main.tf:553`), with no lane test anywhere in that expression, so that `:` arm answers only a caller that passes null on purpose. An explicit `--var` still overrides the shipped 15, and a validation keeps any explicit value between 1 and 32 (`templates/workspace/coder.tf:64-72`); past the fleet's 15 streams a number deepens LiteLLM's queue rather than buying capacity. An explicit value persists in two places - on the template, from a raw `coder templates push --var`, and on the workspace, from `coder start --parameter` / `coder update --parameter` or the Variables tab (`--var` is a `coder templates push` flag alone; on Coder v2.36.6 `coder start --help` has no `--var`) - so a workspace's own value outlives every template version, while a value carried as a template version's default is replaced by the next push - `//scripts:push-template` sends no fan-out width of its own, so a re-push takes that parameter back to the `coder.tf` default, which is the literal 15 rather than a sentinel that resolves through another variable. Which of the two holds the number is not visible from inside the container: both live in the Coder database, on the host, and neither answers the agent token. The check that reads the pair asks to be run again after the restart, because the number moving is the only proof either remedy had an effect. The render keeps the pair legible from in there - `# fleet-width: 15` sits directly above `max_concurrent` in `[subagents]`, and `bazelisk run //scripts:subagent-check` compares them and prints what it found - and stage 6 of `templates/workspace/startup.sh.tftpl` prints the same mismatch on the startup log as it re-renders the file ([Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)). This is also the knob a pinned lane narrows: `agent` only ever reaches the one box its session key resolves to, whose `PARALLEL` (5 by default, `scripts/spark-configure.sh`) is the useful width, so setting it near 4 there keeps the session inside that box's streams instead of queueing behind them - an operator's choice, never the shipped default. Overflow is held, not failed (`limit_behavior = "queue"`), so overshoot costs a subagent latency rather than its life, and `sampling_limit` is left unset because it defaults to `max_concurrent`. |
-| `grok_subagent_max_depth` | `2` | `[subagents] max_depth`: how deep the subagent tree may go. `1` keeps nesting off - only the top-level session spawns - and that is the rollback. `2` is the shipped default: a child may spawn read-only mappers of its own, so a skeptic scopes out its own evidence and the parent skips a round trip. `3` is the operator's experiment ceiling. Nesting is bounded by the role definitions: only `reviewer`, `security-auditor` and `tester` name `spawn_subagent` in `tools`, so a depth-2 wave is read-only work and a mapper has no spawner to recurse with. Every in-flight child holds one of the fleet's 15 streams (3 Spark boxes x `PARALLEL` 5, `scripts/spark-configure.sh`), so a parent sums `1 + spawns` over its in-flight tasks and keeps that total at or below the fleet's stream count - the `fleet:` figure a micro-plan states, which is a separate figure from the session's `slots`. An over-admitted stream is refused by the box. `--var grok_subagent_max_depth=N` sets it for one workspace; same bounded-knob shape as the width above, and the same rendering pass (`templates/workspace/coder.tf:74-82`). |
+| `grok_swarm_width` | `15` | The fleet's own ceiling, and the width a workspace gets only when it sets `grok_subagent_max_concurrent = null` on purpose; the width itself is the other variable's own shipped 15, so the cap is 15 on every lane, pinned or unpinned. That 15 is the variable's own `default = 15` (`templates/workspace/coder.tf:57`), and the fleet it is priced against is derived here rather than remembered: `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads the per-box figure off the `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` writes onto a box with `--apply`, that same script enumerates the box count (the `SPARKn_HOST` keys in `.env`, or `SPARK_HOSTS`), and `bazelisk run //scripts:subagent-check` multiplies the two and prints the product (`fleet_stream_count`). It is a plain default rather than a lane-conditional number because `agent-swarm` is always selectable - the `[model."agent-swarm"]` block ships ungated in `grok-config.toml.tftpl`, so a session whose default lane is pinned can still name it on any subagent - and a config sized at one box's `PARALLEL` would cap a swarm the operator had only to ask for. Same 1..32 validation, and above the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity (`templates/workspace/coder.tf:54-62`). It also travels into the rendered profile on its own, as the `# fleet-width: 15` line directly above `max_concurrent` inside `[subagents]` (`# fleet-width: ${grok_subagent_fleet_width}` in `templates/workspace/grok-config.toml.tftpl`, fed by `grok_subagent_fleet_width = var.grok_swarm_width` at `templates/workspace/main.tf:614`), so a profile that a `--var` narrowed still shows the count the fleet was sized at. Shrinking a shared fleet is two knobs now: dropping this one moves that ceiling line alone, so set `grok_subagent_max_concurrent` with it, or the width outruns the fleet and the box refuses the extra streams with `NoRoom`. |
+| `grok_subagent_max_concurrent` | `15` | `[subagents] max_concurrent`: how many subagents one session may have in flight. The variable ships its own 15 outright (`default = 15` at `templates/workspace/coder.tf:67`) - so the width is this variable's own number and tracks no other knob, and the cap is 15 on every lane. The count it is priced against is derived, not remembered: the per-box figure is what `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes, the box count is the fleet that script enumerates, and `bazelisk run //scripts:subagent-check` prints their product. `null` is the opt-in that hands the width to `grok_swarm_width` above: `main.tf` renders it as exactly `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width` (`templates/workspace/main.tf:609`), with no lane test anywhere in that expression, so that `:` arm answers only a caller that passes null on purpose. An explicit `--var` still overrides the shipped 15, and a validation keeps any explicit value between 1 and 32 (`templates/workspace/coder.tf:64-72`); past the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity. An explicit value travels on the template version, because this knob is a plain Terraform `variable` (`templates/workspace/coder.tf:64-72`) and not a `coder_parameter`: `--var` is a `coder templates push` flag alone (on Coder v2.36.6 `coder start --help` lists no `--var`), while `coder start --parameter`, `coder update --parameter` and the Variables tab act only on `coder_parameter` fields, so a `--parameter` line run against this knob binds nothing and still exits 0. The one route that moves it is a re-push carrying the value - `coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=<n>` on the stack host, or `bazelisk run //scripts:push-template`, which passes no fan-out width of its own and so re-pushes the `coder.tf` default, the literal 15 rather than a sentinel that resolves through another variable - then a build of the workspace on that template version and a restart, because the value is baked into the workspace's startup script at push time. Which template version a workspace runs is not visible from inside the container: that record lives in the Coder database, on the host, and never answers the agent token. The check that reads the pair asks to be run again after the restart, because the number moving is the only proof the re-push had an effect. The render keeps the pair legible from in there - the `# fleet-width:` line, which the shipped default renders as `# fleet-width: 15`, sits directly above `max_concurrent` in `[subagents]`, and `bazelisk run //scripts:subagent-check` compares them and prints what it found - and stage 6 of `templates/workspace/startup.sh.tftpl` prints the same mismatch on the startup log as it re-renders the file ([Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)). This is also the knob a pinned lane narrows, and the rule there needs a number rather than a remembered one: `agent` only ever reaches the one box its session key resolves to, so the useful width on a pinned lane is that box's `PARALLEL`, which `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes onto a box with `--apply`. The check that answers both halves is `bazelisk run //scripts:subagent-check`: it names the lane this session's `[subagents.models]` pins actually give the writers, and the severity of that verdict is graded by who wrote the file. On a profile the render still owns - one carrying a stack marker - a writer set whose every key names a session-pinned alias, while the declared width sits past that box's own figure, is an `error:` counted in the summary and a non-zero exit, because it is a state this render cannot leave: its own default for this family names `agent-swarm`. The failing line carries the width, the reason, and the remedy in one sentence - `max_concurrent = 15 cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default` - and the per-box figure it measured against is `recipe_parallel`'s reading above, printed rather than quoted here. The same finding on a profile no stack marker claims is a `warning:` instead, because nothing rendered that file, so a pinned writer set there is an operator's own edit rather than drift. Set the number from what the check reports and keep it inside the box's streams rather than queueing behind them - an operator's choice, never the shipped default. Overflow is held, not failed (`limit_behavior = "queue"`), so overshoot costs a subagent latency rather than its life, and `sampling_limit` is left unset because it defaults to `max_concurrent`. The depth phase of `bazelisk run //scripts:subagent-check` reads both overflow keys with the width: a profile the render owns that lost the `limit_behavior` line, or carries the other value of the pair, is a finding, because an over-wide wave that is refused rather than held takes the widest wave a plan can prove with it. |
+| `grok_subagent_max_depth` | `2` | `[subagents] max_depth`: how deep the subagent tree may go (`default = 2` at `templates/workspace/coder.tf:77`). `1` keeps nesting off - only the top-level session spawns - and that is the rollback. `2` is the shipped default: a child may spawn read-only mappers of its own, so a skeptic scopes out its own evidence and the parent skips a round trip. `3` is the operator's experiment ceiling. Nesting is bounded by the role definitions: only `reviewer`, `security-auditor`, `tester` and `documenter` name `spawn_subagent` in `tools`, so a depth-2 wave is read-only work and a mapper has no spawner to recurse with - each of those four fans out nothing but read-only mappers, and writes only its own deliverable (a test, a review, a page). Every in-flight child holds one of the fleet's streams, and the total the fleet can admit is derived rather than quoted here - the per-box figure from `recipe_parallel` in `scripts/lib/spark_recipe.sh`, the box count from the fleet `scripts/spark-configure.sh` enumerates, their product printed by `bazelisk run //scripts:subagent-check` - so a parent sums `1 + spawns` over its in-flight tasks and keeps that total at or below the fleet's stream count - the `fleet:` figure a micro-plan states, which is a separate figure from the session's `slots`. An over-admitted stream is refused by the box. `--var grok_subagent_max_depth=N` sets it for one workspace; same bounded-knob shape as the width above, and the same rendering pass. The key is never simply absent from a rendered profile, and the manual gives it two defaults by route - deep on one, one on the other, where a child never receives the spawn tool at all - so `bazelisk run //scripts:subagent-check` refuses a stack-managed profile that lost the line and warns on an `1` it did not render, which is the state where a skeptic pays the parent for every read (`templates/workspace/coder.tf:74-82`). |
 | `docker_socket` | `""` | Optional Docker socket URI; empty means the provider default. |
 | `coder_agent_url` | `http://host.docker.internal:3002` | The URL the agent dials. Kept on the local plain listener so a public `CODER_ACCESS_URL` does not hairpin agent traffic through the reverse proxy. Empty keeps the provider-rendered access URL. |
 | `dind` | `false` | Turns on the per-workspace privileged daemon described below. Does not exist in `devcontainer`. |
@@ -1372,12 +1412,37 @@ The order above is not incidental; each line is a constraint the script has to k
 ### Marker ownership of the seeded files
 
 Most seeded files are written only while absent, so a hand-edited copy is user-owned and
-the stage re-runs harmlessly. Three of them are re-written on every start, and ownership is
-decided by a marker - never by mtime and never by first boot:
+the stage re-runs harmlessly. The rest are rewritten on every start, and ownership is
+decided by a marker - never by mtime and never by first boot. Each of them takes the same
+three answers: a path with nothing at it is this build's to write, a copy carrying any of
+the marker spellings is refreshed, and a marker-free copy is named once and left byte for
+byte:
 
 - `~/.tmux.conf` and `~/.grok/AGENTS.md` are rewritten while the
   `managed-by: evo-t1-coder-stack` line is present; editing the file away from the marker
   hands it to the user for good, and each prints one warning line when it is marker-free.
+- Each of the two launchers under `~/.grok/bin` is asked the same question before its own
+  here-doc (`launcher_wanted` in `templates/common/terminal-launchers.sh.tftpl`), and all
+  three spellings are probed - the comment, the JSON key, the TOML key - because a payload
+  this repo manages may have been seeded under any one of them. An operator sees the
+  refusal rather than a rewrite: one `note:` naming the file as the operator's own, and
+  one `warning:` when the path or the directory above it is a symlink, which `cat` would
+  otherwise write straight through. The consequence to expect is a tab that keeps exiting
+  127 on a file nothing will write again, because an absent path is the one case that is
+  always written: delete the launcher to hand it back to the stack.
+- The four `~/.grok/workflows/*.js` modules each carry their own
+  `// managed-by: evo-t1-coder-stack` line, and they have to carry it themselves. The
+  reseed list stages a `file:` row verbatim out of
+  `templates/common/<name>.workflow.js`, so while the marker lived only in the boot body's
+  after-the-write backstop, one `bazelisk run //scripts:refresh-configs` landed a
+  marker-free module and every run after it - the boot's own guard included, which reads
+  the marker on disk - called that workflow the operator's and skipped it for good, leaving
+  the picker offering a copy nothing would ever update.
+
+Those launchers and the workflow modules are rows in the reseed list
+`scripts/lib/config_seed.sh` prints, under the same marker rule, so
+`bazelisk run //scripts:refresh-configs` brings a stack-owned copy back without a
+workspace restart.
 
 #### The hooks family, and why it is stricter
 
@@ -1402,8 +1467,8 @@ decided by a marker - never by mtime and never by first boot:
   comment or the top-level `__evoT1Stack = true` key.
 - That render is also what puts the fleet's own ceiling inside the file, as
   `# fleet-width: 15` directly above `max_concurrent` in `[subagents]`
-  (`templates/workspace/grok-config.toml.tftpl:427`, fed from `var.grok_swarm_width` at
-  `templates/workspace/main.tf:558`), while `max_concurrent` carries the width variable's
+  (`templates/workspace/grok-config.toml.tftpl:443`, fed from `var.grok_swarm_width` at
+  `templates/workspace/main.tf:614`), while `max_concurrent` carries the width variable's
   own shipped 15 - two variables, so a `--var` that narrows the width never erases the
   number the fleet was sized at.
 
@@ -1422,6 +1487,31 @@ decided by a marker - never by mtime and never by first boot:
   touching the file.
 - The config file usually already exists, because an earlier start of this workspace
   wrote it, so the marker rather than first boot is what decides.
+
+#### The startup lane advisories
+
+The two `note:` lines stage 6 prints about the fan-out width and the writer lane are
+sliced and driven by `tests/bats/workspace.bats`, so their opening comment lines stay in
+`startup.sh.tftpl`. The reasoning behind them lives here instead of in the startup
+argument, which [one byte gate](#the-one-argument-ceiling) holds to 122880 bytes.
+
+- The fleet-width comparison runs inside `awk` on purpose: bash's integer test prints an
+  error and lets the condition fall through on a value too large for it, and a startup log
+  has no business carrying that. The scoping and the tolerances match `profile_table` in
+  `scripts/subagent-check.sh`, which is the CLI's copy of this check.
+- The writer-lane advisory is the same `is_unpinned_lane` test that CLI runs, over the pins
+  this render just wrote. The pin itself lives in LiteLLM's config, which is not on this
+  path, so the pin-lifted aliases are that CLI's `UNPINNED_LANES` list while the alias
+  printed is read from the file, never copied here. No per-box figure either: the recipe
+  carrying `PARALLEL` is unreachable from a boot body, so this names one box's streams and
+  leaves the number to the CLI. The lifted set is a padded string read with `index()`:
+  mawk 1.3.4 cannot match a split-created key with `in`.
+- Two guards in the clone chain carry their own reason for being there, out of the same
+  argument: the clone directory is made before git runs, and before `coder_script.code_server`'s
+  own mkdir, because the editor starts in parallel and opens an empty tree while the clone is
+  still writing, and `git clone` accepts empty, so the guard there still rules.
+- And the preflight is loud and non-fatal on purpose: the devcontainer build reports the same
+  problem a second time, and the workspace still boots for someone to fix it.
 
 #### What the re-render carries over
 
@@ -1452,7 +1542,9 @@ decided by a marker - never by mtime and never by first boot:
   a workspace's model catalog and MCP lanes are ever written.
 - `~/.grok/notes-setup.sh` is the exception to the absent-only rule: it is stack-owned code
   and the copy in this workspace has to be the one this template shipped, so it
-  is rewritten every start.
+  is rewritten every start. It is a row in the reseed list
+  `scripts/lib/config_seed.sh` prints, so a host tree or a workspace that missed a boot
+  gets the same bytes from `bazelisk run //scripts:refresh-configs` with no restart.
 
   It is written beside its target and `mv`'d in - and `chmod
   0644`'d first, because `mktemp` makes 0600 and `mv` keeps that mode - so the rename is the
@@ -1514,11 +1606,13 @@ The boot clears them, from `grok_sweep_config_swaps` in
 `templates/common/agents-seed.sh.tftpl`.
 
 It runs there rather than in `startup.sh.tftpl`
-because the startup argument sits under a byte gate that holds the composed body to 110592
-bytes (12288 of room under the 122880 budget this repo sets for itself, which is itself
-8 KiB under the kernel's measured 131072 one-argument ceiling; see
-[The one-argument ceiling](#the-one-argument-ceiling)), and the `devcontainer` twin already
-composes 110242 of those, leaving 350 bytes for everything else.
+because that argument sits under this repo's own byte gate:
+`tests/bats/startup-script-size.bats` holds every exec'd body to 122880 bytes, 8 KiB under
+the kernel's measured 131072 one-argument ceiling (see
+[The one-argument ceiling](#the-one-argument-ceiling)), and the startup body is the one that
+runs out first. How much room is left in it is a measurement, not a figure to keep -
+`scripts/lib/startup_size.awk` against that twin's own `main.tf` prints it, and the
+`devcontainer` twin, which inlines more than its sibling, is the one to ask.
 
 It also runs there because
 that body is already where a stack-owned file under `~/.grok` is refreshed against its
@@ -1674,9 +1768,9 @@ vocabulary covers the host CLIs and the workspace boot.
 
 - The verbs live in one payload, `templates/common/boot-log.lib.sh`, and both twins hand it
   to every exec'd body as the `boot_log_lib` key of that body's `templatefile()` map: the
-  startup body plus ten `coder_script`s in `workspace`
-  (`templates/workspace/main.tf:509-510`), and eleven in the `devcontainer` twin, which adds
-  one body, `dind-bootstrap.sh.tftpl`.
+  startup body plus fourteen `coder_script`s in `workspace`
+  (`templates/workspace/main.tf:558-559`), and fifteen in the `devcontainer` twin, which
+  adds one body, `dind-bootstrap.sh.tftpl`.
 
   The two bodies nothing execs, `settings.json.tftpl` and
   `grok-config.toml.tftpl`, take no such key.
@@ -2193,12 +2287,19 @@ Template-side facts only; the long prose lives in
 
 ### The two launcher helpers
 
-- Two helpers are seeded into `~/.grok/bin` on every start, both `chmod +x`:
-  `vscode-terminal-tmux` (the default profile) and `grok-build-terminal`. The two
-  profiles in `settings.json` exec exactly those paths, so the seed body reads both
-  files back and prints `error:` naming the `exit code: 127` a tab gets when one did not
-  land, rather than closing green. The missing-file cause and its remedy are in
+- Two helpers serve `~/.grok/bin`, both `chmod +x`: `vscode-terminal-tmux` (the default
+  profile) and `grok-build-terminal`. Each start writes an absent one and refreshes one
+  still carrying the stack marker; a copy whose marker lines a person deleted is named once
+  in the start log and left alone, so a tab that exits 127 afterwards is running their
+  file, not a seed that failed. The two profiles in `settings.json` exec exactly those
+  paths, so the seed body reads both files back and prints `error:` naming the
+  `exit code: 127` a tab gets when one did not land, or landed without its execute bit,
+  rather than closing green. The missing-file cause and its remedy are in
   [troubleshooting.md](troubleshooting.md#the-terminal-process-binbash--lc-exec-homegrokbinvscode-terminal-tmux-terminated-with-exit-code-127---the-launcher-was-never-written).
+  Both are rows in the reseed list, and as `exec:` rows rather than `file:` rows: the mode
+  travels with the payload, because a launcher that lands `644` exits 127 on every tab, and
+  `bazelisk run //scripts:refresh-configs -- --container coder-<owner>-<ws>` is what
+  re-materializes a stack-owned copy into a running container.
 - `vscode-terminal-tmux` keeps `vscode-<folder>-<hash>` as its base session name. It
   re-joins one of that folder's sessions while no client is attached to it, oldest
   first (the closed-tab rejoin: an unattached session is reused even while sibling

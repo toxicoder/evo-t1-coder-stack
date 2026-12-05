@@ -12,11 +12,14 @@ set -u
 # file, and every comment in this file spells that token out instead of writing it.
 ${boot_log_lib}
 
-# Absent-only contract: a file that already exists belongs to the user, so a healthy
-# workspace writes nothing; the log names what it wrote and what it left to the
-# operator. The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents
-# copy what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder
-# copy, never a second inline body.
+# Marker-aware contract, the one scripts/lib/config_seed.sh states for the manifest and
+# its cmp -s enforces there: absent gets a fresh seed, a copy carrying the stack marker
+# (managed-by: evo-t1-coder-stack) is stack-owned and gets this boot's bytes whenever they
+# drifted, and a marker-free copy belongs to whoever wrote it and is left alone. A bare
+# absence guard would freeze the first boot's text for the life of the workspace, so a
+# later fix: to the seed would reach every new workspace and no old one. The ~/.coder copy
+# is what the Coder Agents chat reads and the ~/.agents copy what the Grok Build CLI
+# reads; the twin is always a cp of the managed ~/.coder copy, never a second inline body.
 
 boot_begin "trunk refactor command" 1
 
@@ -26,20 +29,39 @@ boot_stage 1 "the repository conversion command"
 # philosophy form, for the reason that body's header gives: one converts a repository,
 # the other explains the model it converts to, and a reader who wants one is served by
 # having the other in the same home. Same repository tier, same two homes.
-if [ ! -f "$HOME/.coder/skills/trunk-refactor/SKILL.md" ]; then
+#
+# The link refusal leads because the marker test reads the file a managed path points at,
+# so a planted link would be written through; the form is the one stack-fleet.sh.tftpl
+# ships for the role definitions.
+if ! [ -L "$HOME/.coder/skills/trunk-refactor/SKILL.md" ] \
+   && { [ ! -f "$HOME/.coder/skills/trunk-refactor/SKILL.md" ] \
+        || grep -qs 'managed-by: evo-t1-coder-stack' \
+          "$HOME/.coder/skills/trunk-refactor/SKILL.md"; }; then
   mkdir -p "$HOME/.coder/skills/trunk-refactor" 2>/dev/null
   cat >"$HOME/.coder/skills/trunk-refactor/SKILL.md" <<'TRUNK_REFACTOR_SKILL_MD_EOF'
 ${trunk_refactor_skill}
 TRUNK_REFACTOR_SKILL_MD_EOF
   boot_ok "trunk-refactor SKILL.md"
 else
-  boot_note "trunk-refactor SKILL.md is the operator's own"
+  boot_note "trunk-refactor SKILL.md is left alone (a link, or the operator's own)"
 fi
 
-if [ ! -f "$HOME/.agents/skills/trunk-refactor/SKILL.md" ]; then
+# The twin is measured against the one file it is a copy of: absent gets it, a
+# marker-carrying twin that drifted from the coder copy gets it again, and a marker-free
+# twin stays the operator's. cmp -s is the same comparison config_seed.sh makes before it
+# rewrites, so a start where nothing moved writes nothing.
+if ! [ -L "$HOME/.agents/skills/trunk-refactor/SKILL.md" ] \
+   && { [ ! -f "$HOME/.agents/skills/trunk-refactor/SKILL.md" ] \
+        || { grep -qs 'managed-by: evo-t1-coder-stack' \
+              "$HOME/.agents/skills/trunk-refactor/SKILL.md" \
+             && ! cmp -s "$HOME/.coder/skills/trunk-refactor/SKILL.md" \
+               "$HOME/.agents/skills/trunk-refactor/SKILL.md"; }; }; then
   mkdir -p "$HOME/.agents/skills/trunk-refactor" 2>/dev/null
   cp "$HOME/.coder/skills/trunk-refactor/SKILL.md" \
     "$HOME/.agents/skills/trunk-refactor/SKILL.md" 2>/dev/null
+  boot_ok "trunk-refactor SKILL.md twin refreshed"
+else
+  boot_note "trunk-refactor SKILL.md twin is left alone (a link, or the operator's own)"
 fi
 
 # The twin cp runs with its errors quieted, so the outcome is read back instead of

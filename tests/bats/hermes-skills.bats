@@ -460,8 +460,10 @@ PY
       || { printf 'FAIL: the %s row does not promise real tool_calls: %s\n' "${alias_name}" "${row}" >&2; return 1; }
     [[ ${row} == *'effort baked to `xhigh`'* ]] \
       || { printf 'FAIL: the %s row does not name the thinking level it bakes: %s\n' "${alias_name}" "${row}" >&2; return 1; }
-    [[ ${row} == *'same 3 Spark boxes, own group'* ]] \
-      || { printf 'FAIL: the %s row does not say it is its own group on the three Sparks: %s\n' "${alias_name}" "${row}" >&2; return 1; }
+    # The row names the Spark group without typing its box count: the count is
+    # fleet_stream_count's to own, and the width scan below refuses it here too.
+    [[ ${row} == *'same Spark boxes, own group'* ]] \
+      || { printf 'FAIL: the %s row does not say it is its own group on the Sparks: %s\n' "${alias_name}" "${row}" >&2; return 1; }
   done
   # Only the swarm twin lifts the pin; the conversation twin keeps it, as its row says.
   row="$(hs_skill_alias_row agent-swarm-fast || true)"

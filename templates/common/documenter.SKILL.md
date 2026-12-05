@@ -64,8 +64,10 @@ Given only a wish to document something, stop and ask which change.
 
 ## Step 2 -- Read: one mapper per documentation surface (1 call per surface, one turn)
 
-Fan out read-only mappers on `agent-explore`, the lane for pure mapping, one per surface; each
-returns numbered claims carrying `path:line` and the document that is now wrong, and edits nothing:
+Fan out read-only mappers on `agent-explore`, the lane for pure mapping, one per surface, each
+dispatched with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
+role left to the prompt text -- and each returns numbered claims carrying `path:line` and the
+document that is now wrong, and edits nothing:
 
 - the operator docs, wherever this repo keeps them -- `git ls-files | grep -Ei
   '^(docs|documentation|guide|manual|site)/' | head` names them, with whatever nav or sidebar
@@ -77,6 +79,14 @@ returns numbered claims carrying `path:line` and the document that is now wrong,
 - the inline comments and doc blocks the repo's own doc-coverage step checks -- name that step
   from `bazelisk query 'kind(test, //...:all)'`, the `scripts` map in `package.json`, `make -n`,
   or the CI job list; `evo-t1-coder-stack` gates the `# @function` blocks under `scripts/`
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
+
+Fill the wave to the `slot ceiling = <n>` the stack's `//scripts:subagent-check` check prints --
+that print rather than a figure the session carries over -- and a wave narrower than it is
+reported with its width and the reason it came in short, never shipped silently as a full one.
 
 ### The twin and the owner
 
@@ -91,9 +101,18 @@ the `Makefile`, and the CI workflow's file lists answer it elsewhere.
 
 ## Step 3 -- Write: one writer per documentation file, disjoint paths (1 call per file)
 
-One writer on `agent-swarm` per documentation file, which spreads them over every Spark box;
-below three writers keep them on `agent` and launch them in one turn anyway. Every path sits in
-exactly one writer's set -- overlapping globs are a collision, not a race.
+One writer on `agent-swarm` per documentation file, which spreads them over every Spark box only
+as far as the fleet's own stream total reaches -- the figure the stack's `//scripts:subagent-check`
+check prints on its `-> the width` verdict and carries as `fleet_width_derived` under `--json`,
+with the render's `# fleet-width:` comment the record that figure is weighed against rather than
+the source of it; a wave of two rides it too, and only a single writer keeps the `agent` pin -- and
+you launch even that one in one turn, that wave `min(slots, ready tasks)` across rather than at a
+width you pick by feel: `ready tasks` is the ready set `plan_check.py --ready` returns, `slots`
+the ceiling capping it -- `[subagents] max_concurrent` in `~/.grok/config.toml`, the
+`slot ceiling = <n>` the stack's `//scripts:subagent-check` check prints -- so the boxes never
+price a wave wider than the seats hold. Every path sits in exactly one writer's set -- overlapping
+globs are a collision, not a race. Each mapper you launch is read-only and ships no file; every
+document here stays its writer's own product.
 
 ### Hotspots and the writer brief
 

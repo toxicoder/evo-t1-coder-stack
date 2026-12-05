@@ -3,8 +3,8 @@
 # the map main.tf passes, each into a quoted here-doc so no shell text inside one is
 # expanded. Why these seeds ride their own script instead of stack-skills.sh.tftpl: the
 # agent execs every body as one argument, so a second body buys a second ceiling, and
-# three of these four members carry helper scripts beside their SKILL.md while the
-# other one does not;
+# two of these four members carry helper scripts beside their SKILL.md while the
+# other two do not;
 # docs/coder-templates.md#the-one-argument-ceiling.
 set -u
 
@@ -13,13 +13,39 @@ set -u
 # file, and every comment in this file spells that token out instead of writing it.
 ${boot_log_lib}
 
-# Absent-only contract: a file that already exists belongs to the user, so a healthy
-# workspace writes nothing; the log names what it wrote and what it left to the
-# operator. The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents
-# copy what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder
-# copy, never a second inline body. A skill whose body shells out to a helper gets
-# that helper under scripts/ in both homes, because the body names the ~/.agents path
-# and the chat agent reads the same body from ~/.coder.
+# Marker contract, the one scripts/lib/config_seed.sh states for the manifest and its
+# cmp -s enforces there: absent gets a fresh seed, a copy carrying the stack marker
+# (managed-by: evo-t1-coder-stack) is stack-owned and gets this boot's bytes whenever
+# they drifted, and a marker-free copy belongs to whoever wrote it and stays untouched.
+# A bare absence guard froze the first boot's text for the life of the workspace, so a
+# later fix: to a seed reached new workspaces and no old one. The ~/.coder copy is what
+# the Coder Agents chat reads and the ~/.agents copy what the Grok Build CLI reads; the
+# twin is always a cp of the managed ~/.coder copy, never a second inline body. A skill
+# whose body shells out to a helper gets that helper under scripts/ in both homes,
+# because the body names the ~/.agents path and the chat agent reads the same body from
+# ~/.coder.
+
+# True when this body may write path $1: nothing sits there, or what sits there carries
+# the stack marker and is therefore this build's to refresh -- and, when $2 names the
+# bytes this boot carries, no longer matches them. A link answers false and is refused
+# rather than written through, because both the marker test and cmp read a file straight
+# through a planted link. The coder-side cats pass no $2: their source is a here-doc, so
+# their refresh is an idempotent rewrite, while every cp below passes its managed copy
+# and makes the same cmp -s comparison config_seed.sh makes before it rewrites. One
+# function for all six writes because this body is weighed against a byte bound.
+evo_t1_seed_wanted() {
+  if [ -L "$1" ]; then
+    return 1
+  fi
+  if [ ! -f "$1" ]; then
+    return 0
+  fi
+  grep -qs 'managed-by: evo-t1-coder-stack' "$1" || return 1
+  if [ "$#" -gt 1 ]; then
+    cmp -s "$2" "$1" && return 1
+  fi
+  return 0
+}
 
 boot_begin "repo skills" 1
 
@@ -33,25 +59,42 @@ boot_stage 1 "the four repository-command skills"
 # /home/coder/workspace/ that is already a Bazel repository. A workspace holding no Bazel
 # repository gets no copy of this skill anywhere.
 #
-# Two guards carry over unchanged. Absent-only: each target is tested per repository, so
-# a copy the repository itself tracks -- a real file, or a symlink into templates/common/
-# the way this repo keeps its skill set -- is the repository's own, and a person who took
-# a copy over by deleting its managed-by marker line is never overwritten. The twin
+# Two guards carry over from the home tier, both tested per repository. The marker
+# contract: a copy the repository itself tracks, or one a person took over by deleting
+# its managed-by marker line, is never overwritten, while a stack copy that went stale
+# gets this boot's bytes back. And the link refusal: cp follows a link, so a planted one
+# -- or a symlink into templates/common/ the way this repo keeps its skill set -- is
+# refused with a warning rather than written through. The twin
 # idiom keeps its single-source rule: one quoted here-doc per payload fills the staging
 # dir and every repository copy is a cp of that one managed copy, never a second inline
 # body.
 boot_phase "seeding the bazel-first skill into each bazel repository"
 
-# True when this body may create path $1: nothing sits there yet, and neither the path
-# nor the directory above it is a link. cp follows a link, so a planted one would have
-# this body replace a file it does not own -- which is why this cannot be just "[ ! -e ]",
-# a test a dangling link passes.
+# True when this body may write the bytes staged in $2 to path $1, and it says out loud
+# why it declined. Nothing there is a seed; a copy carrying the stack marker is
+# stack-owned, and stale once its bytes differ from $2, so it gets this boot's copy
+# again; a marker-free copy is the repository's own -- tracked, or taken over by whoever
+# deleted that line -- and stays untouched. Neither the path nor the directory above it
+# may be a link: cp follows a link, so a planted one would have this body replace a file
+# it does not own, and both the marker test and cmp read straight through one, which is
+# also why this cannot be just "[ ! -e ]", a test a dangling link passes. cmp -s is the
+# only comparison, so a repository copy that already holds these bytes keeps its inode
+# and its mtime. $3 is the name the log gives the artifact by.
 evo_t1_repo_writable() {
   if [ -L "$1" ] || [ -L "$(dirname "$1")" ]; then
     boot_warn "$1 sits behind a symlink - left alone"
     return 1
   fi
-  [ ! -e "$1" ]
+  [ -e "$1" ] || return 0
+  if ! grep -qs 'managed-by: evo-t1-coder-stack' "$1"; then
+    boot_note "$3 is the repository's own"
+    return 1
+  fi
+  if cmp -s "$2" "$1"; then
+    boot_note "$3 already matches this build"
+    return 1
+  fi
+  return 0
 }
 
 bazel_first_stage=""
@@ -93,20 +136,19 @@ for evo_t1_repo in /home/coder/workspace/*/; do
   evo_t1_skill_dir="$${evo_t1_repo}.grok/skills/ez-bazel-first"
   mkdir -p "$${evo_t1_skill_dir}/scripts" 2>/dev/null
 
-  if evo_t1_repo_writable "$${evo_t1_skill_dir}/SKILL.md"; then
+  if evo_t1_repo_writable "$${evo_t1_skill_dir}/SKILL.md" "$bazel_first_stage/SKILL.md" \
+    "ez-bazel-first SKILL.md in $(basename "$${evo_t1_repo}")"; then
     cp "$bazel_first_stage/SKILL.md" "$${evo_t1_skill_dir}/SKILL.md" 2>/dev/null
     boot_ok "ez-bazel-first SKILL.md into $(basename "$${evo_t1_repo}")"
-  else
-    boot_note "ez-bazel-first SKILL.md in $(basename "$${evo_t1_repo}") is the repository's own"
   fi
 
   for evo_t1_helper in owned_files_check.py glob_budget.py; do
-    if evo_t1_repo_writable "$${evo_t1_skill_dir}/scripts/$${evo_t1_helper}"; then
+    if evo_t1_repo_writable "$${evo_t1_skill_dir}/scripts/$${evo_t1_helper}" \
+      "$bazel_first_stage/$${evo_t1_helper}" \
+      "ez-bazel-first $${evo_t1_helper} in $(basename "$${evo_t1_repo}")"; then
       cp "$bazel_first_stage/$${evo_t1_helper}" \
         "$${evo_t1_skill_dir}/scripts/$${evo_t1_helper}" 2>/dev/null
       boot_ok "ez-bazel-first $${evo_t1_helper} into $(basename "$${evo_t1_repo}")"
-    else
-      boot_note "ez-bazel-first $${evo_t1_helper} in $(basename "$${evo_t1_repo}") is the repository's own"
     fi
   done
 
@@ -134,9 +176,9 @@ fi
 # the commit hook it names exist only in that one clone. The rulebook stopped naming them
 # and points here instead, so the gate is a sentinel the stack repository tracks --
 # .evo-t1-stack-repo -- and not the Bazel predicate above: a clone of any other repository
-# gets no copy anywhere, and a clone of this one gets it whatever else it is. Same
-# absent-only guard as the runbook, so a copy the repository tracks or a person took over
-# is left alone.
+# gets no copy anywhere, and a clone of this one gets it whatever else it is. Same marker
+# contract as the runbook: a copy the repository tracks or a person took over is left
+# alone, and a stale stack copy gets this boot's bytes again.
 boot_phase "seeding the stack-repo-commands recipes into each stack checkout"
 
 stack_cmd_stage=""
@@ -170,11 +212,10 @@ for evo_t1_repo in /home/coder/workspace/*/; do
   evo_t1_cmd_dir="$${evo_t1_repo}.grok/skills/stack-repo-commands"
   mkdir -p "$${evo_t1_cmd_dir}" 2>/dev/null
 
-  if evo_t1_repo_writable "$${evo_t1_cmd_dir}/SKILL.md"; then
+  if evo_t1_repo_writable "$${evo_t1_cmd_dir}/SKILL.md" "$stack_cmd_stage/SKILL.md" \
+    "stack-repo-commands SKILL.md in $(basename "$${evo_t1_repo}")"; then
     cp "$stack_cmd_stage/SKILL.md" "$${evo_t1_cmd_dir}/SKILL.md" 2>/dev/null
     boot_ok "stack-repo-commands SKILL.md into $(basename "$${evo_t1_repo}")"
-  else
-    boot_note "stack-repo-commands SKILL.md in $(basename "$${evo_t1_repo}") is the repository's own"
   fi
 
   # The cp runs with its errors quieted, so the outcome is read back instead of trusted.
@@ -193,93 +234,71 @@ if [ -n "$stack_cmd_stage" ]; then
   rmdir "$stack_cmd_stage" 2>/dev/null
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-strong-types/SKILL.md" ]; then
+if evo_t1_seed_wanted "$HOME/.coder/skills/ez-strong-types/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-strong-types" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-strong-types/SKILL.md" <<'EZ_STRONG_TYPES_SKILL_MD_EOF'
 ${ez_strong_types_skill}
 EZ_STRONG_TYPES_SKILL_MD_EOF
   boot_ok "ez-strong-types SKILL.md"
 else
-  boot_note "ez-strong-types SKILL.md is the operator's own"
+  boot_note "ez-strong-types SKILL.md is left alone (a link, or the operator's own)"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-strong-types/SKILL.md" ]; then
+if evo_t1_seed_wanted "$HOME/.agents/skills/ez-strong-types/SKILL.md" \
+  "$HOME/.coder/skills/ez-strong-types/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-strong-types" 2>/dev/null
   cp "$HOME/.coder/skills/ez-strong-types/SKILL.md" \
     "$HOME/.agents/skills/ez-strong-types/SKILL.md" 2>/dev/null
+else
+  boot_note "ez-strong-types SKILL.md twin left alone: a link, the operator's own," \
+    " or already the coder copy"
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-strong-types/scripts/type_baseline.py" ]; then
+if evo_t1_seed_wanted "$HOME/.coder/skills/ez-strong-types/scripts/type_baseline.py"; then
   mkdir -p "$HOME/.coder/skills/ez-strong-types/scripts" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-strong-types/scripts/type_baseline.py" <<'EZ_STRONG_TYPES_TYPE_BASELINE_PY_EOF'
 ${ez_strong_types_type_baseline}
 EZ_STRONG_TYPES_TYPE_BASELINE_PY_EOF
   boot_ok "ez-strong-types type_baseline.py"
 else
-  boot_note "ez-strong-types type_baseline.py is the operator's own"
+  boot_note "ez-strong-types type_baseline.py is left alone (a link, or the operator's own)"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-strong-types/scripts/type_baseline.py" ]; then
+if evo_t1_seed_wanted "$HOME/.agents/skills/ez-strong-types/scripts/type_baseline.py" \
+  "$HOME/.coder/skills/ez-strong-types/scripts/type_baseline.py"; then
   mkdir -p "$HOME/.agents/skills/ez-strong-types/scripts" 2>/dev/null
   cp "$HOME/.coder/skills/ez-strong-types/scripts/type_baseline.py" \
     "$HOME/.agents/skills/ez-strong-types/scripts/type_baseline.py" 2>/dev/null
+else
+  boot_note "ez-strong-types type_baseline.py twin left alone: a link, the operator's" \
+    " own, or already the coder copy"
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-trunk-based-repo/SKILL.md" ]; then
+if evo_t1_seed_wanted "$HOME/.coder/skills/ez-trunk-based-repo/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-trunk-based-repo" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-trunk-based-repo/SKILL.md" <<'EZ_TRUNK_BASED_REPO_SKILL_MD_EOF'
 ${ez_trunk_based_repo_skill}
 EZ_TRUNK_BASED_REPO_SKILL_MD_EOF
   boot_ok "ez-trunk-based-repo SKILL.md"
 else
-  boot_note "ez-trunk-based-repo SKILL.md is the operator's own"
+  boot_note "ez-trunk-based-repo SKILL.md is left alone (a link, or the operator's own)"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-trunk-based-repo/SKILL.md" ]; then
+if evo_t1_seed_wanted "$HOME/.agents/skills/ez-trunk-based-repo/SKILL.md" \
+  "$HOME/.coder/skills/ez-trunk-based-repo/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-trunk-based-repo" 2>/dev/null
   cp "$HOME/.coder/skills/ez-trunk-based-repo/SKILL.md" \
     "$HOME/.agents/skills/ez-trunk-based-repo/SKILL.md" 2>/dev/null
-fi
-
-if [ ! -f "$HOME/.coder/skills/ez-micro-plan/SKILL.md" ]; then
-  mkdir -p "$HOME/.coder/skills/ez-micro-plan" 2>/dev/null
-  cat >"$HOME/.coder/skills/ez-micro-plan/SKILL.md" <<'EZ_MICRO_PLAN_SKILL_MD_EOF'
-${ez_micro_plan_skill}
-EZ_MICRO_PLAN_SKILL_MD_EOF
-  boot_ok "ez-micro-plan SKILL.md"
 else
-  boot_note "ez-micro-plan SKILL.md is the operator's own"
-fi
-
-if [ ! -f "$HOME/.agents/skills/ez-micro-plan/SKILL.md" ]; then
-  mkdir -p "$HOME/.agents/skills/ez-micro-plan" 2>/dev/null
-  cp "$HOME/.coder/skills/ez-micro-plan/SKILL.md" \
-    "$HOME/.agents/skills/ez-micro-plan/SKILL.md" 2>/dev/null
-fi
-
-if [ ! -f "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" ]; then
-  mkdir -p "$HOME/.coder/skills/ez-micro-plan/scripts" 2>/dev/null
-  cat >"$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" <<'EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF'
-${ez_micro_plan_plan_check}
-EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
-  boot_ok "ez-micro-plan plan_check.py"
-else
-  boot_note "ez-micro-plan plan_check.py is the operator's own"
-fi
-
-if [ ! -f "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" ]; then
-  mkdir -p "$HOME/.agents/skills/ez-micro-plan/scripts" 2>/dev/null
-  cp "$HOME/.coder/skills/ez-micro-plan/scripts/plan_check.py" \
-    "$HOME/.agents/skills/ez-micro-plan/scripts/plan_check.py" 2>/dev/null
+  boot_note "ez-trunk-based-repo SKILL.md twin left alone: a link, the operator's own," \
+    " or already the coder copy"
 fi
 
 # The twin cp runs with its errors quieted, so the outcome is read back instead of
 # trusted: an artifact missing from either home here is a seed that failed quietly.
 for f in ez-strong-types/SKILL.md \
          ez-strong-types/scripts/type_baseline.py \
-         ez-trunk-based-repo/SKILL.md \
-         ez-micro-plan/SKILL.md \
-         ez-micro-plan/scripts/plan_check.py; do
+         ez-trunk-based-repo/SKILL.md; do
   [ -f "$HOME/.coder/skills/$f" ] || boot_warn "no coder copy of $f"
   [ -f "$HOME/.agents/skills/$f" ] || boot_warn "no agents twin of $f"
 done

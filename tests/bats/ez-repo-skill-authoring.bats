@@ -13,39 +13,54 @@
 # Each seeds its SKILL.md into
 # ~/.coder/skills/<name>/, the only path the
 # Coder Agents chat agent reads, and into its ~/.agents/skills/<name>/ twin, which
-# is what the Grok Build CLI reads - absent-only, from ONE
+# is what the Grok Build CLI reads, under the marker contract
+# scripts/lib/config_seed.sh states there: absent gets a fresh seed, a copy carrying the
+# stack marker is refreshed whenever it drifted from this build, a marker-free copy stays
+# the operator's. Three of the five commands ride the
 # templates/common/stack-repo-skills.sh.tftpl body rendered by the
-# coder_script "stack_repo_skills" block in both main.tf twins. The fifth command of
-# the family, /trunk-refactor, rides a body of its own for the ceiling reason that
-# body's header gives, and tests/bats/trunk-refactor-skill.bats polices that body; the
+# coder_script "stack_repo_skills" block in both main.tf twins, which carries SEVEN
+# payload files: ez-bazel-first.SKILL.md with its two helpers, ez-strong-types.SKILL.md
+# with its one, ez-trunk-based-repo.SKILL.md with none, and the
+# stack-repo-commands.SKILL.md runbook the family seeds per clone. The planner and its
+# one helper ride a body of their own,
+# templates/common/ez-micro-plan-seed.sh.tftpl, for the ceiling reason that body's
+# header gives, and the fifth command of the family, /trunk-refactor, rides a third for
+# the same reason; tests/bats/trunk-refactor-skill.bats polices that last body and the
 # gates here name it only where one spans the family. Unlike the trio,
 # three of these four carry python helpers beside the SKILL.md, under scripts/ in
 # BOTH homes, because a skill body names the ~/.agents path while the chat agent
 # reads the same text out of ~/.coder; the fourth ships a SKILL.md alone, so the
 # gates below are driven by the payload lists rather than by a fixed shape.
 #
-# Why a second body at all: main.tf inlines every payload into
+# Why a body of its own at all: main.tf inlines every payload into
 # coder_agent.startup_script and the agent execs that body as one execve argument
-# gated at MAX_ARG_STRLEN; each coder_script.script gets its own ceiling, which is
-# the headroom eight more payloads need (docs/coder-templates.md#the-one-argument-
-# ceiling). So the gates here are the ones that keep that escape hatch honest: the
-# body is MEASURED (scripts/lib/startup_size.awk must emit a record for it and for
-# every payload it inlines), each feed is chomped and sits INSIDE the block (both
-# byte readers credit a body only by the path.module names within it), the
-# ~/.agents side is a cp of the managed ~/.coder copy rather than a second here-doc
-# body, none of the family leaks back into startup.sh.tftpl, the repository-tier
-# copy of ez-bazel-first is guarded per repository and behind a link test, and the
-# reseed list names both homes of every family target, the trunk-refactor pair from
-# that other body included, and the push guard names all nine payload files of this
-# body beside the body itself.
+# gated at MAX_ARG_STRLEN; each coder_script.script gets its own ceiling, so a family
+# that outgrows one body buys a second rather than a shorter argument list -- which is
+# how the seven payloads here sit under theirs while the planner's two moved out to
+# ez-micro-plan-seed.sh.tftpl
+# (docs/coder-templates.md#the-one-argument-ceiling). So the gates here are the ones
+# that keep that escape hatch honest: the body is MEASURED
+# (scripts/lib/startup_size.awk must emit a record for it and for every payload it
+# inlines), each feed is chomped and sits INSIDE the block (both byte readers credit
+# a body only by the path.module names within it), the ~/.agents side is a cp of the
+# managed ~/.coder copy rather than a second here-doc body, none of the family leaks
+# back into startup.sh.tftpl, the repository-tier copy of ez-bazel-first is measured per
+# repository against the staged bytes and refused behind a link test, the shared body
+# names the planner's two payloads
+# nowhere now that they have a body of their own, the reseed list names both homes of
+# every family target with the pairs those other two bodies seed included, and the push
+# guard names all seven payload files of the family beside both of these bodies.
 #
 # The authoring trio's own seam is tests/bats/ez-skill-authoring.bats; this suite
 # covers the other family and shares no assertion with it.
 #
 # Usage: bazelisk test //tests:bats_ez_repo_skill_authoring_test   (from any cwd)
-# Safety: reads templates/common/stack-repo-skills.sh.tftpl, the eight payloads it
-# inlines, both main.tf twins, both startup.sh.tftpl twins, and
-# scripts/lib/{config_seed.sh,template-push.sh,startup_size.awk}. Writes nothing.
+# Safety: reads templates/common/stack-repo-skills.sh.tftpl and the seven payloads it
+# inlines, templates/common/ez-micro-plan-seed.sh.tftpl and the two it inlines, the
+# trunk-refactor payload, both main.tf twins, both startup.sh.tftpl twins, and
+# scripts/lib/{config_seed.sh,template-push.sh,startup_size.awk}. The guard tests extract
+# the body's two guard functions into BATS_TEST_TMPDIR and drive them there against a
+# scratch fixture and a stubbed boot logger; nothing outside that scratch dir is written.
 
 bats_require_minimum_version 1.5.0
 
@@ -56,25 +71,21 @@ REPO_ROOT=""
 SEED=""
 
 # Index-aligned across the two arrays below: the home-relative target (below
-# <home>/) and the payload file it comes from. These are the five that keep the
+# <home>/) and the payload file it comes from. These are the three that keep the
 # global two-home pair: the target, its mkdir, its cat on the ~/.coder side and the
 # cp that twins it into ~/.agents.
 GLOBAL_TARGETS=(
   "ez-strong-types/SKILL.md"
   "ez-strong-types/scripts/type_baseline.py"
   "ez-trunk-based-repo/SKILL.md"
-  "ez-micro-plan/SKILL.md"
-  "ez-micro-plan/scripts/plan_check.py"
 )
 GLOBAL_PAYLOADS=(
   "ez-strong-types.SKILL.md"
   "ez-strong-types.type_baseline.py"
   "ez-trunk-based-repo.SKILL.md"
-  "ez-micro-plan.SKILL.md"
-  "ez-micro-plan.plan_check.py"
 )
 
-# All eight payloads the body carries, index-aligned with the here-doc tag (TAGS)
+# All seven payloads the body carries, index-aligned with the here-doc tag (TAGS)
 # and the main.tf map key (KEYS) that feeds it. ez-bazel-first is absent from
 # GLOBAL_TARGETS on purpose: it converts a repository, so the body stages its three
 # payloads once and copies them into the repo tier at
@@ -91,8 +102,6 @@ PAYLOADS=(
   "ez-strong-types.SKILL.md"
   "ez-strong-types.type_baseline.py"
   "ez-trunk-based-repo.SKILL.md"
-  "ez-micro-plan.SKILL.md"
-  "ez-micro-plan.plan_check.py"
   "stack-repo-commands.SKILL.md"
 )
 TAGS=(
@@ -102,8 +111,6 @@ TAGS=(
   EZ_STRONG_TYPES_SKILL_MD_EOF
   EZ_STRONG_TYPES_TYPE_BASELINE_PY_EOF
   EZ_TRUNK_BASED_REPO_SKILL_MD_EOF
-  EZ_MICRO_PLAN_SKILL_MD_EOF
-  EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
   STACK_REPO_COMMANDS_SKILL_MD_EOF
 )
 KEYS=(
@@ -113,18 +120,40 @@ KEYS=(
   ez_strong_types_skill
   ez_strong_types_type_baseline
   ez_trunk_based_repo_skill
-  ez_micro_plan_skill
-  ez_micro_plan_plan_check
   stack_repo_commands_skill
 )
 
-# The whole family, both bodies: trunk-refactor is absent from the five arrays above
-# because templates/common/trunk-refactor-seed.sh.tftpl seeds it out of its own
+# The planner's two payloads, index-aligned the same way, are NOT in the three arrays
+# above: they moved out to templates/common/ez-micro-plan-seed.sh.tftpl, rendered by
+# coder_script "ez_micro_plan_command". They live here because two gates still span the
+# family rather than one body -- the reseed list and the push guard, which do not care
+# which body wrote the file -- and because the split test below needs their file names,
+# here-doc tags and map keys as the needles the shared body must not contain.
+PLANNER_TARGETS=(
+  "ez-micro-plan/SKILL.md"
+  "ez-micro-plan/scripts/plan_check.py"
+)
+PLANNER_PAYLOADS=(
+  "ez-micro-plan.SKILL.md"
+  "ez-micro-plan.plan_check.py"
+)
+PLANNER_TAGS=(
+  EZ_MICRO_PLAN_SKILL_MD_EOF
+  EZ_MICRO_PLAN_PLAN_CHECK_PY_EOF
+)
+PLANNER_KEYS=(
+  ez_micro_plan_skill
+  ez_micro_plan_plan_check
+)
+
+# The whole family, all three bodies: trunk-refactor is absent from the body's arrays
+# above because templates/common/trunk-refactor-seed.sh.tftpl seeds it out of its own
 # body, one coder_script of its own for the reason that body's header gives. It joins
 # the arrays below only where a gate spans the family rather than one body -- the
-# reseed list and the push guard, which do not care which body wrote the file.
-FAMILY_TARGETS=( "${GLOBAL_TARGETS[@]}" "trunk-refactor/SKILL.md" )
-FAMILY_PAYLOADS=( "${GLOBAL_PAYLOADS[@]}" "trunk-refactor.SKILL.md" )
+# reseed list and the push guard, which do not care which body wrote the file -- and
+# the planner's pair joins them for the same reason now that it has its own body too.
+FAMILY_TARGETS=( "${GLOBAL_TARGETS[@]}" "${PLANNER_TARGETS[@]}" "trunk-refactor/SKILL.md" )
+FAMILY_PAYLOADS=( "${GLOBAL_PAYLOADS[@]}" "${PLANNER_PAYLOADS[@]}" "trunk-refactor.SKILL.md" )
 
 # The frontmatter keys Grok Build documents: the whole set a payload may carry.
 DOC_KEYS=(name description when-to-use allowed-tools argument-hint user-invocable
@@ -174,7 +203,7 @@ setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
   SEED="${REPO_ROOT}/templates/common/stack-repo-skills.sh.tftpl"
   # Only the subject of the suite may skip it: with no seed body or no twin there is
-  # nothing left to claim. The nine payloads deliberately are NOT gated here - a
+  # nothing left to claim. The payloads deliberately are NOT gated here - a
   # payload renamed away must fail the tests that police it, not skip them quietly.
   [[ -f "${SEED}" ]] || skip "the repository-command seed body is not reachable from ${REPO_ROOT}"
   [[ -f "${REPO_ROOT}/templates/workspace/main.tf" &&
@@ -222,22 +251,25 @@ ascii_gate() {
 }
 
 # ---------------------------------------------------------------------------
-# The delivery seam: one body, nine payloads, two homes.
+# The delivery seam: one body, seven payloads, two homes.
 # ---------------------------------------------------------------------------
 
-@test "stack-repo-skills seed: the body seeds all five global-home targets into the coder home only while absent" {
-  # Absent-only is the takeover contract: a file that exists belongs to the user,
-  # so a boot must never write over one. Lose a guard and the next boot silently
-  # rewrites whatever the operator wrote into ~/.coder/skills. Each target needs
-  # all three lines - the test, the directory, the write - because mkdir -p is
-  # what makes the scripts/ subdirectory exist for the python helpers.
+@test "stack-repo-skills seed: the body seeds all three global-home targets into the coder home under the marker contract" {
+  # The marker contract is the takeover contract: a copy whose managed-by line still
+  # stands belongs to this build and gets its bytes again, a copy whose marker a person
+  # deleted belongs to them and is never written over. Drop the guard and the next boot
+  # rewrites what the operator wrote; keep only an absence test and the stack's own copy
+  # is frozen at whatever the first boot wrote, which is how a repository-side procedure
+  # the rulebook names stayed dead in a live home. Each target needs all three lines -
+  # the guard, the directory, the write - because mkdir -p is what makes the scripts/
+  # subdirectory exist for the python helpers.
   # templates/common/ exists once and both twins consume it, so the body is read
   # once here while everything main.tf does with it is checked per twin.
   local i tgt n
   for i in "${!GLOBAL_TARGETS[@]}"; do
     tgt="${GLOBAL_TARGETS[i]}"
     assert_contains_file "${tgt} coder guard" "${SEED}" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/'"${tgt}"'" \]; then$'
+      '^if evo_t1_seed_wanted "\$HOME/\.coder/skills/'"${tgt}"'"; then$'
     assert_contains_file "${tgt} coder mkdir" "${SEED}" \
       'mkdir -p "\$HOME/\.coder/skills/'"$(dirname "${tgt}")"'" 2>/dev/null'
     assert_contains_file "${tgt} coder cat" "${SEED}" \
@@ -246,7 +278,7 @@ ascii_gate() {
   # Counted from the body, not from the array: a target whose block was dropped
   # mid-refactor would otherwise leave the loop above asserting nothing about a file
   # nobody seeds any more.
-  n="$(grep -cE '^if \[ ! -f "\$HOME/\.coder/skills/' "${SEED}" || true)"
+  n="$(grep -cE '^if evo_t1_seed_wanted "\$HOME/\.coder/skills/' "${SEED}" || true)"
   assert_eq "the body guards every global-home target and no other" \
     "${#GLOBAL_TARGETS[@]}" "${n}"
   # And ez-bazel-first never reaches a home: a copy under ~/.coder/skills advertises
@@ -276,7 +308,7 @@ ascii_gate() {
   done
 }
 
-@test "stack-repo-skills seed: each here-doc body is its own rendered interpolation, and the body consumes exactly the nine payload keys and the boot logger" {
+@test "stack-repo-skills seed: each here-doc body is its own rendered interpolation, and the body consumes exactly the seven payload keys and the boot logger" {
   # A here-doc that quietly stopped receiving its payload still has a legal opener
   # and closer, so the tag checks above pass vacuously: the file that lands on disk
   # would be empty and the command simply missing. Pin the line right after each
@@ -295,10 +327,10 @@ ascii_gate() {
     printf 'FAIL: %s interpolates no map key at all\n' "${SEED}" >&2
     return 1; }
   want="$(printf '%s\n' "${KEYS[@]}" boot_log_lib | sed 's/^/${/; s/$/}/' | sort -u)"
-  assert_eq "the body reads the nine payload keys plus the boot logger" "${want}" "${got}"
-  assert_eq "and each key is interpolated exactly once" "10" \
+  assert_eq "the body reads the seven payload keys plus the boot logger" "${want}" "${got}"
+  assert_eq "and each key is interpolated exactly once" "8" \
     "$(grep -cE '^\$\{[a-z_]+\}$' "${SEED}" || true)"
-  # The ninth key carries no payload: main.tf passes the TEXT of
+  # The eighth key carries no payload: main.tf passes the TEXT of
   # templates/common/boot-log.lib.sh for it, and the body drops that text in as one
   # bare line. It has to be the first thing the shell reads - a logger defined below
   # the first command narrates nothing about the part of the boot an operator asks
@@ -320,15 +352,17 @@ ascii_gate() {
   # The two homes are two consumers of ONE file. If the ~/.agents side grew its own
   # here-doc body the two drift the moment one is edited, and first-match-wins
   # dedupe decides which of the two the CLI actually runs. So the twin must be a cp
-  # of the managed ~/.coder file, and the file must carry exactly eight here-docs in
+  # of the managed ~/.coder file, and the file must carry exactly seven here-docs in
   # total - one per payload, all on the coder side.
   local i tgt n
   n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_EOF'" "${SEED}" || true)"
-  assert_eq "the body holds exactly nine quoted here-docs" "9" "${n}"
+  assert_eq "the body holds exactly seven quoted here-docs" "7" "${n}"
   for i in "${!GLOBAL_TARGETS[@]}"; do
     tgt="${GLOBAL_TARGETS[i]}"
     assert_contains_file "${tgt} agents guard" "${SEED}" \
-      '^if \[ ! -f "\$HOME/\.agents/skills/'"${tgt}"'" \]; then$'
+      '^if evo_t1_seed_wanted "\$HOME/\.agents/skills/'"${tgt}"'" \\$'
+    assert_contains_file "${tgt} agents guard compares the managed copy" "${SEED}" \
+      '^  "\$HOME/\.coder/skills/'"${tgt}"'"; then$'
     assert_contains_file "${tgt} agents mkdir" "${SEED}" \
       'mkdir -p "\$HOME/\.agents/skills/'"$(dirname "${tgt}")"'" 2>/dev/null'
     assert_contains_file "${tgt} copies the managed coder copy" "${SEED}" \
@@ -358,16 +392,17 @@ ascii_gate() {
   sh -n "${SEED}"
 }
 
-@test "stack-repo-skills seed: it never writes a skills file outside an absent guard" {
-  # The whole takeover story rests on "absent-only": an unconditional write to a
-  # skills path silently deletes an operator's edited skill or helper at the next
-  # boot, which is the one thing the marker contract says cannot happen. Walk the
-  # body and refuse any writer that reaches a skills path outside a guard - the cat
-  # on the coder side and the cp on the agents side both count.
+@test "stack-repo-skills seed: it never writes a skills file outside a guard" {
+  # The whole takeover story rests on the guard: an unconditional write to a skills
+  # path silently deletes an operator's edited skill or helper at the next boot,
+  # which is the one thing the marker contract says cannot happen. Walk the body and
+  # refuse any writer that reaches a skills path outside one - the cat on the coder
+  # side and the cp on the agents side both count, and the guard that owns each is
+  # evo_t1_seed_wanted, driven for its three answers by the tests at the foot here.
   local bad writers
   bad="$(awk '
     /^#/ { next }
-    /^if \[ ! -f "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
+    /^if evo_t1_seed_wanted "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
     /^fi$/ { guard = 0 }
     /(>.*\/skills\/|cp "[^"]*\/skills\/)/ && !guard { print NR ": " $0; bad = 1 }
     END { exit bad }
@@ -385,14 +420,16 @@ ascii_gate() {
     "$(( ${#GLOBAL_TARGETS[@]} * 2 ))" "${writers}"
 }
 
-@test "stack-repo-skills seed: ez-bazel-first seeds the repository tier, absent-only and link-guarded" {
+@test "stack-repo-skills seed: ez-bazel-first seeds the repository tier, marker-guarded and link-guarded" {
   # The fourth member of this family converts a repository, so it belongs to the
   # repository it converts. <repo>/.grok/skills/ is the tier the Grok Build CLI reads
   # and the Coder Agents chat does not, so it has one home and no cp twin; the
   # single-source rule survives as one staged copy per payload, cp'd per repository.
-  # Two things make that safe and both are pinned here: the copy is absent-only per
-  # repository, so a copy the repository tracks or a person took over is left alone,
-  # and a path behind a link is refused rather than written through by cp.
+  # Two things make that safe and both are pinned here: each copy is measured per
+  # repository against the staged bytes under the marker contract, so a copy the
+  # repository tracks or a person took over is left alone while a stack copy gone
+  # stale is refreshed, and a path behind a link is refused rather than written
+  # through by cp.
   local name n
   for name in SKILL.md owned_files_check.py glob_budget.py; do
     assert_contains_file "${name} is staged once" "${SEED}" \
@@ -424,8 +461,22 @@ ascii_gate() {
   # directory above it, and why it cannot be a plain absent test.
   assert_contains_file "a path behind a link is refused, not written through" "${SEED}" \
     '\[ -L "\$1" \] \|\| \[ -L '
-  assert_contains_file "and the guard still requires the target to be absent" "${SEED}" \
-    '\[ ! -e "\$1" \]$'
+  assert_contains_file "a target that is simply absent is still seeded" "${SEED}" \
+    '\[ -e "\$1" \] \|\| return 0$'
+  assert_contains_file "a marker-free copy stays the repository's own" "${SEED}" \
+    "grep -qs 'managed-by: evo-t1-coder-stack' \"\\\$1\""
+  assert_contains_file "a marker-carrying copy is compared with the staged bytes" "${SEED}" \
+    'cmp -s "\$2" "\$1" && return 1'
+  assert_contains_file "and a declined write is said out loud with its reason" "${SEED}" \
+    'boot_note "\$3 already matches this build"'
+  # Every call hands the guard the staged file it compares against and the name the log
+  # gives the artifact by, so a decline names which of the two reasons it answered.
+  assert_contains_file "the runbook copy is compared with its staged source" "${SEED}" \
+    'evo_t1_repo_writable "\$\$\{evo_t1_skill_dir\}/SKILL\.md" "\$bazel_first_stage/SKILL\.md"'
+  assert_contains_file "each helper copy is compared with its staged source" "${SEED}" \
+    '^      "\$bazel_first_stage/\$\$\{evo_t1_helper\}" \\$'
+  assert_contains_file "the recipes copy is compared with its staged source" "${SEED}" \
+    'evo_t1_repo_writable "\$\$\{evo_t1_cmd_dir\}/SKILL\.md" "\$stack_cmd_stage/SKILL\.md"'
   n="$(grep -cE '^ *if evo_t1_repo_writable ' "${SEED}" || true)"
   assert_eq "every repository-tier copy sits behind that guard" "3" "${n}"
 }
@@ -463,7 +514,7 @@ ascii_gate() {
   done
 }
 
-@test "stack-repo-skills feed: the nine payloads are chomped and live inside that block alone" {
+@test "stack-repo-skills feed: the seven payloads are chomped and live inside that block alone" {
   # Two load-bearing details. chomp: the here-doc closes on its own line, so a
   # trailing newline in the payload adds a blank line to every seeded file and
   # drifts the marker comment off the shape the parser and these tests expect.
@@ -520,13 +571,13 @@ ascii_gate() {
   done
 }
 
-@test "stack-repo-skills size: the body, its boot logger and all nine payloads are measured in both twins" {
+@test "stack-repo-skills size: the body, its boot logger and all seven payloads are measured in both twins" {
   # This is the guard that keeps the escape hatch honest. startup_size.awk is what
   # the push reads to refuse an argument past MAX_ARG_STRLEN before the workspace
   # ever boots; a body it does not emit a record for is a body nobody measures, and
   # it shows up as a workspace that fails to boot with "A startup script has failed"
   # instead of as a failed push. Eleven records per twin: the body itself, the boot
-  # logger main.tf hands it, and the nine payloads it inlines, and none of them may
+  # logger main.tf hands it, and the seven payloads it inlines, and none of them may
   # fall through to a catch-all.
   local twin out want tab records
   tab="$(printf '\t')"
@@ -540,7 +591,7 @@ ascii_gate() {
         "^stack-repo-skills\.sh\.tftpl${tab}${want//./\\.}\$" "${out}"
     done
     records="$(printf '%s\n' "${out}" | grep -c "^stack-repo-skills\.sh\.tftpl${tab}" || true)"
-    assert_eq "${twin} emits exactly eleven records for the body" "11" "${records}"
+    assert_eq "${twin} emits exactly nine records for the body" "9" "${records}"
     # A body this reader cannot name is one it cannot size.
     assert_not_match "${twin} never reports the new body as unmeasurable" \
       "^stack-repo-skills\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
@@ -551,7 +602,7 @@ ascii_gate() {
 # Invariants every payload of the family shares.
 # ---------------------------------------------------------------------------
 
-@test "payload: each of the nine exists, is non-empty, plain ASCII, CR-free and marker-carrying" {
+@test "payload: each of the seven exists, is non-empty, plain ASCII, CR-free and marker-carrying" {
   # The marker is what makes a seeded file reclaimable and what the boot's ownership
   # probe reads; a payload that lost it is a file the seeder may treat as the user's,
   # and a non-ASCII byte or a CR reaches every workspace of both templates as text a
@@ -569,6 +620,84 @@ ascii_gate() {
     assert_contains_file "${PAYLOADS[i]} keeps the seeder marker string" "${f}" \
       'managed-by: evo-t1-coder-stack'
   done
+}
+
+@test "payload: the ez-bazel-first pitfalls list carries the four hazards a fleet run actually paid for" {
+  # Each of these four cost a session its verdict, and each was invisible until it
+  # fired: a new asserting gate that stayed green through the mutation it was written
+  # to catch; a `setup_file failed` on a suite edited while its own target read it
+  # through the runfiles symlinks; a payload walk whose `-type f` matched nothing
+  # because runfiles delivers those files as symlinks, which let a floor get set from a
+  # number the target never printed; and prose added to a seeded payload that the
+  # coder_script inlining that page paid for, which is its own test below. The page is
+  # where a contributor learns the Bazel discipline, so the list is the seam, and the
+  # tokens below are the ones a future edit would have to delete to lose the lesson.
+  local f body rows
+  f="$(payload_path "ez-bazel-first.SKILL.md")"
+  body="$(cat "${f}")"
+  local -a hazards=(
+    'A gate that guards nothing'
+    'Editing a suite while its target runs'
+    'A walk that finds nothing where the target runs'
+    'A prose edit billed to the body that inlines it'
+  )
+  local -a tokens=(
+    'read its `FAIL:` line before you restore from the copy'
+    'setup_file failed'
+    'find -L'
+    'scripts/lib/startup_size.awk'
+  )
+  local i
+  for i in "${!hazards[@]}"; do
+    printf '%s\n' "${body}" | grep -Fq -- "${hazards[i]}" || {
+      printf 'FAIL: the pitfalls list lost "%s", the hazard a run paid to learn\n' \
+        "${hazards[i]}" >&2
+      return 1; }
+    printf '%s\n' "${body}" | grep -Fq -- "${tokens[i]}" || {
+      printf 'FAIL: "%s" lost its fix token "%s", so the pitfall names the hazard and drops the remedy\n' \
+        "${hazards[i]}" "${tokens[i]}" >&2
+      return 1; }
+  done
+  rows="$(grep -Ec '^[0-9]+\. \*\*' <<<"${body}")"
+  [ "${rows}" -ge 15 ] || {
+    printf 'FAIL: the pitfalls list holds %s numbered rows, below the 15 the run left it at, so a row was dropped whole\n' \
+      "${rows}" >&2
+    return 1; }
+}
+
+@test "payload: the ez-bazel-first page bills a seeded-payload edit to the body that inlines it" {
+  # Pitfall 15 is the lesson a red gate on this branch paid for: a prose edit of about
+  # 330 bytes to the seeded templates/common/reflect-and-evolve.checklist.md was billed
+  # to the coder_script body inlining that page, which composed to 123149 bytes and
+  # tripped //tests:bats_startup_script_size_test -- the kernel execs each body as one
+  # argument and this repo holds every body to 122880 of its 131072 cap. Moving the
+  # rationale to docs/coder-templates.md#the-one-argument-ceiling and shortening the
+  # sentence brought it back to 122188. The row is only a lesson while the reader that
+  # bills it, the gate that refuses it, both numbers, and that escape hatch stay named
+  # on the page, so each is a needle here and a future trim that drops one turns this
+  # suite red.
+  local f body
+  f="$(payload_path "ez-bazel-first.SKILL.md")"
+  body="$(cat "${f}")"
+  local -a billing=(
+    'A prose edit billed to the body that inlines it'
+    'scripts/lib/startup_size.awk'
+    '//tests:bats_startup_script_size_test'
+    '122880'
+    '131072'
+    'docs/coder-templates.md#the-one-argument-ceiling'
+  )
+  local i
+  for i in "${!billing[@]}"; do
+    printf '%s\n' "${body}" | grep -Fq -- "${billing[i]}" || {
+      printf 'FAIL: pitfall 15 lost "%s", so the page names the hazard and drops how to bill or escape it\n' \
+        "${billing[i]}" >&2
+      return 1; }
+  done
+  # Non-vacuity: the row has to still be the fifteenth, or the tokens above could sit in
+  # prose anywhere and the list would have lost its numbered pitfall.
+  assert_eq "the page numbers exactly one pitfall 15" "1" \
+    "$(grep -cE '^15\. \*\*' <<<"${body}")"
 }
 
 @test "payload: the four SKILL.md frontmatters parse, carry only documented keys, and name themselves" {
@@ -683,7 +812,7 @@ ascii_gate() {
   assert_eq "the retire list names all six retired global paths" "6" "${n}"
 }
 
-@test "stack-repo-skills seams: the push guard refuses without all nine payloads and the body" {
+@test "stack-repo-skills seams: the push guard refuses without all seven payloads and the body" {
   # main.tf reads each of these out of the pushed copy, so a push that shipped
   # without one produces a template that renders garbage or fails to plan on every
   # workspace made from it afterwards. The guard has to live in template_push_one -
@@ -719,4 +848,218 @@ ascii_gate() {
     printf 'FAIL: the push guard in %s does not list:\n%s' "${lib}" "${missing}" >&2
     return 1
   fi
+}
+
+
+# ---------------------------------------------------------------------------
+# The two guards, driven rather than grepped.
+#
+# The greps above pin that every write sits behind a guard; these run the guards
+# themselves against the three file states the marker contract names, so a guard that
+# answers wrongly for one state is a red test here rather than a workspace that keeps a
+# dead repository-side procedure forever. The functions are lifted out of the shipped
+# body and sourced under a stubbed boot logger: a test against a retyped copy would
+# prove nothing about what ships, and the stub keeps the log vocabulary -- ok:, note:,
+# warn: -- inside the assertions.
+# ---------------------------------------------------------------------------
+
+# guard_driver -- print the path of a sourceable driver holding the body's two guard
+# functions with the boot logger stubbed. Fails when the body carries neither.
+guard_driver() {
+  local dir="${BATS_TEST_TMPDIR}/guards"
+  mkdir -p "${dir}" || return 1
+  awk '
+    /^evo_t1_seed_wanted\(\) \{/ { on = 1 }
+    /^evo_t1_repo_writable\(\) \{/ { on = 1 }
+    on { print }
+    on && /^\}/ { on = 0 }
+  ' "${SEED}" >"${dir}/guards.sh" || return 1
+  [ -s "${dir}/guards.sh" ] || return 1
+  {
+    printf 'boot_ok() { printf "ok: %%s\\n" "${1}"; }\n'
+    printf 'boot_note() { printf "note: %%s\\n" "${1}"; }\n'
+    printf 'boot_warn() { printf "warn: %%s\\n" "${1}"; }\n'
+    cat "${dir}/guards.sh"
+  } >"${dir}/drive.sh" || return 1
+  printf '%s' "${dir}/drive.sh"
+}
+
+# guard_answer <driver> <call> -- run one guard call in plain sh and print whatever it
+# logged followed by rc=<status>, so a failure reports the reason the guard gave.
+guard_answer() {
+  sh -c ". '${1}'; ${2}; printf 'rc=%s\n' \"\$?\"" 2>&1
+}
+
+@test "stack-repo-skills guards: a marker-free operator file survives every write" {
+  # The state an absent-only guard got right and a reseed guard can easily break: a
+  # skill, a helper, or a repository copy whose managed-by line a person deleted is
+  # theirs, in both homes and at the repository tier, and no guard may answer true for
+  # it. The repository tier has to say why as well, in boot_note's voice.
+  local drv home tgt twin repo staged answer
+  drv="$(guard_driver)" || {
+    echo "guard_driver found no guard function to extract from the body" >&2
+    return 1
+  }
+  home="${BATS_TEST_TMPDIR}/home"
+  tgt="${home}/.coder/skills/ez-strong-types/SKILL.md"
+  twin="${home}/.agents/skills/ez-strong-types/SKILL.md"
+  repo="${home}/repo/.grok/skills/ez-bazel-first/scripts/owned_files_check.py"
+  staged="${home}/stage/owned_files_check.py"
+  mkdir -p "${home}/.coder/skills/ez-strong-types" \
+    "${home}/.agents/skills/ez-strong-types" "${home}/stage" "$(dirname "${repo}")" ||
+    return 1
+  printf 'name: mine\n\nThe operator rewrote this skill.\n' >"${tgt}"
+  printf 'name: mine\n\nThe operator rewrote this twin.\n' >"${twin}"
+  printf 'print("the repository ships its own helper")\n' >"${repo}"
+  printf 'print("the seed helper")\n' >"${staged}"
+
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${tgt}'")" || true
+  [ "${answer}" = "rc=1" ] || {
+    echo "a marker-free coder copy was not left alone: ${answer}" >&2
+    return 1
+  }
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${twin}' '${tgt}'")" || true
+  [ "${answer}" = "rc=1" ] || {
+    echo "a marker-free agents twin was not left alone: ${answer}" >&2
+    return 1
+  }
+  answer="$(guard_answer "${drv}" \
+    "evo_t1_repo_writable '${repo}' '${staged}' 'owned_files_check.py'")" || true
+  [[ "${answer}" == "note: owned_files_check.py is the repository's own"* ]] || {
+    echo "a marker-free repository copy did not name the reason: ${answer}" >&2
+    return 1
+  }
+  [[ "${answer}" == *$'\n'"rc=1" ]] || {
+    echo "a marker-free repository copy was not left alone: ${answer}" >&2
+    return 1
+  }
+  grep -q 'The operator rewrote this skill.' "${tgt}" &&
+    grep -q 'ships its own helper' "${repo}" || {
+    echo "a guard wrote through a marker-free file it was asked to leave alone" >&2
+    return 1
+  }
+}
+
+@test "stack-repo-skills guards: a marker-carrying stale copy is replaced and an in-sync one is not" {
+  # The half an absent-only guard could never do: a stack-owned copy that fell behind
+  # this build gets the new bytes, in both homes and at the repository tier. The twin
+  # and the repository copy are measured against the file they are a copy of, so the
+  # steady state writes nothing and keeps the inode and mtime; the coder-side cats take
+  # an idempotent rewrite instead, because their source is a here-doc, not a file.
+  local drv home tgt twin repo staged answer
+  drv="$(guard_driver)" || return 1
+  home="${BATS_TEST_TMPDIR}/home"
+  tgt="${home}/.coder/skills/ez-strong-types/SKILL.md"
+  twin="${home}/.agents/skills/ez-strong-types/SKILL.md"
+  repo="${home}/repo/.grok/skills/ez-bazel-first/SKILL.md"
+  staged="${home}/stage/SKILL.md"
+  mkdir -p "${home}/.coder/skills/ez-strong-types" \
+    "${home}/.agents/skills/ez-strong-types" "${home}/stage" \
+    "${home}/repo/.grok/skills/ez-bazel-first" || return 1
+  printf 'managed-by: evo-t1-coder-stack\nthe first boot wrote this\n' >"${tgt}"
+  printf 'managed-by: evo-t1-coder-stack\nthe first boot wrote this twin\n' >"${twin}"
+  printf 'managed-by: evo-t1-coder-stack\nstale repository copy\n' >"${repo}"
+  printf 'managed-by: evo-t1-coder-stack\nthis build bytes\n' >"${staged}"
+
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${tgt}'")" || true
+  [ "${answer}" = "rc=0" ] || {
+    echo "a stale stack-owned coder copy was refused: ${answer}" >&2
+    return 1
+  }
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${twin}' '${tgt}'")" || true
+  [ "${answer}" = "rc=0" ] || {
+    echo "a twin that drifted from the managed copy was refused: ${answer}" >&2
+    return 1
+  }
+  cp "${tgt}" "${twin}" || return 1
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${twin}' '${tgt}'")" || true
+  [ "${answer}" = "rc=1" ] || {
+    echo "a twin already carrying the managed bytes was copied over again: ${answer}" >&2
+    return 1
+  }
+  answer="$(guard_answer "${drv}" \
+    "evo_t1_repo_writable '${repo}' '${staged}' 'ez-bazel-first SKILL.md'")" || true
+  [ "${answer}" = "rc=0" ] || {
+    echo "a stale stack-owned repository copy was refused: ${answer}" >&2
+    return 1
+  }
+  cp "${staged}" "${repo}" || return 1
+  answer="$(guard_answer "${drv}" \
+    "evo_t1_repo_writable '${repo}' '${staged}' 'ez-bazel-first SKILL.md'")" || true
+  [[ "${answer}" == "note: ez-bazel-first SKILL.md already matches this build"* ]] || {
+    echo "an up-to-date repository copy did not say it matched: ${answer}" >&2
+    return 1
+  }
+  [[ "${answer}" == *$'\n'"rc=1" ]] || {
+    echo "an up-to-date repository copy was written again: ${answer}" >&2
+    return 1
+  }
+}
+
+@test "stack-repo-skills guards: an absent helper lands and a link is refused with a warning" {
+  # The state the census found empty: a helper that never landed must land now, in the
+  # coder home, as a twin, and at the repository tier -- with no log line, because there
+  # is nothing to explain. A link is the one path that draws a boot_warn: the marker
+  # test and cmp both read straight through it, so cp would replace a file outside the
+  # tier.
+  local drv home tgt twin repo staged outside answer
+  drv="$(guard_driver)" || return 1
+  home="${BATS_TEST_TMPDIR}/home"
+  outside="${BATS_TEST_TMPDIR}/someone-elses-file"
+  tgt="${home}/.coder/skills/ez-strong-types/scripts/type_baseline.py"
+  twin="${home}/.agents/skills/ez-strong-types/scripts/type_baseline.py"
+  repo="${home}/repo/.grok/skills/ez-bazel-first/scripts/glob_budget.py"
+  staged="${home}/stage/glob_budget.py"
+  mkdir -p "${home}/.coder/skills/ez-strong-types/scripts" \
+    "${home}/.agents/skills/ez-strong-types/scripts" \
+    "${home}/repo/.grok/skills/ez-bazel-first/scripts" "${home}/stage" || return 1
+  printf 'managed-by: evo-t1-coder-stack\nprint("managed helper")\n' >"${tgt}"
+  printf 'print("the seed helper")\n' >"${staged}"
+  printf 'do not follow me\n' >"${outside}"
+
+  answer="$(guard_answer "${drv}" \
+    "evo_t1_seed_wanted '${home}/.coder/skills/ez-trunk-based-repo/SKILL.md'")" || true
+  [ "${answer}" = "rc=0" ] || {
+    echo "an absent SKILL.md was refused: ${answer}" >&2
+    return 1
+  }
+  rm -f "${tgt}"
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${tgt}'")" || true
+  [ "${answer}" = "rc=0" ] || {
+    echo "an absent helper in the coder home was refused: ${answer}" >&2
+    return 1
+  }
+  rm -f "${twin}"
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${twin}' '${tgt}'")" || true
+  [ "${answer}" = "rc=0" ] || {
+    echo "an absent helper in the agents home was refused: ${answer}" >&2
+    return 1
+  }
+  answer="$(guard_answer "${drv}" \
+    "evo_t1_repo_writable '${repo}' '${staged}' 'ez-bazel-first glob_budget.py'")" || true
+  [ "${answer}" = "rc=0" ] || {
+    echo "an absent helper at the repository tier was refused: ${answer}" >&2
+    return 1
+  }
+  ln -s "${outside}" "${tgt}" || return 1
+  answer="$(guard_answer "${drv}" "evo_t1_seed_wanted '${tgt}'")" || true
+  [ "${answer}" = "rc=1" ] || {
+    echo "a symlinked target was accepted by the home guard: ${answer}" >&2
+    return 1
+  }
+  ln -s "${outside}" "${repo}" || return 1
+  answer="$(guard_answer "${drv}" \
+    "evo_t1_repo_writable '${repo}' '${staged}' 'ez-bazel-first glob_budget.py'")" || true
+  [[ "${answer}" == "warn: ${repo} sits behind a symlink - left alone"* ]] || {
+    echo "a symlinked repository target did not draw the warning: ${answer}" >&2
+    return 1
+  }
+  [[ "${answer}" == *$'\n'"rc=1" ]] || {
+    echo "a symlinked repository target was written through: ${answer}" >&2
+    return 1
+  }
+  grep -q 'do not follow me' "${outside}" || {
+    echo "the link was written through and the file behind it changed" >&2
+    return 1
+  }
 }

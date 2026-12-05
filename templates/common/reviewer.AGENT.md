@@ -2,6 +2,9 @@
 name: reviewer
 description: Reads a diff to break it, and reports only what it can prove from the artifact.
 model: agent-review
+# The lane this child actually rides is the [subagents.models] pin in the rendered
+# ~/.grok/config.toml: that pin decides the lane and overrides this model: line, it does not
+# follow it.
 tools: read_file, grep, list_dir, run_terminal_command, spawn_subagent
 permissionMode: default
 mcpInheritance: none
@@ -52,8 +55,38 @@ artifact says otherwise.
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
 
-  Run up to three read-only mappers at a time to pull the evidence you need yourself, instead
-  of handing the request back to the parent and waiting a round trip.
+  Run read-only mappers, three at minimum, each named with `subagent_type: "explorer"` -- a
+  value from the seven seeded definitions, never a role left to the prompt text -- to pull the
+  evidence you need yourself instead of handing the request back to the parent and waiting a
+  round trip: three is the floor, not the ceiling, and what bounds you is the fleet, not a habit
+  -- which is a derived figure, so run `bazelisk run //scripts:subagent-check` and read it off
+  that run rather than write one down here. Its `-> the ceiling` phase prints
+  `slot ceiling = <n>`, the same figure `--json` carries as `slot_ceiling`, and that is how many
+  children you may have in flight: the run has already taken the smaller of the pair
+  `[subagents] max_concurrent` and `sampling_limit`, the pair being the reason behind the number
+  rather than something for you to compare yourself, since `sampling_limit` only defaults to
+  `max_concurrent` where the profile omits it; its `-> the depth` phase prints `max_depth = <n>`,
+  how deep you may go, and its own line says a depth-2 child holds a fleet stream too -- so a
+  mapper of yours with children of its own is billed against the fleet's streams like any other
+  spawn, and those children belong in the tree you price below; the per-box stream figure is
+  `PARALLEL`, printed by `recipe_parallel` in `scripts/lib/spark_recipe.sh`, and the fleet's
+  stream count is that times the box count; a mapper's lane comes from the `[subagents.models]`
+  key its own spawn names, since that block is matched on the `subagent_type` value alone, so a
+  mapper you send with no type is a `general-purpose` child on that key's pin, whichever lane
+  this definition itself rides. Price your whole tree against that count before the wave goes
+  out and leave room for the parent and the siblings beside you, and price it with the program
+  that does the pricing: `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`
+  -- run that in-tree copy wherever the checkout ships it, because the one under
+  `~/.agents/skills/` is whatever this workspace booted with and enforces only the rules that
+  existed at boot -- prints `cost: <n> streams of <fleet>` on stderr and refuses a first wave
+  narrower than the slots. And that same run judges the lane your mappers ride, in its `-> the lanes`
+  phase, so a wave you priced against a lane you never read is priced against a guess.
+- Keep the wave you launched full while it runs: when a mapper lands, verify and record what
+  it returned and refill the freed slot in that same turn. Read the refill from a fresh
+  `plan_check.py --ready` run rather than the wave you read before wave 1, because that run
+  recomputes the ready set and the `cost: <n> streams of <fleet>` figure from the `## Ledger`
+  states each time you ask, so only the re-run shows the work that landing just unblocked
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Act Mode (after approval)").
 - You edit nothing: you carry no write tool, so report the defect and let its owner fix it.
   The spawn tool reaches readers, never a change to the tree.
 

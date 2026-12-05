@@ -663,24 +663,60 @@ scratch_root() {
   local root="${BATS_TEST_TMPDIR}/root"
   mkdir -p "${root}"
   printf 'x\n' >"${root}/docker-compose.yml"
+  local home="${BATS_TEST_TMPDIR}/hosthome"
+  mkdir -p "${home}"
 
+  # Both vantages are stated per run, never inherited: this suite also runs
+  # inside a workspace container, where the ambient CODER_WORKSPACE_ID would
+  # move the discovery branch below the workspace refusal pinned at the end of
+  # this test, and the daemon-down answer below would never be asked.
+  #
   # The stub refuses every probe, which is the daemon-down shape: the answer
   # has to be a sentence, not an empty list.
-  run --separate-stderr env STUB_COMPOSE_PS_RC=1 \
-    bash "${SCRIPT}" workspace --from "${root}"
+  run --separate-stderr env CODER_WORKSPACE_ID="" DOCKER_HOST="" \
+    STUB_COMPOSE_PS_RC=1 bash "${SCRIPT}" workspace --from "${root}"
   [ "${status}" -eq 0 ]
   assert_match "an empty stack is reported as empty" \
     'no coder-\* workspace container answered' "${output}"
 
   # A container the daemon does name is addressed by name, and the reseed
   # reaches it through one docker exec per probe.
-  local home="${BATS_TEST_TMPDIR}/hosthome"
-  mkdir -p "${home}"
-  run --separate-stderr env STUB_COMPOSE_PS="coder-self-coder" HOME="${home}" \
+  run --separate-stderr env CODER_WORKSPACE_ID="" DOCKER_HOST="" \
+    STUB_COMPOSE_PS="coder-self-coder" HOME="${home}" \
     bash "${SCRIPT}" workspace --from "${root}"
   [ "${status}" -eq 0 ]
   assert_match "the named container is addressed" 'coder-self-coder' "${output}"
   assert_match "the reseed went through the docker stub" 'docker exec' "$(stub_log docker)"
+
+  # From inside a workspace the same discovery shape asks no daemon at all: the
+  # only docker here reaches that workspace's own sidecar, so the pass scopes
+  # itself off and names the way out instead of reporting what the sidecar's
+  # empty stack would have said.
+  local before
+  before="$(stub_log_count docker)"
+  run --separate-stderr env CODER_WORKSPACE_ID="95b7eb7f" \
+    DOCKER_HOST="tcp://dind:2375" STUB_COMPOSE_PS="coder-self-coder" \
+    HOME="${home}" bash "${SCRIPT}" workspace --from "${root}"
+  [ "${status}" -eq 0 ]
+  assert_match "the vantage names the sidecar" \
+    'sidecar daemon is all that docker here can reach' "${output}"
+  assert_match "the pass scopes itself off" 'nothing to reseed from this shell' "${output}"
+  assert_match "the way out is named" 'host shell' "${output}"
+  assert_not_match "no container is discovered off the sidecar" 'coder-self-coder' "${output}"
+  [ "$(stub_log_count docker)" -eq "${before}" ]
+
+  # The scoping lands on discovery only: a target the operator names is still
+  # addressed from inside a workspace, through the daemon that workspace can
+  # reach, and the summary still counts it.
+  run --separate-stderr env CODER_WORKSPACE_ID="95b7eb7f" \
+    DOCKER_HOST="tcp://dind:2375" HOME="${home}" \
+    bash "${SCRIPT}" workspace --from "${root}" --container coder-self-coder
+  [ "${status}" -eq 0 ]
+  assert_match "a named target is still addressed inside a workspace" \
+    'coder-self-coder' "${output}"
+  assert_match "the named reseed went through the docker stub" 'docker exec' \
+    "$(stub_log docker)"
+  assert_match "the named target was counted" '1 target\(s\) addressed' "${output}"
 }
 
 @test "update-configs: workspace --home reseeds a host tree shaped like a workspace HOME" {

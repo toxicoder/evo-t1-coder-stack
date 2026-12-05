@@ -134,8 +134,11 @@ fetch and writes nothing.
 
 #### The reseed set
 
-The reseed set is the home-relative targets the templates seed, listed by
-`seed_seed_targets` in `scripts/lib/config_seed.sh`:
+The reseed set is the home-relative targets the templates seed.
+`seed_seed_targets` in `scripts/lib/config_seed.sh` is the record, and
+`bazelisk run //scripts:refresh-configs -- --dry-run --json` prints the set a run would
+touch, target by target, without writing anything. This page deliberately does not copy the
+list: it is long enough to rot the day a row is added. Among what it holds:
 
 - `~/.tmux.conf`, `~/.grok/AGENTS.md`, `~/.coder/AGENTS.md`,
   `~/.agents/INSTRUCTIONS.md`, the two `grok-build-delegation/SKILL.md` copies
@@ -143,7 +146,9 @@ The reseed set is the home-relative targets the templates seed, listed by
   (two homes each)
 - the sixteen `ez-bazel-first`, `ez-strong-types`, `ez-trunk-based-repo` and
   `ez-micro-plan` copies (four `SKILL.md` and four python helpers, two homes each)
-- `~/.shared/vscode/settings.json`
+- `~/.shared/vscode/settings.json` and code-server's per-workspace `User/settings.json`
+- the four `~/.grok/workflows/*.js` modules, `~/.grok/notes-setup.sh`, and the two
+  `~/.grok/bin` terminal launchers (as `exec:` rows, so they keep their execute bit)
 
 The same rule applies as in `refresh-configs`: a file is replaced only while it
 still carries its stack marker:
@@ -320,23 +325,32 @@ CI home, and it takes the fan-out knobs from the environment while it renders th
 
 #### The width, the fleet ceiling, and the depth
 
-The width default is this knob's
-own shipped 15 (three Spark boxes at `PARALLEL` 5), the same literal 15 the
-templates ship on `grok_subagent_max_concurrent`, on every lane rather than one
-number per lane.
+`GROK_SUBAGENT_MAX_CONCURRENT` defaults to the
+literal 15 that `grok_subagent_max_concurrent` ships (its own `default` in
+`templates/workspace/coder.tf`) and the template renders into
+`[subagents] max_concurrent`, on every lane rather than one number per lane.
+The fleet that number is priced against is read here rather than remembered:
+`recipe_parallel` in `scripts/lib/spark_recipe.sh` answers the `PARALLEL` one box
+serves, off the `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` writes,
+and `bazelisk run //scripts:subagent-check` multiplies that by the deployments the
+swarm alias places a fan-out over and prints the product with its verdict.
 
 A pinned lane only ever keeps one box's streams busy, so an
 operator who pins everything sets `GROK_SUBAGENT_MAX_CONCURRENT` by hand.
 
 `GROK_SWARM_WIDTH` is the fleet's own ceiling, and here it feeds only the
 `# fleet-width:` line the seeder renders beside `max_concurrent` - the same line
-the templates render from `grok_swarm_width`, so the two agree because each one
-ships 15, not because the seeder falls back to the fleet.
+the templates render from `grok_swarm_width`, so the two agree because that
+variable and `grok_subagent_max_concurrent` each ship their own `default` of 15 in
+`templates/workspace/coder.tf`, not because the seeder falls back to the fleet.
 
 Dropping
-`GROK_SWARM_WIDTH` alone now moves that ceiling line and leaves a 15-wide home, so
-set `GROK_SUBAGENT_MAX_CONCURRENT` with it: 15 streams over a 10-stream fleet is
-refused by the box with `NoRoom`.
+`GROK_SWARM_WIDTH` alone now moves that ceiling line and leaves the home at the
+width it shipped, so set `GROK_SUBAGENT_MAX_CONCURRENT` with it. Worked as an
+example, with numbers that belong to the example alone: a home left 15 wide over a
+fleet narrowed to 10 streams sends spawns past what the boxes hold, and the box
+refuses those with `NoRoom`. Which two numbers your profile and your fleet actually
+carry is the question `bazelisk run //scripts:subagent-check` reads and answers.
 
 The depth default is 2, which
 lets a child spawn read-only mappers of its own, and the seeder holds the value to 1..3,

@@ -3,8 +3,10 @@
 # ## py_cov
 #
 # Measured coverage for the Python the stack ships: the scripts/lib helpers the
-# operator CLIs shell out to, the docs-site nav generator, and the LiteLLM
-# callback that moves a conversation-summary call off its Spark lane.
+# operator CLIs shell out to, the docs-site nav generator, the LiteLLM callback
+# that moves a conversation-summary call off its Spark lane, and the six seeded
+# helper programs under templates/common/ that the coder_scripts copy into a
+# workspace skill home.
 #
 # It runs every unittest suite under coverage.py and fails below the floor, so
 # "the helper has a test" means the interpreter reported the line executed.
@@ -89,11 +91,18 @@ main() {
   }
 
   min="${EVO_PY_COV_MIN:-100}"
+  # The seeded helpers are held to the floor their suites clear today, not to
+  # ${min}: ez-micro-plan.plan_check.py sits at 99.5% (5 of its 1085
+  # statements and branches unexecuted), so a 100% floor there is a red gate
+  # rather than a covered file. Raise this to ${min} once a suite drives those
+  # lines -- py_report.py prints their numbers when the floor is raised -- and
+  # do not lower it.
+  local seeded_min=99
   export COVERAGE_FILE="${TEST_TMPDIR:-/tmp}/evo-python.cov"
   rm -f "${COVERAGE_FILE}"
 
   echo "== python coverage =="
-  echo "floor: ${min}% statements and branches"
+  echo "floor: ${min}% statements and branches, ${seeded_min}% under templates/common"
 
   local -a suites=(
     "tests/python:test_*.py:."
@@ -125,10 +134,23 @@ main() {
   # nothing measured.
   echo "-> report"
   (cd "${root}" && ${cov} json -q -o "${TEST_TMPDIR:-/tmp}/evo-python.json") || return 1
+  # py_report.py decides one floor per run, so the two floors are two runs over
+  # the same data file. Each --expect directory is globbed by py_report.py, so
+  # a helper program added to templates/common/ joins the denominator with no
+  # edit here. Both runs report before this returns, so one pass names every
+  # module that fell short.
+  local rc=0
+  echo "-> shipped modules at ${min}%"
   python3 "${here}/py_report.py" --json "${TEST_TMPDIR:-/tmp}/evo-python.json" \
     --root "${root}" --expect scripts/lib --expect docs-site/scripts \
-    --expect litellm --min "${min}"
-  echo "ok: python coverage meets ${min}%"
+    --expect litellm --min "${min}" || rc=1
+  echo "-> seeded helpers at ${seeded_min}%"
+  python3 "${here}/py_report.py" --json "${TEST_TMPDIR:-/tmp}/evo-python.json" \
+    --root "${root}" --expect templates/common --min "${seeded_min}" || rc=1
+  if [[ ${rc} -ne 0 ]]; then
+    return 1
+  fi
+  echo "ok: python coverage meets ${min}% shipped and ${seeded_min}% seeded"
 }
 
 if [[ ${BASH_SOURCE[0]} == "${0}" ]]; then

@@ -5,10 +5,12 @@
 #
 # The contract pinned here: the reseed list stays home-relative (no dev-only
 # path is ever a reseed target), a marker-free config file is user-owned and
-# survives a reseed unless --force names the tool's prerogative, a reseed
-# renders the template payloads (dollar-brace unfolding, the LiteLLM URL, the
-# carried API keys) and leaves JSON that still parses, --dry-run writes
-# nothing, and no docker run helper container is ever started. Docker only
+# survives a reseed unless --force names the tool's prerogative, the stack-owned
+# seed a managed file is compared against carries the marker that makes it
+# managed in the first place, a reseed renders the template payloads
+# (dollar-brace unfolding, the LiteLLM URL, the carried API keys) and leaves JSON
+# that still parses, --dry-run writes nothing, and no docker run helper container
+# is ever started. Docker only
 # ever resolves through the tool stub; --home points the whole flow at a
 # scratch tree so no test needs a daemon. The LiteLLM address is never
 # hardcoded either: --litellm-url (and the STACK_LITELLM_URL default) repoint
@@ -60,7 +62,7 @@ scratch_home() {
   # The global ez-bazel-first copy the earlier boot left behind, and the shape
   # it has to be left in for the retirement below to mean anything: all six
   # files still carry the stack marker, because seed_retire_renamed deletes only
-  # a copy reads as managed (scripts/lib/config_seed.sh:485). Plant them without
+  # a copy seed_target_owner() reads as managed. Plant them without
   # the marker and a retire that deletes nothing looks exactly like success.
   mkdir -p "${1}/.coder/skills/ez-bazel-first/scripts" \
     "${1}/.agents/skills/ez-bazel-first/scripts"
@@ -102,7 +104,7 @@ scratch_home() {
   source "${LIB}"
   local lines target
   lines="$(seed_seed_targets)"
-  # Seventy-five reseed targets: the five non-skill targets, then grok-build-delegation,
+  # Eighty reseed targets: the five non-skill targets, then grok-build-delegation,
   # ez-learn, ez-skillify and ez-create-skill as one SKILL.md per home (8), then the two
   # reflection runbooks as one SKILL.md per home (4) with the session sweeper under
   # scripts/ and each evidence checklist under references/ (6), then
@@ -117,22 +119,54 @@ scratch_home() {
   # per home (8), ez-code-index as a SKILL.md per home plus its helper per home (4),
   # the documenter role as the one definition that rides with that skill (1), and the
   # hook family -- the manifest, the deny list, and the four guards the runner execs
-  # (6), which are the only rows the seeder has to carry as exec: rather than file:.
+  # (6), which the seeder has to carry as exec: rather than file:, as the two
+  # launcher rows below do.
   # Then the workflow family: the four saved workflow modules the picker reads out of
   # ~/.grok/workflows (4), each a module the runner imports rather than execs.
+  # Then the two boot-written home files this change adds: code-server's
+  # per-workspace User settings.json, which is that same editor-settings payload
+  # rendered a second time (1), and the context7 cache-proxy config the profile
+  # seed writes under ~/.grok (1).
+  # Then the three more boot-written home files: the notes library both startup twins
+  # publish at ~/.grok/notes-setup.sh (1), and the two terminal launchers the shared
+  # body writes under ~/.grok/bin and chmods +x (2) -- exec: rows, because a terminal
+  # profile that execs a 644 launcher exits 127 on every tab.
   # The count is a claim about the manifest, so a target that quietly
   # disappears from config_seed.sh fails here before anything else notices.
-  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 75 ]
+  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 80 ]
   # ~/.grok is per workspace now, so config.toml (the model list, the
   # session-affinity key, the Grok theme) is rendered by the workspace itself and
   # has no row here: a shared reseed of it is precisely what the per-workspace
-  # profile removes. scripts/lib/config_seed.sh:85 states the same.
+  # profile removes. The same sentence closes seed_seed_targets()'s doc block.
   assert_not_match "config.toml is not a reseed target" '\.grok/config\.toml' "${lines}"
   # The rendered payload the reseed does carry is the editor settings, and the
   # only rendered target is workspace's settings.json.tftpl.
   assert_match "settings.json is a reseed target" '~/.shared/vscode/settings\.json' "${lines}"
   assert_match "the rendered payload is the editor settings" \
     'render:templates/workspace/settings\.json\.tftpl' "${lines}"
+  # The five files a workspace boot writes into the home and no other list knows,
+  # pinned row-for-row rather than by the total alone: the boot moves
+  # code-server's User settings.json into place at
+  # templates/workspace/startup.sh.tftpl:230 and publishes the notes library at
+  # :166-171, both rewritten every start -- only the settings file spares a
+  # symlink -- then writes the cache-proxy config at :344 and, from the shared
+  # body in templates/common/terminal-launchers.sh.tftpl, both ~/.grok/bin
+  # launchers. Those three go through stack_seed_wanted() and launcher_wanted(),
+  # each of which refreshes a stack-marked copy in place and leaves a symlink or
+  # the operator's marker-free file alone; none of the five is absent-only, so
+  # this manifest is the only thing that
+  # can put any one back after that boot ran. A row dropped here is a file no CLI
+  # can repair, which the count alone would only catch by accident.
+  assert_match "the code-server user settings are a reseed target" \
+    $'~/.local/share/code-server/User/settings\.json\trender:templates/workspace/settings\.json\.tftpl' "${lines}"
+  assert_match "the context7 cache-proxy config is a reseed target" \
+    $'~/.grok/mcp-cache-proxy/config\.json\tfile:templates/common/mcp-cache-proxy\.json' "${lines}"
+  assert_match "the notes library is a reseed target" \
+    $'~/.grok/notes-setup\.sh\tfile:templates/common/notes-setup\.sh' "${lines}"
+  assert_match "the grok terminal launcher is a reseed target" \
+    $'~/.grok/bin/grok-build-terminal\texec:templates/common/grok-build-terminal\.sh' "${lines}"
+  assert_match "the tmux attach launcher is a reseed target" \
+    $'~/.grok/bin/vscode-terminal-tmux\texec:templates/common/vscode-terminal-tmux\.sh' "${lines}"
   # Home-relative targets keep dev-only paths (scripts/, tests/) out of any
   # workspace volume: an absolute target would put this script's trust
   # boundary in the wrong place.
@@ -346,6 +380,61 @@ scratch_home() {
   done
 }
 
+@test "markers: the dispatch checker's seed carries the marker, so a stale copy is refreshed and an operator's is not" {
+  # The fleet docs name ~/.agents/skills/ez-micro-plan/scripts/plan_check.py as the
+  # command every parent runs, and the boot body that lays it
+  # (templates/common/ez-micro-plan-check-seed.sh.tftpl) decides what it may overwrite by
+  # the same marker contract this reseed decides by. Both decisions rest on bytes the
+  # seed itself ships: if templates/common/ez-micro-plan.plan_check.py ever lost its
+  # marker line, every copy in every home would read as user-owned and nothing would
+  # refresh the fleet's own dispatch gate again. So the classifier runs over the seed
+  # first, then over a scratch home planted both ways -- and the marker-free half is the
+  # non-vacuity side of the managed half, because a loop that rewrote everything blindly
+  # would satisfy the first three assertions and clobber the file this contract exists to
+  # leave alone.
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local seed d target
+  seed="${REPO_ROOT}/templates/common/ez-micro-plan.plan_check.py"
+  assert_file_exists "the checker the two homes are copied from is in the tree" "${seed}"
+  assert_eq "the seed reads as stack-owned to the classifier both seams share" \
+    "managed" "$(seed_target_owner "" "${seed}")"
+
+  local scratch
+  scratch="$(make_scratch)"
+  scratch_home "${scratch}/home"
+  for d in .coder .agents; do
+    mkdir -p "${scratch}/home/${d}/skills/ez-micro-plan/scripts"
+    printf '# managed-by: evo-t1-coder-stack\nprint("the build this workspace booted with")\n' \
+      >"${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+  done
+  run bash "${REFRESH}" --home "${scratch}/home"
+  [ "${status}" -eq 0 ] || { printf 'the reseed exited %s: %s\n' "${status}" "${output}" >&2; return 1; }
+  for d in .coder .agents; do
+    assert_match "the reseed reports re-materializing the ${d} checker" \
+      "${d}/skills/ez-micro-plan/scripts/plan_check\.py: re-materialized" "${output}"
+    target="${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+    cmp -s "${target}" "${seed}" || {
+      printf 'FAIL: the %s checker is not byte-identical to the seed\n' "${d}" >&2
+      return 1; }
+  done
+
+  # The same two paths, marker stripped, are somebody else's program now.
+  for d in .coder .agents; do
+    target="${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py"
+    printf 'print("the operator wrote this checker")\n' >"${target}"
+  done
+  run bash "${REFRESH}" --home "${scratch}/home"
+  [ "${status}" -eq 0 ] || { printf 'the reseed exited %s on a user-owned checker: %s\n' "${status}" "${output}" >&2; return 1; }
+  for d in .coder .agents; do
+    assert_match "the reseed spares the ${d} checker and says why" \
+      "${d}/skills/ez-micro-plan/scripts/plan_check\.py: user - user-owned, left alone" "${output}"
+    assert_contains_file "the ${d} operator's checker is still its own bytes" \
+      "${scratch}/home/${d}/skills/ez-micro-plan/scripts/plan_check.py" \
+      'the operator wrote this checker'
+  done
+}
+
 @test "config_seed: seed_key_value and seed_render_settings carry API keys" {
   # shellcheck source=/dev/null
   source "${LIB}"
@@ -413,7 +502,7 @@ scratch_home() {
   # The stack's own stale global ez-bazel-first copies are gone, all six of them.
   # The fixture planted each with the marker on, which is what makes this a claim
   # rather than a silence: seed_retire_renamed deletes only a copy that reads as
-  # managed (scripts/lib/config_seed.sh:485), so a retire run against a marker-free
+  # managed by seed_target_owner(), so a retire run against a marker-free
   # file would leave it in place and print nothing. The skill has exactly one home
   # now -- the repository tier stack-repo-skills.sh.tftpl writes -- so every global
   # path the earlier boot created has to be named here and in the log.
@@ -498,14 +587,14 @@ coder-ws2-dind-sidecar'
 import json, sys
 d = json.load(sys.stdin)
 assert d["dry_run"] is False and d["force"] is False, d
-# The seventy-five reseed targets, plus the seven stale stack-owned copies this
+# The eighty reseed targets, plus the seven stale stack-owned copies this
 # home was planted with and the reseed retired: the /learn copy (its ~/.agents
 # twin is user-owned, so it earns no entry) and the six global ez-bazel-first
 # files the earlier boot left behind. Every target earns exactly one entry, the
 # user-owned tmux.conf included, so this count is the size of the manifest read
 # back through the JSON channel: a target dropped from config_seed.sh drops an
 # entry and fails here, and so does a retire list row that stops reporting.
-assert len(d["entries"]) == 82, [e["target"] for e in d["entries"]]
+assert len(d["entries"]) == 87, [e["target"] for e in d["entries"]]
 # A seeded entry names its target home-relative but already stripped the tilde
 # (the seeder prints the path it rooted at the home), while a retired entry
 # keeps the ~/ spelling it is listed under. Check the nested helpers and the
@@ -532,6 +621,11 @@ for want in [".coder/skills/ez-strong-types/scripts/type_baseline.py",
              ".coder/skills/reflect-and-evolve-repo/references/checklist.md",
              ".coder/skills/trunk-refactor/SKILL.md",
              ".agents/skills/trunk-refactor/SKILL.md",
+             ".local/share/code-server/User/settings.json",
+             ".grok/mcp-cache-proxy/config.json",
+             ".grok/notes-setup.sh",
+             ".grok/bin/grok-build-terminal",
+             ".grok/bin/vscode-terminal-tmux",
              ".grok/agents/reviewer.md",
              ".grok/personas/skeptical-reviewer.toml"]:
     assert want in targets, (want, targets)

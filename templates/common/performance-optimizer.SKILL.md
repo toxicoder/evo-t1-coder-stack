@@ -68,12 +68,32 @@ If no baseline can be taken -- no runnable input, nothing to time, a box too noi
 percent from jitter -- stop and say so in those words: an optimisation with no before number is a
 guess.
 
-## Step 2 -- hunt with two mappers on disjoint suspicions (2 children, `agent-explore`)
+## Step 2 -- hunt with one mapper per suspicion, all in one turn (`agent-explore`)
 
-### Pick two suspicions that do not price the same line
+### Pick suspicions that do not price the same line
 
-Spawn two read-only children in one turn on `agent-explore`, the cheap mapping lane, over disjoint
-suspicions so the pair does not price the same line twice:
+Spawn one read-only child per suspicion in one turn, dispatched with
+`subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to the
+prompt text -- on `agent-explore`, the cheap mapping lane. Naming that value is the difference: the
+pin is matched on it alone, so a child this skill asks for by role name alone is a
+`general-purpose` child on the `general-purpose` key's pin, whatever lane you meant it to ride. The
+width is the whole ready set the `/ez-micro-plan` checker prints --
+`python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, and inside a checkout
+that carries that file run THAT copy, because the one under
+`~/.agents/skills/ez-micro-plan/scripts/` is whatever the workspace booted with and a rule
+landed after that boot is invisible to the gate deciding your wave -- shipped as wide as
+the `slot ceiling = <n>` line the stack's `subagent-check` probe (`scripts/subagent-check.sh`)
+prints under its `-> the ceiling` heading (that run takes the smaller of `[subagents] max_concurrent`
+and `sampling_limit` off the profile and carries the same figure as `slot_ceiling` under `--json`),
+and capped as well by the fleet's own stream total -- the figure the stack's
+`//scripts:subagent-check` check prints on its `-> the width` verdict and carries as
+`fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment the record that
+figure is weighed against rather than the source of it -- because a mapper holds a model stream
+like any other child and a wave past that total is refused by the box rather than queued, and a
+wave narrower than that ceiling comes back reported rather than shipped: one `narrow:` line
+naming the width and the reason, then split the suspicions and dispatch again. What
+has to hold is the disjointness, not the count -- no two children may price the same line. Start from
+the two families below and add one per suspicion the baseline names:
 
 - algorithmic shape: nested loops over one collection, linear scans that want a keyed lookup, a sort
   where one pass or a heap suffices, strings built by concatenation;
@@ -89,7 +109,7 @@ Each finding carries:
 - how it got that cost: the loop bound, the subprocess count, bytes from `/proc/self/io`, seconds
   from a timed sub-run
 
-A mapper that cites no line did not read the file; one that names no cost is guessing. Neither child
+A mapper that cites no line did not read the file; one that names no cost is guessing. No child
 edits.
 
 ## Step 3 -- rank by measured cost and falsify each proposal (on `agent`, 2 to 3 calls)

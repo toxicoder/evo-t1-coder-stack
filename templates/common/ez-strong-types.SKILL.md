@@ -65,8 +65,13 @@ writer needs:
 
 ### Delegate the sweep
 
-Delegate the broad sweep to one read-only child and take a digest back: file, line,
-error code, count.
+Delegate the broad sweep to one read-only child, dispatched with
+`subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left
+to the prompt text -- and take a digest back: file, line, error code, count.
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 Hand each writer its own exact error list in Step 3; a writer that has to find its work
 spends a third of its calls doing it.
@@ -134,7 +139,23 @@ would otherwise force into signatures.
 
 ### Brief each writer
 
-At most four writers, launched in one turn, each with:
+Launch the ready set the `/ez-micro-plan` checker returns --
+`python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, and inside a checkout
+that carries that file run THAT copy, because the one under
+`~/.agents/skills/ez-micro-plan/scripts/` is whatever the workspace booted with and a rule
+landed after that boot is invisible to the gate deciding your wave -- in one
+turn, capped by the smaller of `[subagents] max_concurrent` and `sampling_limit` in
+`~/.grok/config.toml` -- the seat ceiling `bazelisk run //scripts:subagent-check` prints as
+`slot_ceiling` under `--json` -- and by the fleet's own stream total, which spreads the wave
+over every Spark box only as far as that total reaches -- the figure the same
+`bazelisk run //scripts:subagent-check` check prints on its `-> the width` verdict and
+carries as `fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment
+the record that figure is weighed against rather than the source of it -- rather than a
+remembered number. A wave that
+comes back narrower than the free slots is a split too coarse to dispatch: split it again
+before you send anything. The count is not what keeps a type-baseline edit from colliding,
+the set is: one writer per file, a disjoint OWN list each, everything shared held by you
+below. Each writer gets:
 
 - its OWN list and a MUST-NOT-TOUCH list naming its siblings;
 - the pinned contract line: which config file to read first and the exact strictness

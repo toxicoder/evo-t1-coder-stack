@@ -24,10 +24,12 @@ source "${BATS_TEST_DIRNAME?}/../test_helpers.sh"
 # Where the deterministic tool stubs live (override for unusual runtimes).
 STUB_BIN_DIR="${STUB_BIN_DIR:-${BATS_TEST_DIRNAME?}/tool_stubs}"
 
-# bats_canonical_repo_root — print the repo root for this run: the nearest
-# ancestor of the cwd holding docker-compose.yml, then the same probe under
-# /repo (the Bazel runfiles convention). Non-zero when neither matches.
-bats_canonical_repo_root() {
+# bats_repo_root_from_cwd -- print the nearest ancestor of the CALLER's cwd holding
+# docker-compose.yml. This is the one resolver that reads the cwd, and it exists for a
+# suite that plants its own marker in a scratch tree and wants that tree named: a gate
+# that proves a program under test is NOT cwd-resolved has to be able to build the decoy.
+# Production suites call bats_canonical_repo_root instead.
+bats_repo_root_from_cwd() {
   local dir="${PWD}"
   while [ -n "${dir}" ] && [ "${dir}" != "/" ]; do
     if [ -f "${dir}/docker-compose.yml" ]; then
@@ -36,33 +38,156 @@ bats_canonical_repo_root() {
     fi
     dir="$(dirname "${dir}")"
   done
+  return 1
+}
+
+# bats_canonical_repo_root -- print the repo root for this run.
+#
+# Anchored on this helper's own bytes rather than on the cwd, because a cwd walk grades
+# whatever tree the invocation happens to sit in: a suite driven from outside the
+# checkout resolved to that other tree, read its payload, and printed all-ok over a
+# broken repo. The helper's own location cannot lie about which checkout sourced it, so
+# it decides first. Two documented fallbacks follow -- /repo (the container convention
+# bats_runner.sh names) and the cwd walk -- each demanding a real checkout marker plus a
+# tests/bats directory, so a scratch decoy cannot satisfy them and a runtime the anchor
+# does not cover still resolves rather than skipping a whole suite away.
+#
+# One thing outranks the anchor: the coverage harness. tests/coverage/shell_cov.sh hands
+# every suite an instrumented mirror whose function bodies each append one line to the
+# invocation ledger, and bats_runner.sh points REPO_ROOT at it. This resolver reads its
+# own bytes, and under that harness its own bytes sit in the runfiles tree next to the
+# mirror rather than inside it, so the suites executed the uninstrumented copy and the
+# ledger stayed empty -- a gate that measures which functions ever ran was measuring a
+# tree no suite touched. The harness names the mirror in an environment variable no cwd
+# can invent, so when it names one that is a real checkout, it decides; a value that
+# names no checkout is refused rather than silently overruled, because the quiet version
+# of that mistake is the one that was already made here.
+#
+# Being a checkout is not the same as being THIS run's mirror, and a hand-set
+# EVO_COV_MIRROR pointed at any other checkout used to steer every suite there while
+# bats_source_repo_root refused that same environment -- the disagreement coverage-hermetic.bats
+# unsets the variable to avoid. So the mirror also has to carry the harness's own
+# signature: the sentinel instrument.py writes into it, or the EVO_COV_SOURCE_ROOT
+# shell_cov.sh exports beside it. Neither is a secret, and neither is something a stray
+# export of one variable produces by accident.
+bats_canonical_repo_root() {
+  local here dir
+  if [ -n "${EVO_COV_MIRROR:-}" ]; then
+    if [ ! -f "${EVO_COV_MIRROR}/docker-compose.yml" ] || [ ! -d "${EVO_COV_MIRROR}/tests/bats" ]; then
+      printf 'FAIL: bats_canonical_repo_root: EVO_COV_MIRROR=%s holds no docker-compose.yml or tests/bats\n' "${EVO_COV_MIRROR}" >&2
+      return 1
+    fi
+    if [ -f "${EVO_COV_MIRROR}/${BATS_COV_SOURCE_SENTINEL}" ] || [ -n "${EVO_COV_SOURCE_ROOT:-}" ]; then
+      printf '%s' "${EVO_COV_MIRROR}"
+      return 0
+    fi
+    printf 'FAIL: bats_canonical_repo_root: EVO_COV_MIRROR=%s carries no %s and no EVO_COV_SOURCE_ROOT, so nothing shows it is the mirror this run instrumented\n' \
+      "${EVO_COV_MIRROR}" "${BATS_COV_SOURCE_SENTINEL}" >&2
+    return 1
+  fi
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || here=""
+  if [ -n "${here}" ] && [ -f "${here}/docker-compose.yml" ] && [ -d "${here}/tests/bats" ]; then
+    printf '%s' "${here}"
+    return 0
+  fi
   if [ -f "/repo/docker-compose.yml" ]; then
     printf '%s' "/repo"
     return 0
   fi
+  dir="${PWD}"
+  while [ -n "${dir}" ] && [ "${dir}" != "/" ]; do
+    if [ -f "${dir}/docker-compose.yml" ] && [ -d "${dir}/tests/bats" ]; then
+      printf '%s' "${dir}"
+      return 0
+    fi
+    dir="$(dirname "${dir}")"
+  done
   return 1
+}
+
+# The mirror names its own origin in this file, written by
+# tests/coverage/instrument.py::SOURCE_SENTINEL beside the ledger statement it adds.
+# Both sides spell the name here so the pair is one grep apart, and the pin in
+# tests/bats/test-helper-root.bats fails if either renames it.
+BATS_COV_SOURCE_SENTINEL=".evo-cov-source-root"
+
+# bats_source_repo_root_sentinel -- print the checkout the mirror in this environment was
+# built from, read from the sentinel instrument.py leaves at the mirror's root. Only the
+# mirror's own file speaks for the mirror: with EVO_COV_MIRROR set nothing else is read,
+# because a sentinel sitting somewhere else describes some other tree and used to be able
+# to answer for this one. With no mirror in the environment the sentinel beside this
+# helper's own loaded copy still counts -- that is how a copied-out instrumented tree
+# names where it came from -- but only when the tree it sits in IS that checkout or sits
+# below it: the directory two levels above every scratch tree is not provenance, and a
+# single stray file there must not decide which checkout a byte gate grades. Empty when
+# no candidate is provenanced or its value names no checkout.
+bats_source_repo_root_sentinel() {
+  local cand value cand_dir value_dir
+  if [ -n "${EVO_COV_MIRROR:-}" ]; then
+    cand="${EVO_COV_MIRROR}"
+  else
+    cand="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null 2>&1 && pwd)" || cand=""
+  fi
+  [ -n "${cand}" ] || return 1
+  [ -f "${cand}/${BATS_COV_SOURCE_SENTINEL}" ] || return 1
+  IFS= read -r value <"${cand}/${BATS_COV_SOURCE_SENTINEL}" || return 1
+  [ -n "${value}" ] || return 1
+  [ -f "${value}/docker-compose.yml" ] && [ -d "${value}/tests/bats" ] || return 1
+  if [ -z "${EVO_COV_MIRROR:-}" ]; then
+    cand_dir="$(cd "${cand}" >/dev/null 2>&1 && pwd -P)" || return 1
+    value_dir="$(cd "${value}" >/dev/null 2>&1 && pwd -P)" || return 1
+    case "${cand_dir}/" in
+      "${value_dir}/"*) ;;
+      *) return 1 ;;
+    esac
+  fi
+  printf '%s' "${value}"
+  return 0
 }
 
 # bats_source_repo_root - print the repo root whose FILE BYTES are what the stack
 # ships. Under tests/coverage/shell_cov.sh the suites run against an instrumented
 # mirror (bats_runner.sh points REPO_ROOT at it) so production .sh bodies record
 # coverage, which makes every instrumented copy larger than the file that ships. A
-# gate that measures a payload's size has to count the shipping bytes, so it asks
-# here instead. Non-zero when EVO_COV_SOURCE_ROOT is set at something that is not a
-# repo root: a byte gate that quietly fell back to the mirror would measure the
-# harness, so the handoff is checked rather than trusted.
+# gate that measures a payload's size or counts a function's lines has to read the
+# shipping bytes, so it asks here instead. Three answers, in order: the EVO_COV_SOURCE_ROOT
+# the harness exports, the sentinel instrument.py wrote into the mirror, then the plain
+# canonical root. Non-zero when EVO_COV_SOURCE_ROOT is set at something that is not a
+# repo root, when the harness names a mirror that carries neither a source root nor a
+# sentinel, and whenever the answer would be the mirror itself: a byte or line gate that
+# quietly fell back to the instrumented copy measures the harness, so the handoff is
+# checked rather than trusted.
 bats_source_repo_root() {
-  local dir
+  local dir sentinel mirror
+  sentinel="$(bats_source_repo_root_sentinel)" || sentinel=""
+  if [ -z "${EVO_COV_SOURCE_ROOT:-}" ] && [ -n "${EVO_COV_MIRROR:-}" ] && [ -z "${sentinel}" ]; then
+    printf 'FAIL: bats_source_repo_root: the harness set EVO_COV_MIRROR=%s with no EVO_COV_SOURCE_ROOT, so a byte gate would measure the instrumented copy\n' "${EVO_COV_MIRROR}" >&2
+    return 1
+  fi
   if [ -n "${EVO_COV_SOURCE_ROOT:-}" ]; then
     dir="${EVO_COV_SOURCE_ROOT}"
     if [ ! -f "${dir}/docker-compose.yml" ] || [ ! -d "${dir}/tests/bats" ]; then
       printf 'FAIL: bats_source_repo_root: EVO_COV_SOURCE_ROOT=%s holds no docker-compose.yml or tests/bats\n' "${dir}" >&2
       return 1
     fi
-    printf '%s' "${dir}"
-    return 0
+  elif [ -n "${sentinel}" ]; then
+    dir="${sentinel}"
+  else
+    dir="$(bats_canonical_repo_root)" || return 1
   fi
-  bats_canonical_repo_root
+  # Whichever branch answered, the answer cannot be the tree the suites execute: an
+  # instrumented copy sits below different lines than the file that ships, so a gate
+  # handed the mirror convicts correct cites (or acquits stale ones) for the harness's
+  # own insertion. Refuse rather than grade the harness.
+  if [ -n "${EVO_COV_MIRROR:-}" ]; then
+    mirror="$(cd "${EVO_COV_MIRROR}" >/dev/null 2>&1 && pwd)" || mirror=""
+    if [ -n "${mirror}" ] && [ "${dir}" = "${mirror}" ]; then
+      printf 'FAIL: bats_source_repo_root: the shipping root resolved to %s, which is the mirror the harness runs its suites from; instrumented copies there carry the harness line, not the shipping line\n' "${dir}" >&2
+      return 1
+    fi
+  fi
+  printf '%s' "${dir}"
+  return 0
 }
 
 # make_scratch — print a fresh per-test scratch directory (BATS removes the

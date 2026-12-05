@@ -3,7 +3,7 @@
  * name: implement-reviewed
  * description: Map a change with parallel read-only explorers, implement it on the swarm lane, have a panel of three independent skeptics on agent-review try to disprove the result, then run one bounded fix round
  * when_to_use: When a change should land checked rather than trusted - survey, bounded diff, a skeptic that re-runs the producer's own proof command, one repair round. Without args.verify the writer names the proof and the skeptic challenges that choice.
- * phase: Map -- Two read-only explorers answer one question each, on agent-explore
+ * phase: Map -- One read-only explorer per survey angle on agent-explore, the wave capped by args.limit (15 by default, from fleet_stream_count in scripts/lib/spark_recipe.sh); that stream count bounds how many streams the fleet holds at once, while the wave itself is min(slots, ready tasks) wide -- ready tasks is the ready set plan_check.py --ready returns, and slots is the ceiling that caps it, [subagents] max_concurrent in ~/.grok/config.toml, printed by bazelisk run //scripts:subagent-check
  * phase: Implement -- One writer lands the change on the swarm lane
  * phase: Verify -- A panel of three skeptics (requirements, proof, adversary) is dispatched together on agent-review and reports each claim kept or broken
  * phase: Fix -- One writer repairs the broken findings and the panel runs once more, capped at one round
@@ -21,7 +21,22 @@ export default async function implementReviewed(args) {
   const goal = args?.goal ?? args?.query ?? "the change described in the current session";
   const question = args?.question ?? "where this is implemented, and what tests or gates cover it";
   const proof = args?.verify ?? "";
-  const angles = ["where it lives in the code", "how it is tested and gated"];
+  // The map wave is as wide as the angles this run carries, capped by the caller's `limit`.
+  // That cap defaults to the fleet's stream count: the Spark box count times the per-box
+  // PARALLEL that recipe_parallel in scripts/lib/spark_recipe.sh reads off the recipe. That
+  // stream count bounds how many streams the fleet holds at once, while the wave itself is
+  // `min(slots, ready tasks)` wide: `ready tasks` is the ready set `plan_check.py --ready`
+  // returns, and `slots` is the ceiling that caps it -- `[subagents] max_concurrent` in
+  // `~/.grok/config.toml`, printed by `bazelisk run //scripts:subagent-check`. A workflow
+  // cannot read the repo, so the stream count ships as the literal below -- the shipped
+  // default the gate proves -- so a run nobody parameterised fills the fleet, not two seats.
+  const limit = Number.isFinite(Number(args?.limit))
+    ? Math.max(1, Math.floor(Number(args?.limit)))
+    : 15;
+  const angles = (Array.isArray(args?.angles) && args.angles.length
+    ? args.angles.map((angle) => String(angle))
+    : ["where it lives in the code", "how it is tested and gated"]
+  ).slice(0, limit);
   const gaps = [];
 
   // An agent that did not finish is reported as unchecked, never dropped.
@@ -41,7 +56,7 @@ export default async function implementReviewed(args) {
       host
         .agent(
           `Read-only survey. Answer this for the change below: ${question}\n\nThe change: ${goal}\n\n` +
-            `Your angle is ${angle}; the other explorer takes a different one, so stay on yours. Report ` +
+            `Your angle is ${angle}; another explorer takes a different one, so stay on yours. Report ` +
             `numbered claims, each with its file path and line. Cite path:line for every claim, say what ` +
             `you could not confirm, and write nothing.`,
           { label: `Map/angle-${i + 1}`, readonly: true, model: "agent-explore" },
@@ -157,3 +172,4 @@ export default async function implementReviewed(args) {
     ...gaps,
   ].join("\n");
 }
+// managed-by: evo-t1-coder-stack

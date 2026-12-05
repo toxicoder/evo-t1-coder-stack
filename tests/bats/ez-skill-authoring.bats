@@ -39,7 +39,9 @@
 # Usage: bazelisk test //tests:bats_ez_skill_authoring_test   (from any cwd)
 # Safety: reads templates/common/{ez-learn,ez-skillify,ez-create-skill,
 # feature-implementation,skeptical-review,security-audit,bug-hunt}.SKILL.md,
-# templates/common/stack-skills.sh.tftpl, templates/common/stack-fleet.sh.tftpl,
+# templates/common/stack-skills.sh.tftpl, templates/common/reflect-seed.sh.tftpl,
+# templates/common/{reflect-and-evolve,reflect-and-evolve-repo}.SKILL.md,
+# templates/common/stack-fleet.sh.tftpl,
 # both main.tf twins, both startup.sh.tftpl twins, scripts/lib/config_seed.sh,
 # scripts/lib/startup_size.awk, the root BUILD file, README.md/AGENTS.md and the
 # docs tree. Writes nothing.
@@ -51,6 +53,7 @@ load 'test_helper'
 
 REPO_ROOT=""
 SEED=""
+REFLECT_SEED=""
 FLEET_SEED=""
 REPO_SEED=""
 TRUNK_SEED=""
@@ -60,11 +63,28 @@ SKILLS=(ez-learn ez-skillify ez-create-skill)
 TAGS=(EZ_LEARN_SKILL_MD_EOF EZ_SKILLIFY_SKILL_MD_EOF EZ_CREATE_SKILL_SKILL_MD_EOF)
 KEYS=(ez_learn_skill ez_skillify_skill ez_create_skill_skill)
 
-# Every skill the stack seed ships a SKILL.md heredoc for. The trio works on this stack and
-# the reflection pair joined it, so the heredoc count below is read off THIS list rather than
-# from a literal: a payload that joins the seed without joining the list is a red test, which
-# is the only thing that keeps the count honest as the seed grows.
-SEED_SKILLS=(ez-learn ez-skillify ez-create-skill reflect-and-evolve reflect-and-evolve-repo)
+# Every skill the stack seed body ships a SKILL.md heredoc for. The count below is read off
+# THIS list rather than from a literal: a payload that joins the seed without joining the list
+# is a red test, which is the only thing that keeps the count honest as the seed grows.
+SEED_SKILLS=("${SKILLS[@]}")
+
+# The two reflection runbooks, which since the split ride their own body,
+# templates/common/reflect-seed.sh.tftpl, rendered by coder_script "reflect_skills" in both
+# twins. They owe the twin rule above just as the trio does -- one quoted SKILL.md heredoc per
+# skill on the coder side and a cp on the agents side -- so the same assertions run over this
+# body with this list, and the tier census below reads their tier off it.
+REFLECT_SKILLS=(reflect-and-evolve reflect-and-evolve-repo)
+
+# The five payloads that body inlines, each under the main.tf map key it travels
+# in and the templates/common/ file it reads. The two lists run in parallel; the
+# sweeper and the checklists ride alongside the pair, so they owe the same feed
+# and size invariants the trio and the quartet do.
+REFLECT_KEYS=(reflect_and_evolve_skill reflect_and_evolve_repo_skill
+  reflect_and_evolve_session_signals reflect_and_evolve_checklist
+  reflect_and_evolve_repo_checklist)
+REFLECT_PAYLOADS=(reflect-and-evolve.SKILL.md reflect-and-evolve-repo.SKILL.md
+  reflect-and-evolve.session_signals.py reflect-and-evolve.checklist.md
+  reflect-and-evolve-repo.checklist.md)
 
 # The fleet quartet: four parent-side runbooks seeded by coder_script
 # "stack_fleet" from templates/common/stack-fleet.sh.tftpl. That body is a
@@ -79,7 +99,7 @@ ALL_SKILLS=("${SKILLS[@]}" "${FLEET_SKILLS[@]}")
 
 # The three bodies that moved out of skills/<name>/SKILL.md into templates/common/, which is
 # why the label guard below covers them even though the shape loops above do not: the reflection
-# pair rides the stack seed and trunk-refactor rides the repository seed, and every target a
+# pair rides the reflection seed and trunk-refactor rides the repository seed, and every target a
 # payload prints is a command an operator is told to run.
 TEMPLATED_SKILLS=(reflect-and-evolve reflect-and-evolve-repo trunk-refactor)
 
@@ -134,6 +154,7 @@ if "user-invocable" in data and data["user-invocable"] is not True:
 setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
   SEED="${REPO_ROOT}/templates/common/stack-skills.sh.tftpl"
+  REFLECT_SEED="${REPO_ROOT}/templates/common/reflect-seed.sh.tftpl"
   FLEET_SEED="${REPO_ROOT}/templates/common/stack-fleet.sh.tftpl"
   REPO_SEED="${REPO_ROOT}/templates/common/stack-repo-skills.sh.tftpl"
   # The fifth seed body, and the reason this ladder is a ladder: /trunk-refactor
@@ -176,6 +197,30 @@ hdoc_open() {
   printf '%s%s' '<' '<'
 }
 
+# trio_targets -- the six paths the trio body owns, three per home, as
+# home-relative paths. The functional tests below plant a fixture in each and
+# read each back, so this list is their census rather than a copy of the body.
+trio_targets() {
+  local trio_name
+  for trio_name in "${SKILLS[@]}"; do
+    printf '%s\n' ".coder/skills/${trio_name}/SKILL.md" \
+      ".agents/skills/${trio_name}/SKILL.md"
+  done
+}
+
+# render_trio_body <dest> -- render the trio body the way templatefile() does,
+# with the shipped boot logger spliced in. Each payload becomes one inert line,
+# so a reseeded copy can be compared against exactly the bytes the boot was
+# handed and nothing else.
+render_trio_body() {
+  local dest="${1:-}"
+  bats_render_tftpl "${SEED}" "${dest}" \
+    ez_learn_skill=ez-learn-payload-line \
+    ez_skillify_skill=ez-skillify-payload-line \
+    ez_create_skill_skill=ez-create-skill-payload-line || return 1
+  [ -s "${dest}" ]
+}
+
 # main_block <main.tf> <resource type> <resource name> — print one resource block,
 # from its header to the brace that closes it at column zero.
 main_block() {
@@ -190,17 +235,20 @@ main_block() {
 # The shared delivery seam.
 # ---------------------------------------------------------------------------
 
-@test "stack-skills seed: the body seeds all three skills into the coder home only while absent" {
-  # Absent-only is the takeover contract: a file that exists belongs to the
-  # user, so a boot must never write over one. Lose a guard and the next boot
-  # silently rewrites whatever the operator wrote into ~/.coder/skills.
+@test "stack-skills seed: the body seeds all three coder copies behind the reseed guard" {
+  # The reseed guard is the takeover contract, and it has two halves. A file
+  # that exists and carries no stack marker belongs to the user, so a boot must
+  # never write over it; a file that carries the marker belongs to the stack and
+  # has to receive the current payload again, or a rule landed after a
+  # workspace's first boot is invisible there forever. Lose the first half and
+  # the next boot rewrites whatever the operator wrote into ~/.coder/skills.
   # templates/common/ exists once and both twins consume it, so the body is
   # read once here while everything main.tf does with it is checked per twin.
   local i name
   for i in "${!SKILLS[@]}"; do
     name="${SKILLS[i]}"
     assert_contains_file "${name} coder guard" "${SEED}" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" \]; then$'
+      '^if stack_seed_wanted "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md"; then$'
     assert_contains_file "${name} coder mkdir" "${SEED}" \
       'mkdir -p "\$HOME/\.coder/skills/'"${name}"'" 2>/dev/null'
     assert_contains_file "${name} coder cat" "${SEED}" \
@@ -254,7 +302,7 @@ main_block() {
   for i in "${!SEED_SKILLS[@]}"; do
     name="${SEED_SKILLS[i]}"
     assert_contains_file "${name} agents guard" "${SEED}" \
-      '^if \[ ! -f "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" \]; then$'
+      '^if stack_seed_wanted "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md"; then$'
     assert_contains_file "${name} agents mkdir" "${SEED}" \
       'mkdir -p "\$HOME/\.agents/skills/'"${name}"'" 2>/dev/null'
     assert_contains_file "${name} copies the managed coder copy" "${SEED}" \
@@ -263,6 +311,44 @@ main_block() {
       '"\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" 2>/dev/null'
     # No second body, in either spelling.
     n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${SEED}" || true)"
+    assert_eq "${name} never gets its own heredoc on the agents side" "0" "${n}"
+  done
+  # The reflection pair moved to its own body, and the rule travels with it: the pair is
+  # counted against that body rather than dropped from the census, so a second heredoc on the
+  # agents side or a lost SKILL.md heredoc there fails here exactly as it does above. Its
+  # companion heredocs (the sweeper and the two checklists) are not skills and so are not in
+  # this count, which reads only the quoted *_SKILL_MD_EOF tags.
+  n="$(grep -cE -- "$(hdoc_open)'[A-Z_]+_SKILL_MD_EOF'" "${REFLECT_SEED}" || true)"
+  assert_eq "the reflection body holds one quoted heredoc per seeded runbook" \
+    "${#REFLECT_SKILLS[@]}" "${n}"
+  # The twin contract sits once in seed_twin rather than once per call site, so the
+  # contract lines are pinned on the definition and each target is pinned on the call
+  # that hands it over. The call is the only line that names both homes for a target,
+  # so it carries the landing claim; the guard, the mkdir, the cp and the read-back
+  # carry the "under the contract" and "twin read-back" claims for every target.
+  assert_contains_file "seed_twin is defined once as a function" "${REFLECT_SEED}" \
+    '^seed_twin\(\) \{$'
+  assert_contains_file "the twin guard refuses a symlinked target" "${REFLECT_SEED}" \
+    '^  if \[ -L "\$seed_dst" \]; then$'
+  assert_contains_file "the twin guard is marker-aware" "${REFLECT_SEED}" \
+    'elif \[ -f "\$seed_dst" \] && ! grep -qs .managed-by: evo-t1-coder-stack. "\$seed_dst"; then$'
+  assert_contains_file "the guard makes the agents directory, not the call" "${REFLECT_SEED}" \
+    'mkdir -p "\$[(]dirname "\$seed_dst"[)]" 2>/dev/null'
+  assert_contains_file "the twin is a cp of the managed coder copy" "${REFLECT_SEED}" \
+    'cp "\$seed_src" "\$seed_dst" 2>/dev/null'
+  assert_contains_file "the twin is read back from the file" "${REFLECT_SEED}" \
+    'if \[ -s "\$seed_dst" \]; then'
+  assert_contains_file "a twin that did not land is a warning, not a silence" \
+    "${REFLECT_SEED}" \
+    'boot_warn "\$seed_label twin did not land in the agents skills home"'
+  for i in "${!REFLECT_SKILLS[@]}"; do
+    name="${REFLECT_SKILLS[i]}"
+    # Call plus both pinned paths: a twin aimed at another home, or a call dropped,
+    # is red here rather than silently copying the wrong file.
+    assert_contains_file "${name} twin call names the coder source and the agents target" \
+      "${REFLECT_SEED}" \
+      '^seed_twin "\$HOME/\.coder/skills/'"${name}"'/SKILL\.md" "\$HOME/\.agents/skills/'"${name}"'/SKILL\.md" "'"${name}"'"$'
+    n="$(grep -cF -- "cat >\"\$HOME/.agents/skills/" "${REFLECT_SEED}" || true)"
     assert_eq "${name} never gets its own heredoc on the agents side" "0" "${n}"
   done
 }
@@ -287,12 +373,14 @@ main_block() {
 }
 
 @test "stack-skills seed: it never writes a skills file outside an absent guard" {
-  # The whole takeover story rests on "absent-only": an unconditional > to a
-  # skills path silently deletes an operator's edited skill at the next boot,
-  # which is the one thing the marker contract says cannot happen. Walk the
-  # body and refuse any redirect into a skills path that is not inside a guard.
+  # The whole takeover story rests on the guard: an unconditional > to a skills
+  # path silently deletes an operator's edited skill at the next boot, which is
+  # the one thing the marker contract says cannot happen. Walk the body and
+  # refuse any redirect into a skills path that is not inside a guard, in either
+  # of its two forms -- the shared predicate or a bare absent test.
   local bad
   bad="$(awk '
+    /^if stack_seed_wanted "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
     /^if \[ ! -f "\$HOME\/\.(coder|agents)\/skills\// { guard = 1; next }
     /^fi$/ { guard = 0 }
     />.*\/skills\// && !guard { print NR ": " $0; bad = 1 }
@@ -302,6 +390,116 @@ main_block() {
     printf 'FAIL: %s writes a skills path with no absent-guard in front:\n%s' "${SEED}" "${bad}" >&2
     return 1
   fi
+}
+
+@test "stack-skills seed: a boot leaves a marker-free operator copy alone in both homes" {
+  # The guard text above pins the form; only running the rendered body shows the
+  # form is the one the boot reaches. A person who edits a seeded SKILL.md
+  # deletes its stack marker, and that deletion is the signal: a boot that still
+  # wrote here would delete their rewrite on every start, which is the half of
+  # the contract config_seed.sh refuses to break.
+  local rendered home f log n
+  rendered="${BATS_TEST_TMPDIR}/stack-skills.sh"
+  render_trio_body "${rendered}" || {
+    printf 'FAIL: the trio body did not render from the keys the twin passes\n' >&2
+    return 1; }
+  home="${BATS_TEST_TMPDIR}/home"
+  while IFS= read -r f; do
+    mkdir -p "${home}/$(dirname "${f}")"
+    printf 'the operator rewrote this skill\n' >"${home}/${f}"
+  done < <(trio_targets)
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    printf 'FAIL: the trio body failed a home of operator copies: %s\n' "${log}" >&2
+    return 1; }
+  printf '%s\n' "${log}" | grep -q '^== stack skills: start ==$' || {
+    printf 'FAIL: the body never opened its log, so a stalled boot looks clean\n' >&2
+    return 1; }
+  while IFS= read -r f; do
+    assert_contains_file "${f} survived the boot" "${home}/${f}" \
+      'the operator rewrote this skill'
+  done < <(trio_targets)
+  n="$(printf '%s\n' "${log}" |
+    grep -c "^note: .* left alone, a link or the operator's own" || true)"
+  assert_eq "all six copies were named as left alone" "6" "${n}"
+  n="$(printf '%s\n' "${log}" | grep -c '^warning: ' || true)"
+  assert_eq "a home of operator copies produced no warning" "0" "${n}"
+}
+
+@test "stack-skills seed: a marker-carrying stale copy is replaced in both homes" {
+  # The half the absent-only guard could never do. A workspace that booted once
+  # before a seed rule landed holds a copy that carries the marker and the old
+  # text, so the marker says the file is the stack's and the boot owes it the
+  # payload the twin feeds now -- in the managed copy and in its cp twin.
+  local rendered home f log line want i name n
+  rendered="${BATS_TEST_TMPDIR}/stack-skills.sh"
+  render_trio_body "${rendered}" || {
+    printf 'FAIL: the trio body did not render from the keys the twin passes\n' >&2
+    return 1; }
+  home="${BATS_TEST_TMPDIR}/home"
+  while IFS= read -r f; do
+    mkdir -p "${home}/$(dirname "${f}")"
+    printf 'managed-by: evo-t1-coder-stack\nthis copy predates the rule\n' \
+      >"${home}/${f}"
+  done < <(trio_targets)
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    printf 'FAIL: the trio body failed a home of stale stack copies: %s\n' "${log}" >&2
+    return 1; }
+  for i in "${!SKILLS[@]}"; do
+    name="${SKILLS[i]}"
+    want="${name}-payload-line"
+    line="$(cat "${home}/.coder/skills/${name}/SKILL.md")"
+    assert_eq "${name} coder copy holds the current payload" "${want}" "${line}"
+    line="$(cat "${home}/.agents/skills/${name}/SKILL.md")"
+    assert_eq "${name} twin holds those same bytes" "${want}" "${line}"
+  done
+  n="$(printf '%s\n' "${log}" |
+    grep -cE '^ok: .*(SKILL\.md written into the coder skills home|twin copied into the agents skills home)$' || true)"
+  assert_eq "the six stale paths were rewritten and the log says so" "6" "${n}"
+  n="$(printf '%s\n' "${log}" | grep -c '^warning: ' || true)"
+  assert_eq "the refresh ran with nothing to complain about" "0" "${n}"
+}
+
+@test "stack-skills seed: a planted link stays the operator's even when its target carries the marker" {
+  # The -L test has to run BEFORE the marker test, and this fixture is what pins
+  # that order: grep reads straight through a link, so a marker-only guard would
+  # let the boot replace a file outside both homes that a person planted. The
+  # paths nobody sabotaged still seed beside the refusal.
+  local rendered home outside log line
+  rendered="${BATS_TEST_TMPDIR}/stack-skills.sh"
+  render_trio_body "${rendered}" || {
+    printf 'FAIL: the trio body did not render from the keys the twin passes\n' >&2
+    return 1; }
+  home="${BATS_TEST_TMPDIR}/home"
+  outside="${BATS_TEST_TMPDIR}/outside"
+  mkdir -p "${outside}"
+  printf 'managed-by: evo-t1-coder-stack\nnot this boot to rewrite\n' \
+    >"${outside}/coder-learn.md"
+  printf 'mine, and not yours\n' >"${outside}/agents-skillify.md"
+  while IFS= read -r line; do
+    mkdir -p "${home}/$(dirname "${line}")"
+  done < <(trio_targets)
+  ln -s "${outside}/coder-learn.md" "${home}/.coder/skills/ez-learn/SKILL.md"
+  ln -s "${outside}/agents-skillify.md" "${home}/.agents/skills/ez-skillify/SKILL.md"
+  log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+    printf 'FAIL: the trio body failed a home holding two planted links: %s\n' "${log}" >&2
+    return 1; }
+  [ -L "${home}/.coder/skills/ez-learn/SKILL.md" ] || {
+    printf 'FAIL: the planted coder link became a real file\n' >&2
+    return 1; }
+  [ -L "${home}/.agents/skills/ez-skillify/SKILL.md" ] || {
+    printf 'FAIL: the planted twin link became a real file\n' >&2
+    return 1; }
+  assert_contains_file "the coder link target keeps its own text" \
+    "${outside}/coder-learn.md" 'not this boot to rewrite'
+  assert_contains_file "the twin link target keeps its own text" \
+    "${outside}/agents-skillify.md" 'mine, and not yours'
+  line="$(cat "${home}/.coder/skills/ez-create-skill/SKILL.md")"
+  assert_eq "the path nobody sabotaged still seeded" \
+    "ez-create-skill-payload-line" "${line}"
+  printf '%s\n' "${log}" | grep -q '^summary: [0-9]* ok, 0 warnings, 0 failed ' || {
+    printf 'FAIL: the boot did not close clean beside the two refusals: %s\n' \
+      "$(printf '%s\n' "${log}" | grep '^summary:' || true)" >&2
+    return 1; }
 }
 
 @test "stack-skills feed: both main.tf twins declare the script gated on the workspace start" {
@@ -378,6 +576,104 @@ main_block() {
   done
 }
 
+@test "reflect-skills feed: both main.tf twins declare the script gated on the workspace start" {
+  # The split only buys a second ceiling while the resource exists in both twins
+  # and actually runs: with no count the body re-runs on every plan, with no
+  # run_on_start a freshly started workspace has no reflection runbook to find,
+  # and a wrong agent_id sends the body to an agent that does not exist so the
+  # apply fails. Same four claims the trio pins, read off the reflection block.
+  local twin block
+  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+    block="$(main_block "${twin}/main.tf" coder_script reflect_skills)"
+    [ -n "${block}" ] || {
+      printf 'FAIL: %s has no coder_script "reflect_skills" block\n' "${twin}/main.tf" >&2
+      return 1; }
+    assert_match "${twin} gates the reflection seed on start_count" \
+      'count[[:space:]]+=[[:space:]]+data\.coder_workspace\.me\.start_count' "${block}"
+    assert_match "${twin} targets the main agent" \
+      'agent_id[[:space:]]+=[[:space:]]+coder_agent\.main\.id' "${block}"
+    assert_match "${twin} runs it on start" \
+      'run_on_start[[:space:]]+=[[:space:]]+true' "${block}"
+    assert_match "${twin} renders the shared reflection seed body" \
+      'script = templatefile\("\$\{path\.module\}/reflect-seed\.sh\.tftpl"' "${block}"
+  done
+}
+
+@test "reflect-skills feed: the five payloads are chomped and live inside that block alone" {
+  # The same two failures the trio and the quartet pin, and they are the reason a
+  # renamed key is invisible everywhere else: startup_size.awk bills a payload by
+  # its path.module filename, never by the map key, so a key renamed away from the
+  # name the body interpolates still passes the ceiling guard while the body
+  # renders an empty file. In-block placement is the other half -- a key moved
+  # behind a local. stops being counted by either byte reader, so the bytes ride
+  # the argument unmeasured -- and chomp keeps the trailing newline the heredoc
+  # closes on out of the seeded file.
+  local twin block agent i key esc total
+  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+    block="$(main_block "${twin}/main.tf" coder_script reflect_skills)"
+    [ -n "${block}" ] || {
+      printf 'FAIL: %s has no coder_script "reflect_skills" block\n' "${twin}/main.tf" >&2
+      return 1; }
+    agent="$(main_block "${twin}/main.tf" coder_agent main)"
+    for i in "${!REFLECT_KEYS[@]}"; do
+      key="${REFLECT_KEYS[i]}"
+      esc="${REFLECT_PAYLOADS[i]//./\\.}"
+      assert_match "${twin} chomps ${key} from its payload, inside the block" \
+        "${key}[[:space:]]+=[[:space:]]+chomp\(file\(\"\\\$\{path\.module\}/${esc}\"\)\)" "${block}"
+      # The map key must appear once in the whole file, and inside the block: a
+      # copy left behind in the startup_script map ships the bytes twice and
+      # spends the headroom this split was made to buy.
+      total="$(grep -cF -- "${key}" "${twin}/main.tf" || true)"
+      assert_eq "${twin} feeds ${key} exactly once, out of the startup map" "1" "${total}"
+      if printf '%s' "${agent}" | grep -Fq -- "${key}"; then
+        printf 'FAIL: %s still inlines %s into coder_agent.main startup_script\n' \
+          "${twin}/main.tf" "${key}" >&2
+        return 1
+      fi
+    done
+  done
+}
+
+@test "reflect-skills feed: each payload reaches the body as its map key, once" {
+  # The feed above proves main.tf fills the key; this proves the body renders it.
+  # A key nothing interpolates ships an empty runbook while its bytes still travel
+  # in the argument, so the size guard stays green and the command is simply gone
+  # -- and a key interpolated twice spends the headroom twice.
+  [[ -f "${REFLECT_SEED}" ]] ||
+    skip "the reflection seed body is not reachable at ${REFLECT_SEED}"
+  local i key n
+  for i in "${!REFLECT_KEYS[@]}"; do
+    key="${REFLECT_KEYS[i]}"
+    assert_contains_file "${key} is rendered by the reflection body" "${REFLECT_SEED}" \
+      "\\\$\{${key}\}"
+    n="$(grep -cF -- "\${${key}}" "${REFLECT_SEED}" || true)"
+    assert_eq "${key} is rendered exactly once by the reflection body" "1" "${n}"
+  done
+}
+
+@test "reflect-skills size: the new body is measured in both twins, not invisible to the guard" {
+  # The guard that keeps the escape hatch honest for the second skill body:
+  # startup_size.awk is what scripts/push-template.sh reads to refuse an argument
+  # past MAX_ARG_STRLEN before the workspace boots, so a body it emits no record
+  # for is a body nobody measures, and it surfaces as a workspace that fails to
+  # boot with "A startup script has failed" instead of as a failed push.
+  local twin out i esc tab
+  tab="$(printf '\t')"
+  [[ -f "${REPO_ROOT}/scripts/lib/startup_size.awk" ]] ||
+    skip "startup_size.awk is not reachable under ${REPO_ROOT}/scripts/lib"
+  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+    out="$(awk -f "${REPO_ROOT}/scripts/lib/startup_size.awk" "${twin}/main.tf")"
+    for i in "${!REFLECT_PAYLOADS[@]}"; do
+      esc="${REFLECT_PAYLOADS[i]//./\\.}"
+      assert_match "${twin} measures ${REFLECT_PAYLOADS[i]} inside the reflection body" \
+        "^reflect-seed\.sh\.tftpl${tab}${esc}\$" "${out}"
+    done
+    # A body this reader cannot name is one it cannot size.
+    assert_not_match "${twin} never reports the reflection body as unmeasurable" \
+      "^reflect-seed\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
+  done
+}
+
 @test "stack-skills seams: config_seed names all six targets against the three payloads" {
   # refresh-configs reseeds from this list and the boot only writes absent files,
   # so a target missing here leaves a workspace with a stale or absent skill
@@ -406,7 +702,7 @@ main_block() {
   local twin
   for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
     assert_contains_file "the delegation seed guard survives" "${twin}/startup.sh.tftpl" \
-      '^if \[ ! -f "\$HOME/\.coder/skills/grok-build-delegation/SKILL\.md" \]; then$'
+      '^if stack_seed_wanted "\$HOME/\.coder/skills/grok-build-delegation/SKILL\.md"; then$'
     assert_contains_file "the delegation twin copy survives" "${twin}/startup.sh.tftpl" \
       'cp "\$HOME/\.coder/skills/grok-build-delegation/SKILL\.md"'
     assert_contains_file "the learn retirement loop survives" "${twin}/startup.sh.tftpl" \
@@ -558,7 +854,9 @@ main_block() {
   # Two tiers, and the seed body that delivers a payload decides which one it is -
   # this file names no tier list of its own. The trio comes off
   # templates/common/stack-skills.sh.tftpl and works ON this stack, so it names
-  # this stack's own CLIs and is answerable for them. The quartet comes off
+  # this stack's own CLIs and is answerable for them. So is the reflection pair,
+  # which since the split rides the sibling body
+  # templates/common/reflect-seed.sh.tftpl. The quartet comes off
   # stack-fleet.sh.tftpl and is seeded into every workspace of every repository, so
   # no target this repo declares can be its requirement: a runbook that demanded
   # //:test-fast was a runbook that only worked in one repository. What the general
@@ -580,6 +878,10 @@ main_block() {
     f="$(payload_path "${name}")"
     if grep -qF -- "${name}/SKILL.md" "${SEED}"; then
       tier=stack
+    elif grep -qF -- "${name}/SKILL.md" "${REFLECT_SEED}"; then
+      # The reflection pair works ON this stack too, so it stays stack-tier now that it
+      # rides reflect-seed.sh.tftpl instead of the body above.
+      tier=stack
     elif grep -qF -- "${name}/SKILL.md" "${FLEET_SEED}"; then
       tier=general
     elif grep -qF -- "${name}/SKILL.md" "${REPO_SEED}"; then
@@ -587,8 +889,9 @@ main_block() {
     elif grep -qF -- "${name}/SKILL.md" "${TRUNK_SEED}"; then
       tier=repository
     else
-      printf 'FAIL: %s is seeded by none of %s, %s or %s, so its tier cannot be read off the tree\n' \
-        "${f}" "${SEED}" "${FLEET_SEED}" "${REPO_SEED}" >&2
+      printf 'FAIL: %s is seeded by none of %s, %s, %s, %s or %s, so its tier cannot be read off the tree\n' \
+        "${f}" "${SEED}" "${REFLECT_SEED}" "${FLEET_SEED}" "${REPO_SEED}" \
+        "${TRUNK_SEED}" >&2
       return 1
     fi
 

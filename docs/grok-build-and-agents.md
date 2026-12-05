@@ -13,8 +13,10 @@ tags: [grok, agents, workspace, mcp]
 - The Grok Build CLI in the golden image, and how it is pinned
 - The rendered `~/.grok/config.toml`: model aliases and role fallbacks
 - How a subagent fan-out is sized, laned, and dispatched from a micro-plan
-- The seeded fleet suite: six definitions, three personas, four skills, the five advisor
-  commands, the seeded guard hooks, and the skeptic that closes every multi-file change
+- The seeded fleet suite: seven definitions - six from `coder_script "stack_fleet"`,
+  `documenter` from `coder_script "stack_advisors"` - three personas, four skills, the five
+  advisor commands, the seeded guard hooks, and the skeptic that closes every multi-file
+  change
 - The per-user state volumes, the per-workspace `config.toml`, and what each boot rewrites
 - The search lane and the MCP servers behind it
 - Coder Agents on the control plane and the model config it needs
@@ -545,12 +547,15 @@ report for a script. What the report should read here:
   why they carry no path and no gate command that exists in only one repository - each one
   discovers the target repo's own gate and quotes what it found.
 
-  They are seeded the same way, by
-  `coder_script.stack_repo_skills`, from `templates/common/ez-bazel-first.SKILL.md`,
-  `ez-strong-types.SKILL.md`, `ez-trunk-based-repo.SKILL.md` and
-  `templates/common/trunk-refactor.SKILL.md`, plus the three python
-  helpers they shell out to. Same absent-only contract, same marker-based takeover rule,
-  same `[skills] disabled` escape hatch.
+  They are seeded the same way, and by two bodies: the first three from
+  `coder_script.stack_repo_skills`, off `templates/common/ez-bazel-first.SKILL.md`,
+  `ez-strong-types.SKILL.md` and `ez-trunk-based-repo.SKILL.md`, plus the three python
+  helpers two of them shell out to, and `/trunk-refactor` from its own
+  `coder_script.trunk_refactor_command`, off `templates/common/trunk-refactor.SKILL.md`.
+  Each body buys its own ceiling for the reason
+  [coder-templates.md](coder-templates.md#the-one-argument-ceiling) gives. Same
+  absent-only contract, same marker-based takeover rule, same `[skills] disabled` escape
+  hatch.
 
 #### The four seed tiers
 
@@ -560,7 +565,7 @@ implements these four by destination directory, and nothing crosses over:
 | Tier | Destination | Written by |
 | ---- | ----------- | ---------- |
 | A - global rulebook, roles, hooks | `~/.grok/AGENTS.md`, `~/.grok/agents/`, `~/.grok/personas/`, `~/.grok/hooks/` | `agents-seed.sh.tftpl`, `stack-fleet.sh.tftpl`, `stack-advisors.sh.tftpl`, `stack-hooks.sh.tftpl` |
-| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
+| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `ez-micro-plan-seed.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
 | C - per clone | `<clone>/.grok/skills/<x>/SKILL.md` for a folder under `/home/coder/workspace/`, absent-only and link-guarded | `stack-repo-skills.sh.tftpl`, which gates each member of the tier on its own predicate |
 | D - per owner | `~/.grok/notes`, `~/.grok/memory`, `~/.grok/sessions`, on the per-owner volumes | the volumes themselves, not a boot body |
 
@@ -591,19 +596,42 @@ implements these four by destination directory, and nothing crosses over:
 
 ### The dispatch plan command
 
-- **A fourth command rides that same body: `/ez-micro-plan`.** It converts nothing - it is
-  the parent's dispatch protocol for a fan-out of subagents: a repo-local plan at
+- **`/ez-micro-plan` seeds from a body of its own,**
+  `coder_script "ez_micro_plan_command"`. It converts nothing - it is the parent's
+  dispatch protocol for a fan-out of subagents: a repo-local plan at
   `.grok/plans/<slug>/plan.md`, the change split into micro tasks, layered context briefs
-  beside it, and a check that refuses a plan too narrow to fill the session's subagent
-  slots.
-  - It shares the body because that body exists to stay under the one-argument ceiling
-    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)), not because the
-    four commands do the same job; three of the four carry a python helper next to their
-    `SKILL.md` and `ez-trunk-based-repo` carries none.
-  - Its payloads are `templates/common/ez-micro-plan.SKILL.md` and
-    `templates/common/ez-micro-plan.plan_check.py`, seeded into `~/.coder/skills/` and
-    its `~/.agents` twin on the same absent-only contract, the helper under `scripts/`
-    like the trio's.
+  beside it, and a check that refuses an opening wave which left the session's subagent
+  slots idle while work sat unblocked behind it, and warns for a later level of the
+  `needs:` graph that could have filled them. The target is the plan's own producer count
+  capped by the slots, with the `review:` panel off both sides of it, so a wave narrow
+  because the plan holds less work than the session has seats is the right shape and
+  nothing here asks a parent to invent tasks; what is refused is work that waited on
+  nothing and stayed behind, and a wave that shipped everything while a task inside it
+  held more files than a micro task carries. The two refusals, the small-plan reading, and
+  the widths that say which way a wave went are under
+  [Cutting the plan and dispatching the wave](#cutting-the-plan-and-dispatching-the-wave).
+  - It split out of `coder_script.stack_repo_skills` for the ceiling, not the job: the
+    agent execs each `coder_script.script` as one argument under a single-argument bound
+    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)), and these two
+    payloads carried that shared body past the budget the gate weighs it against
+    (`//tests:bats_startup_script_size_test`), so a second resource is what buys a second
+    ceiling. The four that stayed are `ez-bazel-first` and `ez-strong-types`, which carry
+    python helpers beside their `SKILL.md`, and `ez-trunk-based-repo` and
+    `stack-repo-commands`, which carry none.
+  - Its own body is `templates/common/ez-micro-plan-seed.sh.tftpl`, composed by the
+    `script` map of `coder_script "ez_micro_plan_command"` in each twin
+    (`templates/workspace/main.tf`, `templates/devcontainer/main.tf`), which passes two
+    `chomp(file())` entries - the skill and `boot_log_lib` - into one here-doc.
+  - Its payloads are `templates/common/ez-micro-plan.SKILL.md`, seeded into
+    `~/.coder/skills/` and its `~/.agents` twin on the same absent-only contract as the
+    trio's, and `templates/common/ez-micro-plan.plan_check.py`, which rides a body of its
+    own (`templates/common/ez-micro-plan-check-seed.sh.tftpl`,
+    `coder_script "ez_micro_plan_check"`) so it buys its own single-argument ceiling
+    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). The helper is not
+    absent-only: it is stack-owned, so a copy under either home that still
+    carries the stack marker is re-materialized from the seed whenever it drifted, and a
+    copy with no marker is left alone as the operator's own and named once on the start
+    log. It sits under `scripts/` in both homes like the trio's.
   - What the plan carries and what the check prints is under
     [The fan-out seam](#the-fan-out-seam).
 
@@ -702,14 +730,16 @@ while the managed block is intact.
 - `[subagents]` sets how wide a fan-out goes and `[subagents.models]` which lane each
   type rides, both rendered from template variables: `grok_subagents_lane` (default
   `agent-swarm`) for the writers, three more for the reader, planner and skeptic roles named
-  below, and `grok_subagent_max_concurrent` (default 15, the variable's own shipped
-  number; `null` is kept as the opt-in that hands the width to `grok_swarm_width`, the
-  fleet's own ceiling), and `grok_subagent_max_depth` (default 2,
+  below, and `grok_subagent_max_concurrent` (whose own `default` line in
+  `templates/workspace/coder.tf` is the single owner of that figure, so this page names no
+  copy of it and `bazelisk run //scripts:subagent-check` prints what this machine resolved
+  it to; `null` is kept as the opt-in that hands the width to fleet's own ceiling), and
+  `grok_subagent_max_depth` (default 2,
   validated 1..3) sets how deep the tree of children may go.
 
   - The width and the ceiling are two numbers on purpose, and `main.tf` is where they meet:
   `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width`
-  So the width is the variable's own shipped 15 whichever lane the writers ride, and the
+  So the width is that variable's own `default` (`templates/workspace/coder.tf:67`) whichever lane the writers ride, and the
   `: var.grok_swarm_width` arm answers only a caller that passes null on purpose;
   `--var grok_subagents_lane=agent` is the rollback that puts the writers back on
   the parent's pinned box and leaves that width alone, and an explicit
@@ -723,19 +753,30 @@ while the managed block is intact.
 
 - A parent session and every subagent it spawns
   carry the same `x-litellm-session-id`, so on a pinned lane the whole fan-out resolves
-  to one deployment and competes for that box's `PARALLEL` streams - 5 by default, set in
-  `scripts/spark-configure.sh` - so the width that is useful on one box is about 4: that
-  box's `PARALLEL` minus the parent's own stream, which is why an operator who pins
+  to one deployment and competes for the `PARALLEL` streams that `recipe_parallel` in
+  `scripts/lib/spark_recipe.sh` counts on that box, read off the recipe
+  `scripts/spark-configure.sh` writes - that per-box figure is itself the useful width
+  there, which is what `bazelisk run //scripts:subagent-check` prints on its pinned-writers
+  verdict and what the boot advisory repeats beside the fleet-width line, and anything past
+  it is LiteLLM queue depth. That is why an operator who pins
   everything to one box narrows the queue by setting `grok_subagent_max_concurrent`
-  rather than by switching lanes.
+  rather than by switching lanes. Read the pins before concluding a wave was sized wrong -
+  `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
+  //scripts:subagent-check` - and a render that pins the writers to the parent's alias
+  makes that box's `PARALLEL` the useful width whatever `grok_subagent_max_concurrent`
+  renders.
 
 #### What the swarm lane buys
 
 - The `agent-swarm` default is where widening pays: that
   group carries no pin, so each subagent request is placed on
   whichever reachable box has the fewest requests in flight and the ceiling becomes
-  `PARALLEL` per box rather than per workspace - 3 boxes x 5 = 15, which asks the fleet
-  for every stream it has, so treat 15 as a one-workspace-at-a-time number.
+  `PARALLEL` per box rather than per workspace - the per-box figure is the recipe's, read
+  through `recipe_parallel` in `scripts/lib/spark_recipe.sh`, and a width that asks the
+  fleet for every stream its boxes hold is a one-workspace-at-a-time number, since a
+  second workspace wants those same streams. Neither figure is this page's to keep;
+  [The fan-out seam](#the-fan-out-seam) names the readers for both, `bazelisk run
+  //scripts:subagent-check` among them.
 - `sampling_limit` is deliberately left unset: it defaults to `max_concurrent`, so the
   two caps cannot drift apart. `limit_behavior = "queue"` below them holds the overflow
   instead of failing the spawn, so overshoot costs a subagent latency rather than its
@@ -744,16 +785,19 @@ while the managed block is intact.
 #### How deep the tree of children may go
 
 - `max_depth` rides beside them, rendered from `grok_subagent_max_depth` and shipped
-  at 2, and at 2 a child may spawn: `reviewer`, `security-auditor` and `tester` name
-  `spawn_subagent` in their `tools` (`templates/common/reviewer.AGENT.md:5`), so a skeptic
-  or a tester can fan read-only mappers out one level under itself.
+  at 2, and at 2 a child may spawn: `reviewer`, `security-auditor`, `tester` and
+  `documenter` name `spawn_subagent` in their `tools`
+  (`templates/common/reviewer.AGENT.md:5`, `templates/common/documenter.AGENT.md:5`), so a
+  skeptic, a tester, or the documenter can fan read-only mappers out one level under itself,
+  each of them writing only its own deliverable.
 
-  Each of those grandchildren is its own session with its own `max_concurrent`, and what
-  it costs the
-  fleet is one model stream, so a tree is budgeted by summing the in-flight `1 + spawns`
-  over every task and keeping that total at or below the fleet's stream count (`fleet:` in
-  the plan, 15 by default, `templates/common/ez-micro-plan.plan_check.py:42`). That total
-  is a separate number from the session cap above, which counts one parent's own children.
+  Each of those grandchildren is its own session with its own `max_concurrent`, and what it
+  costs the fleet is one model stream, so a tree is budgeted by summing the in-flight
+  `1 + spawns` over every task and keeping that total at or below the fleet's stream count
+  (`fleet:` in the plan), the figure `bazelisk run //scripts:subagent-check` re-derives at
+  read time: it prints that count on its `-> the width` phase and this session's own seats
+  on `-> the ceiling` as `slot ceiling = <n>, read off max_concurrent ...`. That total is a
+  separate number from the session cap above, which counts one parent's own children.
 
   `max_depth = 1` is the rollback to no nesting, and it restores the behaviour the fleet
   shipped with before a child could spawn.
@@ -766,26 +810,30 @@ while the managed block is intact.
   mappers, `grok_plan_lane` (default `agent`) for the planner, and `grok_review_lane`
   (default `agent-review`) for the skeptics.
 
-  - Concretely the block renders `general-purpose`, `implementer` and `tester` from the
-  writers' lane, `explore` and
+  - Concretely the block renders ten keys over those four `--var`s: `general-purpose`,
+  `implementer`, `documenter` and `tester` from the writers' lane, `explore` and
   `explorer` from the reader's, `plan` and `architect` from the planner's, and `reviewer`
-  and `security-auditor` from the skeptic's - the last six keys are the seeded role
-  definitions named in [the seeded fleet suite](#the-seeded-fleet-suite), and a key no
-  session selects is inert.
+  and `security-auditor` from the skeptic's - the last seven keys are the seeded role
+  definitions named in [the seeded fleet suite](#the-seeded-fleet-suite) and the first
+  three are the built-in task types, so a key no session selects is inert.
 
   - Splitting the block that way is what lets one role go back on the parent's lane without
   moving the others: a wave of mappers can spread over the whole
   fleet while the planner that steers the next wave stays pinned to one box.
 
   - Pinning only the two read-only types was the defect
-    this block fixes: a spawn that names no type gets
-  `general-purpose`, and that is the type every writer in a fan-out runs as, so those
-  children inherited the parent's model and queued behind the one box a pinned parent
-  resolves to while the swarm-named readers spread over three.
+    this block fixes: the key it matches on is the
+  spawn's `subagent_type`, so a spawn that names no type gets `general-purpose`, and that
+  is the type every writer in a fan-out runs as, so those children inherited the parent's
+  model and queued behind the one box a pinned parent resolves to. What the block does
+  instead is place four groups of keys over four `--var`s - the writers on
+  `grok_subagents_lane`, the readers, the planners and the skeptics each on a lane of
+  their own - so the wave still riding the parent's lane is the one that named no
+  `subagent_type` at all.
 
   - What those four variables decide is placement only:
     the in-flight width comes from `grok_subagent_max_concurrent`
-  (its own shipped 15) on every lane, so `grok_subagents_lane` remains the knob a workspace
+  (its own `default`, `templates/workspace/coder.tf:67`) on every lane, so `grok_subagents_lane` remains the knob a workspace
   turns on to fan out, and narrowing that width is the same variable rather than the lane.
 
 #### The three feature flags
@@ -911,9 +959,13 @@ Both are prefix globs, so they narrow that door rather than seal it, and the
 #### Why the recursive-delete deny catches benign cleanups
 
 - `Bash(rm -rf *)` is a prefix glob, so it catches a benign per-path scratch cleanup
-  along with the destruction it is there to prevent. Agents run into that constantly:
-  across 271 workspace sessions, 86 recorded at least one denied tool call and 56
-  attempted an `rm -rf`, and 55 sessions did both.
+  along with the destruction it is there to prevent. Agents run into it constantly, and how
+  often is a store question rather than a fact this page can carry: the two tallies that
+  answer it - sessions holding at least one denied tool call, and sessions attempting an
+  `rm -rf` - are independent, because no event field carries the command text, so an attempt
+  is not a denial. The denominator counts only the sessions the sweep could judge at the
+  moment you ask, so quote a sweep you actually ran into a note instead of copying an integer
+  out of a page somebody reads months later.
 
   The shapes that are never denied are per-path deletions - `find <dir> -type f -delete`, or
   `rm -f` naming each path - so clean scratch that way.
@@ -995,6 +1047,11 @@ dispatches to it:
 grep -A4 '^\[subagents\]' ~/.grok/config.toml
 ```
 
+The CLI answers the same question in one line: `-> the ceiling` in `bazelisk run
+//scripts:subagent-check` prints `slot ceiling = <n>, read off <key>`, and its `--json` object
+carries that figure as `slot_ceiling` - the smaller of `max_concurrent` and `sampling_limit`,
+which is the cap a spawn really queues behind as soon as a profile carries both keys.
+
 The rulebook (`~/.grok/AGENTS.md`, from
 `templates/common/GROK_BUILD_AGENTS.md`) states the ceiling as that key rather than as a
 number of its own: the prompt used to hardcode a smaller fleet and to tell the parent to
@@ -1009,23 +1066,32 @@ The same grep prints the `max_depth` line
 beside `max_concurrent`, and that key is now rendered from `grok_subagent_max_depth`
 (default 2, validated 1..3) by `templates/workspace/grok-config.toml.tftpl:429`.
 
-At the shipped 2 a child may spawn: `reviewer`, `security-auditor` and `tester` name
-`spawn_subagent` in their `tools`, so a skeptic can put a wave of read-only mappers under
-itself and get its evidence without a round trip through the parent.
+At the shipped 2 a child may spawn: `reviewer`, `security-auditor`, `tester` and
+`documenter` name `spawn_subagent` in their `tools`, so a skeptic can put a wave of
+read-only mappers under itself and get its evidence without a round trip through the
+parent, and the documenter does the same for the sweep behind the page it writes itself.
 
 Each grandchild is its own session, so it is not charged to the slot count above; what it
 does cost is a model stream, which is why a tree is counted by summing the in-flight
 `1 + spawns` over every task and keeping that total at or below the fleet's stream count
-(`fleet:` in the plan, 15 by default).
+(`fleet:` in the plan, which `bazelisk run //scripts:subagent-check` re-derives on its
+`-> the width` phase rather than restating a constant).
 
 `max_depth = 1` is the rollback: no child spawns, and one parent's slot count again
 describes the whole tree.
 
-**Two numbers, one rule.** The same grep opens its four lines of context with
-`# fleet-width: 15` - the fleet's own ceiling, rendered into the same table from
-`var.grok_swarm_width` (`templates/workspace/grok-config.toml.tftpl:427`, fed at
-`templates/workspace/main.tf:558`) so an explicit width never erases it - while the number
-below it is `grok_subagent_max_concurrent`, the variable's own shipped 15. The pair is
+**Two numbers, one rule.** The same grep opens its four lines of context with the
+`# fleet-width:` line - the fleet's own ceiling, rendered as `grok_subagent_fleet_width` in
+both twins' `grok-config.toml.tftpl`, which `templates/workspace/main.tf` sets to
+`var.grok_swarm_width` through the `grok_config` map of `coder_agent "main"`'s
+`startup_script`, so an explicit width never erases it. That variable's shipped `default`
+is not a number this page keeps: it is the fleet's stream count, the `PARALLEL=` key
+`scripts/spark-configure.sh` writes per box read by `recipe_parallel` in
+`scripts/lib/spark_recipe.sh` and multiplied by the reachable boxes into
+`fleet_stream_count` in that same file - the product `bazelisk run
+//scripts:subagent-check` recomputes and the boot advisory re-prices. The number below it
+is `grok_subagent_max_concurrent`, whose own `default` in both twins' `coder.tf` is that
+same count and tracks no other knob. The pair is
 what the width gets read against:
 
 - Equal numbers mean the session is sized for the fleet: every slot it holds is a stream a
@@ -1037,59 +1103,81 @@ what the width gets read against:
   pinned box.
 - A width above its fleet-width is the pair a one-knob fleet change leaves behind: the two
   keys are separate numbers, so a workspace that shrank the fleet with
-  `--var grok_swarm_width=10` moved the ceiling alone and kept the shipped 15.
+  `--var grok_swarm_width=10` moved the ceiling line alone and left `max_concurrent` on the
+  `default` its own variable ships.
 
 That pair is not a stale stored value, it is a fleet that got smaller under a width that
 never moved.
 
 `bazelisk run //scripts:subagent-check` reads both and names which of the three readings you
-have, and counts the above one as a `note:` beside the ok items, since past the fleet's
-streams the extra spawns queue in LiteLLM rather than failing.
+have, in the house vocabulary: equal widths earn one `ok:` line, `..., the fleet's own
+width`; a narrower one is the `warning:` naming both figures plus a `note:` that routes the
+fix through a template re-push, and a wider one is `over_fleet_finding`'s `warning:` naming
+the width, the fleet width and where that figure came from, since past the fleet's streams
+the extra spawns queue in LiteLLM rather than failing - the same line turned into a failure
+by `--strict`. A `# fleet-width:` comment that no longer matches what this host's
+deployments would make it earns its own `note:` only where the per-box figure was told to
+the run rather than measured, because there the CLI says so and lets the render's own line
+stand as the fleet's width.
 
 The same comparison runs at every start, in stage 6 of
 `templates/workspace/startup.sh.tftpl`, where a narrower width is one `note:` line on the
 startup log and a wider one prints nothing. Neither value can be cleared from inside the
 workspace, because both sit in the Coder database on the host. So shrinking a shared fleet
 is a two-knob job: dropping `grok_swarm_width` moves the ceiling alone, and
-`grok_subagent_max_concurrent` has to go with it in the same push, or a 15-wide session
-meets `NoRoom` on a 10-stream fleet.
+`grok_subagent_max_concurrent` has to go with it in the same push, or a session still
+sized for the old ceiling meets `NoRoom` on a 10-stream fleet.
 
 ### Lane choice and the review panel
 
 **What the lane choice buys.** `grok_subagents_lane` is the knob for the writers and it
 decides placement, not size: the in-flight width comes from
-`grok_subagent_max_concurrent` (the variable's own shipped 15) on every lane, and only a
+`grok_subagent_max_concurrent` (its own `default`, `templates/workspace/coder.tf:67`) on every lane, and only a
 workspace that sets it to `null` on purpose takes the width from `grok_swarm_width` instead
 (its validation accepts any whole number 1..32 plus that explicit null).
 
-That 15 is the fleet's arithmetic rather than taste.
+That width is the fleet's arithmetic rather than taste, and `scripts/lib/spark_recipe.sh`
+prints it as `fleet_stream_count`.
 
 A parent and every child it spawns carry the same `x-litellm-session-id`, so a pinned lane
-places the whole fan-out on one box and the useful width is that box's `PARALLEL` - 5 by
-default, from `scripts/spark-configure.sh` - minus the parent's own stream; past that, extra
-slots are LiteLLM queue depth.
+places the whole fan-out on one box and the useful width there is that box's `PARALLEL`
+itself, which `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off
+`scripts/spark-configure.sh` - the figure `bazelisk run //scripts:subagent-check` prints on
+its pinned-writers verdict, reserving nothing out for the parent's own conversation; past
+that, extra
+slots are LiteLLM queue depth. Which of the two a workspace is actually in is a property of
+its render, so `## Dispatch` records the alias the pins name beside the lane the parent
+assumes, and the fix for a fan-out that cannot fill its slots there is `grok_subagents_lane`
+rather than a smaller wave.
 
 `agent-swarm` is one of four Spark groups with no session pin -
 `agent-explore`, `agent-review` and `agent-swarm-fast` lift it the same way, and
 [litellm-routing.md](litellm-routing.md#the-fan-out-lanes-agent-explore-and-agent-review)
 is where what each lane buys is worked out - so each child lands on whichever reachable
 box has the fewest requests in flight and the ceiling
-becomes `PARALLEL` per box: 3 boxes x 5 = 15, which is every stream the fleet has and
-therefore a one-workspace-at-a-time number.
+becomes `PARALLEL` per box rather than per workspace, so a width that asks the fleet for
+every stream its boxes hold is a one-workspace-at-a-time number. Neither figure is this
+page's to keep: the readers - `recipe_parallel` in `scripts/lib/spark_recipe.sh`, the
+`# fleet-width:` line beside `[subagents]`, and
+`bazelisk run //scripts:subagent-check` - are named with what each prints in
+[The fan-out seam](#the-fan-out-seam).
 
 The pins no longer put every type on that one lane: `[subagents.models]` renders
 
-- `general-purpose` and the seeded `implementer` and `tester` from `grok_subagents_lane`
+- `general-purpose` and the seeded `implementer`, `documenter` and `tester` from
+  `grok_subagents_lane` - the same four keys `WRITER_ROLES` in
+  `templates/common/ez-micro-plan.plan_check.py` counts as the writers, and the family
+  whose pin decides whether a wave of edits spreads over the boxes or queues behind one
 - `explore` and the seeded `explorer` from `grok_explore_lane` (default `agent-explore`)
 - `plan` and the seeded `architect` from `grok_plan_lane` (default `agent`, still pinned,
   because one planner is a conversation that steers every wave after it)
 - the seeded `reviewer` and `security-auditor` from `grok_review_lane` (default
   `agent-review`)
 
-What has not changed is why the block exists at all: every writer in a fan-out is a
-`general-purpose` child, and while only the two read-only types were pinned those writers
-inherited the parent's model, so a swarm-named wave still queued its edits behind one box's
-streams.
+What has not changed is why the block exists at all: every writer in a fan-out is one of
+those four keys - `general-purpose` is what a spawn gets when it names no role at all - and
+while only the two read-only types were pinned those writers inherited the parent's model,
+so a swarm-named wave still queued its edits behind one box's streams.
 
 The lane is therefore a config decision: the guide documents `[subagents.models]` as the per-type
 override that "applies for any parent", and documents the spawn call's own `model`
@@ -1105,11 +1193,28 @@ rather than reading their reports. The default panel is three angles:
 - proof, which runs the `done:` commands and quotes what they printed
 - adversary, which looks for the regression, the edge state and the flag-off path
 
-Each may fan out up to three read-only mappers of its own under the depth above.
+Each skeptic runs at least three read-only mappers of its own under the depth above - three is
+the floor `templates/common/feature-implementation.SKILL.md` gives the panel, never a ceiling,
+and what bounds the number is the free streams the tree budget leaves rather than the count
+three - so a skeptic scopes its own evidence instead of handing the request back through the
+parent, while the tree's `1 + spawns` total still has to stay inside the fleet's streams.
 
-`templates/common/ez-micro-plan.plan_check.py:227` accepts a `review:` key
-naming the whole panel, comma or space separated, and holds each reviewer to owning nothing
-while needing every task that ships a file.
+`templates/common/ez-micro-plan.plan_check.py`'s `check_review_task` accepts a `review:`
+key naming the whole panel, comma or space separated, and its `check_reviewer` holds each
+reviewer to owning nothing while needing every task that ships a file. The panel's size is
+enforced in that same file rather than left to the rulebook: distinct ids under its
+`REVIEW_PANEL_MIN` are an `error:` line and a non-zero exit, not a `warning:`, so a plan
+carried by two skeptics fails the gate that a three-angle plan clears. The count is taken
+after duplicates drop out, so three spellings of one id are one angle. The floor is a number
+and not a roster - which angles a plan names is its own choice, and requirements, proof, and
+adversary are the default the `skeptical-review` skill asks for, not strings the checker
+matches. A `review:` key missing altogether is read against what the plan ships: with any
+file-owning task under `## Tasks` it is an `error:` and a non-zero exit, printing ``error:
+Dispatch names no `review:` task, so nothing re-runs the producers' own done checks but their
+own reports; the change ships 1 file-owning task, which is the change the mandatory independent
+review exists to read``, because the change that phase exists to read is precisely the one that
+ships files. The `warning:` keeps only the plan that always earned it: a plan whose tasks own no
+file, where no producer's own `done` check is left un-checked.
 
 A contributor home gets the same seam from the environment of the seed, so a laptop
 matches what a template `--var` renders:
@@ -1119,12 +1224,16 @@ GROK_SUBAGENTS_LANE=agent-swarm bazelisk run //scripts:seed-dev-env -- --home <d
 ```
 
 `GROK_SUBAGENTS_LANE` names the writers' lane and `GROK_SUBAGENT_MAX_CONCURRENT` the width,
-which defaults to the same `default = 15` the variable ships in both twins' `coder.tf`, so
+whose unset fallback in `scripts/seed-dev-env.sh` is the same `default` that variable ships in
+both twins' `coder.tf`, so
 the seeder and the template agree on the width without a second knob.
 
 `GROK_SWARM_WIDTH`
-(default 15) now feeds only the `# fleet-width:` line the seed writes directly above the
-width, `scripts/seed-dev-env.sh:286`, so a contributor home carries the same pair a
+now feeds only the `# fleet-width:` line the seed writes directly above the width, and it
+carries no default of its own: left unset the seed takes `fleet_stream_count`, which
+`scripts/lib/spark_recipe.sh` derives from this checkout, and reaches its own
+`DEFAULT_FLEET_WIDTH` - with a `note:` saying the fleet could not be priced - only when no
+checkout is reachable at all. A contributor home therefore carries the same pair a
 workspace renders; `GROK_EXPLORE_LANE` (default `agent-explore`),
 `GROK_PLAN_LANE` (default `agent`) and `GROK_REVIEW_LANE` (default `agent-review`) name the
 three role lanes the same way.
@@ -1147,9 +1256,21 @@ Plan Mode preview, and dies with the session, while this one is repo-local at
 `.grok/plans/<slug>/plan.md` and is what the parent and every child read from.
 
 It carries `## Goal` with numbered acceptance checks, `## Dispatch` (lane, `slots:`, where the slot
-count came from, `parent keeps:` for the hotspots the parent merges itself), `## Lanes`,
-`## Tasks`, `## Ledger`, and `## Not doing`. Beside it sit the context briefs and the
-child reports:
+count came from, `fleet:` for the tree's stream ceiling, `review:` for the panel named under
+[Lane choice and the review panel](#lane-choice-and-the-review-panel), `writers lane:` for
+the alias the render's pins gave the writer family - priced by `check_writers_lane`, below -
+`parent keeps:` for the hotspots the parent merges itself, and the optional
+`narrow waves ok:` waiver whose value is a reason rather than a switch, so leaving it empty
+waives nothing (`templates/common/ez-micro-plan.plan_check.py`'s `parse_dispatch` and its
+`narrow_waves_waived`, the one reader both the opening-wave refusal and
+`check_level_width`'s refusal consult)), `## Lanes`,
+`## Tasks`, `## Ledger`, `## Not doing`, and the optional `## Waiver` section - the only
+waiver the fat-wave refusal below hears, carrying both `narrow waves ok:` (the reason, read by
+that same `parse_dispatch`) and `instrument:` (the measurement that says the fleet was already
+busy, one of the four in `NARROW_WAIVER_INSTRUMENTS`: `cost-line`, `ready-line`,
+`subagent-check`, `subagents-table`), either half missing being a refusal that names the half
+missing (`fat_tail_waived` and `narrow_waiver_instrument`). Beside it sit the context briefs
+and the child reports:
 
 | file | answers | written by | read by | cap |
 |---|---|---|---|---|
@@ -1180,10 +1301,19 @@ Below that bar the plan costs more than it saves, which is why the skill opens b
 whether the change touches about five files at all.
 
 **How it is dispatched, and what the check prints.** `plan_check.py` is the gate, and it
-is the same file in both skill homes:
+is the same file in both skill homes. Both are re-materialized from
+`templates/common/ez-micro-plan.plan_check.py` by `coder_script "ez_micro_plan_check"` on
+every workspace start while the copy on disk still carries the stack marker, so a rule
+landed in the seed reaches the command below instead of waiting for someone to run
+`refresh-configs`; a copy whose marker an operator deleted is theirs, is left byte for
+byte as it is, and is said out loud on the start log - one `note:` per home that holds
+one - rather than kept silently stale. Inside a checkout that carries
+`templates/common/ez-micro-plan.plan_check.py`, run THAT copy, because the one under
+`~/.agents/skills` is whatever the workspace booted with and a rule landed after that boot is
+invisible to the gate deciding your wave:
 
 ```sh
-python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py \
+python3 templates/common/ez-micro-plan.plan_check.py \
   .grok/plans/<slug>/plan.md --ready
 ```
 
@@ -1199,7 +1329,163 @@ T02
 
 The bare ids after the summary are the wave to spawn - `--ready` prints the tasks whose
 `needs:` are all satisfied, capped at `slots`, and the parent takes that set rather than
-the plan's order and spawns the whole wave in one turn.
+the plan's order and spawns the whole wave in one turn. Beside those ids `--ready` writes
+its wave accounting to stderr, so the stdout list stays bare enough to pipe: the stream
+price `cost: <n> streams of <fleet>`, and beside it the width mirror `ready: <n> |
+wave: <w> | slots: <s> | slots source: <src> | session slots: <c> (<path>)` - the two lines
+that say how much of the fleet the wave left empty. Both come off the `--ready` block of
+`main()` in `templates/common/ez-micro-plan.plan_check.py`, and both belong quoted into that
+wave's dispatch note before the first child spawns.
+
+The mirror carries its own provenance, because `limit_behavior = "queue"` makes an under-wide
+wave silent and a bare `slots:` cannot tell an honestly small plan from a timid one.
+`slots source:` names which arm of `main()` chose that ceiling: `cli` for the caller's
+`--slots`, `config` for the `[subagents]` width this session inherited, `plan` for a `slots:`
+the plan typed itself where the profile answered nothing, `plan+config` for that same claim
+beside a profile that did answer, and `default` for the shipped count. `session slots:` is the
+number that profile gave - the smaller of `max_concurrent` and `sampling_limit` under
+`resolve_session_slots`, the same reading `session_width` in `scripts/subagent-check.sh`
+makes, because a spawn queues behind the lower cap and a checker that took the first key
+present would certify a wave the session cannot hold. A key the digit reader could not read -
+absent, empty, quoted, negative, or 0 - never enters that comparison, so the key that did read
+prices alone, and a tie is reported against `max_concurrent` - or the shipped default followed
+by `no width read` after the path where it named neither key. A profile the machine never
+rendered therefore contradicts nobody, and a plan still has to check clean on a laptop with no
+session behind it. Once any
+`running` Ledger row holds streams the cost line splits them out, as
+`cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`, because a wave
+dispatched beside a live depth-2 spawner has to be priced at the load it really puts on the
+boxes.
+
+The ids are the dispatchable set, and the width of the wave they describe is settled before
+any of them print - against a target the plan itself sets, not against the session's seats
+alone. The wave is held to the plan's own producer count capped by `slots`, with the
+`review:` panel kept off both sides of that comparison (`panel_ids` and `producers_of` in
+`templates/common/ez-micro-plan.plan_check.py`): a skeptic that needs every producer is
+never work a split could have put in wave 1, so charging the panel's seats to the opening
+wave, or counting them as the work the wave should have reached, refused the very panel the
+rulebook makes mandatory. `limit_behavior = "queue"` makes an under-wide wave silent, so what
+the checker refuses is the two shapes where the idle seats are the split's own fault. The
+first is work that waited on nothing and stayed behind - a level-0 producer the wave could
+have taken and did not - printed as `wave 1 is <n> tasks wide against <s> slots; the fleet
+idles, so split the coarse tasks further, or say why in narrow waves ok:`, and when the wave
+had already spent every stream the fleet holds that tail says so instead of advising a split
+no child can be paid for (`opening_wave_tail`, over the `bounded_by` the one `fill_wave` call
+returns). The second is a wave that shipped every producer the plan holds while the seats
+still sat empty and one task inside it owned more paths than a micro task carries - more than
+the three files `OWNS_SOFT_MAX` allows - and that refusal names the task ids and tells the
+parent to split the fat task one file per child, because that split is what buys the seats
+back (`OPENING_WAVE_FAT_TAIL`).
+
+What neither branch refuses is a plan whose whole producer count sits below the session's
+slots. Nothing in such a plan can fill the fleet, so refusing it asks a parent to invent a
+task to look busy and punishes the change that genuinely is one file; the seats sit empty
+because the work is small, which is the same reading `fill_wave` takes when it bounds a wave
+at the fleet rather than at the split. Those runs are unrefused, not hidden. The two widths
+are the stderr pair `--ready` writes above - `ready: <n> | wave: <n> | slots: <s>` and
+`cost: <n> streams of <m>` - and both belong quoted into that wave's dispatch note; the
+ceiling they are measured against is the one `bazelisk run //scripts:subagent-check` prints
+on its `-> the ceiling` phase, which this page does not keep and the plan does not get to
+remember.
+
+The two shapes are waived apart, and the difference is who holds the pen. The first - work
+that waited on nothing, and the wave that already paid every stream the fleet holds - is
+cleared by a reason rather than a switch: a `narrow: <reason>` line on the task or on the
+wave, or the plan-level `narrow waves ok:` in `## Dispatch` - and the value has to be a
+reason: a bare `narrow:` with nothing after the colon clears nothing
+(`narrow_waves_waived` is the one reader both the opening-wave refusal and `check_level_width`
+consult, and a `## Waiver` reason clears that shape too, being the same sentence off a
+stricter key). The fat shape hears neither free-text form: the plan that packed the files into
+one child is the plan that would write that it was fine, so `fat_tail_waived` reads only the
+`## Waiver` section, and only when it carries both keys - the reason, and an `instrument:`
+`narrow_waiver_instrument` recognises from `NARROW_WAIVER_INSTRUMENTS`, which is the figure a
+reviewer can re-run and disagree with. A `narrow waves ok:` in `## Dispatch`, those same two
+bullets written into `## Goal`, and a `### Waiver` block under `## Tasks` each leave the fat
+refusal standing: the first is read only by `narrow_waves_waived`, the second is prose no
+reader consults, and the third is a subsection, so `split_sections` - which keys on `## ` -
+hands its bullets to the task parser instead. The fat task's own `narrow:` line is refused by
+name as well, because the child that took the empty seats cannot write the note that excused
+taking them; that reason belongs on a task that is not fat. An under-wide wave is therefore a
+line you read off the checker, never a feeling about the plan.
+
+Placement is the third thing that gate asks about, and the plan answers it in its own
+`## Dispatch`: the optional `writers lane:` key records the alias the render's
+`[subagents.models]` block actually gave the writer family rather than the lane the parent
+assumes. `check_writers_lane` in `templates/common/ez-micro-plan.plan_check.py` reads that
+value against the pins in the same profile the width mirror is read from, and prices the two
+ways it can be wrong apart. A recorded alias that disagrees with the pins is an `error:` and
+a non-zero exit, beginning `Dispatch declares writers lane: <alias> but this session pins
+<roles> to <aliases>` - the key records the lane the render gave, not the one the plan
+wanted - while a plan that ships writer tasks and records no lane at all is only a
+`warning:`, beginning `Dispatch names no writers lane:`, because nothing in the document
+then says whether the fan-out spreads over every box or queues behind one. Absent has to
+stay a warning: other suites build plans that never name the key. A plan whose tasks are all
+read-only records no writers lane and is not asked for one, since the roles that write are
+exactly `WRITER_ROLES` and a mapper's lane is its own family's business.
+
+Width is what that check exists for, and it is what this machine does not do on its own: a
+session-pinned alias queues every child behind one box, so the useful width there is that
+box's `PARALLEL` itself - the figure `bazelisk run //scripts:subagent-check` reports as that
+pinned lane's ceiling, with nothing reserved out of it for the parent's own conversation -
+whatever `max_concurrent` renders, and only a pin-lifted lane such as `agent-swarm` places a
+wave over every box the fleet holds. The
+figure is not this page's to keep: `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads
+it off the recipe `scripts/spark-configure.sh` writes, the `# fleet-width:` line the render
+puts beside `[subagents]` carries the fleet total, and
+`bazelisk run //scripts:subagent-check` prints which lane this session's own pins put your
+children on against that total, with the remedy in the line below it - and how loud that line is
+depends on who wrote the profile. On one the stack render owns, a writer set whose every key
+names a session-pinned alias while the declared width sits past that one box's figure is an
+`error:` counted in the summary and a non-zero exit, because no render writes that state; on a
+profile no stack marker claims the same finding is a `warning:`, because there is no render
+behind it to have drifted.
+
+How often this machine fans out at all, on which lanes, and how wide its busiest wave ever
+got, is a store question, and it is one that should never be answered by a number sitting in
+this file. The sanctioned reader is
+the reflection family's session sweeper, whose `note: fan-out:` line reads
+`<n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][,
++<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]` --
+child sessions rather than children, and only when the store holds fan-out evidence at all, so
+silence means no run here ever dispatched; quote that line into a dispatch note instead of
+copying an integer out of it. The mix names at most six aliases and the fold entry carries the
+session count the suppressed ones hold, so a reader can judge whether the lanes hidden from the
+line carry weight; and the `sweep widened` tail states how many children the sweep gained by
+folding in the worktree directories its isolated children were filed under, which is the only
+thing that separates a widened sweep from a store that always held that many; a store declared
+with `--store` folds in the same way, so its sessions reach `peak <p>` the same way an
+auto-folded worktree child's do, and a store that actually contributed says so on the line
+straight after the fan-out one - `note: sweep declared <k> store[s] adding <s> session[s] - the
+peak above folds them`. A declared path that names no store, or resolves to a directory holding
+none, is refused rather than ignored: exit 2, no table, and no fan-out line at all, which is a
+run that measured nothing rather than one that measured a narrow wave; the two refusal lines and
+the reason they cost the run sit under [The session reviewer](#the-session-reviewer).
+The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of
+recorded child sessions live at the same instant anywhere the sweep read - store-wide, not
+per-parent, because the store keeps no parent link for a child beyond `session_kind` and the
+sweeper groups no window by spawner, so nothing it prints can say how wide any one fan-out
+ran - and `<slots>` is this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
+//scripts:subagent-check` quotes as `slot_ceiling` on its `-> the ceiling` phase, which is the
+smaller of that key and `sampling_limit` and so parts from `<slots>` the moment a profile
+carries both. A peak that sits well under it is the fleet idling across every session the
+sweep read, which is what the checker above refuses a plan for once the plan held work back
+rather than ran out of it - a peak under the ceiling on a plan that ships every producer it
+holds is the honest small change, not a finding; a peak at it says some wave filled the
+session and the split was already fine. The figure that measures one dispatch is the
+checker's: its `ready:` and `cost:` lines cap a wave at the seat count they print, and the one
+reading a parent can take while its own wave is still in flight is the same CLI's `-> the wave`
+phase, whose `live ~<n> of <slots>` counts the session directories written inside a freshness
+window -- a proxy the line labels as one, since the store keeps no parent link for a child. A
+peak is quoted beside those figures and never in place of them. Compare the two figures against
+each other and quote both, because a peak with no ceiling next to it is just another digit.
+The denominator counts only the sessions the sweep could judge, so a directory it skipped or a
+session aged out of the window cannot hold the dispatch rate down -- and it still moved, printing
+three different numbers in this one repository while this change was being written. The
+store says no more about width than that: `signals.json` keeps `toolsUsed` already
+de-duplicated and keeps no wave boundaries, so a parent row shows that it spawned and never,
+in itself, how many children it put on the fleet at once - which is why the figure is a peak
+read across the child sessions rather than a per-wave count, and precisely why the width rule
+lives in the checker above rather than in a report somebody reads afterwards.
 
 The refusals are the collisions a fan-out otherwise discovers at wave 3; a plan with two
 ready tasks on the same file and a
@@ -1221,14 +1507,38 @@ It also refuses:
 - a dependency cycle or an unknown dependency id
 - a lane or context file that does not exist on disk
 - a task without a `## Ledger` row
-- a first wave narrower than `slots` (compared against `min(slots, task count)`, so a small
-  plan is not scolded for being small, but a coarse one is)
+- a wave narrower than its level could have filled. Wave 1 is measured against the plan's
+  own producer count capped by the slots - `min(slots, producers)` with the `review:` panel
+  off both sides, `panel_ids` and `producers_of` again - and it is refused only for the two
+  shapes the split owns: producers that waited on nothing and stayed behind, and a wave that
+  shipped every producer while a task inside it held more than the three files a micro task
+  carries (`OWNS_SOFT_MAX`). A plan holding fewer producers than the session has seats is not
+  refused, because nothing in it can fill the fleet. At every later level of the `needs:`
+  graph the same arithmetic is a refusal too, forecast rather than sighted, since a later
+  level has no width until the levels above it have run, and the line it prints is ``wave <n>
+  is <w> tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further,
+  or say why in `narrow:```. The rule scolds a coarse plan, never a small one. The
+  `review:` panel level is exempt - its task needs everything, so it is
+  narrow by construction - and the rule is waived for a plan that means to run narrow: a
+  `narrow: <reason>` line on the task or on the wave, or `narrow waves ok:` in `## Dispatch`,
+  each carrying a reason, since a bare `narrow:` waives nothing - except the fat shape, whose
+  empty seats the plan's own split caused: `fat_tail_waived` hears only the `## Waiver`
+  section, and only with both its keys (`narrow waves ok:` and `instrument:`). The check needs
+  two candidates to compare at all: it stays silent below two dispatchable non-reviewer tasks
+  at a level, and where the forecast wave already fills `slots`
+  (`templates/common/ez-micro-plan.plan_check.py`'s `check_level_width`,
+  which forecasts the wave through its `fill_wave`).
 
 The flags:
 
-- `--slots N` overrides the plan's number
-- `--json` prints the same findings as an object with `plan`, `slots`, `tasks`, `lanes`,
-  `ready`, `errors` and `warnings` for a script to read
+- `--slots N` overrides the plan's number, and the mirror then reports that ceiling as `cli`
+- `--config PATH` names the rendered profile whose `[subagents]` table is the session's real
+  width; absent, the checker takes `$EVO_T1_GROK_CONFIG` and then `~/.grok/config.toml`
+- `--json` prints the same findings as an object for a script to read, carrying `plan`,
+  `slots`, `slots_source`, `slots_configured`, `tasks`, `lanes`, `ready`, `ready_count`,
+  `wave`, `cost`, `wave_streams`, `in_flight`, `fleet`, `errors` and `warnings`; under
+  `--ready` the object prints first and the bare ids follow it, so a caller that wants only
+  one of the two asks for one flag
 - `--no-files` skips the on-disk existence check for the briefs
 - `--strict` makes warnings fail
 
@@ -1254,6 +1564,9 @@ from `templates/common/`, and `//scripts:seed-dev-env` seeds the same thirteen i
 contributor home through the `~/.grok/agents`, `~/.grok/personas` and fleet-skill rows of
 `seed_seed_targets` (`scripts/lib/config_seed.sh:130-147`, seventeen of them; the
 `documenter.md` row at 136 sitting in the middle belongs to the advisor family below).
+Seven definitions ship in all: the six `coder_script "stack_fleet"` writes, and the
+seventh, `documenter`, which `coder_script "stack_advisors"` seeds beside the
+`/documenter` skill that dispatches it.
 
 The body that writes them is
 `templates/common/stack-fleet.sh.tftpl`, its own body for the same one-argument reason the
@@ -1295,12 +1608,15 @@ inherited catalog with no MCP tool in `tools:` would be empty anyway.
 
 #### The spawn ceiling
 
-Three of the seven name `spawn_subagent`: `reviewer`, `security-auditor` and `tester`
-(`templates/common/reviewer.AGENT.md:5`, `templates/common/security-auditor.AGENT.md:5`,
-`templates/common/tester.AGENT.md:5`). `explorer`, `architect`, `implementer` and
-`documenter` name none of it, so a mapper cannot recurse and the wave a spawner raises one
-level down is made of read-only mappers. The `tools` list is what enforces that ceiling; the
-body prose of each seed only explains it.
+Four of the seven name `spawn_subagent`: `reviewer`, `security-auditor`, `tester` and
+`documenter` (`templates/common/reviewer.AGENT.md:5`,
+`templates/common/security-auditor.AGENT.md:5`, `templates/common/tester.AGENT.md:5`,
+`templates/common/documenter.AGENT.md:5`). `explorer`, `architect` and `implementer` name
+none of it, so a mapper cannot recurse and the wave a spawner raises one level down is made
+of read-only mappers. The `documenter` is safe to let spawn because its own sweep is exactly
+that: read-only mappers only, each shipping no file of its own, while the documents stay its
+own writing (`templates/common/documenter.AGENT.md:49-52`). The `tools` list is what
+enforces that ceiling; the body prose of each seed only explains it.
 
 #### Which layer names a definition
 
@@ -1314,15 +1630,20 @@ knob:
   unless the client names one (`~/.grok/docs/user-guide/15-agent-mode.md:69`).
 - A child's type names its definition: `spawn_subagent` offers project and user agents in
   its `subagent_type` enum, which is how a parent asks for `reviewer` by name
-  (`~/.grok/docs/user-guide/16-subagents.md:69-71`). A depth-1 child that spawns resolves
-  its own children through these same layers, so a grandchild reaches the reader lane
-  through the one `grok_explore_lane` pin and needs nothing set on the spawner.
+  (`~/.grok/docs/user-guide/16-subagents.md:69-71`). That same value is the key
+  `[subagents.models]` matches on, so it is also what places the child: a role named only
+  in the prompt text leaves the spawn a `general-purpose` child on that one key, and a
+  wave that names none is a wave of them, queued behind the parent's own lane however
+  wide it was made (`templates/common/GROK_BUILD_AGENTS.md`, "Sub-agent Roles"). A
+  depth-1 child that spawns resolves its own children through these same layers, so a
+  grandchild reaches the reader lane through the one `grok_explore_lane` pin and needs
+  nothing set on the spawner.
 - `[subagents.models]` pins the lane for that type, and it is what the workspace renders -
   see [The fan-out seam](#the-fan-out-seam).
 
 The four layers can name different lanes: the guide ranks the per-type pin as applying "for
 any parent" without ranking it against a definition's own `model:`
-(`~/.grok/docs/user-guide/16-subagents.md:287`). All six bake the same alias their
+(`~/.grok/docs/user-guide/16-subagents.md:287`). All seven bake the same alias their
 pin defaults to, `implementer` and `tester` among them, so a workspace that wants its
 writers somewhere specific should set the variable rather than rely on the file.
 `/config-agents` (alias `/agents`) is where a person sees and toggles the set.
@@ -1434,31 +1755,49 @@ trusting a `path:line` the map hands you; a stale map is a fresh `rg`.
 ### The saved workflows
 
 `.grok/workflows/fleet-verify.js` is the same three phases as a saved workflow rather than a
-procedure an agent follows by hand: **Map** puts two read-only explorers on `agent-explore`,
-**Implement** puts one writer on `agent-swarm`, and **Verify** puts an independent skeptic on
-`agent-review` that re-runs the producer's own command and returns a structured verdict of
-`kept`, `broken` or `mixed` with the evidence behind each finding. Its three model ids are
+procedure an agent follows by hand: **Map** puts one read-only explorer per survey angle on
+`agent-explore`, **Implement** puts one writer on `agent-swarm`, and **Verify** is the panel -
+three skeptics (requirements, proof, adversary) dispatched together on `agent-review`, each
+re-running the producer's own command and returning a structured verdict of `kept`, `broken`
+or `mixed` with the evidence behind each finding. `{ goal, question, angles, limit }` are what
+parameterise it: `angles` is the list of survey questions the map wave splits over, and it
+defaults to the two questions `where it lives in the code` and `how it is tested and gated`;
+`limit` caps that wave and defaults to 15, the workflow's own fallback in
+`templates/common/fleet-verify.workflow.js`, so a run nobody parameterised is a wide wave
+rather than two of its seats; whether that width is the fleet's whole count is the
+`# fleet-width:` question, answered under [The fan-out seam](#the-fan-out-seam). Its three
+model ids are
 aliases in `litellm/config.yaml`, so `grok inspect` is the check after an alias edit - a name
 the catalog no longer carries fails the run rather than degrading it.
 
 Three more sit beside it in the same directory, invocable by name under the same rule that every
 id in them is a local alias:
 
-- `implement-reviewed` (`{ goal, question, verify }`) is `fleet-verify` with the repair round
-  added: map on `agent-explore`, fan the change out on `agent-swarm`, close on `agent-review`,
-  then one bounded fix round for the findings the skeptic marked `broken` and one more skeptic
-  pass. Without `verify` the writer names the proof and the skeptic challenges that choice.
-- `debug-fix` (`{ symptom, issue, bisect }`) is the defect shape: evidence on `agent-explore`
-  before any edit, because **Reproduce** quotes the failing command with the output it really
-  produced and no reproduction means no fix; two read-only explorers then localise on disjoint
-  hypotheses (one bisecting when a known-good ref is given), one writer on `agent-swarm` lands
-  the fix with the test that is red before the change and green after, and a skeptic on
+- `implement-reviewed` (`{ goal, question, verify, angles, limit }`) is `fleet-verify` with the
+  repair round added: the same per-angle map wave on `agent-explore`, the change fanned out on
+  `agent-swarm`, the three-angle panel closed on `agent-review`, then one bounded fix round for
+  the findings the panel marked `broken` and one more panel pass - capped at that one round.
+  `angles` and `limit` mean here what they mean in `fleet-verify`, `limit` again defaulting to
+  that same 15. Without `verify` the writer names the proof and the skeptics challenge that
+  choice.
+- `debug-fix` (`{ symptom, issue, bisect, hypotheses, limit }`) is the defect shape: evidence on
+  `agent-explore` before any edit, because **Reproduce** quotes the failing command with the
+  output it really produced and no reproduction means no fix; **Localise** then puts one
+  read-only explorer on each hypothesis and works them together - the code path behind the
+  failure, plus the callers, inputs and fixtures around it, or a real bisect against whatever
+  known-good ref `bisect` names, plus each entry the caller brings in `hypotheses`. That wave
+  is capped by `limit` on the same 15 default. One writer on `agent-swarm` lands the fix with
+  the test that is red before the change and green after, and the three-angle panel on
   `agent-review` re-runs both runs.
 - `open-bugs` (`{ issue, label, labelInProgress, limit, openPr, scratchDir }`) is the queue
-  shape: **Discover** reads the open `bug`-labelled issues off the tracker with gh on
-  `agent-explore` (an empty queue is a reported outcome, not a failure), **Triage** puts one
-  read-only explorer per candidate on that lane to reproduce the report or say what it saw
-  instead, **Fix** puts one writer per reproducible issue on `agent-swarm` with the test red
+  shape, and its defaults carry the whole sweep: `label` is `bug`, `labelInProgress` is
+  `status:in-progress`, `limit` is 15 - applied oldest first -
+  `openPr` is off, `scratchDir` is `/tmp/open-bugs`, and an absent `issue` works the whole
+  queue rather than one number. **Discover** reads the open issues carrying `label` off the
+  tracker with gh on `agent-explore` (an empty queue is a reported outcome, not a failure),
+  **Triage** puts one read-only explorer per candidate on that lane to reproduce the report or
+  say what it saw instead, **Fix** puts one writer per reproducible issue on `agent-swarm`
+  with the test red
   before the change and green after, and **Review** puts a skeptic per fix on `agent-review`
   that re-runs the producer's own command. The issues go out as one wave and each runs its
   phases in order. **Write back** posts every outcome through one seam that keeps both tracker
@@ -2439,15 +2778,34 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
   ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). Each `.agents`
   copy is a `cp` of the managed `.coder` copy, never a second inline body, so the pair
   cannot drift.
-- 15-26 are the five commands of that second family - the four repository conversions
-  plus the `/ez-micro-plan` dispatcher - and are written by
+- 15-20 are the two commands of that second family this list carries and are written by
   `coder_script.stack_repo_skills`, a second body with its own ceiling, for the same
-  reason and because this family also ships the python helpers 17-18 and 23-24
-  that two of its five commands invoke by `~/.agents` path. Same absent-only contract and
+  reason and because this family also ships python helpers beside its `SKILL.md` files -
+  17-18 here, and two more that travel with `/ez-bazel-first` - which its commands invoke
+  by `~/.agents` path. Same absent-only contract and
   the same `cp` twin rule; the helper directories are made by the body, so a workspace that
-  already has the `SKILL.md` but lost a helper still gets the helper back. The sixth
-  command of that body, `/ez-bazel-first`, is absent from this list on purpose: it is
-  seeded into each Bazel repository's own checkout rather than into the two skill homes.
+  already has the `SKILL.md` but lost a helper still gets the helper back. That body seeds
+  four commands from eight `chomp(file())` entries in each twin - one `SKILL.md` per
+  command, the three python helpers, and `boot_log_lib` - written from seven here-docs, and
+  the other two are absent from this list on purpose: `/ez-bazel-first` is seeded into each
+  Bazel repository's own checkout rather than into the two skill homes, and
+  `/stack-repo-commands` into a clone that tracks the stack's own sentinel.
+- 21-22 are the `/ez-micro-plan` prose, written absent-only by
+  `coder_script.ez_micro_plan_command` from `templates/common/ez-micro-plan-seed.sh.tftpl`.
+  23-24 are its readiness checker, written by `coder_script.ez_micro_plan_check` from
+  `templates/common/ez-micro-plan-check-seed.sh.tftpl` - a body of its own with a ceiling
+  of its own, because the checker alone is larger than the room the planner body has left.
+  It is the one path in this list that is stack-owned rather than absent-only: it is the
+  command the fan-out seam above tells every parent to run, so a copy that still carries
+  the stack marker is refreshed from the seed whenever it drifted and a marker-free copy
+  is left as the operator's own, named on the start log. Run that command from the checkout
+  as `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, because the one
+  under `~/.agents/skills` is whatever the workspace
+  booted with and a rule landed after that boot is invisible to the gate deciding your wave.
+  Each `.agents` copy is a `cp` of what the `.coder` copy now holds, never a second inline
+  body, so the pair cannot disagree.
+- 25-26 are `/trunk-refactor`, written by `coder_script.trunk_refactor_command`, the first
+  command of that family to buy a body of its own.
 
 #### The memory and skill trio
 
@@ -2577,10 +2935,12 @@ works in a Compose, K3s, Ansible or Terraform repository too. The canonical body
 symlink at `.grok/skills/trunk-refactor/SKILL.md`, which is what makes it a slash command
 there, and its prose twin is `docs/workflows/trunk-feature-flags-refactor.md`.
 
-The fifth payload `coder_script.stack_repo_skills` seeds is not a converter.
-`/ez-micro-plan` is the parent's protocol for splitting one change across a fleet of
-subagents and proving the split dispatches; how its slots, lane and check fit together is
-[The fan-out seam](#the-fan-out-seam).
+`/ez-micro-plan` converts nothing, and it no longer rides
+`coder_script.stack_repo_skills`. It seeds from
+`templates/common/ez-micro-plan-seed.sh.tftpl` under
+`coder_script.ez_micro_plan_command`, and is the parent's protocol for splitting one change
+across a fleet of subagents and proving the split dispatches; how its slots, lane and check
+fit together is [The fan-out seam](#the-fan-out-seam).
 
 ### The reflection runbooks
 
@@ -2591,6 +2951,32 @@ It reads the per-session `signals.json` under `~/.grok/sessions/<escaped-cwd>/`,
 sweeper `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - in the repository
 that ships it, `templates/common/reflect-and-evolve.session_signals.py`, which is still the only
 sanctioned way into `~/.grok/sessions/` - plus the `/ez-learn` session logs and the notes file.
+`--store <path>`, repeatable, folds one more store into that sweep - a directory, or its escaped
+name under `sessions/` - for children a scratch `git worktree add` filed where the profile's own
+worktrees root cannot reach them. A store that contributed is claimed by a note of its own,
+printed immediately after the fan-out line, and a declared store that reaches nowhere is refused
+on one `error:` line naming both the value it was given and the root it was looked for under:
+
+```text
+note: sweep declared <k> store[s] adding <s> session[s] - the peak above folds them
+error: --store <value> names no session store under <sessions dir>
+error: --store <value> holds no session directory under <sessions dir>
+```
+
+The first line prices the widening: it prints only for a store that actually added sessions, so a
+declared directory that held nothing earns no claim and a reader of the line above it can see the
+peak was folded rather than measured on the profile's own reach. The second refusal is a value
+that is not a directory, the empty value included - there is nothing to resolve, so the run stops
+before it sweeps. The third is a directory that resolves and then holds no session directory, a
+session directory being one that holds a `summary.json` or a `signals.json`; that is the likelier
+of the two and the quieter to type, because the path exists and is still the wrong one - a worktree
+root, a home directory, or the parent of the store rather than the store. Either refusal exits 2
+and prints no table and no `note: fan-out:` line, so the run stops there rather than sweeping the
+narrower set it did find. That is the miss the flag exists to close, not a new one: an invisible
+fleet under-prices the wave that ran, and a path declared by hand that lands nowhere is exactly
+where those child sessions would have been, so a table narrowed to the stores that did answer would
+price the fleet by the sessions the sweep failed to locate. Fix the value, or drop the flag and
+read the fan-out line as what it then claims - only the store the profile could reach on its own.
 It changes the seeds in the shipping repository, never the copies a workspace booted with.
 Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
 `templates/common/reflect-and-evolve.SKILL.md`, and discovered in the shipping repository

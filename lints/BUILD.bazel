@@ -125,6 +125,10 @@ sh_test(
     data = [
         "//:mypy_config",
         "//docs-site:python_sources",
+        # The six seeded helper programs the runner now opens: templates/common joined
+        # the targets list, and a target the scan cannot bill for is a runner entry that
+        # reads nothing in the hermetic runfiles.
+        "//templates/common:payload",
         "//litellm:compaction_router.py",
         "//scripts:py_programs",
         "//tests:python_sources",
@@ -138,9 +142,11 @@ sh_test(
     ],
 )
 
-# buildifier_check.sh walks every BUILD, BUILD.bazel, MODULE.bazel and *.bzl in the repo,
-# which is exactly what //:bazel_files enumerates, so that group and not the shell list is
-# the input here.
+# buildifier_check.sh reads no filegroup at all: it walks the filesystem itself (the
+# `find . -type f \( -name BUILD ... \)` in lints/buildifier_check.sh), so every Starlark
+# file on disk is format-checked whether or not a group lists it. //:bazel_files is the
+# other thing -- the declaration record //tests:bats_bazel_deps_test reads -- which is why
+# a BUILD file in no group is a record gap that stays quiet under this lint.
 exec_shell(
     name = "buildifier_exec",
     src = "buildifier_check.sh",

@@ -1,10 +1,10 @@
 /**
  * ---
  * name: debug-fix
- * description: Reproduce a defect before anyone edits, localise it with two parallel explorers, fix it with a test that is red before the change and green after, then have a panel of three independent skeptics re-run both runs
+ * description: Reproduce a defect before anyone edits, localise it with parallel explorers, one per hypothesis, fix it with a test that is red before the change and green after, then have a panel of three independent skeptics re-run both runs
  * when_to_use: When something fails and the report may or may not be real - a bug report, a failing command, or a regression between two refs - and you want the reproduction proven, the fix pinned by a test, and the result disproved on the review lane.
  * phase: Reproduce -- One read-only explorer runs the failing command and quotes it with its real output; no reproduction, no fix
- * phase: Localise -- Two read-only explorers work disjoint hypotheses on agent-explore, one bisecting when a known-good ref is given
+ * phase: Localise -- One read-only explorer per hypothesis works them together on agent-explore, one bisecting when a known-good ref is given, the wave capped by args.limit (15 by default, from fleet_stream_count in scripts/lib/spark_recipe.sh); that stream count bounds how many streams the fleet holds at once, while the wave itself is min(slots, ready tasks) wide -- ready tasks is the ready set plan_check.py --ready returns, and slots is the ceiling that caps it, [subagents] max_concurrent in ~/.grok/config.toml, printed by bazelisk run //scripts:subagent-check
  * phase: Fix -- One writer on the swarm lane lands the fix with the test that is red first and green after
  * phase: Prove -- A panel of three skeptics (requirements, proof, adversary) runs together on agent-review, re-runs both the red and the green run, and confirms the test was really red before the change
  * ---
@@ -21,6 +21,28 @@ export default async function debugFix(args) {
     args?.symptom ?? args?.query ?? args?.goal ?? "the defect described in the current session";
   const issue = args?.issue;
   const knownGood = args?.bisect;
+  // The localise wave is as wide as the hypotheses this run carries -- the ones it builds
+  // below, plus any the caller brings -- capped by the caller's `limit`, whose default is the
+  // fleet's stream count: the Spark box count times the per-box PARALLEL that recipe_parallel
+  // in scripts/lib/spark_recipe.sh reads off the recipe. That stream count bounds how many
+  // streams the fleet holds at once, while the wave itself is `min(slots, ready tasks)` wide:
+  // `ready tasks` is the ready set `plan_check.py --ready` returns, and `slots` is the ceiling
+  // that caps it -- `[subagents] max_concurrent` in `~/.grok/config.toml`, printed by
+  // `bazelisk run //scripts:subagent-check`. A workflow cannot read the repo, so the stream
+  // count ships as the literal below -- the shipped default the gate proves -- and the
+  // wave fills the fleet rather than two of its seats.
+  const limit = Number.isFinite(Number(args?.limit))
+    ? Math.max(1, Math.floor(Number(args?.limit)))
+    : 15;
+  const extraHypotheses = (Array.isArray(args?.hypotheses) ? args.hypotheses : []).map(
+    (hypothesis, i) =>
+      typeof hypothesis === "string"
+        ? { label: `Localise/caller-${i + 1}`, text: hypothesis }
+        : {
+            label: String(hypothesis?.label ?? `Localise/caller-${i + 1}`),
+            text: String(hypothesis?.text ?? ""),
+          },
+  );
 
   const repro = await host
     .agent(
@@ -74,14 +96,15 @@ export default async function debugFix(args) {
     knownGood
       ? { label: "Localise/bisect", text: `where the behaviour changed: run a real bisect between ${knownGood} (known good) and HEAD using the reproduction command as the predicate, then report where the bisect landed, the first bad commit, and the files that commit touched` }
       : { label: "Localise/surroundings", text: "the callers, inputs and fixtures feeding that path, and the recent changes, missing guards or absent tests around it that could have produced this failure" },
-  ];
+    ...extraHypotheses,
+  ].slice(0, limit);
 
   const maps = await Promise.all(
     hypotheses.map((hypothesis) =>
       host
         .agent(
           `Read-only localisation for a reproduced defect: ${symptom}\n\nReproduction:\n${reproBlock}\n\n` +
-            `Investigate only this hypothesis, not the other one: ${hypothesis.text}. Report numbered ` +
+            `Investigate only this hypothesis, not the others: ${hypothesis.text}. Report numbered ` +
             `claims, each with the file path and line it rests on (path:line), quote the command you ran ` +
             `for any claim about behaviour, say what you could not confirm, and write nothing.`,
           { label: hypothesis.label, readonly: true, model: "agent-explore" },
@@ -98,7 +121,7 @@ export default async function debugFix(args) {
     .agent(
       `Fix this defect, keeping the diff to exactly what the request needs: ${symptom}\n\n` +
         `Reproduction (confirm it fails before you touch anything):\n${reproBlock}\n\n` +
-        `What the two localisers found:\n\n${found}\n\n` +
+        `What the localisers found:\n\n${found}\n\n` +
         `Required: add the test that is red on the current tree and green after your fix. Run it first ` +
         `and quote the failing output, then make the smallest change that passes it and quote the passing ` +
         `output. Report the files you changed, the test path, and both runs verbatim.`,
@@ -203,3 +226,4 @@ export default async function debugFix(args) {
   }
   return lines.join("\n");
 }
+// managed-by: evo-t1-coder-stack

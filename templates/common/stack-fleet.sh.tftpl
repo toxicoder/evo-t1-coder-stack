@@ -25,8 +25,10 @@ boot_begin "stack fleet" 4
 # changes how every child in every workspace behaves. The same marker refresh-configs
 # checks before it rewrites the file from the seed in this repo.
 #
-# Skills stay absent-only, like the ez- families: a SKILL.md that already exists belongs
-# to the user. The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents
+# Skills ride that same contract. Absent-only would freeze the four fleet runbooks an
+# agent actually runs at whatever landed on the workspace's first boot, so a fix to one of
+# them on main never reaches a running workspace; a marker-free SKILL.md is still the
+# operator's own and stays untouched. The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents
 # copy what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder
 # copy, never a second inline body.
 #
@@ -171,69 +173,86 @@ fi
 
 boot_stage 4 "the four skill families"
 
-if ! [ -L "$HOME/.coder/skills/feature-implementation/SKILL.md" ] \
-   && [ ! -f "$HOME/.coder/skills/feature-implementation/SKILL.md" ]; then
-  mkdir -p "$HOME/.coder/skills/feature-implementation" 2>/dev/null
+# One guard for all eight writes below: the contract reads one way, and the body stays
+# under the execve ceiling it was cut for. The symlink refusal is per path, not per root,
+# because the marker test reads whatever a planted link points at and writing through one
+# would replace a file this body does not own. A copy carrying the stack marker is
+# stack-owned, so the current text lands on every start; a copy whose marker lines a person
+# deleted is theirs and is left alone. That is the contract scripts/lib/config_seed.sh
+# states and compares bytes against, and this body is what actually runs at boot, so an
+# absent-only test here is what froze a running workspace on the seed of its first boot.
+# $2, when a caller passes it, is the managed source a twin is copied from: a missing
+# source writes nothing and says so, rather than leaving an empty skill directory behind.
+seed_skill_target() {
+  evo_t1_target_label="$${1#"$HOME"/}"
+  if [ -L "$1" ]; then
+    boot_warn "refusing to write: $1 is a symlink"
+    return 1
+  fi
+  if [ -f "$1" ] &&
+    ! grep -qs 'managed-by: evo-t1-coder-stack' "$1"; then
+    boot_note "$evo_t1_target_label left alone (the operator's own)"
+    return 1
+  fi
+  if [ "$#" -gt 1 ] && ! [ -f "$2" ]; then
+    boot_note "$evo_t1_target_label left alone (no managed source)"
+    return 1
+  fi
+  mkdir -p "$(dirname "$1")" 2>/dev/null
+  return 0
+}
+
+if seed_skill_target "$HOME/.coder/skills/feature-implementation/SKILL.md"; then
   cat >"$HOME/.coder/skills/feature-implementation/SKILL.md" <<'FEATURE_IMPLEMENTATION_SKILL_MD_EOF'
 ${feature_implementation_skill}
 FEATURE_IMPLEMENTATION_SKILL_MD_EOF
   boot_ok ".coder/skills/feature-implementation/SKILL.md written"
 fi
 
-if ! [ -L "$HOME/.agents/skills/feature-implementation/SKILL.md" ] \
-   && [ ! -f "$HOME/.agents/skills/feature-implementation/SKILL.md" ]; then
-  mkdir -p "$HOME/.agents/skills/feature-implementation" 2>/dev/null
+if seed_skill_target "$HOME/.agents/skills/feature-implementation/SKILL.md" \
+  "$HOME/.coder/skills/feature-implementation/SKILL.md"; then
   cp "$HOME/.coder/skills/feature-implementation/SKILL.md" \
     "$HOME/.agents/skills/feature-implementation/SKILL.md" 2>/dev/null
   boot_ok ".agents/skills/feature-implementation/SKILL.md twin written"
 fi
 
-if ! [ -L "$HOME/.coder/skills/skeptical-review/SKILL.md" ] \
-   && [ ! -f "$HOME/.coder/skills/skeptical-review/SKILL.md" ]; then
-  mkdir -p "$HOME/.coder/skills/skeptical-review" 2>/dev/null
+if seed_skill_target "$HOME/.coder/skills/skeptical-review/SKILL.md"; then
   cat >"$HOME/.coder/skills/skeptical-review/SKILL.md" <<'SKEPTICAL_REVIEW_SKILL_MD_EOF'
 ${skeptical_review_skill}
 SKEPTICAL_REVIEW_SKILL_MD_EOF
   boot_ok ".coder/skills/skeptical-review/SKILL.md written"
 fi
 
-if ! [ -L "$HOME/.agents/skills/skeptical-review/SKILL.md" ] \
-   && [ ! -f "$HOME/.agents/skills/skeptical-review/SKILL.md" ]; then
-  mkdir -p "$HOME/.agents/skills/skeptical-review" 2>/dev/null
+if seed_skill_target "$HOME/.agents/skills/skeptical-review/SKILL.md" \
+  "$HOME/.coder/skills/skeptical-review/SKILL.md"; then
   cp "$HOME/.coder/skills/skeptical-review/SKILL.md" \
     "$HOME/.agents/skills/skeptical-review/SKILL.md" 2>/dev/null
   boot_ok ".agents/skills/skeptical-review/SKILL.md twin written"
 fi
 
-if ! [ -L "$HOME/.coder/skills/security-audit/SKILL.md" ] \
-   && [ ! -f "$HOME/.coder/skills/security-audit/SKILL.md" ]; then
-  mkdir -p "$HOME/.coder/skills/security-audit" 2>/dev/null
+if seed_skill_target "$HOME/.coder/skills/security-audit/SKILL.md"; then
   cat >"$HOME/.coder/skills/security-audit/SKILL.md" <<'SECURITY_AUDIT_SKILL_MD_EOF'
 ${security_audit_skill}
 SECURITY_AUDIT_SKILL_MD_EOF
   boot_ok ".coder/skills/security-audit/SKILL.md written"
 fi
 
-if ! [ -L "$HOME/.agents/skills/security-audit/SKILL.md" ] \
-   && [ ! -f "$HOME/.agents/skills/security-audit/SKILL.md" ]; then
-  mkdir -p "$HOME/.agents/skills/security-audit" 2>/dev/null
+if seed_skill_target "$HOME/.agents/skills/security-audit/SKILL.md" \
+  "$HOME/.coder/skills/security-audit/SKILL.md"; then
   cp "$HOME/.coder/skills/security-audit/SKILL.md" \
     "$HOME/.agents/skills/security-audit/SKILL.md" 2>/dev/null
   boot_ok ".agents/skills/security-audit/SKILL.md twin written"
 fi
 
-if ! [ -L "$HOME/.coder/skills/bug-hunt/SKILL.md" ] \
-   && [ ! -f "$HOME/.coder/skills/bug-hunt/SKILL.md" ]; then
-  mkdir -p "$HOME/.coder/skills/bug-hunt" 2>/dev/null
+if seed_skill_target "$HOME/.coder/skills/bug-hunt/SKILL.md"; then
   cat >"$HOME/.coder/skills/bug-hunt/SKILL.md" <<'BUG_HUNT_SKILL_MD_EOF'
 ${bug_hunt_skill}
 BUG_HUNT_SKILL_MD_EOF
   boot_ok ".coder/skills/bug-hunt/SKILL.md written"
 fi
 
-if ! [ -L "$HOME/.agents/skills/bug-hunt/SKILL.md" ] \
-   && [ ! -f "$HOME/.agents/skills/bug-hunt/SKILL.md" ]; then
-  mkdir -p "$HOME/.agents/skills/bug-hunt" 2>/dev/null
+if seed_skill_target "$HOME/.agents/skills/bug-hunt/SKILL.md" \
+  "$HOME/.coder/skills/bug-hunt/SKILL.md"; then
   cp "$HOME/.coder/skills/bug-hunt/SKILL.md" \
     "$HOME/.agents/skills/bug-hunt/SKILL.md" 2>/dev/null
   boot_ok ".agents/skills/bug-hunt/SKILL.md twin written"

@@ -98,10 +98,28 @@ if ! grep -qs 'infisical/agent.env' "$HOME/.bashrc"; then
 fi
 %{ endif }
 
+# --- stack-owned payload writes -----------------------------------------------
+# The reseed contract scripts/lib/config_seed.sh states, in the one-predicate-called-six-
+# times shape stack-skills.sh.tftpl settled on for this same byte bound: absent seeds, a
+# marker copy gets this build's bytes again, a marker a person deleted makes the file
+# theirs. The link test runs first, because grep reads a marker straight through a link.
+# Two marker spellings, as in stack-hooks.sh.tftpl: prose carries managed-by, JSON its key.
+stack_seed_wanted() {
+  if [ -L "$1" ]; then
+    boot_warn "refusing to write: $1 is a symlink"
+  elif [ -f "$1" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$1" \
+    && ! grep -qs '"__evoT1Stack": true' "$1"; then
+    boot_note "$1 carries no evo-t1-coder-stack marker - it stays the operator's own"
+  else
+    return 0
+  fi
+  return 1
+}
+
 # --- Coder Agents context (skill + instructions) ------------------------------
 # docs/coder-templates.md#the-coder-agents-seeds-and-their-agents-tree-twins
 boot_stage 4 "skills, agents, and the notes library"
-if [ ! -f "$HOME/.coder/skills/grok-build-delegation/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/grok-build-delegation/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/grok-build-delegation" 2>/dev/null
   cat >"$HOME/.coder/skills/grok-build-delegation/SKILL.md" <<'AGENT_SKILL_MD_EOF'
 ${grok_build_delegation_skill}
@@ -109,7 +127,7 @@ AGENT_SKILL_MD_EOF
   boot_ok "the delegation skill seeded under ~/.coder/skills"
 fi
 
-if [ ! -f "$HOME/.agents/skills/grok-build-delegation/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/grok-build-delegation/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/grok-build-delegation" 2>/dev/null
   cp "$HOME/.coder/skills/grok-build-delegation/SKILL.md" \
     "$HOME/.agents/skills/grok-build-delegation/SKILL.md" 2>/dev/null
@@ -122,7 +140,7 @@ for _d in "$HOME/.coder/skills/learn" "$HOME/.agents/skills/learn"; do
     { rm -f "$_d/SKILL.md"; rmdir "$_d"; } 2>/dev/null
 done
 
-if [ ! -f "$HOME/.coder/AGENTS.md" ]; then
+if stack_seed_wanted "$HOME/.coder/AGENTS.md"; then
   cat >"$HOME/.coder/AGENTS.md" <<'AGENT_INSTR_MD_EOF'
 ${coder_agents}
 AGENT_INSTR_MD_EOF
@@ -131,7 +149,7 @@ fi
 
 # The ~/.agents twin, same rule as above; INSTRUCTIONS.md is the name the ~/.agents
 # convention was seeded under.
-if [ ! -f "$HOME/.agents/INSTRUCTIONS.md" ]; then
+if stack_seed_wanted "$HOME/.agents/INSTRUCTIONS.md"; then
   cp "$HOME/.coder/AGENTS.md" "$HOME/.agents/INSTRUCTIONS.md" 2>/dev/null
 fi
 
@@ -163,7 +181,7 @@ boot_stage 5 "editor settings"
 mkdir -p "$HOME/.shared/vscode" "$HOME/.local/share/code-server/User"
 shared_settings="$HOME/.shared/vscode/settings.json"
 user_settings="$HOME/.local/share/code-server/User/settings.json"
-if [ ! -f "$shared_settings" ]; then
+if stack_seed_wanted "$shared_settings"; then
   if cat >"$shared_settings" <<'VSCODE_SETTINGS_EOF'
 ${vscode_settings}
 VSCODE_SETTINGS_EOF
@@ -269,17 +287,21 @@ GROK_CONFIG_EOF
   fi
   boot_ok "config.toml re-materialized with the stack markers"
   # fleet-width advisory: the rendered width against the ceiling the same render
-  # wrote above it. The scoping and the tolerances match profile_table in
-  # scripts/subagent-check.sh, which is the CLI's copy of this check.
   sub_prog='/^[[:space:]]*\[/{h=$0;sub(/[[:space:]]*#.*$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);sub(/^\[/,"",h);sub(/\]$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);inside=(h==want);next} inside{print}'
   sub_w="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | sed -nE 's/^[[:space:]]*"?max_concurrent"?[[:space:]]*=[[:space:]]*\+?([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
   sub_f="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | awk '/^[[:space:]]*$/{next} /^[[:space:]]*max_concurrent[[:space:]]*=/{print prev;exit} {prev=$0}' | sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
-  # The comparison runs in awk on purpose: bash's integer test prints an error and
-  # lets the condition fall through on a value too large for it, and a startup log
-  # has no business carrying that.
   sub_narrow="$(awk -v w="$sub_w" -v f="$sub_f" 'BEGIN{if (w ~ /^[0-9]+$/ && f ~ /^[0-9]+$/ && w+0 <= 9999 && f+0 <= 9999 && w+0 < f+0) print "y"}')"
   if [ "$sub_narrow" = "y" ]; then
     boot_note "subagents width $sub_w is below the fleet's $sub_f - a value that outlived its template, unless you set it on purpose (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
+  fi
+  # writer-lane advisory: same verdict as is_unpinned_lane in scripts/subagent-check.sh,
+  # over the pins this render just wrote. Why each piece reads the way it does is in
+  # docs/coder-templates.md#the-startup-lane-advisories.
+  sub_lanes="$(awk -v want='subagents.models' "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null |
+    sed -nE 's/^[[:space:]]*"?(general-purpose|implementer|documenter|tester)"?[[:space:]]*=[[:space:]]*"([^"]*)".*/\2/p')"
+  sub_pinned="$(awk -v lanes="$sub_lanes" 'BEGIN{lifted=" agent-swarm agent-explore agent-review agent-swarm-fast ";for(i=1;i<=split(lanes,a);i++){n++;if(index(lifted," "a[i]" ")>0)unpinned++;else if(!seen)seen=a[i]}if(n&&unpinned==0)print seen}')"
+  if [ -n "$sub_pinned" ]; then
+    boot_note "subagent writers ride $sub_pinned (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box (docs/troubleshooting.md#the-writer-roles-ride-a-session-pinned-lane)"
   fi
 else
   # Same marker contract as ~/.tmux.conf above; the loss costs this model catalog.
@@ -306,10 +328,9 @@ check_mcp_commands() {
 check_mcp_commands || true
 
 # --- Context7 cache-proxy config ---------------------------------------------
-# Seeded only while absent, so a hand-edited copy survives. Under ~/.grok, which is
-# this workspace's own. The JSON names no secret.
+# Stack-owned, under ~/.grok, which is this workspace's own. The JSON names no secret.
 mkdir -p "$HOME/.grok/mcp-cache-proxy" 2>/dev/null || true
-if [ ! -f "$HOME/.grok/mcp-cache-proxy/config.json" ]; then
+if stack_seed_wanted "$HOME/.grok/mcp-cache-proxy/config.json"; then
   cat >"$HOME/.grok/mcp-cache-proxy/config.json" <<'MCP_CACHE_PROXY_EOF'
 ${mcp_cache_proxy}
 MCP_CACHE_PROXY_EOF
@@ -359,9 +380,6 @@ repo_folder="$(printf '%s' "$repo_leaf" | sed 's/\.git$//')"
 repo_folder="$(printf '%s' "$repo_folder" | sed 's/[^A-Za-z0-9._-]/-/g')"
 printf '%s' "$repo_folder" | grep -qE '^[A-Za-z0-9]' || repo_folder="repo"
 target="$dc_dir/$repo_folder"
-# Made before git runs, and before the code-server script's own mkdir: the editor
-# starts in parallel and opens an empty tree while the clone is still writing, and
-# git clone accepts empty, so the guard below still rules.
 if [ -n "$repo_url_raw" ]; then
   mkdir -p -- "$target" 2>/dev/null || true
 fi
@@ -450,8 +468,6 @@ else
       chown -R "$clone_owner" "$target" 2>/dev/null || true
     fi
   else
-    # Loud and non-fatal on purpose: the devcontainer build reports the same problem a
-    # second time, and the workspace still boots for someone to fix it.
     echo "==============================================================" >&2
     boot_err "the repository clone failed — the dev container will not build."
     echo "  repository: $repo_url_raw" >&2

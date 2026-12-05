@@ -15,6 +15,13 @@
 # fail; pinning that it is sourced keeps a local machine without mypy green and a
 # CI run without it red, which is the contract every sibling runner has.
 #
+# The exemptions are held to the same shape as the rule: mypy.ini may switch codes
+# off per module, and every such section has to name a real file, list the codes it
+# owes, carry the debt note above it, and keep the list at or below the count
+# recorded below. A gap that is documented and counted can only shrink; one that
+# is not, is how templates/common went unchecked while this gate printed its
+# closing line.
+#
 # Usage: bazelisk test //tests:bats_mypy_lint_test   (from any cwd)
 # Safety: reads the tree and runs mypy --version only; writes nothing outside the
 # bats temp directory.
@@ -23,6 +30,10 @@ bats_require_minimum_version 1.5.0
 
 # shellcheck source=/dev/null
 load 'test_helper'
+
+# The ratchet: how many mypy.ini sections may carry disable_error_code. It moves
+# down and never up, so lowering it is the reward for annotating a file.
+EXEMPT_RATCHET_COUNT=4
 
 REPO_ROOT=""
 RUNNER=""
@@ -43,6 +54,78 @@ runner_targets() {
        inside && /^\)/ { exit }
        inside && /^[[:space:]]*#/ { next }
        inside && NF { gsub(/^[[:space:]]*|["[:space:]]*$/, ""); print }' "${RUNNER}"
+}
+
+# mypy_target_block -- the sh_test(name = "mypy") declaration, whole, so a runfiles
+# claim is checked against the target that owes it and not against a group some
+# sibling target in the same file happens to declare.
+mypy_target_block() {
+  awk '/^sh_test\(/ { buf = ""; inblk = 1 }
+       inblk { buf = buf $0 ORS }
+       inblk && /^\)/ {
+         if (buf ~ /name = "mypy",/) { printf "%s", buf; exit }
+         inblk = 0
+       }' "${LINTS_BUILD}"
+}
+
+# exempt_sections -- print every [mypy-<module>] section that switches error codes
+# off, one section name per line. That list is the ratchet.
+exempt_sections() {
+  awk '/^[[:space:]]*\[/ {
+         section = $0
+         gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", section)
+         next
+       }
+       /^[[:space:]]*disable_error_code[[:space:]]*=/ {
+         if (section != "" && !(section in seen)) {
+           seen[section] = 1
+           order[++count] = section
+         }
+       }
+       END { for (i = 1; i <= count; i++) print order[i] }' "${MYPY_INI}"
+}
+
+# exempt_codes <section> -- print the code list that section switches off.
+exempt_codes() {
+  awk -v want="$1" '/^[[:space:]]*\[/ {
+         section = $0
+         gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", section)
+         next
+       }
+       /^[[:space:]]*disable_error_code[[:space:]]*=/ && section == want {
+         sub(/^[^=]*=[[:space:]]*/, "")
+         gsub(/[[:space:]]/, "")
+         print
+       }' "${MYPY_INI}"
+}
+
+# debt_block <section> -- the run of comment lines sitting directly above a section
+# header, which is the only place the debt note may live.
+debt_block() {
+  awk -v want="$1" '{ line[NR] = $0 }
+       END {
+         if (want == "") exit
+         for (i = 1; i <= NR; i++) {
+           head = line[i]
+           gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", head)
+           if (head == want) {
+             for (j = i - 1; j >= 1 && line[j] ~ /^[[:space:]]*#/; j--) print line[j]
+             exit
+           }
+         }
+       }' "${MYPY_INI}"
+}
+
+# module_file_exists <dotted.name> -- a per-module section has to name a file that
+# is really there, either in package form (a/b/c.py) or in the form the seeded
+# helpers use, where the dash in the file name leaves the last dot inside it.
+module_file_exists() {
+  local mod="${1}" stem rest
+  stem="${mod##*.}"
+  rest="${mod%.*}"
+  [ "${rest}" != "${mod}" ] || return 1
+  [ -f "${REPO_ROOT}/$(printf '%s' "${mod}" | tr '.' '/').py" ] && return 0
+  [ -f "${REPO_ROOT}/$(printf '%s' "${rest}" | tr '.' '/').${stem}.py" ]
 }
 
 # ── the profile is the rule ─────────────────────────────────────────────────
@@ -66,11 +149,77 @@ runner_targets() {
 
 @test "mypy.ini relaxes nothing wholesale" {
   # A follow-up that wants an exemption takes it per module, the way the [mypy-yaml.*]
-  # section does. An unscoped disable would erase the rule for every file.
-  run grep -E '^[[:space:]]*disable_error_code[[:space:]]*=' "${MYPY_INI}"
-  [ "${status}" -ne 0 ]
+  # section does. An unscoped disable would erase the rule for every file, so the
+  # only legal home for disable_error_code is a [mypy-<module>] section, and the
+  # three options that carry this repo's rule may never read False anywhere.
+  local global_disable
+  global_disable="$(awk '/^[[:space:]]*\[/ {
+         section = $0
+         gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", section)
+         next
+       }
+       /^[[:space:]]*disable_error_code[[:space:]]*=/ && section == "mypy" { print NR ": " $0 }' "${MYPY_INI}")"
+  if [ -n "${global_disable}" ]; then
+    printf 'FAIL: disable_error_code in the global [mypy] section: %s\n' "${global_disable}" >&2
+    return 1
+  fi
   run grep -E '^[[:space:]]*(disallow_untyped_defs|disallow_any_explicit|check_untyped_defs)[[:space:]]*=[[:space:]]*False' "${MYPY_INI}"
   [ "${status}" -ne 0 ]
+}
+
+@test "every mypy.ini exemption names one file, its own codes, and its debt" {
+  # An exemption is only honest if it declares itself. Each section must be a
+  # [mypy-<module>] section naming one real file (no wildcard: a pattern would
+  # cover Python that does not exist yet), must list the codes it switches off, and
+  # must carry a comment directly above it saying what the debt is and what retires
+  # it. That is what makes the list reviewable instead of ambient.
+  local -a secs=()
+  local s codes block
+  while IFS= read -r s; do
+    [ -n "${s}" ] && secs+=("${s}")
+  done < <(exempt_sections)
+  [ "${#secs[@]}" -gt 0 ] || skip "no per-module exemption in mypy.ini to check"
+  for s in "${secs[@]}"; do
+    case "${s}" in
+      mypy-*) ;;
+      *) printf 'FAIL: exemption [%s] is not a [mypy-<module>] section\n' "${s}" >&2; return 1 ;;
+    esac
+    local mod="${s#mypy-}"
+    case "${mod}" in
+      *'*'*) printf 'FAIL: exemption [%s] uses a wildcard, so it would cover Python that does not exist yet\n' "${s}" >&2; return 1 ;;
+    esac
+    if ! module_file_exists "${mod}"; then
+      printf 'FAIL: exemption [%s] names no .py file in the tree\n' "${s}" >&2
+      return 1
+    fi
+    codes="$(exempt_codes "${s}")"
+    [ -n "${codes}" ] || { printf 'FAIL: exemption [%s] lists no error code to switch off\n' "${s}" >&2; return 1; }
+    block="$(debt_block "${s}")"
+    if ! printf '%s\n' "${block}" | grep -q 'Debt:'; then
+      printf 'FAIL: exemption [%s] has no "Debt:" comment naming what the file owes\n' "${s}" >&2
+      return 1
+    fi
+    if ! printf '%s\n' "${block}" | grep -q 'Retires when:'; then
+      printf 'FAIL: exemption [%s] has no "Retires when:" comment saying what deletes it\n' "${s}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "the exemption list cannot grow past the count the ratchet records" {
+  # Shrink is the only direction this number moves. A list that can grow is a gap
+  # that re-opens itself one quiet section at a time, which is exactly how the
+  # seeded skill helpers stayed unchecked while the gate reported success.
+  local n
+  n="$(exempt_sections | grep -c '[^[:space:]]' || true)"
+  n="${n:-0}"
+  if [ "${n}" -gt "${EXEMPT_RATCHET_COUNT}" ]; then
+    printf 'FAIL: %s mypy.ini exemptions in use, the ratchet records %s. Annotate a file and delete its section; a new exemption needs its own plan.\n' "${n}" "${EXEMPT_RATCHET_COUNT}" >&2
+    return 1
+  fi
+  if [ "${n}" -ne "${EXEMPT_RATCHET_COUNT}" ]; then
+    printf 'note: %s of the %s recorded exemptions are in use, so lower EXEMPT_RATCHET_COUNT\n' "${n}" "${EXEMPT_RATCHET_COUNT}"
+  fi
 }
 
 # ── the gate is reachable from CI ───────────────────────────────────────────
@@ -116,6 +265,19 @@ runner_targets() {
 
 # ── the target list aims at real, complete coverage ─────────────────────────
 
+@test "the runner opens the seeded skill helpers under templates/common" {
+  # The blind spot this change closes: the six .py programs the stack copies into a
+  # workspace skill home sat in no runner target, so //:lint printed its closing
+  # line over Python it had never read. An array entry, not a comment, is what
+  # opens the root; the exemptions that keep it green are checked above.
+  local t hit=0
+  while IFS= read -r t; do
+    [ "${t}" = "templates/common" ] && hit=1
+  done < <(runner_targets)
+  [ "${hit}" -eq 1 ] || { printf 'FAIL: templates/common is not an entry in the runner targets array\n' >&2; return 1; }
+  assert_contains_file "the runner says where the exemptions live" "${RUNNER}" 'mypy.ini'
+}
+
 @test "every target the runner names exists in the tree" {
   # The failure this pins: a file renamed, the array left alone, and a gate that
   # still prints its closing line and exits 0 over nothing.
@@ -133,16 +295,17 @@ runner_targets() {
   # Completeness, the other direction: a new .py that lands outside the runner's
   # list is unchecked Python that looks gated. tests/bats/fixtures is the one
   # sanctioned exclusion - that tree is scaffold payload typed in the repository
-  # it is copied into.
+  # it is copied into. templates/common is covered as a directory, so a seventh
+  # seeded helper is typed the day it lands.
   local f rel
   local -a strays=()
   while IFS= read -r f; do
     rel="${f#"${REPO_ROOT}"/}"
     case "${rel}" in
-      scripts/lib/*.py|tests/bazel_deps.py|tests/extract_fn.py|tests/coverage/*.py|tests/python/*.py|docs-site/scripts/gen_nav.py|docs-site/test_gen_nav.py) ;;
+      scripts/lib/*.py|tests/bazel_deps.py|tests/extract_fn.py|tests/homepage_config_check.py|tests/owned_files_check.py|tests/coverage/*.py|tests/python/*.py|docs-site/scripts/gen_nav.py|docs-site/test_gen_nav.py|templates/common/*.py) ;;
       *) strays+=("${rel}") ;;
     esac
-  done < <(find "${REPO_ROOT}/scripts" "${REPO_ROOT}/tests" "${REPO_ROOT}/docs-site" \
+  done < <(find "${REPO_ROOT}/scripts" "${REPO_ROOT}/tests" "${REPO_ROOT}/docs-site" "${REPO_ROOT}/templates/common" \
               -name '*.py' -type f ! -path '*/tests/bats/*' ! -path '*/__pycache__/*' 2>/dev/null | sort)
   if [ "${#strays[@]}" -gt 0 ]; then
     printf 'FAIL: Python outside the //lints:mypy target list: %s\n' "${strays[*]}" >&2
@@ -153,7 +316,7 @@ runner_targets() {
 @test "the runner's array matches what //lints:mypy ships in runfiles" {
   # The BUILD comment says the list and the data edge are kept equal; this makes
   # the claim checkable instead of aspirational. Each array entry has to live
-  # under one of the five declared groups.
+  # under one of the declared groups.
   local t covered
   while IFS= read -r t; do
     [ -n "${t}" ] || continue
@@ -166,6 +329,18 @@ runner_targets() {
       # is the payload pair the compose file bind-mounts, so the runner owes nobody
       # the YAML beside the one module it opens.
       litellm/*) covered=1 ;;
+      # The seeded helpers are typed as a directory, so :mypy has to declare the one
+      # public group templates/common has. Without that label the sandboxed run
+      # type-checks files it never shipped into its own tree. The claim is checked
+      # inside sh_test(name = "mypy") alone: //templates/common:payload appears in
+      # this file already, for the shell linters, and a whole-file grep would let
+      # another target's data edge vouch for this one.
+      templates/*)
+        mypy_target_block | grep -q '//templates/common:payload' || {
+          printf 'FAIL: target %s is under no declared data group; add "//templates/common:payload", to the data list of sh_test(name = "mypy") in lints/BUILD.bazel\n' "${t}" >&2
+          return 1
+        }
+        covered=1 ;;
     esac
     [ "${covered}" -eq 1 ] || { printf 'FAIL: target %s is under no declared data group\n' "${t}" >&2; return 1; }
   done < <(runner_targets)
@@ -173,20 +348,85 @@ runner_targets() {
 
 # ── the rule holds on the code, not just the config ─────────────────────────
 
+# any_in_code <file>... - ask the interpreter, not grep, whether the broad type
+# reaches real code. Prints one "path:line: reason" per finding and exits 1 on any,
+# including on a file the interpreter cannot parse (unjudgeable is not clean).
+any_in_code() {
+  python3 - "${@}" <<'PY'
+"""Print every place the broad type reaches real code, then exit nonzero."""
+import ast
+import sys
+
+TYPING_ROOTS = ("typing", "typing_extensions")
+findings = []
+
+
+def report(path, node, why):
+    findings.append("%s:%s: %s" % (path, getattr(node, "lineno", 1), why))
+
+
+for path in sys.argv[1:]:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename=path)
+    except (SyntaxError, ValueError, UnicodeDecodeError) as exc:
+        findings.append("%s:1: unparsable by the interpreter, so Any cannot be ruled out: %s" % (path, exc))
+        continue
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            root = (node.module or "").split(".")[0]
+            if root in TYPING_ROOTS:
+                for alias in node.names:
+                    if alias.name == "Any":
+                        report(path, node, "imports Any from " + str(node.module))
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[-1] == "Any":
+                    report(path, node, "imports Any as " + (alias.asname or alias.name))
+        elif isinstance(node, ast.Name) and node.id == "Any":
+            report(path, node, "uses Any in code (annotation, return, cast, or bare reference)")
+        elif isinstance(node, ast.Attribute) and node.attr == "Any":
+            report(path, node, "reaches Any through an attribute")
+
+for line in findings:
+    print(line)
+sys.exit(1 if findings else 0)
+PY
+}
+
 @test "no first-party Python under the gate reaches for Any" {
-  # mypy already refuses this; the grep is the second, independent look that keeps
-  # the rule true even if the profile is edited. `Any` in a comment or a docstring
-  # explaining the rule is fine, so only import and annotation positions count.
-  run grep -rnE '(^|[^A-Za-z0-9_.])(from typing import[^#]*\bAny\b|import[^#]*\bAny\b|:[[:space:]]*Any\b|->[[:space:]]*Any\b|cast\([[:space:]]*Any\b)' \
-    "${REPO_ROOT}/scripts/lib" \
-    "${REPO_ROOT}/tests/bazel_deps.py" \
-    "${REPO_ROOT}/tests/extract_fn.py" \
-    "${REPO_ROOT}/tests/coverage" \
-    "${REPO_ROOT}/tests/python" \
-    "${REPO_ROOT}/docs-site/scripts/gen_nav.py" \
-    "${REPO_ROOT}/docs-site/test_gen_nav.py" \
-    --include='*.py'
-  [ "${status}" -ne 0 ]
+  # mypy already refuses this; this is the second, independent look that keeps the
+  # rule true even if the profile is edited. It reads the tree through the
+  # interpreter rather than grep, because a text grep convicts Python this repo
+  # carries as data rather than as code: tests/python/test_type_baseline_coverage.py
+  # lines 76, 78, and 487 and tests/python/test_skill_helpers.py line 345 hold
+  # broad-typed source inside string fixtures, so the seeded type_baseline census
+  # has something real to count, and those strings are those tests' own assertions
+  # and stay verbatim. ast sees only what the interpreter runs, so a string, a
+  # comment, or a docstring that explains the rule cannot trip it, while an import,
+  # an annotation, a return type, or a cast to Any always does.
+  #
+  # The set judged is the runner's own targets array rather than a second hand-copied
+  # path list, so the guard covers exactly the Python //lints:mypy type-checks; the
+  # copy it replaces had already drifted, missing tests/homepage_config_check.py,
+  # tests/owned_files_check.py, and litellm/compaction_router.py.
+  local t f
+  local -a files=()
+  while IFS= read -r t; do
+    [ -n "${t}" ] || continue
+    if [ -d "${REPO_ROOT}/${t}" ]; then
+      while IFS= read -r f; do
+        files+=("${f}")
+      done < <(find "${REPO_ROOT}/${t}" -type f -name '*.py' ! -path '*/__pycache__/*' | sort)
+    elif [ -f "${REPO_ROOT}/${t}" ]; then
+      files+=("${REPO_ROOT}/${t}")
+    fi
+  done < <(runner_targets)
+  [ "${#files[@]}" -ge 6 ] || { printf 'FAIL: the runner targets array names no Python to judge\n' >&2; return 1; }
+  if ! any_in_code "${files[@]}"; then
+    printf 'FAIL: the broad type appears in first-party Python the gate covers\n' >&2
+    return 1
+  fi
 }
 
 @test "mypy is either installed or the gate says so and skips" {

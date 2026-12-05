@@ -191,6 +191,7 @@ _SUITE_PAYLOAD = {
     # and runs every verb under sh/bash/dash, so the only repo payload it opens is that
     # one file. The clock it stubs and every fixture it writes live under
     # BATS_TEST_TMPDIR, which is why this owes no stub and no fixture group.
+    "bats-runner.bats": [],
     "boot-log.bats": [
         # The library itself, plus both main.tf twins: the wiring tests derive the list of
         # narrating bodies out of the two coder_script maps rather than a hard-coded one,
@@ -239,6 +240,13 @@ _SUITE_PAYLOAD = {
     # itself; the CLI under test reads no payload file, so nothing is declared.
     "coder-sessions.bats": [],
     "common.bats": [],
+    "config-seed.bats": [
+        # The two rows this suite pins by name are read from the manifest and their
+        # payloads opened from the tree: the code-server render and the MCP cache
+        # proxy config both live under the template and common payload groups.
+        "//:stack_data",
+        "//:templates_payload",
+    ],
     # The contributor container and the two things it must keep true: the mounts
     # it declares are the caches configure.sh points Bazel at, and its postCreate
     # steps are idempotent. :githooks is the payload the fixture copies so the
@@ -251,6 +259,18 @@ _SUITE_PAYLOAD = {
         # payloads from templates/common, which this group carries.
         "//:stack_data",
         "//images/dev:context",
+    ],
+    # The suite drives the coverage harness itself: it copies the three files that
+    # harness execs into a scratch checkout and runs them against a fake bats runner
+    # it writes there, so the harness bytes have to sit in this suite's runfiles
+    # beside the suites it pins. scripts/lib/common.sh and the real bats_runner.sh it
+    # overwrites arrive with _BATS_COMMON. //docs:content joins the list because the
+    # suite now reads the contributor page that documents this harness and refuses a
+    # page whose documented invocation no longer matches the harness's own Usage block,
+    # so the prose is one of this suite's inputs.
+    "coverage-hermetic.bats": [
+        "//docs:content",
+        "//tests:coverage_tools",
     ],
     "dashboard-password.bats": [],
     "dev-stack.bats": [
@@ -286,6 +306,11 @@ _SUITE_PAYLOAD = {
     # the source scan has no .grok/ token to bill for the link check with.
     "fleet-agents.bats": [
         "//:stack_data",
+        # The role definitions cite repo documents by section title, and one of
+        # those documents is the routing page the Egress hunt points at; stack_data
+        # ships the seed copy, the role payloads, and the .grok/ links, and the docs
+        # tree is the pair that citation reads.
+        "//docs:content",
     ],
     # The fan-out seam: the two grok-config twins, both coder.tf and main.tf
     # twins, the contributor seed, and the rulebook all arrive with the template
@@ -301,6 +326,10 @@ _SUITE_PAYLOAD = {
         "//:templates_payload",
         "//:entry_docs",
         "//docs:content",
+        # The twins this suite pins now name scripts/lib/spark_recipe.sh as the one
+        # authority for the box's stream ceiling, and the scan follows that script into
+        # the proxy config it counts deployments in.
+        "//litellm:config",
     ],
     "grok-subagent-slots.bats": [
         # The six reseed rows scripts/lib/config_seed.sh lists for the reflection
@@ -427,6 +456,11 @@ _SUITE_PAYLOAD = {
     "ez-micro-plan.bats": [
         "//:templates_payload",
     ],
+    # The same checker as its sibling suite, driven over a scratch plan tree the
+    # suite writes itself, so it rides the template payload and nothing else.
+    "ez-micro-plan-width.bats": [
+        "//:templates_payload",
+    ],
     # The repository-conversion family's own seam: its seed body, the four
     # SKILL.md payloads and the four python helpers all arrive with the
     # template payload, and the suite reads scripts/lib/ through _BATS_COMMON.
@@ -436,6 +470,9 @@ _SUITE_PAYLOAD = {
         # GLOBAL_PAYLOADS names, which this group carries.
         "//:stack_data",
         "//:templates_payload",
+        # Pitfall 15's billing test reads the escape-hatch anchor out of the coder
+        # templates page, so the page is this suite's own read, not a stray path.
+        "//docs:content",
     ],
     "litellm-config.bats": [
         "//:env_example",
@@ -457,11 +494,15 @@ _SUITE_PAYLOAD = {
     # binds to the tests/bats/ exclusion it names when it enumerates .py files.
     "mypy-lint.bats": [
         "bazel_deps.py",
+        # The runner's targets list names this program and the seeded root, so the suite
+        # that drives the runner reads both through it and owes both in runfiles.
+        "homepage_config_check.py",
         "//:bazel_files",
         "//:mypy_config",
         "//docs-site:python_sources",
         "//lints:runners",
         "//litellm:config",
+        "//templates/common:payload",
         "//tests:all_bats",
         "//tests:coverage_tools",
         "//tests:python_sources",
@@ -554,6 +595,12 @@ _SUITE_PAYLOAD = {
         "//:stack_data",
         "//:templates_payload",
     ],
+    # The gate walks every coder_script seed body, so it reads the templates tree as
+    # data: the glob of templates/common/*.sh.tftpl plus both startup twins is what it
+    # renders, and stack_data is the aggregate that ships them.
+    "seed-reseed.bats": [
+        "//:stack_data",
+    ],
     # The CLI half runs against the docker stub and a fixture tree; the twin half reads
     # main.tf and startup.sh.tftpl as text, the way grok-profile.bats pins every other
     # mount, so the template payload is what this suite actually opens.
@@ -563,7 +610,15 @@ _SUITE_PAYLOAD = {
     "setup-host.bats": [
         "//images/dev:tool_versions",
     ],
-    "spark-configure.bats": [],
+    # The escape-hatch note this suite asserts names docs/v061.md, and the source scan
+    # reads a citation inside an assertion string as a read, so the docs tree is owed
+    # here. The proxy config arrives with the CLI's own lib chain: the suite sources
+    # scripts/spark-configure.sh, which sources lib/spark_recipe.sh, which counts the
+    # swarm deployments in that config.
+    "spark-configure.bats": [
+        "//docs:content",
+        "//litellm:config",
+    ],
     # Nothing beyond _BATS_COMMON except the docs tree: the DOWN-verdict assertions quote
     # the routing page the CLI cites as the source of the health-filter claim, and the
     # source scan reads that citation in an assertion string as a read.
@@ -627,8 +682,16 @@ _SUITE_PAYLOAD = {
     # shipped text rather than by a copy of it. That note names a docs anchor, so
     # the page it points at rides in too and the assertion reads the real target.
     "subagent-check.bats": [
+        # The proxy config rides in because fleet_stream_count counts the swarm
+        # deployments through LITELLM_CONFIG: the suite's width assertions have to price
+        # against the shipped deployment list, not against the fallback the CLI prints
+        # when the config is unreachable.
         "//:templates_payload",
+        # The ceiling phase points a reader at the one program that measures the fan-out
+        # peak, and the suite asserts on that pointer by opening the program it names.
+        "//:skill_sources",
         "//docs:content",
+        "//litellm:config",
     ],
     "storage-clean.bats": [
         # The six reseed rows scripts/lib/config_seed.sh lists for the reflection
@@ -636,6 +699,19 @@ _SUITE_PAYLOAD = {
         # payloads from templates/common, which this group carries.
         "//:stack_data",
         "//:templates_payload",
+    ],
+    # The suite loads tests/bats/test_helper.bash and then interrogates the functions it
+    # defines with declare -f, so it owes the group that ships the suites' own directory.
+    # //:compose_file already rides in with _BATS_COMMON, and naming it twice is a
+    # duplicate label in the generated rule's data attribute.
+    "test-helper-root.bats": [
+        "//tests:all_bats",
+        # The suite pins how the coverage harness hands a suite its trees, and one of
+        # those pins compares the sentinel name tests/bats/test_helper.bash reads against
+        # the constant tests/coverage/instrument.py writes. Without the harness bytes in
+        # this suite's runfiles that pin cannot open its own subject, so the two names
+        # would be free to drift apart.
+        "//tests:coverage_tools",
     ],
     "test-in-image.bats": [
         "//images/dev:dockerfile",
@@ -763,6 +839,13 @@ _SUITE_PAYLOAD_ALLOW = {
     # would name, and the checker only parses those strings. The suite builds its
     # own scratch plan tree and never opens a page or a sibling suite.
     "ez-micro-plan.bats": [
+        "//docs:content",
+        "//tests:all_bats",
+    ],
+    # It reads neither tree either: the canned plans it hands the checker name
+    # example task files under docs/ and tests/bats/, and the checker only parses
+    # those strings out of a scratch tree the suite builds itself.
+    "ez-micro-plan-width.bats": [
         "//docs:content",
         "//tests:all_bats",
     ],
@@ -1030,6 +1113,12 @@ sh_test(
         # litellm/*.py added to that group left this gate printing ok at 7/7.
         "//litellm:config",
         "//scripts:py_programs",
+        # tests/python/test_skill_helpers.py imports the five skill helper programs by
+        # path, and it refuses rather than skips when one is absent -- the same rule
+        # coverage/py_cov.sh applies to a missing suite directory, so a gate cannot
+        # bill nothing and print ok. The group, not the five files: a sixth helper
+        # joining //templates/common:payload has to be measurable by that suite too.
+        "//templates/common:payload",
         # glob-policy: coverage/py_cov.sh discovers tests/python/test_*.py at runtime, so a new unittest module must arrive in runfiles or the suite silently measures less
     ] + glob(
         ["python/**"],

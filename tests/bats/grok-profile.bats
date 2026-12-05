@@ -119,6 +119,56 @@ hcl_block() {
   ' "$2"
 }
 
+# models_block <file> - the [subagents.models] table's own lines: from its header to the
+# blank line that closes it, comments dropped so a rewording cannot pass or fail a claim
+# about which keys are pinned and what each one rides.
+models_block() {
+  awk '
+    /^\[subagents\.models\][[:space:]]*$/ { inm = 1; next }
+    !inm { next }
+    /^[[:space:]]*$/ { exit }
+    /^[[:space:]]*#/ { next }
+    { print }
+  ' "$1"
+}
+
+# models_lane <file> <key> - print the value [subagents.models] gives <key>, quotes
+# included, and nothing when the table carries no such key.
+models_lane() {
+  models_block "$1" | awk -v k="$2" '
+    { eq = index($0, "=") }
+    eq > 1 && substr($0, 1, eq - 1) == k " " {
+      v = substr($0, eq + 1)
+      sub(/^[[:space:]]+/, "", v)
+      print v
+      exit
+    }
+  '
+}
+
+# group_lane <file> <key>... - print the one lane every listed key rides, or fail naming
+# the key that sits on another. A group is one knob because the rollback is one --var:
+# two members on two variables cannot be moved back together.
+group_lane() {
+  local file="$1" key lane seen=""
+  shift
+  for key in "$@"; do
+    lane="$(models_lane "${file}" "${key}")"
+    if [[ -z "${lane}" ]]; then
+      printf 'FAIL: %s: [subagents.models] gives %s no lane at all\n' "${file}" "${key}" >&2
+      return 1
+    fi
+    if [[ -z "${seen}" ]]; then
+      seen="${lane}"
+    elif [[ "${lane}" != "${seen}" ]]; then
+      printf 'FAIL: %s: %s rides [%s] while the group reads [%s]\n' \
+        "${file}" "${key}" "${lane}" "${seen}" >&2
+      return 1
+    fi
+  done
+  printf '%s' "${seen}"
+}
+
 @test "grok_profile: neither twin mounts the whole .grok profile as one volume" {
   local twin mf
   for twin in workspace devcontainer; do
@@ -553,6 +603,129 @@ dropdown_fields() {
     elif [[ "${keys}" != "${want}" ]]; then
       printf 'FAIL: the [ui.notifications] table is not identical in both twins:\nworkspace:\n%s\n%s:\n%s\n' \
         "${want}" "${twin}" "${keys}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "grok_profile: both config twins pin all ten routed definition keys" {
+  # spawn_subagent routes on subagent_type, and that value is the key the CLI matches in
+  # [subagents.models] -- so a key absent from this table rides the parent's own model,
+  # which on a pinned lane is one box's queue and silent about it. Each key the fleet
+  # routes on therefore has to sit in both twins on the --var its group reads, and the
+  # table holds exactly those ten: a definition seeded without a pin shows up in the
+  # count, not as a wave nobody placed.
+  local twin tf block pair key var n
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    require_count "one [subagents.models] table in the ${twin} twin" 1 \
+      '^\[subagents\.models\][[:space:]]*$' "${tf}" || return 1
+    block="$(models_block "${tf}")"
+    for pair in \
+      'general-purpose grok_subagents_lane' 'implementer grok_subagents_lane' \
+      'documenter grok_subagents_lane' 'tester grok_subagents_lane' \
+      'explore grok_explore_lane' 'explorer grok_explore_lane' \
+      'plan grok_plan_lane' 'architect grok_plan_lane' \
+      'reviewer grok_review_lane' 'security-auditor grok_review_lane'; do
+      key="${pair%% *}"; var="${pair##* }"
+      require_in "${twin} twin: ${key} rides ${var}" \
+        "^${key}[[:space:]]*=[[:space:]]*\"[$][{]${var}[}][\"]" "${block}" || return 1
+    done
+    n="$(printf '%s\n' "${block}" | grep -c . || true)"
+    if [[ "${n}" != "10" ]]; then
+      printf 'FAIL: %s: [subagents.models] carries %s pin(s), expected the 10 routed keys:\n%s\n' \
+        "${tf}" "${n}" "${block}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "grok_profile: the pins themselves carry the placement meaning in both config twins" {
+  # The width's own comment sits four lines above this table, so whoever greps the rendered
+  # file for what a pin costs used to land on bare key/value lines. The note has to sit
+  # inside [subagents.models], name the lane the writers ride and what a session-pinned lane
+  # costs, and point the fleet's width at its source instead of repeating a figure: a
+  # comment that carries the number becomes the copy nobody re-derives.
+  local twin tf claim note
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    note="$(awk '/^\[subagents\.models\][[:space:]]*$/{f=1;next} /^[[:space:]]*#/{if(f)print;next} f{exit}' "${tf}")"
+    if [ -z "${note}" ]; then
+      printf 'FAIL: %s: [subagents.models] opens with no note at all\n' "${tf}" >&2
+      return 1
+    fi
+    for claim in 'grok_subagents_lane' 'one box' 'PARALLEL' 'scripts/spark-configure.sh'; do
+      if ! printf '%s\n' "${note}" | grep -qF -- "${claim}"; then
+        printf 'FAIL: %s: the [subagents.models] note never names %s\n%s\n' \
+          "${tf}" "${claim}" "${note}" >&2
+        return 1
+      fi
+    done
+    if printf '%s\n' "${note}" | grep -qE '[0-9]'; then
+      printf 'FAIL: %s: the [subagents.models] note restates a fleet figure as a literal\n%s\n' \
+        "${tf}" "${note}" >&2
+      return 1
+    fi
+    if printf '%s\n' "${note}" | grep -qE '^#[[:space:]]*fleet-width:'; then
+      printf 'FAIL: %s: the [subagents.models] note shadows the fleet-width echo the boot and //scripts:subagent-check read\n' \
+        "${tf}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "grok_profile: the four writer keys move on one lane variable in both config twins" {
+  # The writers are the group that queues behind the parent when nothing pins them, so the
+  # claim is not that each has a lane but that all four share one knob: turning
+  # grok_subagents_lane back to a pinned alias has to take the whole write fan-out with it.
+  # Read out of the table rather than restated, so rewiring one writer is the failure.
+  local twin tf lane
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    lane="$(group_lane "${tf}" general-purpose implementer documenter tester)" || return 1
+    case "${lane}" in
+      '"${grok_'*'_lane}"') ;;
+      *)
+        printf 'FAIL: %s: the writers share [%s], which names no lane variable\n' \
+          "${tf}" "${lane}" >&2
+        return 1
+        ;;
+    esac
+  done
+}
+
+@test "grok_profile: the skeptic pair moves on a lane the writers do not share" {
+  # The independent-review phase is the one place the stack wants maximum thinking for
+  # every reviewer in a wave, so its pair needs its own knob: if reviewer and
+  # security-auditor rode the writers variable, making a wave of writers cheaper would
+  # quietly thin the review too, and the pair has to stay together for the same rollback
+  # reason the writers do.
+  local twin tf skeptics writers
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    skeptics="$(group_lane "${tf}" reviewer security-auditor)" || return 1
+    writers="$(group_lane "${tf}" general-purpose implementer documenter tester)" || return 1
+    if [[ "${skeptics}" == "${writers}" ]]; then
+      printf 'FAIL: %s: the skeptics ride the writers lane [%s], so no knob sets the review alone\n' \
+        "${tf}" "${skeptics}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "grok_profile: the mapper pair moves on a lane of its own in both config twins" {
+  # A wave of read-only mappers is the traffic that gains most from spreading, which is why
+  # it rolls back on its own; it has to be a third variable, not the writers' and not the
+  # skeptics', or one knob moves the whole fleet and the per-role rollback is gone.
+  local twin tf mappers writers skeptics
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    mappers="$(group_lane "${tf}" explore explorer)" || return 1
+    writers="$(group_lane "${tf}" general-purpose implementer documenter tester)" || return 1
+    skeptics="$(group_lane "${tf}" reviewer security-auditor)" || return 1
+    if [[ "${mappers}" == "${writers}" || "${mappers}" == "${skeptics}" ]]; then
+      printf 'FAIL: %s: the mappers ride [%s], which another group already reads\n' \
+        "${tf}" "${mappers}" >&2
       return 1
     fi
   done

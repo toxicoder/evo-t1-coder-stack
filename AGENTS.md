@@ -129,8 +129,9 @@ The rest of the suite the same boot seeds is `templates/common/*.AGENT.md` (seve
 definitions: the fleet's six plus the advisor's `documenter`) and
 `templates/common/*.PERSONA.toml` (three overlays) into `~/.grok/agents/` and
 `~/.grok/personas/`, and `templates/common/*.SKILL.md` into `~/.coder/skills/` with a `cp`
-twin in `~/.agents/skills/`. Twenty skill seeds ship that way: nineteen through the four
-`stack-*.sh.tftpl` bodies and `grok-build-delegation.SKILL.md` through the `config_seed`
+twin in `~/.agents/skills/`. Twenty-one skill seeds ship that way: eighteen through the four
+`stack-*.sh.tftpl` bodies, one each through `ez-micro-plan-seed.sh.tftpl` and
+`trunk-refactor-seed.sh.tftpl`, and `grok-build-delegation.SKILL.md` through the `config_seed`
 manifest, each written by exactly one of them and each absent-only -- the per-body list sits
 under **Template payloads and their twins**. Change the seed in this repo and re-materialize
 it, never the copy that lives in a workspace.
@@ -347,7 +348,7 @@ empty query is not proof that nothing depends on a file) see
     of the startup argument's byte budget)
   - `vscode-alt.svg`, `notes-setup.sh`, `tmux.conf`, `grok-build-terminal.sh`,
     `vscode-terminal-tmux.sh`
-  - The twenty skill seeds are the `templates/common/*.SKILL.md` files, each written by one
+  - The twenty-one skill seeds are the `templates/common/*.SKILL.md` files, each written by one
     body into `$HOME/.coder/skills/<name>/SKILL.md` with a `cp` twin in
     `$HOME/.agents/skills/`, absent-only:
 
@@ -360,8 +361,11 @@ empty query is not proof that nothing depends on a file) see
       skill directory: `ez-bazel-first.SKILL.md` with its
       `ez-bazel-first.owned_files_check.py` and `ez-bazel-first.glob_budget.py` helpers,
       `ez-strong-types.SKILL.md` with its `ez-strong-types.type_baseline.py` helper,
-      `ez-trunk-based-repo.SKILL.md`, `ez-micro-plan.SKILL.md` with its
-      `ez-micro-plan.plan_check.py` helper, and `trunk-refactor.SKILL.md`
+      `ez-trunk-based-repo.SKILL.md`, and `stack-repo-commands.SKILL.md`
+    - `trunk-refactor-seed.sh.tftpl` (the `coder_script "trunk_refactor_command"` body) --
+      `/trunk-refactor` on its own: `trunk-refactor.SKILL.md`, the procedure form of the
+      conversion. It left the repository-skills body for the same ceiling reason the
+      planner below did
     - `stack-fleet.sh.tftpl`, the body that also seeds the six role definitions and the
       three persona overlays -- the fan-out checkpoints: `feature-implementation.SKILL.md`,
       `skeptical-review.SKILL.md`, `security-audit.SKILL.md`, `bug-hunt.SKILL.md`
@@ -369,6 +373,17 @@ empty query is not proof that nothing depends on a file) see
       advisor runbooks: `documenter.SKILL.md`, `performance-optimizer.SKILL.md`,
       `debugger.SKILL.md`, `migrator.SKILL.md`, and `ez-code-index.SKILL.md` with its
       `ez-code-index.code_index.py` helper
+    - `ez-micro-plan-seed.sh.tftpl` (the `coder_script "ez_micro_plan_command"` body,
+      `templates/workspace/main.tf:957`, `templates/devcontainer/main.tf:1000`,
+      display_name "Seed the dispatch planner") -- `/ez-micro-plan`, the dispatch planner:
+      `ez-micro-plan.SKILL.md` with its `ez-micro-plan.plan_check.py` helper into a
+      `scripts/` subdir of the same skill directory, each from one `chomp(file())` entry of
+      that body's map into a quoted here-doc, absent-only in both homes. It left
+      `stack-repo-skills.sh.tftpl` for the usual ceiling reason: the agent execs each
+      `coder_script.script` as one argument, so a second resource buys a second ceiling
+      under the 131072-byte single-argument limit, and those two payloads had pushed the
+      repository-skills body past the 122880-byte budget
+      `//tests:bats_startup_script_size_test` weighs every body against.
     - not a body: `grok-build-delegation.SKILL.md`, which the `config_seed` manifest in
       `scripts/lib/config_seed.sh` writes into both skill homes beside the other config
       seeds
@@ -538,7 +553,7 @@ Non-negotiables, in this repo and in any repo this agent converts:
   confirmation, and record each proposed deletion's tip SHA.
 - Converting a repo to this model is `/trunk-refactor`
   (`templates/common/trunk-refactor.SKILL.md`, seeded by
-  `coder_script "stack_repo_skills"` and reachable here through the
+  `coder_script "trunk_refactor_command"` and reachable here through the
   `.grok/skills/trunk-refactor/SKILL.md` symlink); the prose version is
   `docs/workflows/trunk-feature-flags-refactor.md`, and `docs/branching.md` stays the rule of
   record.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# managed-by: evo-t1-coder-stack
 folder=$(basename "$PWD")
 hash=$(printf '%s' "$PWD" | cksum 2>/dev/null | awk '{print substr($1, 1, 6)}')
 [ -n "$hash" ] || hash=$(printf '%s' "$PWD" | od -An -tx1 2>/dev/null | tr -d ' \n' | cut -c1-6)

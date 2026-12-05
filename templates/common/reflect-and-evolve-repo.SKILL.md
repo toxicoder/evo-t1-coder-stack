@@ -76,6 +76,44 @@ Collect real signal specific to this project:
   - Places the agent struggled with project conventions
   - Tasks that required excessive manual steps or workarounds
   - Missing tests, docs, scripts, or automation
+  - A run that went out narrow: two or three children where the profile it ran under admitted far
+    more. A repo reflection meets this shape too, and it is the repo's own finding to land, not a
+    detail of the agent setup alone
+  - The sweeper's one `note: fan-out:` line, which measures that shape instead of recalling it.
+    Its shape is `note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions
+    on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[;
+    sweep widened with <w> worktree child session[s]]`. The mix names at most six lanes, busiest
+    first, and the fold entry carries the session count the suppressed aliases hold - whether a
+    hidden lane matters is a question only that count answers. `<total>` counts only the sessions
+    the sweep could judge, so a directory it skipped or a session aged out of the window cannot
+    hold the dispatch rate down. The widening tail prints only when the sweep folded in children
+    the store filed under their worktrees, which is what tells a widened sweep apart from a store
+    that always held that many. `peak <p>` is the widest fan-out this
+    machine ever ran - the largest number of children live at one instant in any one session -
+    and `<slots>` is the ceiling the sweeper resolves off the profile itself - the smaller of the
+    `[subagents]` width keys it can read, or that program's own shipped default where the profile
+    declares neither, which the same run discloses in a `note:` line of its own - so a peak below
+    the slots is capacity the operator paid for and that run threw away. The line prints only when
+    the sweep judged a session and found dispatch in it, so a sweep that printed none is one of
+    two runs: nothing here ever dispatched, or the store held nothing readable and the run closed
+    on an `error:` line instead, which step 5 makes the report tell apart. Quote the shape
+    and never copy a digit out of it: a count you cannot re-print cannot decide a wave
+
+    That fold reaches only the store filed under the profile's own worktrees root, so a run whose
+    fleet worked in git worktrees the isolation layer did not create - a hand-made `git worktree
+    add` scratch, which is how a contributor flow works in a repo like this one - owes the sweep
+    those stores. Pass each one with `--store <path>`, repeatable, taking a store directory path
+    or its bare escaped name under `~/.grok/sessions/`; a value that names no store is refused
+    with one `error:` line and a non-zero exit. A declared store that contributes sessions earns
+    one further line, printed right after the fan-out note: `note: sweep declared <k> store[s]
+    adding <s> session[s] - the peak above folds them`. Handing those worktrees over is what turns
+    `peak <p> of <slots>` from a narrow reading into a measurement, and the ceiling that peak is
+    priced against is the `<slots>` figure that same note prints, cross-checked against the line
+    `bazelisk run //scripts:subagent-check` prints as `note: slot ceiling = <n>, read off <key>` -
+    never against that run's narrower per-box `PARALLEL` figure. A sweep that folded
+    nothing and printed no widening tail is a reason to go look for the worktrees before
+    concluding the run under-fanned: a peak you cannot explain is not a finding about the run, and
+    no figure enters this repo's report that a command does not print.
   - Inconsistencies in style, architecture, or practice
 - Check the existing `scripts/`, the `Makefile`, the Bazel targets, `.githooks/pre-commit`, and the
   CI workflow for gaps. Make is a shim here, so a Makefile-only fix says nothing new.
@@ -151,6 +189,11 @@ Incomplete work lands on `main` behind a flag that defaults off, in the first sh
 
 Prefer a small number of high-impact changes over many minor ones in a single run.
 
+That counts the changes you land, not the children you run. A small number of fat children is the
+failure this stack measured - the fleet idles while one child grinds a whole directory, and the
+parent's context fills with a transcript it never needed - so split the work as thin as the split
+allows and keep the small number for the changes themselves.
+
 If the scope is large, implement the highest-value subset and note the rest for a later reflection.
 
 ### 4. Implement in the Repository
@@ -200,6 +243,50 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
 
   - What evidence from the repo and the sessions was reviewed
   - The key problems or opportunities identified
+  - What the sweeper's `note: fan-out:` line answered, which the problems table has to carry:
+    with fan-out evidence in the store, its `peak <p>` sitting below `<slots>`, and no `narrow:`
+    reason for that wave in the plan, that is a finding, and it closes only with a landed change,
+    not a sentence: the run edits this repo's own guidance or gate once - a doc sentence, a skill
+    step, or a lint or checker rule that cuts the work finer until a wave fills every slot, the
+    count `bazelisk run //scripts:subagent-check` prints as `slot ceiling = <n>` and the cap
+    `plan_check.py --ready` holds its ready set to. A wider wave 1 alone does not pay it: a slot a landing child frees
+    is refilled from a fresh `plan_check.py --ready` run in that same turn. With no fan-out
+    evidence in the store, the report says so on one line and goes no further
+  - Fleet saturation, on its own line of that summary, quoted from the sweeper's `note: fan-out:`
+    line and from nothing else: `<n> of <total> sessions called spawn_subagent`, the lane mix as
+    `<alias>=<count>` busiest first, and the widest instant as `peak <p> of <slots> slots`. Copy
+    every figure exactly as that note prints it, tail included - the note is the measurement and
+    the repo's own report transcribes it. A summary that leaves any of them out is an incomplete
+    report, and so is one that reports a peak with no denominator beside it: a bare count of
+    children cannot say how much of this machine's fan-out ceiling the run filled. Type no width,
+    box count, or stream count in yourself - a figure no command printed is not a measurement, and the figure in the report keeps an under-fanned repo run an admissible finding in the problems table rather than a hunch. Three shapes the note itself settles:
+    - A store holding more aliases than the note names collapses the mix into a tail reading
+      `+N more (M sessions)`, and that collapsed tail is the mix. Transcribe it verbatim, and never
+      name or invent an alias the note left out: the hidden session count is the only fact the
+      sweep holds about those lanes, so an invented alias is a figure no command printed.
+    - The peak is priced against the `<slots>` figure that same note prints, and nothing else - the
+      sweeper resolves that ceiling off the profile itself, so any other figure prices a
+      different machine. Attribute it by naming the sweeper's note
+      as the source of `<slots>`, then cross-check it against
+      `bazelisk run //scripts:subagent-check` and quote from that run the line carrying the
+      ceiling, `note: slot ceiling = <n>, read off <key>`, naming the key that line reads off.
+      Where that denominator came from the sweeper's own shipped default rather than the profile,
+      copy beside it the fallback disclosure the sweeper prints itself, so a defaulted ceiling
+      never reads as one this machine declared. Where the same run calls one box's `PARALLEL`
+      figure the useful width for a session-pinned writer set, report it as a clause of its own
+      attributed to the line that printed it, and keep it out of the peak's denominator:
+      the narrower figure says what that one box could deliver, which is a different claim.
+    - When the sweep printed no `note: fan-out:` line at all - a store that held no readable
+      session, or a `--store` the sweeper refused - mark saturation unmeasured on that same line,
+      and quote verbatim whatever line stands in place of that note, the sweeper's own `error:`
+      line or the `note:` line it printed instead, beside the closing `summary:` line the run ended
+      on. Carry the unreadable store as a follow-up finding of the repo run rather than a clean
+      sweep, and fill nothing in from memory, from another store, or from another command.
+  - Which checker answered, whenever a wave width came from `plan_check.py`: quote that run's
+    `note: checker <path> (<n> lines)` line. A copy under `~/.agents/skills/` enforces only the
+    rules that existed at boot, so drive the tree's own --
+    `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready` -- and quote that line.
+    A report naming no checker certifies a gate it never ran.
   - The changes made, with file paths and a brief rationale for each
   - Why each change improves the project going forward
   - Any recommended follow-up or residual risk

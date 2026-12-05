@@ -146,6 +146,14 @@ copies through whichever access pattern they already use — run the CLI, source
 lib, or `load_shell_function`. Then `tests/coverage/aggregate.py` names every
 function whose body never ran.
 
+The target is the gate. For one suite's figure while you work, or to see what the gate
+would say at a lower floor, run the same harness directly:
+
+```bash
+bash tests/coverage/shell_cov.sh tests/bats/coverage-hermetic.bats  # one suite only
+EVO_COV_MIN_FUNCTIONS=90 bash tests/coverage/shell_cov.sh           # floor override
+```
+
 ### Why not xtrace
 
 Why a ledger and not `bash -x`: xtrace traces bats-core itself, wrote 3.4 GB of log

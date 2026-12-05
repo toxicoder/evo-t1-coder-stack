@@ -65,12 +65,30 @@ load_seed_api() {
   source "${REPO_ROOT}/scripts/lib/common.sh"
   # shellcheck source=/dev/null
   source "${REPO_ROOT}/scripts/lib/config_seed.sh"
+  # The seeder prices its `# fleet-width:` echo through the recipe lib, so the
+  # function under test reaches fleet_stream_count by the same source the CLI uses.
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  # The two last-resort constants are the CLI's own, read off the script rather than
+  # restated here, so a retune lands in the test in the same commit it lands in the CLI.
+  DEFAULT_PARALLEL="$(sed -n 's/^DEFAULT_PARALLEL=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" |
+    head -n 1)"
+  DEFAULT_FLEET_WIDTH="$(sed -n 's/^DEFAULT_FLEET_WIDTH=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" |
+    head -n 1)"
+  # The two template-figure fallbacks likewise: the width and its ceiling are read
+  # off templates/workspace/coder.tf, and these answer only such a run.
+  DEFAULT_TEMPLATE_WIDTH="$(sed -n 's/^DEFAULT_TEMPLATE_WIDTH=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" |
+    head -n 1)"
+  DEFAULT_TEMPLATE_WIDTH_BOUND="$(
+    sed -n 's/^DEFAULT_TEMPLATE_WIDTH_BOUND=\([1-9][0-9]*\)$/\1/p' "${SCRIPT}" | head -n 1
+  )"
   # seed_render_grok_config looks up tftpl_strip_gates.awk next to SELF_DIR.
   SELF_DIR="${REPO_ROOT}/scripts"
   local name
   for name in \
     usage \
     resolve_repo_root \
+    seed_read_template_number \
     seed_render_grok_config \
     seed_write_helpers \
     seed_write_notes_lib \
@@ -205,7 +223,8 @@ assert_contributor_home() {
   # working on a project that has none. Absence on its own would also pass a
   # manifest that merely lost the rows, so the retire list has to carry all six
   # paths -- that list is what turns a stack-owned leftover into one a reseed
-  # deletes, and the marker guard that lets it is scripts/lib/config_seed.sh:485.
+  # deletes, and the marker guard that lets it is seed_retire_renamed() over the
+  # states seed_target_owner() answers.
   local stale_target
   for stale_target in \
     '.coder/skills/ez-bazel-first/SKILL.md' \
@@ -299,10 +318,16 @@ EVO_RENDER_REPO_BODY
   render_repo_body "${scratch}"
   body="${scratch}/body.sh"
   ws="${scratch}/workspace"
-  mkdir -p "${ws}/alpha/.git" "${ws}/beta/.git" "${ws}/gamma/.git" \
-    "${ws}/gamma/.grok/skills/ez-bazel-first" "${scratch}/home"
+  mkdir -p "${ws}/alpha/.git" "${ws}/beta/.git" "${ws}/gamma/.git" "${ws}/delta/.git" \
+    "${ws}/gamma/.grok/skills/ez-bazel-first" "${ws}/delta/.grok/skills/ez-bazel-first" \
+    "${scratch}/home"
   : >"${ws}/alpha/MODULE.bazel"
   : >"${ws}/gamma/WORKSPACE"
+  : >"${ws}/delta/MODULE.bazel"
+  # A Bazel repository that already tracks its own copy of the runbook, marker and
+  # all: the contract leaves a copy it does not own exactly as it found it.
+  printf 'the repository wrote this runbook itself\n' \
+    >"${ws}/delta/.grok/skills/ez-bazel-first/SKILL.md"
   printf 'the repository owns this file\n' >"${ws}/gamma/keep.txt"
   ln -s "${ws}/gamma/keep.txt" "${ws}/gamma/.grok/skills/ez-bazel-first/SKILL.md"
 
@@ -329,6 +354,15 @@ EVO_RENDER_REPO_BODY
     return 1
   }
 
+  # A repository that tracks its own copy keeps it: the copy carries no stack
+  # marker, so the body names it and writes nothing, which is the protection a
+  # plain absence check used to give by accident and the contract now states.
+  assert_match "the repository's own copy is named and spared" \
+    "note: ez-bazel-first SKILL.md in delta is the repository's own" "${output}"
+  assert_contains_file "the tracked runbook survived" \
+    "${ws}/delta/.grok/skills/ez-bazel-first/SKILL.md" \
+    'the repository wrote this runbook itself'
+
   # A planted link is refused, and counted: cp follows links, so writing through
   # one would replace a file this body does not own. The count is what proves the
   # guard reported rather than quietly skipped.
@@ -339,8 +373,11 @@ EVO_RENDER_REPO_BODY
   assert_contains_file "the linked file is untouched" "${ws}/gamma/keep.txt" \
     'the repository owns this file'
 
-  # Absent-only, per repository: a second boot writes nothing anywhere in the
-  # tier and says so, so a repository that tracked its own copy is never clobbered.
+  # The reseed contract, per repository: the copy this body wrote carries the stack
+  # marker, so the second boot compares it against the payload, finds it equal, and
+  # writes nothing anywhere in the tier. A repository that tracked its own copy is
+  # spared by the block above, and a drifted stack-owned copy would be refreshed --
+  # which is why this run has to prove the unchanged case stays silent.
   local before="${scratch}/before.sha" after="${scratch}/after.sha"
   ( cd "${ws}" && find . -type f -exec sha256sum {} + | sort ) >"${before}"
   run env HOME="${scratch}/home" TMPDIR="${scratch}" sh "${body}"
@@ -351,8 +388,8 @@ EVO_RENDER_REPO_BODY
     diff "${before}" "${after}" >&2
     return 1
   }
-  assert_match "the second run leaves the copy alone" \
-    "ez-bazel-first SKILL.md in alpha is the repository's own" "${output}"
+  assert_match "the second run finds the copy already current" \
+    "ez-bazel-first SKILL.md in alpha already matches this build" "${output}"
 }
 
 @test "seed-dev-env: usage, an unknown option, and a bare --litellm-url" {
@@ -677,6 +714,53 @@ EVO_RENDER_REPO_BODY
     seed_render_grok_config "${tpl}" "${out}" 2>&1)"
   assert_match "width clamped" 'past the fleet' "${notes}"
   assert_fixed "clamped width" "${out}" 'max_concurrent = 32'
+}
+
+@test "seed-dev-env: the fleet-width echo is derived when a fleet is reachable" {
+  # The seeder used to type the ceiling into the render. It now asks
+  # fleet_stream_count -- the deployments the pin-lifted alias places, times each
+  # box's PARALLEL -- so a fleet that grows moves a contributor home's echo with it.
+  # Two boxes at PARALLEL 3 is 6, a number no copy of this file ships, which is what
+  # makes the assertion prove derivation rather than agreement with a remembered 15.
+  load_seed_api
+  local real scratch root out recipe notes
+  real="${REPO_ROOT}"
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  root="${scratch}/fleet"
+  mkdir -p "${root}/litellm" "${root}/scripts"
+  : >"${root}/docker-compose.yml"
+  printf 'model_list:\n' >"${root}/litellm/config.yaml"
+  printf '  - model_name: x\n    litellm_params:\n      id: agent-swarm-spark-a\n' \
+    >>"${root}/litellm/config.yaml"
+  printf '  - model_name: y\n    litellm_params:\n      id: agent-swarm-spark-b\n' \
+    >>"${root}/litellm/config.yaml"
+  printf 'keys="PARALLEL=3 CONTEXT=262144"\n' >"${scratch}/recipe.sh"
+
+  REPO_ROOT="${root}" LITELLM_CONFIG="${root}/litellm/config.yaml" \
+    SPARK_RECIPE="${scratch}/recipe.sh" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
+  assert_fixed_pair "the echo is the derived product" "${out}" \
+    '# fleet-width: 6' 'max_concurrent = 15'
+
+  # The operator's own knob still outranks the derivation, which is the whole point
+  # of a rank: a shared fleet is narrowed by the person who shares it.
+  REPO_ROOT="${root}" LITELLM_CONFIG="${root}/litellm/config.yaml" \
+    SPARK_RECIPE="${scratch}/recipe.sh" GROK_SWARM_WIDTH='7' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
+  assert_fixed_pair "the named width wins over the derived one" "${out}" \
+    '# fleet-width: 7' 'max_concurrent = 15'
+
+  # And a fleet that cannot be read says so instead of silently printing the
+  # constant: the note is what tells an operator the number on the file's face is a
+  # shape, not a measurement.
+  notes="$(REPO_ROOT="${scratch}/nowhere" LITELLM_CONFIG="${scratch}/nowhere/config.yaml" \
+    SPARK_RECIPE="${scratch}/nowhere/recipe.sh" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_match "an unreachable fleet is named out loud" \
+    'no reachable checkout to price the fleet on' "${notes}"
+  assert_fixed "and the echo still lands, on the documented constant" "${out}" \
+    "# fleet-width: ${DEFAULT_FLEET_WIDTH}"
 }
 
 @test "seed-dev-env: the nesting depth takes the env unless the env says otherwise" {
@@ -1244,4 +1328,327 @@ EVO_RENDER_REPO_BODY
     'the repository owns this copy'
   printf '%s\n' "${out}" | grep -qF -- "stack-repo-commands SKILL.md into" || {
     printf 'FAIL: the boot log never named the copy it wrote:\n%s\n' "${out}" >&2; return 1; }
+}
+
+# @function lane_key_set
+# Print the [subagents.models] keys one lane variable of the seeder lands in, one key
+# per line. The sets are disjoint on purpose: each lane is its own rollback, so
+# stepping the writers around a proxy that has not reloaded an alias must not move the
+# reader, the planner or the skeptic with them. Both spellings of each role are listed
+# because a spawn can name either the built-in or the .grok/agents/ definition.
+# Globals:
+#   None
+# Arguments:
+#   $1 - writer | mapper | skeptic | planner
+# Outputs:
+#   One [subagents.models] key per line on stdout
+# Returns:
+#   0 for a named set; 1 for any other name, with the name printed
+lane_key_set() {
+  case "${1:-}" in
+    writer) printf '%s\n' general-purpose implementer documenter tester ;;
+    mapper) printf '%s\n' explore explorer ;;
+    skeptic) printf '%s\n' reviewer security-auditor ;;
+    planner) printf '%s\n' plan architect ;;
+    *)
+      printf 'FAIL: lane_key_set: unknown lane set [%s]\n' "${1:-}" >&2
+      return 1
+      ;;
+  esac
+}
+
+# @function lane_key_value
+# Print the alias <key> carries in the rendered [subagents.models] table, unquoted. An
+# absent key prints nothing, and the caller fails on the empty string: a key that
+# silently left the table rides the parent's own model, which is the one thing this
+# block was added to prevent.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the rendered config.toml
+#   $2 - the [subagents.models] key
+# Outputs:
+#   The alias on stdout, or nothing when the key is absent
+# Returns:
+#   0 always, so an absent key is an assertion the caller reads rather than a status
+lane_key_value() {
+  sed -n 's/^[[:space:]]*'"${2}"'[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "${1}" |
+    head -n 1
+}
+
+# @function served_model_aliases
+# Print every alias the proxy actually serves, one per line, read off the model_name
+# rows of the checked-in litellm config. A lane default that is not in this list is a
+# model id no deployment answers, so the seeder's regex guard cannot catch it and only
+# this cross-check can.
+# Globals:
+#   None
+# Arguments:
+#   $1 - path to litellm/config.yaml
+# Outputs:
+#   Each distinct model_name on stdout
+# Returns:
+#   0 always; an unreadable or alias-free file prints nothing and the caller fails
+served_model_aliases() {
+  sed -n \
+    's/^[[:space:]]*-[[:space:]]*model_name:[[:space:]]*\([^[:space:]]*\)[[:space:]]*$/\1/p' \
+    "${1}" 2>/dev/null | sort -u
+}
+
+@test "seed-dev-env: the writer lane default is the pin-lifted fan-out alias" {
+  # This is the default that decides whether a session fans out at all: the four
+  # writer roles are what a wave of parallel children pays for, and a session-pinned
+  # alias here admits the whole wave to one box's streams. The twins in coder.tf carry
+  # the same default and //tests:bats_grok_subagent_slots_test pins them; nothing but
+  # the four tests below pins this seeder, which is the other path to a ~/.grok
+  # /config.toml (a contributor laptop and every CI session come through here).
+  load_seed_api
+  local scratch out tpl key
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+
+  # The seeder's own default expression, so a one-word retune is caught at the line
+  # that made it rather than only in the render that followed.
+  assert_fixed "the writer lane default expression" "${SCRIPT}" \
+    'lane="${GROK_SUBAGENTS_LANE:-agent-swarm}"'
+
+  seed_render_grok_config "${tpl}" "${out}"
+  while IFS= read -r key; do
+    assert_eq "default writer lane for ${key}" "agent-swarm" \
+      "$(lane_key_value "${out}" "${key}")"
+  done < <(lane_key_set writer)
+
+  # The aliases that keep a session on the box its parent conversation sits on: the
+  # pinned parent model, the three baked-thinking aliases that keep that pin, and the
+  # fast-compaction twin of the parent's lane. Stated, not implied -- those five read
+  # like lane names, and only the pin-lifted aliases spread a wave, so a fallback onto
+  # any of them here is the regression this test exists to refuse.
+  local -a pin_keeping_aliases=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast)
+  local alias
+  while IFS= read -r key; do
+    for alias in "${pin_keeping_aliases[@]}"; do
+      if [ "$(lane_key_value "${out}" "${key}")" = "${alias}" ]; then
+        printf 'FAIL: %s: the %s role defaults to the pinned alias %s, so a wave of writers queues behind one box - restore the writer lane default in %s to the pin-lifted fan-out alias and keep the pin for the parent conversation only\n' \
+          "${key}" "${key}" "${alias}" "${SCRIPT}" >&2
+        return 1
+      fi
+    done
+  done < <(lane_key_set writer)
+}
+
+@test "seed-dev-env: every lane default names an alias the proxy serves" {
+  # Each lane default is a model id the CLI hands straight to the proxy, and the
+  # seeder's guard only asks whether it looks like a token -- so agent-explore spelled
+  # agent-explorer, or an alias retired from litellm/config.yaml, renders a TOML that
+  # parses, seeds clean, and fails every spawn of that role at runtime. Cross-check all
+  # eleven keys against the model_name rows the proxy actually serves.
+  load_seed_api
+  local scratch out tpl set key value aliases litellm_config
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+  litellm_config="${REPO_ROOT}/litellm/config.yaml"
+  [ -f "${litellm_config}" ] || skip "no litellm/config.yaml in this tree"
+
+  aliases="$(served_model_aliases "${litellm_config}")"
+  [ -n "${aliases}" ] || fail "no model_name row read from ${litellm_config}"
+
+  seed_render_grok_config "${tpl}" "${out}"
+  for set in writer mapper skeptic planner; do
+    while IFS= read -r key; do
+      value="$(lane_key_value "${out}" "${key}")"
+      if [ -z "${value}" ]; then
+        printf 'FAIL: %s: %s has no [%s] key, so that role rides the parent model instead of the %s lane - restore the key in %s\n' \
+          "${set}" "${out}" "${key}" "${set}" "${tpl}" >&2
+        return 1
+      fi
+      if ! printf '%s\n' "${aliases}" | grep -Fxq -- "${value}"; then
+        printf 'FAIL: %s: the %s lane default [%s] is no model_name in %s - point the default in %s at an alias the proxy serves, or add that alias to litellm/config.yaml\n' \
+          "${key}" "${set}" "${value}" "${litellm_config}" "${SCRIPT}" >&2
+        return 1
+      fi
+    done < <(lane_key_set "${set}")
+  done
+}
+
+@test "seed-dev-env: a malformed writer lane falls back to the fan-out alias and says so" {
+  # A refused value is a note, never a die, so the only thing that separates this path
+  # from a silent one is the note itself. Assert its exact shipped text -- including the
+  # alias it names -- so neither the note nor its fallback can be dropped or retuned
+  # without a red test, and so a fallback quietly moved onto a pinned alias fails here
+  # rather than quietly costing every CI session its fan-out.
+  load_seed_api
+  local scratch out tpl notes
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+
+  notes="$(GROK_SUBAGENTS_LANE='two words' seed_render_grok_config "${tpl}" "${out}" 2>&1)"
+  assert_match "the note names the bad value and the alias it fell back to" \
+    "GROK_SUBAGENTS_LANE='two words' is not a model id - using agent-swarm" "${notes}"
+  # The same text read off the script: the note lives there, and a render that fell
+  # back silently while the note line was deleted would pass the check above.
+  assert_fixed "the note is the seeder's own line" "${SCRIPT}" \
+    "is not a model id - using agent-swarm"
+  assert_fixed "the guard's own fallback is the fan-out alias" "${SCRIPT}" \
+    'lane="agent-swarm"'
+
+  assert_fixed "the fallback lands in the render" "${out}" \
+    'general-purpose = "agent-swarm"'
+  assert_not_fixed "the refused value never reaches the render" "${out}" 'two words'
+}
+
+@test "seed-dev-env: each lane variable lands in its own key set and moves nothing else" {
+  # The four knobs are four rollbacks, and the disjoint key sets are what make that
+  # true: naming one has to reach its own roles and no others, so an operator who steps
+  # one role around a proxy that has not reloaded its aliases does not reroute the
+  # reader, the planner and the skeptic with it. Each set is asserted at a value no
+  # other set takes, so a key that followed the wrong variable fails rather than
+  # agreeing by coincidence.
+  load_seed_api
+  local scratch out tpl set key value
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+
+  local -a sets=(writer mapper planner skeptic)
+  local -a lane_values=(agent-swarm agent-low agent-medium agent-xhigh)
+  local -a lane_envs=(GROK_SUBAGENTS_LANE GROK_EXPLORE_LANE GROK_PLAN_LANE GROK_REVIEW_LANE)
+  local -a lane_defaults=(agent-swarm agent-explore agent agent-review)
+
+  # Every lane named at once, each set held to its own value.
+  export GROK_SUBAGENTS_LANE="${lane_values[0]}" GROK_EXPLORE_LANE="${lane_values[1]}" \
+    GROK_PLAN_LANE="${lane_values[2]}" GROK_REVIEW_LANE="${lane_values[3]}"
+  seed_render_grok_config "${tpl}" "${out}"
+  local i
+  for i in 0 1 2 3; do
+    while IFS= read -r key; do
+      assert_eq "${lane_envs[i]} into ${key}" "${lane_values[i]}" \
+        "$(lane_key_value "${out}" "${key}")"
+    done < <(lane_key_set "${sets[i]}")
+  done
+
+  # One role rolled back on its own: the writers come off the fan-out lane, and the
+  # other three sets have to stay exactly where the defaults put them. Their defaults
+  # are asserted here rather than the override values above, so a set that had followed
+  # the writer lane in the render above would have to fail this pass too.
+  unset GROK_EXPLORE_LANE GROK_PLAN_LANE GROK_REVIEW_LANE
+  export GROK_SUBAGENTS_LANE="agent"
+  seed_render_grok_config "${tpl}" "${out}"
+  for i in 0 1 2 3; do
+    if [ "${i}" -eq 0 ]; then
+      value="agent"
+    else
+      value="${lane_defaults[i]}"
+    fi
+    while IFS= read -r key; do
+      assert_eq "solo ${lane_envs[0]} rollback leaves ${key} on its ${sets[i]} lane" \
+        "${value}" "$(lane_key_value "${out}" "${key}")"
+    done < <(lane_key_set "${sets[i]}")
+  done
+
+  # And the reverse: with nothing named at all, each set lands on its own default,
+  # which is what a contributor who never sets the env gets.
+  unset GROK_SUBAGENTS_LANE
+  seed_render_grok_config "${tpl}" "${out}"
+  for i in 0 1 2 3; do
+    while IFS= read -r key; do
+      assert_eq "default ${sets[i]} lane for ${key}" "${lane_defaults[i]}" \
+        "$(lane_key_value "${out}" "${key}")"
+    done < <(lane_key_set "${sets[i]}")
+  done
+}
+
+@test "seed-dev-env: the width and its ceiling come from the template that owns them" {
+  # The seeder used to type 15 and 32 into the render, so a contributor home printed a
+  # width and a bound nobody had read, and stayed silently wrong the day coder.tf
+  # moved. Both figures now come from the template's own create-form variable through
+  # seed_read_template_number, so a fixture whose owner says 9 under a bound of 12 has
+  # to render 9 and clamp at 12 -- neither of which a remembered 15/32 can pass.
+  load_seed_api
+  local real scratch root fixture out notes
+  real="${REPO_ROOT}"
+  scratch="$(make_scratch)"
+  root="${scratch}/owned"
+  mkdir -p "${root}/templates/workspace"
+  : >"${root}/docker-compose.yml"
+  fixture="${root}/templates/workspace/coder.tf"
+  cat >"${fixture}" <<'TF'
+variable "grok_swarm_width" {
+  type        = number
+  description = "The fleet ceiling. The prose ships 20 and allows up to 7."
+  default     = 9
+  validation {
+    condition     = var.grok_swarm_width >= 1 && var.grok_swarm_width <= 12
+    error_message = "grok_swarm_width must be a whole number between 1 and 7."
+  }
+}
+
+variable "grok_subagent_max_concurrent" {
+  type        = number
+  description = "In-flight subagents. The prose ships 20 and allows up to 7."
+  default     = 9
+  validation {
+    condition     = var.grok_subagent_max_concurrent == null || (var.grok_subagent_max_concurrent >= 1 && var.grok_subagent_max_concurrent <= 12)
+    error_message = "grok_subagent_max_concurrent must be 20 or a number between 1 and 7."
+  }
+}
+TF
+
+  # The reader itself, on the owner's own block: the prose numbers that name other
+  # figures in the same variable answer nothing, only the assignment and the bound do.
+  local REPO_ROOT_RESOLVED="${root}" TEMPLATE_TF=""
+  assert_eq "the owner's default" "9" \
+    "$(seed_read_template_number grok_subagent_max_concurrent default)"
+  assert_eq "the owner's bound" "12" \
+    "$(seed_read_template_number grok_subagent_max_concurrent max)"
+  assert_eq "each variable carries its own bound" "12" \
+    "$(seed_read_template_number grok_swarm_width max)"
+  assert_eq "an unknown variable answers nothing" "" \
+    "$(seed_read_template_number grok_no_such_knob default)"
+  assert_eq "an unknown field answers nothing" "" \
+    "$(seed_read_template_number grok_swarm_width nonsense)"
+  REPO_ROOT_RESOLVED="${scratch}/nowhere"
+  assert_eq "an owner this run cannot read answers nothing" "" \
+    "$(seed_read_template_number grok_subagent_max_concurrent default)"
+
+  # The render takes the owner's figure: 9 is neither the remembered 15 nor any number
+  # this file ships, so only a read can produce it.
+  out="${scratch}/config.toml"
+  TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
+  assert_fixed "the width is the owner's 9" "${out}" 'max_concurrent = 9'
+  assert_not_fixed "no remembered width survives" "${out}" 'max_concurrent = 15'
+
+  # An absurd width clamps on the owner's bound, and the note carries that bound and
+  # the owner's path, so a reader can go check the file the number came from.
+  notes="$(TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" GROK_SUBAGENT_MAX_CONCURRENT='99' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_fixed "the clamp lands on the owner's 12" "${out}" 'max_concurrent = 12'
+  assert_match "the clamp names its bound" "is past the fleet's ceiling of 12" "${notes}"
+  assert_match "the clamp names the owner" "templates/workspace/coder.tf" "${notes}"
+  assert_match "and prints the value it writes" "using 12" "${notes}"
+
+  # A value the render could not take falls back to the owner's default, and says which
+  # owner it fell back from rather than quoting a shipped constant.
+  notes="$(TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" GROK_SUBAGENT_MAX_CONCURRENT='many' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_fixed "the fallback is the owner's 9" "${out}" 'max_concurrent = 9'
+  assert_match "the fallback names its owner" "the template's width 9" "${notes}"
+
+  # The fleet key is clamped by its own variable's bound, read from the same file.
+  notes="$(TEMPLATE_TF="${fixture}" REPO_ROOT="${root}" GROK_SWARM_WIDTH='99' \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_match "the fleet key clamps on its own bound" \
+    "is past the fleet's ceiling of 12" "${notes}"
+
+  # No readable owner is a stated condition, never a silent constant: the run prints
+  # the path it tried beside the figure it fell back to.
+  notes="$(TEMPLATE_TF="${scratch}/gone.tf" REPO_ROOT="${root}" \
+    seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}" 2>&1)"
+  assert_match "the missing owner is named" "gone.tf" "${notes}"
+  assert_match "with the constant it fell back to" \
+    "the width falls back to the seeder's own ${DEFAULT_TEMPLATE_WIDTH}" "${notes}"
+  assert_fixed "and the width still lands" "${out}" "max_concurrent = ${DEFAULT_TEMPLATE_WIDTH}"
 }

@@ -27,8 +27,20 @@ You are the tester: the child whose only product is evidence that a `done:` line
   anything, and run the real thing rather than reasoning about what it would print.
 - Quote the command and its result. "The suite is green" with no output behind it is the
   sentence this role exists to reject.
-- Distinguish a cached pass from a fresh one: a summary reading `Executed 0 out of N tests`
-  is a cached pass over unchanged inputs (`AGENTS.md:149`), so name which of the two you got.
+- Distinguish a cached pass from a fresh one: a summary reading
+  `Executed 0 out of N tests` is a cached pass over unchanged inputs
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Done Means"), so name which of the two you
+  got.
+- A claim that the fleet was used is a claim like any other: re-run the sweeper that
+  prints the one `note: fan-out:` line -- the reflection family's session sweeper, seeded at
+  `~/.coder/skills/reflect-and-evolve/scripts/session_signals.py` with a twin under
+  `~/.agents/skills/reflect-and-evolve/scripts/` -- and quote the whole line, not the peak
+  alone, rather than take the parent's word for how wide its fan-out ran. Each optional part
+  is a finding: the fold entry's session count says whether the aliases the six-lane mix left
+  out carry anything, the widening tail says the sweep gained children the store filed under
+  their worktrees, so a widened sweep is not a store that always held that many, and
+  `<total>` counts only the sessions the sweep could judge, so a directory it skipped cannot
+  understate the dispatch rate.
 
 ### Failures, files, and mappers
 
@@ -39,9 +51,41 @@ You are the tester: the child whose only product is evidence that a `done:` line
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
 
-  So a run that only re-runs a `done:` line may put up to three read-only mappers to work
-  pulling evidence, rather than handing the request back to the parent and waiting a round
-  trip; a run that lands a test file spawns nothing.
+  So a run that only re-runs a `done:` line may put read-only mappers, three at minimum, each
+  named with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
+  role left to the prompt text -- to work pulling evidence rather than handing the request back
+  to the parent and waiting a round trip: three is the floor and the fleet's free streams are
+  the ceiling, and you read that ceiling off one run rather than remember it --
+  `bazelisk run //scripts:subagent-check`, whose `-> the ceiling` phase prints
+  `slot ceiling = <n>` and `--json` carries that figure as `slot_ceiling`, which is how many
+  children you may have in flight; that run already compared the pair behind it, `[subagents]
+  max_concurrent` and `sampling_limit`, the ceiling being the smaller of the two because
+  `sampling_limit` only defaults to `max_concurrent` where the profile omits it, so the keys
+  explain the figure rather than being yours to read off the profile. Its `-> the depth` phase
+  prints `max_depth = <n>`, how deep you may go, beside the line's own warning that a depth-2
+  child holds a fleet stream too -- so a mapper of yours with children of its own is billed
+  against the fleet's streams like any other spawn, and they count in the tree priced below.
+  Read `recipe_parallel` in
+  `scripts/lib/spark_recipe.sh` for the per-box `PARALLEL` its recipe states, the fleet's stream
+  count being that times the box count, and each mapper riding the `[subagents.models]` pin of
+  the type its own spawn names, since that block is matched on the `subagent_type` value alone,
+  so a mapper you send with no type is a `general-purpose` child on that key's pin, whichever
+  lane this definition itself rides. Stay under that count with room left for the parent and the
+  siblings beside you, and ask that same run which lane this session's
+  children ride, in its `-> the lanes` phase. Price the whole tree,
+  you and the parent and every sibling in flight, with
+  `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, the one program
+  that prices a wave: it prints `cost: <n> streams of <fleet>` on stderr and refuses a first
+  wave narrower than the slots -- and inside a checkout that carries that file, run THAT copy,
+  because the one under `~/.agents/skills` is whatever this workspace booted with and a rule
+  landed after that boot is invisible to the gate deciding your wave. A run that lands a test
+  file spawns nothing.
+- When a mapper lands, verify and record what it returned and refill the freed slot in that
+  same turn, and take that refill from a fresh `plan_check.py --ready` run rather than the
+  wave you read before wave 1: the run recomputes the ready set and the
+  `cost: <n> streams of <fleet>` figure from the `## Ledger` states each time you ask it, so
+  only the re-run shows the work that landing unblocked
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Act Mode (after approval)").
 - Cite `path:line` for every claim about why something failed.
 
 ### Style, hygiene, and scope

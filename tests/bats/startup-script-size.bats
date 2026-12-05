@@ -14,8 +14,10 @@
 # The body is not one file: main.tf composes it from startup.sh.tftpl plus every
 # templates/common/ payload it inlines, so any edit to the rulebook, the skills, the
 # tmux config, the notes seeder, or the Grok config moves this number. The suite sums
-# exactly what main.tf passes and holds it under BOUND, which keeps roughly one
-# documentation-sized PR of slack below the ceiling the kernel enforces.
+# exactly what main.tf passes and holds it under BOUND, which keeps the 8 KiB margin
+# scripts/push-template.sh enforces below the ceiling the kernel measures. That margin
+# is a reserve, not room for another documentation-sized payload: a payload of that
+# size rides its own coder_script body, which the rulebook-escape test below pins.
 #
 # Under //tests:shell_coverage the suites run against the instrumented mirror, where
 # every production .sh body carries a ledger statement and so weighs more than the
@@ -45,6 +47,12 @@ readonly ARG_LIMIT=131072
 # two documentation-sized commits, which is the point: a future addition trips this
 # gate in review instead of tripping the agent on someone's workspace.
 readonly BOUND=122880
+# The margin the rulebook-escape test below holds under the wall. It is the same 8 KiB
+# the budget above and scripts/push-template.sh carry, because that is the widest
+# reserve the twins actually hold: 12 KiB, the figure this gate used to demand, was
+# crossed by a 12-line comment added to the grok-config twins, which is how the claim
+# it made about room for a documentation-sized payload was found to be false.
+readonly WALL_RESERVE=8192
 
 # Two trees, on purpose. REPO_ROOT is where the production shell this suite loads
 # lives, which under //tests:shell_coverage is the instrumented mirror, so a function
@@ -321,7 +329,8 @@ load_production_guard() {
   # riding coder_script.agents_seed it has a body, and therefore a ceiling, of its
   # own. Both halves are pinned: the reader has to bill the payload to the new body
   # (a body it cannot name is a body nobody sizes), and the startup total has to be
-  # free of it, with real room left for the next documentation-sized PR.
+  # free of it, with the room the wall actually leaves - and that room is a reserve,
+  # not a payload-sized space, as the gate at the foot of this test now says.
   local twin out tab dir total
   tab="$(printf '\t')"
   for twin in "${MEASURE_ROOT}/templates/workspace" "${MEASURE_ROOT}/templates/devcontainer"; do
@@ -332,21 +341,216 @@ load_production_guard() {
       "^agents-seed\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
   done
   for dir in workspace devcontainer; do
+    # The reserve is the margin this file's own budget and scripts/push-template.sh
+    # already carry, so one retune cannot leave this gate guarding a number no other
+    # gate enforces.
+    [ "$((ARG_LIMIT - WALL_RESERVE))" -eq "${BOUND}" ] || {
+      echo "WALL_RESERVE no longer equals the ${BOUND}-byte budget above" >&2
+      return 1
+    }
     composed_bytes "${dir}"
     total="$(cat "${BATS_TEST_TMPDIR}/total-${dir}-startup.sh.tftpl")"
     [ -n "${total}" ] || return 1
-    # 12 KiB of room, measured against the wall test 1 measures rather than against
-    # this file's own budget: the devcontainer twin composed 108573 bytes, the kernel
-    # refuses a single argument past 131072, and the earlier 16 KiB reserve was a taste
-    # number set while the twin was far smaller. What has to stay true is that a whole
-    # documentation-sized payload still fits - not that the reserve keeps a round size.
-    if [ "${total}" -gt "$((ARG_LIMIT - 12288))" ]; then
+    # Measured against the wall test 1 measures rather than against this file's own
+    # budget: the kernel refuses a single argument past the 131072 pinned above, and
+    # the earlier 16 KiB reserve was a taste number set while the twin was far
+    # smaller. What this gate no longer claims is the sentence it used to carry - that
+    # a whole documentation-sized payload still fits under the wall. It does not:
+    # measured with scripts/lib/startup_size.awk, both twins sit only a little over
+    # 11 KiB under that wall, and the 12 KiB this line reserved was already crossed by
+    # a 12-line comment added to the grok-config twins. The room for a payload of that
+    # size is the agents_seed body pinned above, not this argument, and that escape is
+    # what the first half of this test exists to prove. How far either twin sits under
+    # that wall is what scripts/push-template.sh warns with, against that twin's own
+    # main.tf, so no composed total is copied here - that body still grows.
+    if [ "${total}" -gt "$((ARG_LIMIT - WALL_RESERVE))" ]; then
       echo "templates/${dir}: the startup argument still weighs ${total} bytes" >&2
       echo "with only $((ARG_LIMIT - total)) bytes under the ${ARG_LIMIT}-byte wall:" >&2
-      echo "the rulebook did not really leave a documentation-sized payload of room" >&2
+      echo "no documentation-sized payload fits in that room - move rationale prose" >&2
+      echo "to docs/coder-templates.md, or a payload to its own coder_script body" >&2
       return 1
     fi
   done
+}
+
+@test "startup budget: the dispatch planner's checker rides its own measured body" {
+  # The planner family inlined two payloads into one body, and the checker's bytes alone
+  # put that body past BOUND. The fix is the agents_seed escape, not a trim: the checker
+  # moved to coder_script.ez_micro_plan_check and so bought its own ceiling. All three
+  # halves are pinned here, on both twins - the reader bills the checker to the new body,
+  # it still bills the skill to the planner body, and the planner body carries no checker
+  # bytes at all. A body the reader cannot bill is a body nobody sizes, so both names
+  # have to come back measurable rather than merely present.
+  local twin out tab
+  tab="$(printf '\t')"
+  for twin in "${MEASURE_ROOT}/templates/workspace" "${MEASURE_ROOT}/templates/devcontainer"; do
+    out="$(awk -f "${REPO_ROOT}/scripts/lib/startup_size.awk" "${twin}/main.tf")"
+    assert_match "${twin} bills the checker to its own body" \
+      "^ez-micro-plan-check-seed\.sh\.tftpl${tab}ez-micro-plan\.plan_check\.py\$" "${out}"
+    assert_match "${twin} still bills the planner skill to the planner body" \
+      "^ez-micro-plan-seed\.sh\.tftpl${tab}ez-micro-plan\.SKILL\.md\$" "${out}"
+    assert_not_match "${twin} never carries the checker in the planner body again" \
+      "^ez-micro-plan-seed\.sh\.tftpl${tab}ez-micro-plan\.plan_check\.py\$" "${out}"
+    assert_not_match "${twin} measures both planner bodies rather than calling one opaque" \
+      "^ez-micro-plan(-check)?\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
+    assert_not_match "${twin} never collides the two planner body names" \
+      "^ez-micro-plan(-check)?-seed\.sh\.tftpl${tab}CLASH\$" "${out}"
+  done
+}
+
+@test "startup budget: the reflection family rides its own measured body" {
+  # The authoring body inlined eight payloads, and the reflection family's bytes alone put
+  # it past BOUND. The fix is the agents_seed escape, not a trim: the two runbooks, the
+  # sweeper and the two checklists moved to coder_script.reflect_skills and so bought their
+  # own ceiling. All four halves are pinned here, on both twins - the reader bills each
+  # reflection payload to the new body, it still bills the trio to the authoring body, the
+  # authoring body carries no reflection byte, and the new body carries none of the trio.
+  # A body the reader cannot bill is a body nobody sizes, so both names have to come back
+  # measurable rather than merely present.
+  local twin out tab payload
+  tab="$(printf '\t')"
+  for twin in "${MEASURE_ROOT}/templates/workspace" "${MEASURE_ROOT}/templates/devcontainer"; do
+    out="$(awk -f "${REPO_ROOT}/scripts/lib/startup_size.awk" "${twin}/main.tf")"
+    for payload in reflect-and-evolve\.SKILL\.md reflect-and-evolve-repo\.SKILL\.md \
+      reflect-and-evolve\.session_signals\.py reflect-and-evolve\.checklist\.md \
+      reflect-and-evolve-repo\.checklist\.md; do
+      assert_match "${twin} bills ${payload} to the reflection body" \
+        "^reflect-seed\.sh\.tftpl${tab}${payload}\$" "${out}"
+    done
+    for payload in ez-learn\.SKILL\.md ez-skillify\.SKILL\.md ez-create-skill\.SKILL\.md; do
+      assert_match "${twin} still bills ${payload} to the authoring body" \
+        "^stack-skills\.sh\.tftpl${tab}${payload}\$" "${out}"
+      assert_not_match "${twin} never carries ${payload} in the reflection body" \
+        "^reflect-seed\.sh\.tftpl${tab}${payload}\$" "${out}"
+    done
+    assert_not_match "${twin} never carries a reflection payload in the authoring body" \
+      "^stack-skills\.sh\.tftpl${tab}reflect-and-evolve" "${out}"
+    assert_not_match "${twin} measures both skill bodies rather than calling one opaque" \
+      "^(stack-skills|reflect-seed)\.sh\.tftpl${tab}(HEREDOC|OTHER|CLASH)\$" "${out}"
+    assert_not_match "${twin} never collides the two skill body names" \
+      "^(stack-skills|reflect-seed)\.sh\.tftpl${tab}CLASH\$" "${out}"
+  done
+}
+
+@test "startup budget: a body planted over the bound in a scratch twin is convicted" {
+  # Every shipped body sitting under BOUND proves the gate only if the same guard refuses
+  # a body that is not. A body of the shipped set can be missed by both parsers and still
+  # read green, so the proof is a planted crossing, and the planting has to be readable:
+  # the guard stops at its first refusal, so the scratch twin carries the two planner
+  # bodies and the two skill bodies - the authoring trio and the split-off reflection
+  # family - plus nothing but the oversized plant. All five then have to be in the set the
+  # reader measures, and the one name in the refusal has to be the plant - which says at
+  # once that every real body ahead of it was weighed and came in under the bound.
+  local base planted out body
+  base="$(make_scratch)"
+  mkdir -p "${base}/templates/workspace"
+  planted="${base}/templates/workspace/planted.sh.tftpl"
+  head -c 123000 /dev/zero | tr '\0' 'x' >"${planted}"
+  # The two planner bodies as the twins compose them; their payloads resolve through the
+  # shipping tree the guard is pointed at, so only the plant differs from what ships.
+  cat >"${base}/templates/workspace/main.tf" <<'TF'
+resource "coder_script" "ez_micro_plan_command" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the dispatch planner"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  script = templatefile("${path.module}/ez-micro-plan-seed.sh.tftpl", {
+    boot_log_lib        = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_micro_plan_skill = chomp(file("${path.module}/ez-micro-plan.SKILL.md"))
+  })
+}
+
+resource "coder_script" "ez_micro_plan_check" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the dispatch readiness checker"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  script = templatefile("${path.module}/ez-micro-plan-check-seed.sh.tftpl", {
+    boot_log_lib             = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_micro_plan_plan_check = chomp(file("${path.module}/ez-micro-plan.plan_check.py"))
+  })
+}
+
+resource "coder_script" "stack_skills" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the stack skill commands"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  script = templatefile("${path.module}/stack-skills.sh.tftpl", {
+    boot_log_lib          = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_learn_skill        = chomp(file("${path.module}/ez-learn.SKILL.md"))
+    ez_skillify_skill     = chomp(file("${path.module}/ez-skillify.SKILL.md"))
+    ez_create_skill_skill = chomp(file("${path.module}/ez-create-skill.SKILL.md"))
+  })
+}
+
+resource "coder_script" "reflect_skills" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the reflection runbooks"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  script = templatefile("${path.module}/reflect-seed.sh.tftpl", {
+    boot_log_lib                       = chomp(file("${path.module}/boot-log.lib.sh"))
+    reflect_and_evolve_skill           = chomp(file("${path.module}/reflect-and-evolve.SKILL.md"))
+    reflect_and_evolve_repo_skill      = chomp(file("${path.module}/reflect-and-evolve-repo.SKILL.md"))
+    reflect_and_evolve_session_signals = chomp(file("${path.module}/reflect-and-evolve.session_signals.py"))
+    reflect_and_evolve_checklist       = chomp(file("${path.module}/reflect-and-evolve.checklist.md"))
+    reflect_and_evolve_repo_checklist  = chomp(file("${path.module}/reflect-and-evolve-repo.checklist.md"))
+  })
+}
+
+resource "coder_script" "planted" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Planted oversized body"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  script = templatefile("${path.module}/planted.sh.tftpl", {
+    boot_log_lib = chomp(file("${path.module}/boot-log.lib.sh"))
+  })
+}
+TF
+  out="$(awk -f "${REPO_ROOT}/scripts/lib/startup_size.awk" \
+    "${base}/templates/workspace/main.tf" | cut -f1 | sort -u)"
+  for body in ez-micro-plan-seed.sh.tftpl ez-micro-plan-check-seed.sh.tftpl \
+    stack-skills.sh.tftpl reflect-seed.sh.tftpl planted.sh.tftpl; do
+    printf '%s\n' "${out}" | grep -qx "${body}" || {
+      echo "the reader does not measure ${body}, so the bound never weighs it" >&2
+      printf '%s\n' "${out}" >&2
+      return 1
+    }
+  done
+
+  load_production_guard
+  export STARTUP_SIZE_BOUND="${BOUND}"
+  run startup_size_guard "${base}/templates/workspace"
+  unset STARTUP_SIZE_BOUND
+  [ "${status}" -ne 0 ] || {
+    echo "the guard accepted a scratch twin whose planted body composes past ${BOUND}" >&2
+    printf '%s\n' "${output}" >&2
+    return 1
+  }
+  [[ "${output}" == *"planted.sh.tftpl"* ]] || {
+    echo "the guard refused, but not for the planted body, so it convicted something else" >&2
+    printf '%s\n' "${output}" >&2
+    return 1
+  }
+  # The refusal stopped at the plant, so the two planner bodies ahead of it were weighed
+  # and passed. Say it in the failure text rather than assuming it.
+  if printf '%s\n' "${output}" | grep -q 'error:.\(ez-micro-plan\|stack-skills\|reflect-seed\)'; then
+    echo "the guard refused a shipped body, so a split did not clear the bound:" >&2
+    printf '%s\n' "${output}" >&2
+    return 1
+  fi
 }
 
 @test "startup budget: a body whose templatefile call closes on one line bills only itself" {

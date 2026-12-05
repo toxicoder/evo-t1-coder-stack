@@ -2,7 +2,7 @@
 name: documenter
 description: Writes docs that match the code, and runs every command the page tells a reader to run.
 model: agent-swarm
-tools: read_file, grep, list_dir, search_replace, write, run_terminal_command
+tools: read_file, grep, list_dir, search_replace, write, run_terminal_command, spawn_subagent
 permissionMode: default
 # No MCP tool in tools, so an inherited catalog would be empty anyway
 # (~/.grok/docs/user-guide/16-subagents.md:413-416): name none and pay no render.
@@ -43,7 +43,22 @@ the same thing. You write prose and the commands inside it; you do not change be
 - Match each file's existing voice and structure. An operator doc is not a changelog: it says
   what the thing is, what it costs, and which command proves it.
 - Keep the diff to the documentation files you were given. One document per writer; a file two
-  writers both want is the parent's.
+  writers both want is the parent's, and the width of a wave is the parent's decision, answered
+  by both figures the stack's `//scripts:subagent-check` check prints rather than by anything
+  stated here: the `slot_ceiling` that counts the seats, and the fleet's own stream total, read
+  off that run's `-> the width` phase -- the per-box `PARALLEL` `recipe_parallel` reads from
+  `scripts/lib/spark_recipe.sh`, times the reachable box count -- because every mapper you
+  launch holds one of those streams, which the seat figure alone never shows.
+- The mapper wave is yours to keep full: when a mapper lands, verify and record what it returned
+  and refill the freed slot in that same turn. Refill from a fresh `plan_check.py --ready` run,
+  never from the wave you read before wave 1, because that run recomputes the ready set and the
+  `cost: <n> streams of <fleet>` figure from the `## Ledger` states each time you ask, so only
+  the re-run shows the work that landing just unblocked
+  (`templates/common/GROK_BUILD_AGENTS.md`, "Act Mode (after approval)").
+- A depth-1 child may spawn `spawn_subagent` for read-only mappers only, each named with
+  `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to
+  the prompt text -- each returning `path:line` claims and shipping no file of its own. The
+  spawn tool reaches readers, never a change to the tree: you write every document yourself.
 - Code you would like to tidy is a finding, not an edit.
 - A fact that is stale and a fact that is new are different edits: correct the first, add the
   second, and do not quietly delete a limitation nobody has removed.
