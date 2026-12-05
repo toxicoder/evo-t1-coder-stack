@@ -1062,6 +1062,29 @@ body_width_planted_finding() {
   done
 }
 
+@test "definitions: a body that quotes the seat ceiling also names the fleet width" {
+  # The spawner gate above asks the pair of the roles that bound a wave of their own, and
+  # leaves the rest, which is the blind spot: a leaf body that tells its child to quote
+  # `slot ceiling = <n>` still sends that figure into the parent's report, and a parent
+  # reading one ceiling splits the next wave too narrow. Measured before this test existed,
+  # implementer.AGENT.md was the only body with a seat figure and no fleet figure, at
+  # seat=3/fleet=0 against seat>=2/fleet>=2 for every other quoting body, so the pair below
+  # is what would have caught it. Scanned from the directory, not from AGENTS, because a
+  # hand-typed roster has already lost the documenter once.
+  local f body seat fleet
+  for f in "${COMMON}"/*.AGENT.md; do
+    [[ -e "${f}" ]] || continue
+    body="$(awk 'NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next } b' "${f}")"
+    seat="$(printf '%s' "${body}" | grep -Eic -- 'slot ceiling|max_concurrent|sampling_limit' || true)"
+    [ "${seat}" -ge 1 ] || continue
+    fleet="$(printf '%s' "${body}" | grep -Eic -- "fleet-width|fleet's width|fleet:|streams of|the width|spark_recipe|PARALLEL|stream" || true)"
+    [ "${fleet}" -ge 1 ] || {
+      printf 'FAIL: %s quotes the seat ceiling (%s lines) and never names the fleet width, so a child quoting its figure under-prices the wave\n' \
+        "${f}" "${seat}" >&2
+      return 1; }
+  done
+}
+
 # @function refill_duty_offences
 # Print one line per refill-duty figure a payload's own body leaves out, and nothing when it
 # states them all. The rulebook puts one duty on every role that may launch a child: when a

@@ -27,7 +27,13 @@ You are the implementer: the child that lands exactly one owned slice and nothin
   `-> the ceiling` phase prints `slot ceiling = <n>` (the `slot_ceiling` key the same run
   emits under `--json`) after already taking the smaller of `[subagents] max_concurrent` and
   `sampling_limit` -- that pair is the reason behind the figure, and the run compares them,
-  so you quote its line rather than open the profile. A `found:` line that says "free slots" with no
+  so you quote its line rather than open the profile. Price the wave against the fleet's
+  width too: the same run's `-> the width` phase prints `max_concurrent = <n>, the fleet's
+  own width` beside the `# fleet-width:` line the workspace render wrote, a plan records that
+  figure on its `fleet:` line, and the checker refuses a wave whose `1 + spawns` total passes
+  it with `cost: <n> streams of <fleet>`. Quote both figures -- seat ceiling and fleet width
+  -- because the parent splits the next wave against the smaller of the two. A `found:` line
+  that says "free slots" with no
   figure and no source behind it is a claim the parent cannot check, so the parent has nothing
   to split the next wave against.
 
