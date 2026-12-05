@@ -424,6 +424,616 @@ BODY
   done < <(documented_home_writes)
 }
 
+# ---------------------------------------------------------------------------
+# The marker-spelling gate: every guard fronts a payload whose marker it can see.
+#
+# The contract accepts three spellings (scripts/lib/config_seed.sh names them
+# STACK_MARKER_TEXT, STACK_MARKER_JSON, STACK_MARKER_TOML), and a guard that greps a
+# strict subset of them calls a copy marked only in a spelling it never probes "the
+# operator's own" and never refreshes it again. Which subset each guard probes, and
+# which payload sits behind it, is read out of the seeding bodies and the two main.tf
+# twins here -- the same derivation tests/bats/stack-advisors.bats:565 uses for its page
+# list -- because a hand-kept table of the pairs goes stale the day a payload joins a
+# family, and a stale table prints a pass over the pairs it lost.
+# ---------------------------------------------------------------------------
+
+# The three spellings, verbatim from the contract.
+MARKER_PROSE='managed-by: evo-t1-coder-stack'
+MARKER_JSON='"__evoT1Stack": true'
+MARKER_TOML='__evoT1Stack = true'
+
+# Floor for the guard/payload pairs the scan compares. The seeding bodies front 67 today;
+# the floor is set where a scan that quietly stopped walking the bodies, or that lost a
+# family's writes or a whole payload set, goes red rather than printing a narrower pass.
+MARKER_PAIR_FLOOR=55
+
+# Floor for the same pairs the plant runs. A pair whose guard probes all three spellings
+# cannot be blinded by construction, and a pair whose write joins several payloads cannot
+# be stripped as one file, so those are skipped -- 61 of today's 67 are plantable.
+MARKER_PLANT_FLOOR=50
+
+# The pairs the census calls the sharpest, as `body-glob|payload-substring`. A derivation
+# that silently stopped fronting one of these would still print a count above the floor.
+MARKER_PAIR_ROSTER=(
+  'stack-hooks.sh.tftpl|templates/common/hooks.evo-t1-hooks.json'
+  'stack-fleet.sh.tftpl|templates/common/thorough-researcher.PERSONA.toml'
+  'workspace/startup.sh.tftpl|templates/workspace/grok-config.toml.tftpl'
+  'devcontainer/startup.sh.tftpl|templates/devcontainer/grok-config.toml.tftpl'
+  'workspace/startup.sh.tftpl|templates/workspace/settings.json.tftpl'
+  'ez-micro-plan-check-seed.sh.tftpl|templates/common/ez-micro-plan.plan_check.py'
+  'agents-seed.sh.tftpl|templates/common/GROK_BUILD_AGENTS.md'
+)
+
+# KEYMAP_AWK -- print "key name" for every file-backed template key of one body's
+# templatefile() map in one main.tf. The map is the only record of which payload's bytes
+# each ${key} carries, so the scan reads the pair's payload out of it rather than guessing
+# a payload name from the write target. A key bound to another name -- the editor settings
+# are a local rendered once and passed down -- is followed through that binding, because
+# the indirection is exactly where a payload would otherwise go invisible.
+KEYMAP_AWK='
+  match($0, /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*(chomp\()?(file|templatefile)\("\$\{path\.module\}\/[^"]+"/) {
+    k = $0
+    sub(/[ \t]*=.*/, "", k)
+    gsub(/[ \t]/, "", k)
+    n = $0
+    sub(/^.*\$\{path\.module\}\//, "", n)
+    sub(/".*/, "", n)
+    direct[k] = n
+  }
+  !inblk && index($0, want) && /templatefile\(/ {
+    inblk = 1
+    indent = $0
+    sub(/[^ \t].*/, "", indent)
+    next
+  }
+  inblk {
+    if ($0 == indent "})") { inblk = 0; next }
+    if (match($0, /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]/)) {
+      k = $0
+      sub(/[ \t]*=.*/, "", k)
+      gsub(/[ \t]/, "", k)
+      v = $0
+      sub(/^[^=]*=[ \t]*/, "", v)
+      sub(/[ \t]*$/, "", v)
+      name = ""
+      if (v ~ /(file|templatefile)\("\$\{path\.module\}\//) {
+        name = v
+        sub(/^.*\$\{path\.module\}\//, "", name)
+        sub(/".*/, "", name)
+      } else {
+        iname = v
+        sub(/^local\./, "", iname)
+        if (iname ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && (iname in direct)) name = direct[iname]
+      }
+      if (name != "" && k != "boot_log_lib") printf "%s %s\n", k, name
+    }
+  }
+'
+
+# FNMASK_AWK -- print "name letters" for each function the body defines whose own body
+# greps a marker spelling. A write whose command is one of these is fronted by that
+# predicate, so its spelling set is the guard's set.
+FNMASK_AWK='
+  /^[A-Za-z_][A-Za-z0-9_]*\(\)[ \t]*\{/ {
+    name = $1
+    sub(/\(\).*/, "", name)
+    infn = 1
+    letters = ""
+    next
+  }
+  infn && /^\}/ {
+    if (letters != "") printf "%s %s\n", name, letters
+    infn = 0
+    next
+  }
+  infn && /grep/ {
+    if (index($0, "managed-by: evo-t1-coder-stack")) letters = letters "P"
+    if (index($0, "\"__evoT1Stack\": true")) letters = letters "J"
+    if (index($0, "__evoT1Stack = true")) letters = letters "T"
+  }
+'
+
+# PAIRS_AWK -- print "guard-label|letters|target|payloads" per heredoc write in one body.
+# The guard is read from the control flow that is open at the write: every enclosing
+# if/elif/while/for condition (its inline greps, and the marker-grepping predicates it
+# calls), or, when the write command itself is such a predicate, that predicate alone. A
+# write into a staged file rather than a literal $HOME path is fronted downstream by the
+# body's own reseed guards, so it takes the union of every marker grep the body holds --
+# the most permissive set any of its guards could have, which keeps the pair honest and
+# never over-convicts. A write with no payload key, or with no marker test anywhere in
+# reach, prints nothing: the first is not a payload write and the second is the
+# absent-only class the gate at the top of this file already refuses.
+PAIRS_AWK='
+  BEGIN {
+    q = sprintf("%c", 39)
+    dq = sprintf("%c", 34)
+    here_re = "<<-?[ \t]*(" q "|" dq "?)[A-Za-z_][A-Za-z0-9_]*"
+    while ((getline l < mapf) > 0) { if (split(l, a, " ") == 2) keymap[a[1]] = a[2] }
+    close(mapf)
+    while ((getline l < fnf) > 0) { if (split(l, a, " ") == 2) fnmask[a[1]] = a[2] }
+    close(fnf)
+    union = ""
+    while ((getline l < body) > 0) {
+      if (substr(l, 1, 1) != "#" && l ~ /grep/) union = union letters(l)
+    }
+    close(body)
+    depth = 0
+    building = 0
+  }
+  function letters(line, s) {
+    s = ""
+    if (index(line, "managed-by: evo-t1-coder-stack")) s = s "P"
+    if (index(line, dq "__evoT1Stack" dq ": true")) s = s "J"
+    if (index(line, "__evoT1Stack = true")) s = s "T"
+    return s
+  }
+  function quoted_path(line, parts, i, n) {
+    n = split(line, parts, dq)
+    for (i = 1; i <= n; i++) {
+      if (parts[i] ~ /^\$[A-Za-z_{][^ \t]*\//) return parts[i]
+    }
+    return ""
+  }
+  inhere {
+    t = $0
+    sub(/^[ \t]*/, "", t)
+    if (t == heredoc) {
+      if (keys != "" && guard != "") printf "%s|%s|%s|%s\n", glabel, guard, target, keys
+      inhere = 0
+      next
+    }
+    s = $0
+    while (match(s, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
+      k = substr(s, RSTART + 2, RLENGTH - 3)
+      if ((k in keymap) && !(k in used)) {
+        used[k] = 1
+        keys = keys (keys == "" ? "" : ",") keymap[k]
+      }
+      s = substr(s, RSTART + RLENGTH)
+    }
+    next
+  }
+  {
+    line = $0
+    sub(/^[ \t]*/, "", line)
+    if (line ~ here_re) {
+      match(line, here_re)
+      tag = substr(line, RSTART, RLENGTH)
+      sub(/^<<-?[ \t]*/, "", tag)
+      gsub(q, "", tag)
+      gsub(dq, "", tag)
+      cmd = line
+      sub(/^(if|elif|while|for)[ \t]+/, "", cmd)
+      sub(/&&.*$/, "", cmd)
+      split(cmd, cw, /[ \t]+/)
+      cmd = cw[1]
+      target = quoted_path(line)
+      guard = ""
+      glabel = ""
+      if (cmd in fnmask) {
+        guard = fnmask[cmd]
+        glabel = cmd "()"
+      } else {
+        for (i = 1; i <= depth; i++) {
+          if (cond[i] ~ /grep/) guard = guard letters(cond[i])
+          nt = split(cond[i], toks, /[^A-Za-z0-9_]+/)
+          for (j = 1; j <= nt; j++) if (toks[j] in fnmask) guard = guard fnmask[toks[j]]
+        }
+        glabel = "enclosing@" NR
+        if (guard == "" && target !~ /^\$(HOME|\{HOME\})\/[^ \t]*$/) {
+          guard = union
+          glabel = "staged"
+        }
+      }
+      inhere = 1
+      heredoc = tag
+      keys = ""
+      delete used
+      next
+    }
+    if (line ~ /^(if|elif|while|for)[ \t(]/) {
+      depth++
+      cond[depth] = line
+      building = (line ~ /(^|[ \t])(then|do)([ \t;]|$)/) ? 0 : depth
+      next
+    }
+    if (building && depth > 0) {
+      cond[depth] = cond[depth] " " line
+      if (line ~ /(^|[ \t])(then|do)([ \t;]|$)/) building = 0
+      next
+    }
+    if (line ~ /^fi([ \t;]|$)/ && depth > 0) { depth--; building = 0; next }
+    if (line ~ /^done([ \t;]|$)/ && depth > 0) { depth--; building = 0; next }
+  }
+'
+
+# @function marker_letters_canon
+# Reduce a string of spelling letters to the canonical subset of P, J, T, in that order.
+# The derivation concatenates letters as it meets them, so PJT and PPJJT name the same
+# guard; comparing them as strings would read one guard's two spellings as two guards.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the letters, in any order and with repeats
+# Outputs:
+#   The canonical letters on stdout; empty when the argument held none
+# Returns:
+#   0 always
+marker_letters_canon() {
+  local set="${1}" out="" letter
+  for letter in P J T; do
+    [[ "${set}" == *"${letter}"* ]] && out="${out}${letter}"
+  done
+  printf '%s' "${out}"
+}
+
+# @function marker_spelling_of
+# Print the literal bytes of one spelling, so a probe greps the same text the contract
+# names rather than a paraphrase of it.
+# Globals:
+#   MARKER_PROSE, MARKER_JSON, MARKER_TOML
+# Arguments:
+#   $1 - the letter: P, J, or T
+# Outputs:
+#   The spelling literal on stdout
+# Returns:
+#   0 for a known letter, 1 otherwise
+marker_spelling_of() {
+  case "${1}" in
+    P) printf '%s' "${MARKER_PROSE}" ;;
+    J) printf '%s' "${MARKER_JSON}" ;;
+    T) printf '%s' "${MARKER_TOML}" ;;
+    *) return 1 ;;
+  esac
+}
+
+# @function payload_marker_letters
+# Read a fronted payload's BYTES and print which of the three spellings it carries. The
+# census calls this the deciding question: a guard's comment saying what it probes is not
+# evidence, the payload's bytes are.
+# Globals:
+#   MARKER_PROSE, MARKER_JSON, MARKER_TOML
+# Arguments:
+#   $1 - the payload path
+# Outputs:
+#   The canonical letters on stdout; empty when the payload holds no marker at all
+# Returns:
+#   0 when the payload was readable, 1 when it is not a file -- an absent payload has to
+#   read as a broken scan, never as a clean one
+payload_marker_letters() {
+  local path="${1}" out="" letter spelling
+  [[ -f "${path}" ]] || return 1
+  for letter in P J T; do
+    spelling="$(marker_spelling_of "${letter}")"
+    if grep -qF -- "${spelling}" "${path}"; then
+      out="${out}${letter}"
+    fi
+  done
+  printf '%s' "${out}"
+}
+
+# @function pair_is_blind
+# Decide whether a guard is blind to a payload: the payload carries a marker, and not one
+# of the spellings the guard probes. A payload carrying no spelling at all is blind to
+# every guard, so it is convicted too -- a copy no probe recognises is left as "the
+# operator's own" and never refreshed again.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the guard's letters
+#   $2 - the payload's letters
+# Outputs:
+#   None
+# Returns:
+#   0 when the guard cannot see the payload, 1 when it can
+pair_is_blind() {
+  local guard="${1}" carried="${2}" letter
+  [[ -n "${carried}" ]] || return 0
+  for letter in P J T; do
+    [[ "${carried}" == *"${letter}"* && "${guard}" == *"${letter}"* ]] && return 1
+  done
+  return 0
+}
+
+# @function seed_body_key_files
+# Print "key relpath" for every file-backed template key a seed body interpolates, read
+# from the templatefile() map of the main.tf that declares it. A twin's own body is read
+# out of that twin's map only, so its render is graded against the bytes that twin ships;
+# a shared body under templates/common is declared by both, and both maps are taken.
+# Globals:
+#   REPO_ROOT, KEYMAP_AWK
+# Arguments:
+#   $1 - the seed body path
+# Outputs:
+#   One "key templates/<dir>/<name>" line per resolved key, deduped, on stdout
+# Returns:
+#   0 always -- a body the twins never map has no key, and its writes are the count
+#   case's finding, not a here-string that reads one empty name
+seed_body_key_files() {
+  local body="${1}" base main twin k n dir
+  local -a mains=()
+  base="${body##*/}"
+  case "${body}" in
+    */templates/workspace/*) mains=(workspace) ;;
+    */templates/devcontainer/*) mains=(devcontainer) ;;
+    *) mains=(workspace devcontainer) ;;
+  esac
+  for main in "${mains[@]}"; do
+    [[ -f "${REPO_ROOT}/templates/${main}/main.tf" ]] || continue
+    twin="${main}"
+    awk -v want="${base}" "${KEYMAP_AWK}" "${REPO_ROOT}/templates/${main}/main.tf" |
+      while IFS=' ' read -r k n; do
+        for dir in "${twin}" common; do
+          if [[ -f "${REPO_ROOT}/templates/${dir}/${n}" ]]; then
+            printf '%s %s\n' "${k}" "templates/${dir}/${n}"
+            break
+          fi
+        done
+      done
+  done | LC_ALL=C sort -u
+}
+
+# @function seed_body_guard_fns
+# Print "name letters" for each marker-grepping predicate the body defines. A write whose
+# command is one of them is fronted by that predicate, which is the shape every
+# multi-write family settled on: one guard called N times, because N inline guards are N
+# places the contract can drift apart.
+# Globals:
+#   FNMASK_AWK
+# Arguments:
+#   $1 - the seed body path
+# Outputs:
+#   One "name letters" line per marker-grepping function, on stdout
+# Returns:
+#   0 always
+seed_body_guard_fns() {
+  awk "${FNMASK_AWK}" "${1}"
+}
+
+# @function seed_body_pairs
+# Print "guard-label|letters|target|payloads" for every payload write the body fronts,
+# derived from the body's own control flow and the twins' key maps.
+# Globals:
+#   BATS_TEST_TMPDIR, PAIRS_AWK
+# Arguments:
+#   $1 - the seed body path
+# Outputs:
+#   One row per fronted payload write, on stdout
+# Returns:
+#   0 always
+seed_body_pairs() {
+  local body="${1}" tag mapf fnf
+  tag="$(basename "${body}")"
+  mapf="${BATS_TEST_TMPDIR}/marker-map.${tag}"
+  fnf="${BATS_TEST_TMPDIR}/marker-fn.${tag}"
+  seed_body_key_files "${body}" >"${mapf}"
+  seed_body_guard_fns "${body}" >"${fnf}"
+  awk -v mapf="${mapf}" -v fnf="${fnf}" -v body="${body}" "${PAIRS_AWK}" "${body}"
+}
+
+# @function marker_pair_rows
+# Print every guard/payload pair the seeding bodies front, as
+# "body|guard-label|guard-letters|payloads|carried-letters". payloads is the comma-joined
+# repo-relative payload path or paths, and carried is what those bytes actually hold: an
+# empty carried column is a payload that carries no marker at all, which the scan
+# convicts rather than skips.
+# Globals:
+#   REPO_ROOT
+# Arguments:
+#   None
+# Outputs:
+#   One row per pair, on stdout
+# Returns:
+#   0 always
+marker_pair_rows() {
+  local body glabel guard target payloads payload carried letter
+  local -a parts=()
+  while IFS= read -r body; do
+    [[ -n "${body}" ]] || continue
+    while IFS='|' read -r glabel guard target payloads; do
+      [[ -n "${glabel}" && -n "${guard}" && -n "${payloads}" ]] || continue
+      carried=""
+      local IFS=,
+      read -r -a parts <<<"${payloads}"
+      for payload in "${parts[@]}"; do
+        [[ -n "${payload}" ]] || continue
+        letter="$(payload_marker_letters "${REPO_ROOT}/${payload}")" || letter=""
+        carried="${carried}${letter}"
+      done
+      carried="$(marker_letters_canon "${carried}")"
+      guard="$(marker_letters_canon "${guard}")"
+      [[ -n "${guard}" ]] || continue
+      printf '%s|%s|%s|%s|%s\n' "${body#"${REPO_ROOT}"/}" "${glabel}" "${guard}" "${payloads}" "${carried}"
+    done < <(seed_body_pairs "${body}")
+  done < <(seed_body_paths)
+}
+
+# @function marker_pair_finding
+# Print the one-line finding for a blind pair, naming the body, the guard, the payload,
+# what the payload carries, and what the guard probes -- the four facts a reader needs to
+# fix it without re-deriving anything.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the body, repo-relative
+#   $2 - the guard label
+#   $3 - the guard's letters
+#   $4 - the payload paths
+#   $5 - the payload's letters
+# Outputs:
+#   The finding line on stdout
+# Returns:
+#   0 always
+marker_pair_finding() {
+  local body="${1}" glabel="${2}" guard="${3}" payloads="${4}" carried="${5}"
+  printf '    %s guard %s probes [%s] but the payload it fronts (%s) carries [%s]\n' \
+    "${body}" "${glabel}" "${guard}" "${payloads}" "${carried}"
+}
+
+@test "marker gate: no seed body fronts a payload marked only in a spelling its guard cannot see" {
+  # The zero the census measured -- every fronted payload carries a spelling its guard
+  # probes -- is a fact about today's payloads, and nothing held it. Add a payload whose
+  # only marker is the JSON key behind a prose-only guard and every suite stayed green
+  # while the drifted copy silently stopped reseeding. This walks the pairs the bodies
+  # actually front and reads each payload's bytes.
+  local body glabel guard payloads carried findings="" compared=0
+  while IFS='|' read -r body glabel guard payloads carried; do
+    [[ -n "${body}" ]] || continue
+    compared=$((compared + 1))
+    if pair_is_blind "${guard}" "${carried}"; then
+      findings="${findings}$(marker_pair_finding "${body}" "${glabel}" "${guard}" "${payloads}" "${carried}")
+"
+    fi
+  done < <(marker_pair_rows)
+  printf 'compared %s guard/payload pairs\n' "${compared}"
+  [[ -z "${findings}" ]] || {
+    printf 'FAIL: these guards probe a spelling their fronted payload never carries, so a copy marked the other way is called the operator'"'"'s own and never reseeds:\n%s' \
+      "${findings}" >&2
+    return 1
+  }
+}
+
+# @function marker_planted_blindness
+# Prove the scan bites on one pair rather than merely reporting it clean: copy the payload
+# to scratch, require it reads visible to the guard BEFORE anything is touched, strip
+# every spelling that guard probes out of the copy, then mark the copy in one spelling the
+# guard cannot probe. The strip alone would leave a copy with no marker at all, which is a
+# different defect; the added spelling is what makes the copy the drift shape this gate
+# answers -- a payload whose only marker is the one its guard is blind to. The scan must
+# then convict the pair.
+# Globals:
+#   BATS_TEST_TMPDIR, REPO_ROOT
+# Arguments:
+#   $1 - the body (for the message)
+#   $2 - the guard label (for the message)
+#   $3 - the guard's letters
+#   $4 - the single payload path, repo-relative
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the copy was visible before the plant and convicted after it, 1 otherwise
+marker_planted_blindness() {
+  local body="${1}" glabel="${2}" guard="${3}" payload="${4}"
+  local scratch copy carried="" letter spelling unseen=""
+  [[ -f "${REPO_ROOT}/${payload}" ]] || {
+    printf 'FAIL: the planted marker probe has no payload to copy at %s\n' "${payload}" >&2
+    return 1
+  }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/marker-plant.XXXXXX")"
+  copy="${scratch}/planted.${payload##*.}"
+  cp "${REPO_ROOT}/${payload}" "${copy}"
+  carried="$(payload_marker_letters "${copy}")"
+  pair_is_blind "${guard}" "${carried}" && {
+    printf 'FAIL: %s was already invisible to %s before anything was stripped, so the finding belongs to the payload and not to the plant: guard [%s] carries [%s]\n' \
+      "${payload}" "${glabel}" "${guard}" "${carried}" >&2
+    return 1
+  }
+  # Strip every spelling this guard probes, and pick the first spelling it does not.
+  for letter in P J T; do
+    if [[ "${guard}" == *"${letter}"* ]]; then
+      spelling="$(marker_spelling_of "${letter}")"
+      awk -v lit="${spelling}" 'index($0, lit) == 0' "${copy}" >"${copy}.stripped"
+      mv "${copy}.stripped" "${copy}"
+    elif [[ -z "${unseen}" ]]; then
+      unseen="${letter}"
+    fi
+  done
+  [[ -n "${unseen}" ]] || {
+    printf 'FAIL: %s probes every spelling, so no payload can be blind to it and this pair cannot be planted\n' "${glabel}" >&2
+    return 1
+  }
+  [[ -s "${copy}" ]] || {
+    printf 'FAIL: stripping %s from %s emptied the copy, so the scan would be reading an empty file rather than a marker-stripped payload\n' \
+      "${guard}" "${payload}" >&2
+    return 1
+  }
+  printf '\n%s\n' "$(marker_spelling_of "${unseen}")" >>"${copy}"
+  carried="$(payload_marker_letters "${copy}")"
+  [[ "${carried}" == "${unseen}" ]] || {
+    printf 'FAIL: the planted copy of %s carries [%s], not the single unseen spelling [%s], so the conviction would not be this plant'"'"'s\n' \
+      "${payload}" "${carried}" "${unseen}" >&2
+    return 1
+  }
+  pair_is_blind "${guard}" "${carried}" || {
+    printf 'FAIL: the scan acquitted %s planted in %s behind %s: guard [%s] carries [%s]\n' \
+      "${unseen}" "${payload}" "${glabel}" "${guard}" "${carried}" >&2
+    return 1
+  }
+  rm -rf "${scratch}"
+}
+
+@test "marker gate: the scan convicts a payload stripped to a spelling its guard cannot probe" {
+  # A gate that cannot fail is the defect: the pair list above is read from the bodies, so
+  # the only proof that the comparison runs is planting the blindness into a scratch copy
+  # of each payload and watching the scan name it.
+  local body glabel guard payloads carried planted="" skipped=0
+  while IFS='|' read -r body glabel guard payloads carried; do
+    [[ -n "${body}" ]] || continue
+    if [[ "${guard}" == "PJT" ]]; then
+      skipped=$((skipped + 1))
+      continue
+    fi
+    if [[ "${payloads}" == *,* ]]; then
+      skipped=$((skipped + 1))
+      continue
+    fi
+    marker_planted_blindness "${body}" "${glabel}" "${guard}" "${payloads}" || return 1
+    planted="${planted}${payloads}
+"
+  done < <(marker_pair_rows)
+  local planted_count
+  planted_count="$(printf '%s\n' "${planted}" | grep -c . || true)"
+  printf 'planted %s payloads; skipped %s pairs that cannot be blinded\n' \
+    "${planted_count}" "${skipped}"
+  [[ "${planted_count}" -ge "${MARKER_PLANT_FLOOR}" ]] || {
+    printf 'FAIL: the planted marker probe ran on %s payloads, fewer than the %s the scan claims, so most pairs were never proven convictable (skipped %s)\n' \
+      "${planted_count}" "${MARKER_PLANT_FLOOR}" "${skipped}" >&2
+    return 1
+  }
+}
+
+@test "marker gate: the pair scan compares every guard/payload pair it claims" {
+  # Non-vacuity. The scan is worth exactly as much as the list it walks, so the count is
+  # printed and floored, and the census's sharpest pairs are named: a body that stopped
+  # resolving, a payload renamed away, or a derivation whose guard set went empty drops a
+  # pair, and that has to be a red test rather than a quieter pass.
+  local rows count body glabel guard payloads carried entry bodyglob needle missing="" matched
+  rows="$(marker_pair_rows)"
+  count="$(printf '%s\n' "${rows}" | grep -c . || true)"
+  printf 'compared %s guard/payload pairs\n' "${count}"
+  [[ "${count}" -ge "${MARKER_PAIR_FLOOR}" ]] || {
+    printf 'FAIL: the marker scan compared %s guard/payload pairs, fewer than the %s the seeding bodies front, so the derivation is reading less than it claims:\n%s\n' \
+      "${count}" "${MARKER_PAIR_FLOOR}" "${rows}" >&2
+    return 1
+  }
+  # Each roster row has to sit in front of the body the census names, not merely anywhere
+  # in the list: a payload that moved to another body is a different guard, and the pair
+  # the census proved is gone.
+  for entry in "${MARKER_PAIR_ROSTER[@]}"; do
+    bodyglob="${entry%%|*}"
+    needle="${entry#*|}"
+    matched="no"
+    while IFS='|' read -r body glabel guard payloads carried; do
+      [[ "${body}" == *"${bodyglob}"* ]] || continue
+      [[ "|${payloads}," == *"|${needle},"* ]] && matched="yes"
+    done <<<"${rows}"
+    [[ "${matched}" == "yes" ]] || missing="${missing}${entry}
+"
+  done
+  [[ -z "${missing}" ]] || {
+    printf 'FAIL: the derivation fronts none of these census pairs any more, so a payload left the scan without a word:\n%s' \
+      "${missing}" >&2
+    return 1
+  }
+  while IFS='|' read -r body glabel guard payloads carried; do
+    [[ -n "${body}" ]] || continue
+    [[ -n "${guard}" ]] || {
+      printf 'FAIL: %s printed a pair with an empty guard set, which the scan cannot convict: %s\n' "${body}" "${payloads}" >&2
+      return 1
+    }
+  done <<<"${rows}"
+}
+
 @test "seed payloads: every manifest source carries the marker the probe reads" {
   # The manifest stages its source verbatim and skips whatever seed_target_owner() calls
   # "user", so a payload with no marker strands its target on the first reseed. Boot
