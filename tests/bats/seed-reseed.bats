@@ -457,11 +457,13 @@ MARKER_PAIR_FLOOR=61
 MARKER_PLANT_FLOOR=56
 
 # Floor for the payload universe the tree walk has to hand the naming test below. Measured
-# at 56 marked payloads under templates/common, which is the tree the hermetic runfiles lets
-# this suite walk; a direct run on a checkout walks the two twins as well and counts 60, and
-# those four are covered by the reverse loop and the pair roster. It sits exactly on the
-# measured count on purpose: a payload whose marker is deliberately dropped is a decision
-# worth one edited line, and a payload that quietly stops being walked is the failure here.
+# at 56 marked payloads under the one tree this walk covers, and the figure does not change
+# between a direct run and the Bazel target: widening the walk to the two template twins
+# adds only two unmarked lock files, so it still counts 56. Every marked payload the twins
+# hold is a rendered body that the walk's own filters exclude, and those six are carried by
+# the pair roster and the reverse loop instead. The floor sits exactly on the measured count
+# on purpose: a payload whose marker is deliberately dropped is a decision worth one edited
+# line, and a payload that quietly stops being walked is the failure this catches.
 MARKER_PAYLOAD_FLOOR=56
 
 # The pairs the census calls the sharpest, as `body-glob|payload-substring`. A derivation
@@ -1065,15 +1067,15 @@ marker_planted_blindness() {
     done)"
   # The filters belong to the walk, not to a bash case below it: a path spelled out in this
   # file is a path this suite is read as owing a group for, and the bodies and the build
-  # files are not payloads. -L is not decoration either -- in a Bazel runfiles tree a payload
-  # directory arrives as a symlink into the checkout, and find walks a symlinked argument as
-  # a file, so without it the universe comes back empty.
+  # files are not payloads. -L is load-bearing rather than tidy: this target's runfiles
+  # entries for those files are symlinks into the checkout, and a symlink is -type l, not
+  # -type f, so without -L the universe comes back empty and every assertion below passes
+  # on nothing at all.
   #
-  # The walk covers templates/common only, and that is a measured limit rather than a choice
-  # made for looks: under the hermetic runfiles the two template twins are not walkable at
-  # all, so their four marked payloads are carried by the reverse loop below and by the pair
-  # roster, and a direct `bats tests/bats/seed-reseed.bats` on a checkout walks all three
-  # trees and counts 60.
+  # The walk covers one tree on purpose. The two template twins are walkable here too, but
+  # every marked payload they hold is a rendered body that the filters above exclude, so
+  # admitting them would add two unmarked lock files and no payload; those six marked
+  # bodies are carried by the pair roster and by the reverse loop below instead.
   while IFS= read -r path; do
     [[ -n "${path}" ]] || continue
     letters="$(payload_marker_letters "${REPO_ROOT}/${path}")" || continue
