@@ -622,6 +622,46 @@ ascii_gate() {
   done
 }
 
+@test "payload: the ez-bazel-first pitfalls list carries the three hazards a fleet run actually paid for" {
+  # Each of these three cost a session its verdict, and each was invisible until it
+  # fired: a new asserting gate that stayed green through the mutation it was written
+  # to catch; a `setup_file failed` on a suite edited while its own target read it
+  # through the runfiles symlink; and a payload walk that counted files under a direct
+  # bats run and counted nothing under the hermetic target, which is how a floor got
+  # set from the wrong number. The page is where a contributor learns the Bazel
+  # discipline, so the list is the seam, and the tokens below are the ones a future
+  # edit would have to delete to lose the lesson.
+  local f body rows
+  f="$(payload_path "ez-bazel-first.SKILL.md")"
+  body="$(cat "${f}")"
+  local -a hazards=(
+    'A gate that guards nothing'
+    'Editing a suite while its target runs'
+    'A walk that passes locally and finds nothing hermetically'
+  )
+  local -a tokens=(
+    'read its `FAIL:` line before you restore from the copy'
+    'setup_file failed'
+    'find -L'
+  )
+  local i
+  for i in "${!hazards[@]}"; do
+    printf '%s\n' "${body}" | grep -Fq -- "${hazards[i]}" || {
+      printf 'FAIL: the pitfalls list lost "%s", the hazard a run paid to learn\n' \
+        "${hazards[i]}" >&2
+      return 1; }
+    printf '%s\n' "${body}" | grep -Fq -- "${tokens[i]}" || {
+      printf 'FAIL: "%s" lost its fix token "%s", so the pitfall names the hazard and drops the remedy\n' \
+        "${hazards[i]}" "${tokens[i]}" >&2
+      return 1; }
+  done
+  rows="$(grep -Ec '^[0-9]+\. \*\*' <<<"${body}")"
+  [ "${rows}" -ge 14 ] || {
+    printf 'FAIL: the pitfalls list holds %s numbered rows, below the 14 the run left it at, so a row was dropped whole\n' \
+      "${rows}" >&2
+    return 1; }
+}
+
 @test "payload: the four SKILL.md frontmatters parse, carry only documented keys, and name themselves" {
   # This is what registers each slash name. A key outside the documented set is
   # drift the CLI ignores while looking like configuration, a name that stopped

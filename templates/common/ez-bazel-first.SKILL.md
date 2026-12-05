@@ -312,3 +312,22 @@ it ships no file of its own.
 10. **Auth rediscovery.** One probe, read the verdict, and stop. Budget five calls total.
 11. **Long first builds.** Start them with `block_until_ms` 0 and poll; a blocking wait
     burns the turn.
+12. **A gate that guards nothing.** A new asserting test passing on an intact tree proves
+    the tree is intact and says nothing about the test. Prove it fails first: copy the file
+    it guards, mutate what the rule is about (strip the token, flip the value, drop the row),
+    run that one test, and read its `FAIL:` line before you restore from the copy. A gate
+    that stays green through the mutation guards nothing, and it costs more than no gate at
+    all, because it retires the question it was written to keep open.
+13. **Editing a suite while its target runs.** A Bazel test target's runfiles entry for a
+    test directory is a symlink into the checkout, so a save that lands mid-run changes the
+    bytes the target is already reading and can flip its verdict; a bogus
+    `setup_file failed` on a file that then runs green is that race, not a defect. Take the
+    Bazel verdict after the last edit, and read a tally from a direct run while the file is
+    still moving.
+14. **A walk that passes locally and finds nothing hermetically.** Payload directories
+    arrive in runfiles as symlinks, so a bare `find <dir>` enumerates nothing where the
+    target runs and the suite silently measures an empty universe; ask for `find -L`. And
+    the sandbox walks only what the target declares as data, so the same command counts
+    more files under a direct `bats` run than under `bazelisk test`. Set a floor from the
+    hermetic run's own count, print the number the walk saw, and let the suite fail on the
+    figure a direct run printed instead of trusting the two to agree.
