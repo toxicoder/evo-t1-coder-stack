@@ -85,7 +85,12 @@ landed after that boot is invisible to the gate deciding your wave -- shipped as
 the `slot ceiling = <n>` line the stack's `subagent-check` probe (`scripts/subagent-check.sh`)
 prints under its `-> the ceiling` heading (that run takes the smaller of `[subagents] max_concurrent`
 and `sampling_limit` off the profile and carries the same figure as `slot_ceiling` under `--json`),
-and a wave narrower than that ceiling comes back reported rather than shipped: one `narrow:` line
+and capped as well by the fleet's own stream total -- the figure the stack's
+`//scripts:subagent-check` check prints on its `-> the width` verdict and carries as
+`fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment the record that
+figure is weighed against rather than the source of it -- because a mapper holds a model stream
+like any other child and a wave past that total is refused by the box rather than queued, and a
+wave narrower than that ceiling comes back reported rather than shipped: one `narrow:` line
 naming the width and the reason, then split the suspicions and dispatch again. What
 has to hold is the disjointness, not the count -- no two children may price the same line. Start from
 the two families below and add one per suspicion the baseline names:
