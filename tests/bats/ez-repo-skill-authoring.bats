@@ -626,9 +626,9 @@ ascii_gate() {
   # Each of these three cost a session its verdict, and each was invisible until it
   # fired: a new asserting gate that stayed green through the mutation it was written
   # to catch; a `setup_file failed` on a suite edited while its own target read it
-  # through the runfiles symlink; and a payload walk that counted files under a direct
-  # bats run and counted nothing under the hermetic target, which is how a floor got
-  # set from the wrong number. The page is where a contributor learns the Bazel
+  # through the runfiles symlinks; and a payload walk whose `-type f` matched nothing
+  # because runfiles delivers those files as symlinks, which let a floor get set from a
+  # number the target never printed. The page is where a contributor learns the Bazel
   # discipline, so the list is the seam, and the tokens below are the ones a future
   # edit would have to delete to lose the lesson.
   local f body rows
@@ -637,7 +637,7 @@ ascii_gate() {
   local -a hazards=(
     'A gate that guards nothing'
     'Editing a suite while its target runs'
-    'A walk that passes locally and finds nothing hermetically'
+    'A walk that finds nothing where the target runs'
   )
   local -a tokens=(
     'read its `FAIL:` line before you restore from the copy'
