@@ -1222,19 +1222,30 @@ The list format, the two clone paths, and what `--dry-run` prints:
   toggles
 - the control-plane Coder Agents chat that needs nothing enabled
 
-#### The seven stack-seeded skill commands
+#### The five stack-seeded skill commands
 
-The seven stack-seeded skill commands at the Grok Build prompt are:
+The five stack-seeded skill commands at the Grok Build prompt are:
 
 - `/ez-learn` (flush this session into a memory log, dream those logs into organized
   memory, remember one note, or browse and clear the store - this stack's copy of the
   upstream `/flush`, `/dream`, `/remember` and `/memory`)
 - `/ez-skillify` (capture the session that just worked)
 - `/ez-create-skill` (scaffold one from a description)
+- `/reflect-and-evolve` (rank past Grok Build sessions with the bundled
+  `scripts/session_signals.py` sweeper - the only sanctioned way into
+  `~/.grok/sessions/` - and turn what they show into planned changes to the seeds this
+  stack ships, never into the copies a workspace booted with)
+- `/reflect-and-evolve-repo` (the same review aimed at this repository rather than at
+  the agent setup, so its findings land on code, conventions, scripts, docs and configs)
 
 The payloads to edit are `templates/common/ez-learn.SKILL.md`,
 `templates/common/ez-skillify.SKILL.md` and `templates/common/ez-create-skill.SKILL.md`,
-seeded into both skill homes by `coder_script "stack_skills"`.
+seeded into both skill homes by `coder_script "stack_skills"`. That same body also lays
+`templates/common/reflect-and-evolve-repo.SKILL.md` with the `references/checklist.md`
+it reads, while `/reflect-and-evolve` rides its own `coder_script "reflect_and_evolve"`
+from `templates/common/reflect-seed.sh.tftpl`, which lays that runbook beside its own
+checklist and its sweeper. What each one reads and changes:
+[docs/grok-build-and-agents.md](docs/grok-build-and-agents.md#the-reflection-runbooks).
 
 #### The repository converters
 

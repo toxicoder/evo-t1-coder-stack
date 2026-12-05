@@ -420,6 +420,9 @@ _SUITE_PAYLOAD = {
         "//:bazel_files",
         "//docs:content",
         "//:entry_docs",
+        # The suite greps the reflect-and-evolve payload paths as needles inside
+        # the seed body it pins, so the gate bills it for them.
+        "//:skill_sources",
     ],
     # The micro-plan dispatcher: the checker and the skill body it parses both
     # ride the template payload, and the suite drives the checker over a scratch
@@ -462,6 +465,9 @@ _SUITE_PAYLOAD = {
         "//docs-site:python_sources",
         "//lints:runners",
         "//litellm:config",
+        # The suite walks templates/common for a seeded helper that no type gate
+        # reads, so the payload group the runner ships is this suite's own read.
+        "//templates/common:payload",
         "//tests:all_bats",
         "//tests:coverage_tools",
         "//tests:python_sources",

@@ -26,10 +26,16 @@
 # the body against the contract's pinned frontmatter, H1, ten ordered and non-empty headings,
 # verbatim spans, and exactly seven ordered categories; the link's target; the checklist page
 # and its run-report skeleton; the sweeper command the body itself prints, run off a session
-# tree built at runtime, against the defaults the page and the program both state; and the
-# docs citation.
+# tree built at runtime, against the defaults the page and the program both state, and the same
+# sweep run off a tree carrying a planted spawn-bearing trace, where it must state the per-call
+# counts as unmeasured and read nothing but its two files, the same sweep rolling the children it
+# opened up by the type each of their own summaries names them as - in a store holding a mix of
+# them and in one holding none - while putting no stored name on either stream; the closing counts
+# adding back up to the store population that same line names, a planted linked session directory
+# counted inside it and a planted plain file left outside it; and the docs
+# citation.
 #
-# There is no fixture and there must not be: the one case that runs the sweeper builds its
+# There is no fixture and there must not be: the cases that run the sweeper each build their own
 # session tree under BATS_TEST_TMPDIR, because a store written to be provably unopened is not
 # something to commit into the repo.
 #
@@ -232,6 +238,31 @@ assert_ascii() {
     echo "carriage return in ${file}: $(LC_ALL=C grep -n $'\r' "${file}" | head -n 1)" >&2
     return 1
   fi
+}
+
+# assert_summary_reconciles <out-file> - take the closing line's four numbers off <out-file> and
+# fail when the three counts do not add back up to the population they were drawn from. The exact
+# numbers are pinned by the test that plants the store; this pins the identity those numbers have to
+# satisfy, so a store that produced an outcome no directory held -- a warning billed to a population
+# that never counted the entry -- is caught whatever the store looks like. A claim about an unclipped
+# run: --limit cuts `ok` down to the printed slice, so a caller that passes --limit pins its own
+# numbers instead of calling this.
+assert_summary_reconciles() {
+  local file="${1}" line counts ok warnings failed population
+  line="$(tail -n 1 "${file}")"
+  counts="$(sed -n \
+    's/^summary: \([0-9][0-9]*\) ok, \([0-9][0-9]*\) warnings, \([0-9][0-9]*\) failed (of \([0-9][0-9]*\) session directories considered store-wide.*$/\1 \2 \3 \4/p' \
+    "${file}")"
+  [[ -n "${counts}" ]] || {
+    echo "the closing line of ${file} is not the summary this helper reads: '${line}'" >&2
+    return 1
+  }
+  read -r ok warnings failed population <<<"${counts}"
+  ((ok + warnings + failed == population)) || {
+    echo "'${line}' does not reconcile: ${ok} ok + ${warnings} warnings + ${failed} failed is" \
+      "$((ok + warnings + failed)), not the ${population} session directories it names" >&2
+    return 1
+  }
 }
 
 # make_session <dir> <sid8> <title> <turns> <tools> <toolfail> <errors> <regen> <compaction>
@@ -828,11 +859,80 @@ tracked_source_for() {
     return 1
   }
   last="$(tail -n 1 "${out}")"
-  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed" ]] || {
-    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed'" >&2
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)'" >&2
     cat "${out}" >&2
     return 1
   }
+}
+
+@test "reflect_and_evolve_repo_skill: the sweeper's counts reconcile against the population it states" {
+  local tree moved link broken rc last want
+  # The reflection judges a store by this one line, and the line divides its three counts by the
+  # population in its own parenthetical. A linked session directory is the entry that used to fall
+  # outside it -- warned about, never counted -- so the sweep reported an outcome no directory held
+  # and a reader could not add the halves back together. Run on the same program the body hands the
+  # reader, whose path the test above pins.
+  tree="${BATS_TEST_TMPDIR}/reconcile"
+  local row
+  row="$(make_session "${tree}" "${PROBE_SID}" "tighten the compose profiles" 6 14 1 0 1 0 22 \
+    2026-11-19T09:00:00.000000Z)"
+  [[ -s "${row}/summary.json" && -s "${row}/signals.json" ]] || {
+    echo "the probe tree built no readable session under ${row}, so the sweep would be vacuous" >&2
+    return 1
+  }
+  moved="$(make_session "${BATS_TEST_TMPDIR}/reconcile-behind" 01a1fe01 "the linked probe" 4 9 0 0 \
+    0 0 18 2026-11-19T09:00:00.000000Z)"
+  [[ -s "${moved}/signals.json" ]] || {
+    echo "the probe built no session behind the link, so the link half of the store is missing" >&2
+    return 1
+  }
+  link="${tree}/sessions/%2Fr/01a1fe01-0000-7000-8000-000000000000"
+  ln -s "${moved}" "${link}"
+  [[ -L "${link}" ]] || {
+    echo "the probe built no symlinked session directory, so the link is not a link" >&2
+    return 1
+  }
+  broken="$(make_session "${tree}" 01a1fe02 "the unparsable probe" 4 9 0 0 0 0 17 \
+    2026-11-19T09:00:00.000000Z)"
+  printf '"not a session document"\n' >"${broken}/signals.json"
+  [[ -s "${broken}/signals.json" ]] || {
+    echo "the probe planted no unparsable signals.json under ${broken}" >&2
+    return 1
+  }
+  # And one entry that produces no line at all, which stays outside the population it would otherwise
+  # be divided by: a plain file where a session directory belongs is neither a row nor a warning.
+  local stray="${tree}/sessions/%2Fr/not-a-session-directory"
+  printf 'stray\n' >"${stray}"
+  [[ -f "${stray}" && ! -d "${stray}" ]] || {
+    echo "the probe planted no plain file where a session directory belongs under ${stray}" >&2
+    return 1
+  }
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/run" "${tree}" "${SWEEPER}")" || {
+    echo "run_sweeper refused to sweep ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper exited ${rc} on the four-entry store, expected 0 -- a link and an unparsable" \
+      "document are skips, not failures" >&2
+    cat "${BATS_TEST_TMPDIR}/run/out" "${BATS_TEST_TMPDIR}/run/err" >&2
+    return 1
+  }
+  grep -qF -- 'warning: 01a1fe01 is a symlink, skipped' "${BATS_TEST_TMPDIR}/run/out" || {
+    echo "the linked session directory printed no warning naming it:" >&2
+    grep -n '^warning: ' "${BATS_TEST_TMPDIR}/run/out" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${BATS_TEST_TMPDIR}/run/out")"
+  want='summary: 1 ok, 2 warnings, 0 failed (of 3 session directories considered store-wide)'
+  [[ "${last}" == "${want}" ]] || {
+    echo "the closing line is '${last}', expected '${want}'" >&2
+    cat "${BATS_TEST_TMPDIR}/run/out" >&2
+    return 1
+  }
+  assert_summary_reconciles "${BATS_TEST_TMPDIR}/run/out"
+  assert_ascii "${BATS_TEST_TMPDIR}/run/out"
+  assert_ascii "${BATS_TEST_TMPDIR}/run/err"
 }
 
 @test "reflect_and_evolve_repo_skill: the docs page lists the skill in the repo-scoped runbook" {
@@ -914,6 +1014,372 @@ tracked_source_for() {
   grep -qE '^DEFAULT_SINCE_DAYS = 90$' "${SWEEPER}" || {
     echo "the sweeper no longer declares a 90-day default" >&2
     grep -n 'DEFAULT_SINCE_DAYS' "${SWEEPER}" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_repo_skill: the sweep states the per-call spawn counts as unmeasured rather than printing zero" {
+  local tree session rc out err last want
+  # The reader types the sweep command off this body and closes with one fan-out line, which is a
+  # per-session flag: the store keeps its tool set de-duplicated, so how many spawn_subagent calls
+  # a session made, how many of them named a type, and the count per type are not in either file
+  # the sweep opens. A zero on that line would read as a repository whose parents never fan out,
+  # which is the wrong finding to take into a plan, so the run says unmeasured instead -- and a wave
+  # planted in the transcript beside those two files, which this program is not the sanctioned
+  # reader of, leaves nothing behind.
+  tree="${BATS_TEST_TMPDIR}/spawn-trace"
+  session="$(make_session "${tree}" 01a1w002 "the wide parent" 6 14 1 0 1 0 22 \
+    2026-11-19T09:00:00.000000Z)"
+  [[ -s "${session}/summary.json" && -s "${session}/signals.json" ]] || {
+    echo "the probe built no session files under ${session}, so the sweep would be vacuous" >&2
+    return 1
+  }
+  python3 - "${session}" <<'RFE_REPO_TRACE' || return 1
+import json
+import os
+import sys
+
+session = sys.argv[1]
+# The sanctioned answer first, so the fan-out line has a session to count: this one fanned out.
+# The width it cannot name is three calls, two of them typing the child.
+path = os.path.join(session, "signals.json")
+with open(path, encoding="utf-8") as handle:
+    signals = json.load(handle)
+signals["toolsUsed"] = ["spawn_subagent", "read_file"]
+signals["primaryModelId"] = "agent-swarm"
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(signals, handle)
+CALLS = [
+    ("c1", {"subagent_type": "explorer", "prompt": "TRACE-CANARY-6b3c"}),
+    ("c2", {"subagent_type": "reviewer", "prompt": "TRACE-CANARY-6b3c"}),
+    ("c3", {"prompt": "TRACE-CANARY-6b3c with no type named"}),
+]
+with open(os.path.join(session, "chat_history.jsonl"), "w", encoding="utf-8") as handle:
+    for call_id, arguments in CALLS:
+        json.dump({"type": "assistant", "model_id": "agent-swarm",
+                   "tool_calls": [{"id": call_id, "name": "spawn_subagent",
+                                   "arguments": json.dumps(arguments)}]}, handle)
+        handle.write("\n")
+RFE_REPO_TRACE
+  want='note: spawn calls: not measured; summary.json and signals.json record the tool set'
+  want="${want} de-duplicated and hold no per-call record, so how many spawn_subagent calls a"
+  want="${want} session made, how many named a type, and the count per type stay unknown;"
+  want="${want} subagents on a row is a flag, not a width"
+  out="${BATS_TEST_TMPDIR}/plain/out"
+  err="${BATS_TEST_TMPDIR}/plain/err"
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/plain" "${tree}" "${SWEEPER}")" || {
+    echo "run_sweeper refused to sweep ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper exited ${rc} on the planted-trace tree" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  grep -q '^01a1w002 ' "${out}" || {
+    echo "the sweep printed no row for the planted session, so the silence below proves nothing:" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${out}" || {
+    echo "the run printed no line saying the per-call counts are unmeasured, expected:" >&2
+    echo "${want}" >&2
+    grep -n '^note: ' "${out}" >&2
+    return 1
+  }
+  grep -qxF -- 'note: fan-out: 1 of 1 sessions read spawned a subagent; lanes: agent-swarm x1' \
+    "${out}" || {
+    echo "the fan-out line is not the one-session flag this store supports:" >&2
+    grep -n '^note: fan-out' "${out}" >&2
+    return 1
+  }
+  # No count, and no value only the planted trace carries: either would mean the transcript was
+  # read, and the reader's own command is the one that would have read it.
+  if grep -qE 'spawn calls: [0-9]|explorer|reviewer|subagent_type' "${out}" "${err}"; then
+    echo "the planted trace left a value on the reader's streams:" >&2
+    grep -nE 'spawn calls: [0-9]|explorer|reviewer|subagent_type' "${out}" "${err}" >&2
+    return 1
+  fi
+  assert_ascii "${out}"
+  assert_ascii "${err}"
+  last="$(tail -n 1 "${out}")"
+  [[ "${last}" == "summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed" \
+      "(of 1 session directories considered store-wide)'" >&2
+    return 1
+  }
+  # Under --json the note joins the prose on stderr and the row grows no key for the half that was
+  # never measured.
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/json" "${tree}" "${SWEEPER}" --json)" || {
+    echo "run_sweeper refused the --json sweep of ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper --json exited ${rc} on the planted-trace tree" >&2
+    cat "${BATS_TEST_TMPDIR}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${BATS_TEST_TMPDIR}/json/err" || {
+    echo "the --json run printed no unmeasured-spawn note on stderr:" >&2
+    grep -n '^note: ' "${BATS_TEST_TMPDIR}/json/err" >&2
+    return 1
+  }
+  python3 - "${BATS_TEST_TMPDIR}/json/out" <<'RFE_REPO_ROWS' || return 1
+import json
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 1:
+    raise SystemExit("%s: %d JSON rows, expected the one planted session"
+                     % (sys.argv[1], len(rows)))
+keys = sorted(rows[0])
+spawned = [key for key in keys if "spawn" in key.lower() and key != "subagents"]
+if spawned:
+    raise SystemExit("%s: the row carries %r for a width no file this sweep opens can measure"
+                     % (sys.argv[1], spawned))
+if rows[0].get("subagents") != 1:
+    raise SystemExit("%s: subagents is %r, expected the flag for the one session that fanned out"
+                     % (sys.argv[1], rows[0].get("subagents")))
+RFE_REPO_ROWS
+}
+
+@test "reflect_and_evolve_repo_skill: the sweep rolls the children it opened up by the type each names itself" {
+  local tree rc out err last prev want sid
+  # The reader who types the sweep command off this body gets the fleet answer out of the two files
+  # the sweep is allowed to open, not only the half it must call unmeasured. A spawned session writes
+  # its own summary.json beside the parent's, and that document names the definition the spawn rode,
+  # so the named-versus-unnamed ratio -- the number this machine keeps asking for -- is read off
+  # files already in hand. Two store fields decide the count: the kind admits a row, because a parent
+  # names itself in the same field and a headless run is nobody's child, and the store's own default
+  # name counts as unnamed, being what it writes when the spawn named nothing. The line prints
+  # counts, never the names, so a run that opened no transcript still cannot be told from one that
+  # could, and it carries its denominator the way the closing line carries its own.
+  tree="${BATS_TEST_TMPDIR}/child-rollup"
+  for sid in 01a1w010 01a1w011 01a1w012 01a1w013 01a1w014; do
+    make_session "${tree}" "${sid}" "a session of the mixed store" 6 14 1 0 1 0 22 \
+      2026-11-19T09:00:00.000000Z >/dev/null
+  done
+  python3 - "${tree}" <<'RFE_REPO_CHILD_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+# sid: (session_kind, agent_name, lane, toolsUsed). The parent is the row that spawned; the four
+# after it are what its wave left in this same store key, two of them named and two not.
+SPEC = {
+    "01a1w010": (None, None, "agent-swarm", ["spawn_subagent", "read_file"]),
+    "01a1w011": ("subagent", "implementer", "agent-swarm", ["read_file"]),
+    "01a1w012": ("subagent", "general-purpose", "agent-swarm", ["read_file"]),
+    "01a1w013": ("subagent", None, "agent", ["read_file"]),
+    "01a1w014": ("subagent_resume", "tester", "agent-review", ["read_file"]),
+}
+for sid in sorted(SPEC):
+    sess = os.path.join(store, "%s-0000-7000-8000-000000000000" % sid)
+    for name in ("summary.json", "signals.json"):
+        if not os.path.isfile(os.path.join(sess, name)):
+            raise SystemExit("%s carries no %s, so the sweep below would read an empty store"
+                             % (sess, name))
+    kind, agent, lane, tools = SPEC[sid]
+    path = os.path.join(sess, "summary.json")
+    with open(path, encoding="utf-8") as handle:
+        summary = json.load(handle)
+    if kind is not None:
+        summary["session_kind"] = kind
+    if agent is not None:
+        summary["agent_name"] = agent
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(summary, handle)
+    path = os.path.join(sess, "signals.json")
+    with open(path, encoding="utf-8") as handle:
+        signals = json.load(handle)
+    signals["primaryModelId"] = lane
+    signals["toolsUsed"] = tools
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(signals, handle)
+RFE_REPO_CHILD_STORE
+  want='note: child types: 2 named a type, 2 named none (of 4 subagent sessions read);'
+  want="${want} children in a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep"
+  out="${BATS_TEST_TMPDIR}/plain/out"
+  err="${BATS_TEST_TMPDIR}/plain/err"
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/plain" "${tree}" "${SWEEPER}")" || {
+    echo "run_sweeper refused to sweep ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper exited ${rc} on the mixed child store" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  grep -q '^01a1w010 ' "${out}" || {
+    echo "the sweep printed no row for the planted sessions, so the roll-up below proves nothing:" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${out}" || {
+    echo "the sweep printed no roll-up of the children it opened, expected:" >&2
+    echo "${want}" >&2
+    grep -n '^note: ' "${out}" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: child types' "${out}")" -eq 1 ]] || {
+    echo "the child roll-up came out as more than one line:" >&2
+    grep -n '^note: child types' "${out}" >&2
+    return 1
+  }
+  # It sits above the fan-out line, which keeps its own bytes and its place as the run's last word
+  # about the fleet, above the summary, which keeps its own.
+  last="$(tail -n 1 "${out}")"
+  [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 5 ok, 0 warnings, 0 failed" \
+      "(of 5 session directories considered store-wide)'" >&2
+    return 1
+  }
+  prev="$(tail -n 2 "${out}" | head -n 1)"
+  [[ "${prev}" == 'note: fan-out: 1 of 5 sessions read spawned a subagent; lanes: agent-swarm x1' ]] || {
+    echo "the line before the summary is '${prev}', expected the fan-out note" >&2
+    return 1
+  }
+  prev="$(tail -n 3 "${out}" | head -n 1)"
+  [[ "${prev}" == "${want}" ]] || {
+    echo "the line before the fan-out note is '${prev}', expected the child roll-up" >&2
+    return 1
+  }
+  # Counts, not names: a definition name on either stream would mean the run prints the field it was
+  # asked to count, and every one of these was written by the child into a file the sweep may open.
+  if grep -qE 'implementer|tester|documenter|general-purpose|grok-build-plan' "${out}" "${err}"; then
+    echo "the roll-up put a stored name on the reader's streams:" >&2
+    grep -nE 'implementer|tester|documenter|general-purpose|grok-build-plan' "${out}" "${err}" >&2
+    return 1
+  fi
+  assert_ascii "${out}"
+  assert_ascii "${err}"
+  # Under --json the line joins the prose on stderr and no row grows a key for it: a kind or name
+  # added to the row would sit empty on every parent, the always-null key the unmeasured note above
+  # says this sweep does not print.
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/json" "${tree}" "${SWEEPER}" --json)" || {
+    echo "run_sweeper refused the --json sweep of ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper --json exited ${rc} on the mixed child store" >&2
+    cat "${BATS_TEST_TMPDIR}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${BATS_TEST_TMPDIR}/json/err" || {
+    echo "the --json run printed no child roll-up on the prose stream:" >&2
+    grep -n '^note: ' "${BATS_TEST_TMPDIR}/json/err" >&2
+    return 1
+  }
+  python3 - "${BATS_TEST_TMPDIR}/json/out" <<'RFE_REPO_CHILD_ROWS' || return 1
+import json
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+if len(rows) != 5:
+    raise SystemExit("%s: %d JSON rows, expected the five planted sessions"
+                     % (sys.argv[1], len(rows)))
+KEYS = sorted(["sid", "title", "turns", "tools", "toolfail", "errors", "regen", "compaction",
+               "ctx%", "age", "model", "toolset", "subagents"])
+for row in rows:
+    if sorted(row) != KEYS:
+        raise SystemExit("%s: %s carries keys %r, expected exactly %r -- a key for a child's own"
+                         " kind or name would sit empty on every row that is not somebody's child"
+                         % (sys.argv[1], row["sid"], sorted(row), KEYS))
+RFE_REPO_CHILD_ROWS
+}
+
+@test "reflect_and_evolve_repo_skill: a store holding no child prints the roll-up as zero with its denominator" {
+  local tree rc out err last prev want sid
+  # A count that goes silent at zero is the failure this body already tells the reader not to read as
+  # an absence of fan-out, and the roll-up is held to the same rule: a store of nothing but parents
+  # prints both totals and the population it divided, and exits 0. The zero is also where the stated
+  # edge earns its keep -- a sweep that found no child here is exactly the run whose wave may be
+  # sitting in worktree-keyed stores this key never opens.
+  tree="${BATS_TEST_TMPDIR}/no-children"
+  for sid in 01a1w020 01a1w021; do
+    make_session "${tree}" "${sid}" "a parent alone" 6 14 1 0 1 0 22 \
+      2026-11-19T09:00:00.000000Z >/dev/null
+  done
+  python3 - "${tree}" <<'RFE_REPO_CHILDZERO_STORE' || return 1
+import json
+import os
+import sys
+
+store = os.path.join(sys.argv[1], "sessions", "%2Fr")
+for sid in ("01a1w020", "01a1w021"):
+    sess = os.path.join(store, "%s-0000-7000-8000-000000000000" % sid)
+    path = os.path.join(sess, "signals.json")
+    if not os.path.isfile(path):
+        raise SystemExit("%s carries no signals.json, so the sweep below would read nothing" % sess)
+    with open(path, encoding="utf-8") as handle:
+        signals = json.load(handle)
+    signals["primaryModelId"] = "agent"
+    signals["toolsUsed"] = ["read_file"]
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(signals, handle)
+RFE_REPO_CHILDZERO_STORE
+  want='note: child types: 0 named a type, 0 named none (of 0 subagent sessions read);'
+  want="${want} children in a worktree-keyed store (...%2Fsubagent-<uuid>) sit outside this sweep"
+  out="${BATS_TEST_TMPDIR}/plain/out"
+  err="${BATS_TEST_TMPDIR}/plain/err"
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/plain" "${tree}" "${SWEEPER}")" || {
+    echo "run_sweeper refused to sweep ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper exited ${rc} on a childless store, expected the 0 of a clean read" >&2
+    cat "${err}" >&2
+    return 1
+  }
+  grep -qF -- 'note: reading store ' "${out}" || {
+    echo "the run swept no store at all, so its zero would be silence wearing a count:" >&2
+    cat "${out}" "${err}" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${out}" || {
+    echo "the childless run printed no zero roll-up, expected:" >&2
+    echo "${want}" >&2
+    grep -n '^note: ' "${out}" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: child types' "${out}")" -eq 1 ]] || {
+    echo "the childless run printed the roll-up more than once:" >&2
+    grep -n '^note: child types' "${out}" >&2
+    return 1
+  }
+  last="$(tail -n 1 "${out}")"
+  [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
+    echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed" \
+      "(of 2 session directories considered store-wide)'" >&2
+    return 1
+  }
+  prev="$(tail -n 2 "${out}" | head -n 1)"
+  [[ "${prev}" == 'note: fan-out: 0 of 2 sessions read spawned a subagent' ]] || {
+    echo "the line before the summary is '${prev}', expected the zero fan-out note" >&2
+    return 1
+  }
+  prev="$(tail -n 3 "${out}" | head -n 1)"
+  [[ "${prev}" == "${want}" ]] || {
+    echo "the line before the fan-out note is '${prev}', expected the zero child roll-up" >&2
+    return 1
+  }
+  assert_ascii "${out}"
+  assert_ascii "${err}"
+  # The zero reaches the prose stream under --json as well, so a machine reader cannot mistake a
+  # store with no child in it for a run that measured nothing.
+  rc="$(run_sweeper "${BATS_TEST_TMPDIR}/json" "${tree}" "${SWEEPER}" --json)" || {
+    echo "run_sweeper refused the --json sweep of ${tree}" >&2
+    return 1
+  }
+  [[ "${rc}" -eq 0 ]] || {
+    echo "the sweeper --json exited ${rc} on the childless store" >&2
+    cat "${BATS_TEST_TMPDIR}/json/err" >&2
+    return 1
+  }
+  grep -qxF -- "${want}" "${BATS_TEST_TMPDIR}/json/err" || {
+    echo "the --json childless run printed no zero roll-up on the prose stream:" >&2
+    grep -n '^note: ' "${BATS_TEST_TMPDIR}/json/err" >&2
     return 1
   }
 }

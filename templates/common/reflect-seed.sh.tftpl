@@ -1,0 +1,158 @@
+#!/bin/sh
+# tftpl: coder_script body; the three /reflect-and-evolve payloads are interpolated from
+# the map main.tf passes, each into a quoted here-doc. Rationale: docs/coder-templates.md.
+set -u
+
+${boot_log_lib}
+
+# True when no component below $HOME of any argument is a link.
+link_free() {
+  for _lf_d in "$@"; do
+    while [ "$_lf_d" != "$HOME" ]; do
+      [ -L "$_lf_d" ] && {
+        boot_err "$_lf_d is a symlink; nothing is written through it"
+        return 1
+      }
+      _lf_d="$${_lf_d%/*}"
+    done
+  done
+}
+
+boot_begin "reflection runbook" 2
+
+boot_stage 1 "the runbook, its checklist and its sweeper into $HOME/.coder/skills"
+boot_phase "writing each file into the coder skills home"
+
+# A link above the coder paths lands all three payloads outside the home.
+if ! link_free "$HOME/.coder/skills/reflect-and-evolve/scripts" \
+  "$HOME/.coder/skills/reflect-and-evolve/references"; then
+  boot_summary
+  exit 0
+fi
+
+# A symlink here: -f and -s follow it.
+if [ -L "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
+  boot_err "reflect-and-evolve SKILL.md in the coder skills home is a symlink; nothing is written through it"
+elif [ ! -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] ||
+  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
+  mkdir -p "$HOME/.coder/skills/reflect-and-evolve" 2>/dev/null
+  cat >"$HOME/.coder/skills/reflect-and-evolve/SKILL.md" <<'REFLECT_AND_EVOLVE_SKILL_MD_EOF'
+${reflect_and_evolve_skill}
+REFLECT_AND_EVOLVE_SKILL_MD_EOF
+  if [ -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] &&
+    [ -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
+    boot_ok "reflect-and-evolve SKILL.md written into the coder skills home"
+  else
+    boot_warn "reflect-and-evolve SKILL.md did not land in the coder skills home"
+  fi
+else
+  boot_note "reflect-and-evolve SKILL.md left alone, the coder copy is the operator's own"
+fi
+# A symlink here: -f and -s follow it.
+if [ -L "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+  boot_err "session_signals.py in the coder skills home is a symlink; nothing is written through it"
+elif [ ! -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
+  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+  mkdir -p "$HOME/.coder/skills/reflect-and-evolve/scripts" 2>/dev/null
+  cat >"$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" <<'REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF'
+${reflect_and_evolve_session_signals}
+REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF
+  if [ -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] &&
+    [ -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+    boot_ok "session_signals.py written into the coder skills home"
+  else
+    boot_warn "session_signals.py did not land in the coder skills home"
+  fi
+else
+  boot_note "session_signals.py left alone, the coder copy is the operator's own"
+fi
+# A symlink here: -f and -s follow it.
+if [ -L "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
+  boot_err "reflect-and-evolve checklist.md in the coder skills home is a symlink; nothing is written through it"
+elif [ ! -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] ||
+  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
+  mkdir -p "$HOME/.coder/skills/reflect-and-evolve/references" 2>/dev/null
+  cat >"$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" <<'REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF'
+${reflect_and_evolve_checklist}
+REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF
+  if [ -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] &&
+    [ -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
+    boot_ok "reflect-and-evolve checklist.md written into the coder skills home"
+  else
+    boot_warn "reflect-and-evolve checklist.md did not land in the coder skills home"
+  fi
+else
+  boot_note "reflect-and-evolve checklist.md left alone, the coder copy is the operator's own"
+fi
+
+boot_stage 2 "the cp twin into $HOME/.agents/skills"
+boot_phase "copying each managed copy into the agents skills home"
+
+# The same walk on the twin side, ahead of the cp.
+if ! link_free "$HOME/.agents/skills/reflect-and-evolve/scripts" \
+  "$HOME/.agents/skills/reflect-and-evolve/references"; then
+  boot_summary
+  exit 0
+fi
+
+# A symlink at either leaf: cp and cmp follow it.
+if [ -L "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ] ||
+  [ -L "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
+  boot_err "reflect-and-evolve twin, or the coder copy behind it, is a symlink; nothing is copied through it"
+elif [ ! -f "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ] ||
+  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ]; then
+  mkdir -p "$HOME/.agents/skills/reflect-and-evolve" 2>/dev/null
+  cp "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
+    "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" 2>/dev/null
+  if [ -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] &&
+    cmp -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
+      "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" 2>/dev/null; then
+    boot_ok "reflect-and-evolve twin copied into the agents skills home"
+  else
+    boot_warn "reflect-and-evolve twin did not land in the agents skills home"
+  fi
+else
+  boot_note "reflect-and-evolve twin left alone, the agents copy is the operator's own"
+fi
+# A symlink at either leaf: cp and cmp follow it.
+if [ -L "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
+  [ -L "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+  boot_err "session_signals.py twin, or the coder copy behind it, is a symlink; nothing is copied through it"
+elif [ ! -f "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
+  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
+  mkdir -p "$HOME/.agents/skills/reflect-and-evolve/scripts" 2>/dev/null
+  cp "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
+    "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" 2>/dev/null
+  if [ -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] &&
+    cmp -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
+      "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" 2>/dev/null; then
+    boot_ok "session_signals.py twin copied into the agents skills home"
+  else
+    boot_warn "session_signals.py twin did not land in the agents skills home"
+  fi
+else
+  boot_note "session_signals.py twin left alone, the agents copy is the operator's own"
+fi
+# A symlink at either leaf: cp and cmp follow it.
+if [ -L "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ] ||
+  [ -L "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
+  boot_err "reflect-and-evolve checklist.md twin, or the coder copy behind it, is a symlink; nothing is copied through it"
+elif [ ! -f "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ] ||
+  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ]; then
+  mkdir -p "$HOME/.agents/skills/reflect-and-evolve/references" 2>/dev/null
+  cp "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
+    "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" 2>/dev/null
+  if [ -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] &&
+    cmp -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
+      "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" 2>/dev/null; then
+    boot_ok "reflect-and-evolve checklist.md twin copied into the agents skills home"
+  else
+    boot_warn "reflect-and-evolve checklist.md twin did not land in the agents skills home"
+  fi
+else
+  boot_note "reflect-and-evolve checklist.md twin left alone, the agents copy is the operator's own"
+fi
+
+boot_summary
+
+exit 0

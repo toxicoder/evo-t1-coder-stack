@@ -203,3 +203,7 @@ export default async function debugFix(args) {
   }
   return lines.join("\n");
 }
+
+// Canonical source: templates/common/debug-fix.workflow.js in evo-t1-coder-stack -- change the seed
+// there and re-materialize this copy; editing the copy in a home invites restoration.
+// managed-by: evo-t1-coder-stack

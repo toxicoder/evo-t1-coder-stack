@@ -872,12 +872,12 @@ resource "coder_script" "agents_seed" {
   })
 }
 
-# The stack's five skill commands, with the sweeper and the two checklists the two
-# reflection runbooks shell out to, seeded by their own body rather than by the startup
-# script: every coder_script.script is a separate execve with its own single-argument
-# ceiling, which is what keeps the payloads above inside the budget. The body writes
-# each absent skill into ~/.coder/skills (the Coder Agents chat) and copies the twin
-# into ~/.agents/skills (the Grok Build CLI). docs/coder-templates.md#the-one-argument-ceiling.
+# The stack's four skill commands, with the checklist the repository-conversion runbook
+# shells out to, seeded by their own body rather than by the startup script: every
+# coder_script.script is a separate execve with its own single-argument ceiling, which is
+# what keeps the payloads above inside the budget. The body writes each absent skill into
+# ~/.coder/skills (the Coder Agents chat) and copies the twin into ~/.agents/skills (the
+# Grok Build CLI). docs/coder-templates.md#the-one-argument-ceiling.
 resource "coder_script" "stack_skills" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
@@ -888,15 +888,38 @@ resource "coder_script" "stack_skills" {
   # Inlined here, not through a local: the size readers credit a body by the
   # path.module names inside its own block.
   script = templatefile("${path.module}/stack-skills.sh.tftpl", {
+    boot_log_lib                      = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_learn_skill                    = chomp(file("${path.module}/ez-learn.SKILL.md"))
+    ez_skillify_skill                 = chomp(file("${path.module}/ez-skillify.SKILL.md"))
+    ez_create_skill_skill             = chomp(file("${path.module}/ez-create-skill.SKILL.md"))
+    reflect_and_evolve_repo_skill     = chomp(file("${path.module}/reflect-and-evolve-repo.SKILL.md"))
+    reflect_and_evolve_repo_checklist = chomp(file("${path.module}/reflect-and-evolve-repo.checklist.md"))
+  })
+}
+
+# The reflection runbook, its working checklist and its session sweeper, in a body of
+# their own for the reason every other wide family has one: each coder_script.script is a
+# separate execve with its own single-argument ceiling, and this family -- one runbook, one
+# checklist, one python helper that reads every session on the box -- is what pushed the
+# shared seed body past every other one. The family moved out rather than the bound
+# moving. No composed size is copied in here, because these payloads change with any edit
+# to the runbook: scripts/lib/startup_size.awk against this main.tf is what bills a body
+# against the files it inlines, and tests/bats/startup-script-size.bats holds the bound.
+# docs/coder-templates.md#the-one-argument-ceiling.
+resource "coder_script" "reflect_and_evolve" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the reflection runbook"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/reflect-seed.sh.tftpl", {
     boot_log_lib                       = chomp(file("${path.module}/boot-log.lib.sh"))
-    ez_learn_skill                     = chomp(file("${path.module}/ez-learn.SKILL.md"))
-    ez_skillify_skill                  = chomp(file("${path.module}/ez-skillify.SKILL.md"))
-    ez_create_skill_skill              = chomp(file("${path.module}/ez-create-skill.SKILL.md"))
     reflect_and_evolve_skill           = chomp(file("${path.module}/reflect-and-evolve.SKILL.md"))
-    reflect_and_evolve_repo_skill      = chomp(file("${path.module}/reflect-and-evolve-repo.SKILL.md"))
-    reflect_and_evolve_session_signals = chomp(file("${path.module}/reflect-and-evolve.session_signals.py"))
     reflect_and_evolve_checklist       = chomp(file("${path.module}/reflect-and-evolve.checklist.md"))
-    reflect_and_evolve_repo_checklist  = chomp(file("${path.module}/reflect-and-evolve-repo.checklist.md"))
+    reflect_and_evolve_session_signals = chomp(file("${path.module}/reflect-and-evolve.session_signals.py"))
   })
 }
 

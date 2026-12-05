@@ -127,6 +127,7 @@ sh_test(
         "//docs-site:python_sources",
         "//litellm:compaction_router.py",
         "//scripts:py_programs",
+        "//templates/common:payload",
         "//tests:python_sources",
     ],
     tags = [

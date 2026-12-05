@@ -545,12 +545,14 @@ report for a script. What the report should read here:
   why they carry no path and no gate command that exists in only one repository - each one
   discovers the target repo's own gate and quotes what it found.
 
-  They are seeded the same way, by
+  They are seeded the same way, three of them by
   `coder_script.stack_repo_skills`, from `templates/common/ez-bazel-first.SKILL.md`,
-  `ez-strong-types.SKILL.md`, `ez-trunk-based-repo.SKILL.md` and
-  `templates/common/trunk-refactor.SKILL.md`, plus the three python
-  helpers they shell out to. Same absent-only contract, same marker-based takeover rule,
-  same `[skills] disabled` escape hatch.
+  `ez-strong-types.SKILL.md`, `ez-trunk-based-repo.SKILL.md`, plus the three python
+  helpers they shell out to. The fourth rides a body of its own,
+  `templates/common/trunk-refactor-seed.sh.tftpl` under
+  `coder_script.trunk_refactor_command`, which carries
+  `templates/common/trunk-refactor.SKILL.md`. Same absent-only contract, same
+  marker-based takeover rule, same `[skills] disabled` escape hatch.
 
 #### The four seed tiers
 
@@ -560,7 +562,7 @@ implements these four by destination directory, and nothing crosses over:
 | Tier | Destination | Written by |
 | ---- | ----------- | ---------- |
 | A - global rulebook, roles, hooks | `~/.grok/AGENTS.md`, `~/.grok/agents/`, `~/.grok/personas/`, `~/.grok/hooks/` | `agents-seed.sh.tftpl`, `stack-fleet.sh.tftpl`, `stack-advisors.sh.tftpl`, `stack-hooks.sh.tftpl` |
-| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
+| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `reflect-seed.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
 | C - per clone | `<clone>/.grok/skills/<x>/SKILL.md` for a folder under `/home/coder/workspace/`, absent-only and link-guarded | `stack-repo-skills.sh.tftpl`, which gates each member of the tier on its own predicate |
 | D - per owner | `~/.grok/notes`, `~/.grok/memory`, `~/.grok/sessions`, on the per-owner volumes | the volumes themselves, not a boot body |
 
@@ -2431,23 +2433,36 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
 
 #### Which body writes each family
 
-- 1-4 are written by `startup.sh.tftpl`. 5-14 are the stack's five single-agent skill
-  commands and are written by `coder_script.stack_skills`, whose own `execve` carries the
-  five payloads;
-  they ride their own script body rather than the startup argument because that argument
-  has a single-argument ceiling of its own
+- 1-4 are written by `startup.sh.tftpl`. 5-10 and 13-14 are the stack's four single-agent
+  skill commands - `/ez-learn`, `/ez-skillify`, `/ez-create-skill` and
+  `/reflect-and-evolve-repo`, the last with the `references/checklist.md` it reads - and
+  are written by `coder_script.stack_skills`, whose own `execve` carries one `SKILL.md`
+  per command plus that checklist; 11-12 are `/reflect-and-evolve` and are written by
+  `coder_script.reflect_and_evolve`, whose `reflect-seed.sh.tftpl` body carries that
+  runbook, its `references/checklist.md` and its `scripts/session_signals.py` sweeper,
+  each twin-copied beside it under `~/.agents/skills/reflect-and-evolve/` (the numbered
+  list above counts one `SKILL.md` pair per command, so those two paths are named here
+  rather than numbered there). The family left the shared body once that one read 122846
+  bytes against this repo's 122880 bound. Both bodies ride their own `execve` rather than
+  the startup argument because that argument has a single-argument ceiling of its own
   ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). Each `.agents`
   copy is a `cp` of the managed `.coder` copy, never a second inline body, so the pair
   cannot drift.
-- 15-26 are the five commands of that second family - the four repository conversions
-  plus the `/ez-micro-plan` dispatcher - and are written by
+- 15-24 are the three of that second family's five commands whose payload lands in the two
+  skill homes - two of the four repository conversions plus the `/ez-micro-plan`
+  dispatcher - and are written by
   `coder_script.stack_repo_skills`, a second body with its own ceiling, for the same
   reason and because this family also ships the python helpers 17-18 and 23-24
   that two of its five commands invoke by `~/.agents` path. Same absent-only contract and
   the same `cp` twin rule; the helper directories are made by the body, so a workspace that
-  already has the `SKILL.md` but lost a helper still gets the helper back. The sixth
-  command of that body, `/ez-bazel-first`, is absent from this list on purpose: it is
-  seeded into each Bazel repository's own checkout rather than into the two skill homes.
+  already has the `SKILL.md` but lost a helper still gets the helper back. The two commands
+  of that body this list does not count, `/ez-bazel-first` and `/stack-repo-commands`, are
+  absent on purpose: each is seeded into the clone it applies to, under that clone's own
+  `.grok/skills/` directory, rather than into the two skill homes.
+- 25-26 are `/trunk-refactor`, the fourth of the four repository conversions, and are
+  written by `coder_script.trunk_refactor_command`, whose `trunk-refactor-seed.sh.tftpl`
+  body carries that one runbook and nothing else, which is why it buys its own ceiling
+  rather than riding the body above. Same absent-only contract and the same `cp` twin rule.
 
 #### The memory and skill trio
 
@@ -2551,7 +2566,7 @@ This is workflow curation, separate from the memory system, which stores durable
 `AGENTS.md`, which is the always-loaded rules file. A skill loads when its `description`
 matches, and holds a procedure.
 
-### The three repository-conversion commands
+### The four repository-conversion commands
 
 One line each: `/ez-bazel-first` puts every tracked file behind a build target, budgets the
 `glob()`s and drives the gate to full file coverage; `/ez-strong-types` pins a strict
@@ -2591,11 +2606,31 @@ It reads the per-session `signals.json` under `~/.grok/sessions/<escaped-cwd>/`,
 sweeper `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - in the repository
 that ships it, `templates/common/reflect-and-evolve.session_signals.py`, which is still the only
 sanctioned way into `~/.grok/sessions/` - plus the `/ez-learn` session logs and the notes file.
-It changes the seeds in the shipping repository, never the copies a workspace booted with.
-Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
-`templates/common/reflect-and-evolve.SKILL.md`, and discovered in the shipping repository
-through the `.grok/skills/reflect-and-evolve/SKILL.md` symlink, pinned by
-`tests/bats/reflect-and-evolve-skill.bats`.
+Each `--json` row also carries the session's `model` lane and `toolset` (the tool names it used),
+so a run concentrates `toolFailureCount` on one tool or one lane straight off the ranked table,
+without opening a transcript. It changes the seeds in the shipping repository, never the copies a
+workspace booted with.
+Seeded by its own body, `templates/common/reflect-seed.sh.tftpl`, under
+`coder_script.reflect_and_evolve`: canonical at `templates/common/reflect-and-evolve.SKILL.md`,
+and discovered in the shipping repository through the `.grok/skills/reflect-and-evolve/SKILL.md`
+symlink, pinned by `tests/bats/reflect-and-evolve-skill.bats`. Two payloads ride that body
+beside it - `templates/common/reflect-and-evolve.checklist.md`, laid as
+`references/checklist.md`, and `templates/common/reflect-and-evolve.session_signals.py`, laid as
+`scripts/session_signals.py` - each written into `~/.coder/skills/reflect-and-evolve/` and then
+`cp`'d as its twin into `~/.agents/skills/reflect-and-evolve/`, on the same absent-only
+contract. Its sibling `/reflect-and-evolve-repo` still rides `coder_script.stack_skills`.
+
+That seed writes each payload only when it is absent, so a copy already in a skill home keeps the
+behaviour it was booted with; what makes one replaceable is the `managed-by: evo-t1-coder-stack`
+marker the payload carries, and what replaces it is
+`bazelisk run //scripts:refresh-configs -- --force` from a host shell, or
+`bazelisk run //scripts:refresh-configs -- --force --home "$HOME"` from inside the workspace
+whose home it names -- run there without `--home` and the CLI finds no `coder-*` container,
+reports `0 ok`, and lands nothing.
+A sweeper too old to know the two attribution fields prints rows with an empty `model` and an empty `toolset` and exits 0,
+which reads as a clean store; the current program prints
+`note: no session recorded a lane or a tool set` on stderr instead. Repair comes from the CLI
+either way, never from editing the copy.
 
 ### The repo-scoped runbook
 
@@ -2611,7 +2646,8 @@ canonical source the seed reads), which stays the only
 sanctioned way into `~/.grok/sessions/`, and it adds what a repo run has and a session run does
 not: git history, and the repo's own tooling and gate.
 
-Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
+Seeded by `coder_script.stack_skills`, the body that lays the authoring trio, beside its own
+evidence checklist (`templates/common/reflect-and-evolve-repo.checklist.md`): canonical at
 `templates/common/reflect-and-evolve-repo.SKILL.md`, and discovered in the shipping
 repository through the `.grok/skills/reflect-and-evolve-repo/SKILL.md` symlink, pinned by
 `tests/bats/reflect-and-evolve-repo-skill.bats`.

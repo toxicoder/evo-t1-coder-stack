@@ -102,6 +102,7 @@ COMMON_PAYLOADS=(
   infisical-secrets.sh.tftpl
   agents-seed.sh.tftpl
   stack-skills.sh.tftpl
+  reflect-seed.sh.tftpl
   boot-log.lib.sh
   tz-setup.sh.tftpl
   tz.sh
@@ -180,6 +181,7 @@ write_common_payloads() {
   printf '%s\n' '#!/bin/bash' >"${dest}/infisical-secrets.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/agents-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-skills.sh.tftpl"
+  printf '%s\n' '#!/bin/bash' >"${dest}/reflect-seed.sh.tftpl"
   printf '%s\n' '#!/bin/sh' >"${dest}/boot-log.lib.sh"
   printf '%s\n' '#!/bin/bash' >"${dest}/tz-setup.sh.tftpl"
   printf '%s\n' '#!/bin/sh' >"${dest}/tz.sh"
@@ -1370,6 +1372,7 @@ source_libs() {
   [ "$(cat "${BATS_TEST_TMPDIR}/extracted/ez-skillify.SKILL.md")" = '# skill' ]
   [ "$(cat "${BATS_TEST_TMPDIR}/extracted/ez-create-skill.SKILL.md")" = '# skill' ]
   [ "$(cat "${BATS_TEST_TMPDIR}/extracted/stack-skills.sh.tftpl")" = '#!/bin/bash' ]
+  [ "$(cat "${BATS_TEST_TMPDIR}/extracted/reflect-seed.sh.tftpl")" = '#!/bin/bash' ]
   [ "$(cat "${BATS_TEST_TMPDIR}/extracted/agents-seed.sh.tftpl")" = '#!/bin/bash' ]
   [ "$(cat "${BATS_TEST_TMPDIR}/extracted/stack-fleet.sh.tftpl")" = '#!/bin/bash' ]
   [ "$(cat "${BATS_TEST_TMPDIR}/extracted/explorer.AGENT.md")" = '# agent' ]

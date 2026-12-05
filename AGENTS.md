@@ -129,9 +129,16 @@ The rest of the suite the same boot seeds is `templates/common/*.AGENT.md` (seve
 definitions: the fleet's six plus the advisor's `documenter`) and
 `templates/common/*.PERSONA.toml` (three overlays) into `~/.grok/agents/` and
 `~/.grok/personas/`, and `templates/common/*.SKILL.md` into `~/.coder/skills/` with a `cp`
-twin in `~/.agents/skills/`. Twenty skill seeds ship that way: nineteen through the four
-`stack-*.sh.tftpl` bodies and `grok-build-delegation.SKILL.md` through the `config_seed`
-manifest, each written by exactly one of them and each absent-only -- the per-body list sits
+twin in `~/.agents/skills/`. Twenty-one skill seeds ship that way: eighteen through the six
+seed bodies (the four `stack-*.sh.tftpl` bodies, which lay sixteen between them, plus
+`reflect-seed.sh.tftpl` and `trunk-refactor-seed.sh.tftpl`, one each),
+`grok-build-delegation.SKILL.md` through the `config_seed`
+manifest, and the two repo-tier seeds `ez-bazel-first` and `stack-repo-commands`, which
+`stack-repo-skills.sh.tftpl` lays inside the repository it converts rather than in a home
+tree. Each is written by one body and each absent-only, and eighteen of the twenty-one are
+named a second time in the `config_seed` manifest beside the bodies that write them -- that
+list is not a second author, it is the same bytes for a host tree or a workspace that missed
+a boot. The per-body list sits
 under **Template payloads and their twins**. Change the seed in this repo and re-materialize
 it, never the copy that lives in a workspace.
 
@@ -347,21 +354,28 @@ empty query is not proof that nothing depends on a file) see
     of the startup argument's byte budget)
   - `vscode-alt.svg`, `notes-setup.sh`, `tmux.conf`, `grok-build-terminal.sh`,
     `vscode-terminal-tmux.sh`
-  - The twenty skill seeds are the `templates/common/*.SKILL.md` files, each written by one
-    body into `$HOME/.coder/skills/<name>/SKILL.md` with a `cp` twin in
-    `$HOME/.agents/skills/`, absent-only:
+  - The twenty-one skill seeds are the `templates/common/*.SKILL.md` files. Eighteen are
+    laid by one body into `$HOME/.coder/skills/<name>/SKILL.md` with a `cp` twin in
+    `$HOME/.agents/skills/`, absent-only, and the same eighteen are named again in the
+    `config_seed` manifest so a host tree or a missed boot reaches the same bytes; the
+    remaining three are `grok-build-delegation` (manifest only) and the two repo-tier
+    seeds the next body below lays inside a converted repository:
 
     - `stack-skills.sh.tftpl` (the `coder_script "stack_skills"` body) -- the single-agent
       procedures over the operator's own session and notes data: `ez-learn.SKILL.md`,
-      `ez-skillify.SKILL.md`, `ez-create-skill.SKILL.md`, `reflect-and-evolve.SKILL.md`,
-      `reflect-and-evolve-repo.SKILL.md`
+      `ez-skillify.SKILL.md`, `ez-create-skill.SKILL.md`, and
+      `reflect-and-evolve-repo.SKILL.md` with its checklist companion into a
+      `references/` subdir of the same skill directory
     - `stack-repo-skills.sh.tftpl` (the `coder_script "stack_repo_skills"` body) -- the
-      repository-conversion procedures, each helper into a `scripts/` subdir of the same
-      skill directory: `ez-bazel-first.SKILL.md` with its
+      repository-conversion procedures: `ez-bazel-first.SKILL.md` with its
       `ez-bazel-first.owned_files_check.py` and `ez-bazel-first.glob_budget.py` helpers,
-      `ez-strong-types.SKILL.md` with its `ez-strong-types.type_baseline.py` helper,
-      `ez-trunk-based-repo.SKILL.md`, `ez-micro-plan.SKILL.md` with its
-      `ez-micro-plan.plan_check.py` helper, and `trunk-refactor.SKILL.md`
+      `stack-repo-commands.SKILL.md`, `ez-strong-types.SKILL.md` with its
+      `ez-strong-types.type_baseline.py` helper, `ez-trunk-based-repo.SKILL.md`, and
+      `ez-micro-plan.SKILL.md` with its `ez-micro-plan.plan_check.py` helper. Each helper
+      sits in a `scripts/` subdir of its own skill directory. The first two of those land
+      repo-local, not in a skill home: both are built from `$evo_t1_repo` at
+      `templates/common/stack-repo-skills.sh.tftpl:93` and `:170`, so a reader who greps
+      only `$HOME/.coder/skills` gets the wrong inventory of this family
     - `stack-fleet.sh.tftpl`, the body that also seeds the six role definitions and the
       three persona overlays -- the fan-out checkpoints: `feature-implementation.SKILL.md`,
       `skeptical-review.SKILL.md`, `security-audit.SKILL.md`, `bug-hunt.SKILL.md`
@@ -369,6 +383,15 @@ empty query is not proof that nothing depends on a file) see
       advisor runbooks: `documenter.SKILL.md`, `performance-optimizer.SKILL.md`,
       `debugger.SKILL.md`, `migrator.SKILL.md`, and `ez-code-index.SKILL.md` with its
       `ez-code-index.code_index.py` helper
+    - `reflect-seed.sh.tftpl` (the `coder_script "reflect_and_evolve"` body) -- the
+      reflection runbook on its own, `reflect-and-evolve.SKILL.md`, with two companions
+      under the same skill directory: `session_signals.py` into `scripts/`
+      (`templates/common/reflect-seed.sh.tftpl:33`) and the checklist into `references/`
+      (`:42`)
+    - `trunk-refactor-seed.sh.tftpl` (the `coder_script "trunk_refactor_command"` body,
+      declared by that resource name in `templates/workspace/main.tf`) -- `/trunk-refactor`,
+      the repository-conversion procedure, on its own for the one-argument ceiling its
+      header gives
     - not a body: `grok-build-delegation.SKILL.md`, which the `config_seed` manifest in
       `scripts/lib/config_seed.sh` writes into both skill homes beside the other config
       seeds
@@ -538,7 +561,8 @@ Non-negotiables, in this repo and in any repo this agent converts:
   confirmation, and record each proposed deletion's tip SHA.
 - Converting a repo to this model is `/trunk-refactor`
   (`templates/common/trunk-refactor.SKILL.md`, seeded by
-  `coder_script "stack_repo_skills"` and reachable here through the
+  `coder_script "trunk_refactor_command"` from `templates/common/trunk-refactor-seed.sh.tftpl`
+  and reachable here through the
   `.grok/skills/trunk-refactor/SKILL.md` symlink); the prose version is
   `docs/workflows/trunk-feature-flags-refactor.md`, and `docs/branching.md` stays the rule of
   record.
