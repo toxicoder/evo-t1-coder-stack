@@ -255,8 +255,13 @@ line; do not improvise a credential helper.
 Census first with one read-only child, then dispatch in a single turn the ready set the
 /ez-micro-plan checker returns -- `python3 <skill dir>/scripts/plan_check.py <plan> --ready`
 -- capped by the smaller of `[subagents] max_concurrent` and `sampling_limit` in
-`~/.grok/config.toml`, the ceiling `bazelisk run //scripts:subagent-check` prints in its
-`check_ceiling` phase, rather than a remembered number. A wave that
+`~/.grok/config.toml` -- the seat ceiling, the `slot ceiling = <n>` that
+`bazelisk run //scripts:subagent-check` prints on its `-> the ceiling` phase, rather than a
+remembered number -- and spreading over every Spark box only as far as the fleet's own
+stream total reaches: the reachable Spark box count times the recipe's per-box `PARALLEL`,
+which that check prints on its `-> the width` verdict and carries as `fleet_width_derived`
+under `--json`, with the render's `# fleet-width:` comment the record that figure is weighed
+against rather than the source of it. A wave that
 comes back narrower than the free slots is a split too coarse to dispatch: split it again
 before you send anything.
 
