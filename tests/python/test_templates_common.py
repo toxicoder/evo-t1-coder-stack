@@ -645,6 +645,102 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertIn("note: fan-out: 1 of 1 sessions called spawn_subagent; "
                       "child sessions on lanes: none", out)
 
+    # The tail the sweep adds when it read nothing but children. The store carries no link
+    # from a child back to the session that dispatched it -- `session_kind` is the whole
+    # of its lineage -- so a zero read off a sweep of children is a gap in the sweep, not
+    # a finding about the fleet, and the clause says only what the sweep can reprint.
+    SPAWNER_CLAUSE = ("; no spawner in this sweep - every session here is a recorded"
+                      " child, so name the dispatching store with --store")
+
+    def test_a_spawner_the_sweep_read_needs_no_clause_about_where_it_is(self) -> None:
+        # The shape of a worktree-isolated fleet run: the parent sat in the repository's
+        # own store and its children were filed under their worktrees, so the spawner is
+        # counted the moment both stores are in the sweep and stays unremarked.
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
+        base = NOW - timedelta(minutes=5)
+        scratch = self.scratch_store("/tmp/pr2-spawner")
+        for index in (1, 2):
+            self.add_in(scratch, "b%07d" % index,
+                        {"generated_title": "child", "session_kind": "subagent",
+                         "created_at": iso(base),
+                         "last_active_at": iso(base + timedelta(seconds=index))},
+                        {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-spawner"])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent-swarm=2; "
+                          "peak 2 of 15 slots; "
+                          "sweep widened with 2 worktree child sessions"],
+                         self.fan_out_notes(out, err),
+                         "a sweep that met the spawner counts it and says nothing more")
+        self.assertNotIn("no spawner in this sweep", out + err,
+                         "the clause is for a spawner the sweep never read")
+
+    def test_a_sweep_of_nothing_but_children_blames_nobody_for_its_zero(self) -> None:
+        # The defect this line answers: the children came in through a store the segment
+        # rule cannot reach, the session that dispatched them sat in a store nobody named,
+        # and `0 of N sessions called spawn_subagent` read as a fleet that under-fanned.
+        # The three figures the seeds quote have to survive the clause byte for byte.
+        base = NOW - timedelta(minutes=5)
+        scratch = self.scratch_store("/tmp/pr2-orphan")
+        for index in (1, 2):
+            self.add_in(scratch, "b%07d" % index,
+                        {"generated_title": "orphaned child",
+                         "session_kind": "subagent",
+                         "created_at": iso(base),
+                         "last_active_at": iso(base + timedelta(seconds=index))},
+                        {"turnCount": 1, "primaryModelId": "agent-swarm"})
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-orphan"])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(
+            ["note: fan-out: 0 of 2 sessions called spawn_subagent; "
+             "child sessions on lanes: agent-swarm=2; "
+             "peak 2 of 15 slots; "
+             "sweep widened with 2 worktree child sessions" + self.SPAWNER_CLAUSE],
+            self.fan_out_notes(out, err),
+            "the clause rides the tail so the quoted figures cannot drift")
+        self.assertIn("summary: 2 ok, 0 warnings, 0 failed", out)
+
+    def test_a_zero_that_read_a_possible_spawner_still_reads_as_plain_zero(self) -> None:
+        # The clause is not an excuse for any zero: a session that could have dispatched
+        # was read and did not, so `0 of 3` is the finding and nothing may soften it.
+        self.add("aaaa1111", {"generated_title": "never dispatched"},
+                 {"turnCount": 4, "toolsUsed": ["read_file"]})
+        for index in (1, 2):
+            self.add("b%07d" % index, {"generated_title": "child",
+                                       "session_kind": "subagent"},
+                     {"turnCount": 1, "primaryModelId": "agent"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 0 of 3 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent=2; "
+                          "peak 0 of 15 slots"],
+                         self.fan_out_notes(out, err),
+                         "one non-child session in the sweep is a spawner it did meet")
+        self.assertNotIn("no spawner in this sweep", out + err)
+
+    def test_the_spawner_clause_never_fabricates_a_spawner_count(self) -> None:
+        # An honest clause carries no digits: the sweep cannot say how many sessions or
+        # how many children dispatched, because `toolsUsed` is de-duplicated and filed
+        # per session, so a clause that counted would print a figure it cannot reprint.
+        base = NOW - timedelta(minutes=5)
+        scratch = self.scratch_store("/tmp/pr2-quiet")
+        for index in (1, 2, 3):
+            self.add_in(scratch, "b%07d" % index,
+                        {"generated_title": "child", "session_kind": "subagent",
+                         "created_at": iso(base),
+                         "last_active_at": iso(base + timedelta(seconds=index))},
+                        {"turnCount": 1, "primaryModelId": "agent-explore"})
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-quiet"])
+        self.assertEqual(code, 0, out + err)
+        notes = self.fan_out_notes(out, err)
+        self.assertEqual(1, len(notes), out + err)
+        self.assertTrue(notes[0].endswith(self.SPAWNER_CLAUSE), notes[0])
+        self.assertFalse(any(char.isdigit()
+                             for char in self.SPAWNER_CLAUSE.split("; ", 1)[1]),
+                         "the clause itself must not count anything: " + notes[0])
+
     def test_the_lane_mix_is_ranked_and_capped(self) -> None:
         self.add("aaaa1111", {"generated_title": "one"},
                  {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
@@ -1110,10 +1206,13 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertIn("summary: 1 ok, 0 warnings, 0 failed", out,
                       "the swept store is read once, not again as its own sibling")
         self.assertEqual(["note: fan-out: 0 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: agent=1; peak 1 of 15 slots"],
+                          "child sessions on lanes: agent=1; peak 1 of 15 slots"
+                          + self.SPAWNER_CLAUSE],
                          self.fan_out_notes(out, err),
                          "a child cwd ends in the child's own name, so it names no "
-                         "sibling set: the widened sweep is a repository's view")
+                         "sibling set: the widened sweep is a repository's view, and "
+                         "the one session it kept is a child whose spawner it never "
+                         "read, which the clause has to say")
 
     # -- stores the operator declares ----------------------------------------
 

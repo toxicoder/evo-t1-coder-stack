@@ -596,6 +596,7 @@ def fan_out_note(
     peak: int,
     slots: int,
     widened: int = 0,
+    spawner_outside: bool = False,
 ) -> str:
     """One `fan-out:` line: who dispatched, which lanes children rode, the widest instant.
 
@@ -607,7 +608,10 @@ def fan_out_note(
     this machine declared, so a run that filled every slot reads differently from one that
     never passed two. When the sweep folded in the children the store filed under their
     worktrees, the line says how many it gained, so a widened sweep is never mistaken for
-    a store that always held that many.
+    a store that always held that many. A zero that means "the session that dispatched is
+    not one the sweep read" is said in its own clause rather than left beside a zero that
+    means nobody dispatched: the store keeps no link from a child back to its spawner, so
+    only the caller, which knows what else it read, can tell the two apart.
     """
     ranked = sorted(lanes.items(), key=lambda item: (-item[1], item[0]))
     shown = ["%s=%d" % (name, count) for name, count in ranked[:LANE_MAX]]
@@ -626,6 +630,10 @@ def fan_out_note(
             widened,
             "" if widened == 1 else "s",
         )
+    if spawner_outside:
+        # Tail-only, so the three figures the seeds quote stay byte-identical.
+        line += ("; no spawner in this sweep - every session here is a recorded"
+                 " child, so name the dispatching store with --store")
     return line
 
 
@@ -738,9 +746,22 @@ def collect(
     elif spawned or lanes:
         # No line at all when the store holds no fan-out evidence: a sweep of sessions
         # that never dispatched has nothing to claim, and silence is the claim.
+        #
+        # A zero is two different findings here, and the store cannot tell them apart: it
+        # links a child to nothing (`session_kind` is the only lineage it keeps), so a
+        # spawner filed in another store -- the shape of every worktree-isolated fleet --
+        # is simply absent and counts as nobody having dispatched. When every session the
+        # sweep judged is a recorded child, no candidate spawner was even read, and that
+        # is what the clause says; it never claims a spawner it cannot reprint.
         report.note(
             fan_out_note(
-                judged, spawned, lanes, peak_children(windows), slots, widened
+                judged,
+                spawned,
+                lanes,
+                peak_children(windows),
+                slots,
+                widened,
+                spawner_outside=not spawned and sum(lanes.values()) == judged,
             )
         )
     if declared_added:
