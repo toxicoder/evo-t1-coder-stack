@@ -11,6 +11,10 @@
 # none of them may print the ok lines a green run prints -- a gate that says ok after
 # measuring nothing is worse than a gate that is absent.
 #
+# The suite also pins the operator's route in: docs/contribute/test-with-bazel.md has
+# to carry the direct invocation and the floor override the harness's own Usage block
+# advertises, both taken out of that block rather than retyped here.
+#
 # The scratch directory is pinned too: the mirror is the suites' cwd and the ledger
 # sits beside it, so two runs sharing one name delete each other's evidence.
 #
@@ -32,6 +36,7 @@ load 'test_helper'
 
 REPO_ROOT="${REPO_ROOT:-}"
 HARNESS=""
+DOC_PAGE=""
 
 setup() {
   # //tests:shell_coverage runs this suite INSIDE its own harness, which exports
@@ -46,7 +51,27 @@ setup() {
     [[ -n ${REPO_ROOT} ]] || REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   fi
   HARNESS="${REPO_ROOT}/tests/coverage/shell_cov.sh"
+  DOC_PAGE="${REPO_ROOT}/docs/contribute/test-with-bazel.md"
   SCRATCH="$(make_scratch)"
+}
+
+# usage_value <regex> -- print the first match of <regex> inside the harness's own
+# Usage block. The two page pins below take both of their strings from here rather
+# than from a copy typed into a test, so renaming the script path or the floor
+# override in the header turns this suite red instead of quietly leaving the page
+# documenting an invocation that no longer exists.
+usage_value() {
+  local pattern="$1" found
+  found="$(sed -n '/^# Usage:/,/^[^#]/p' "${HARNESS}" |
+    grep -Eo -- "${pattern}" | head -n 1)" || true
+  printf '%s' "${found}"
+}
+
+# regex_of <literal> -- the literal as a grep -E pattern, dots escaped, so a derived
+# path cannot match a near-miss.
+regex_of() {
+  local literal="$1"
+  printf '%s' "${literal//./\\.}"
 }
 
 # fake_checkout -- build a scratch tree the harness accepts as a checkout: the two
@@ -221,4 +246,39 @@ run_harness() {
 
   assert_eq "exit status" 0 "${status}"
   assert_eq "the exact path named" "${wanted}" "${out}"
+}
+
+# The page at docs/contribute/test-with-bazel.md is the only place an operator meets
+# the two invocations the harness advertises in its own header: the Bazel target is
+# the gate, and the direct form is the one that answers "what does this one suite
+# cover" while you work. Both strings below come out of that header, so the pin breaks
+# on either side drifting, and neither assertion is satisfied by a passing mention.
+
+@test 'the page names the direct invocation the harness advertises' {
+  local script page
+  assert_file_exists "the contributor coverage page exists" "${DOC_PAGE}"
+  script="$(usage_value 'tests/coverage/[a-z_]+\.sh')"
+  [[ -n ${script} ]] ||
+    fail "the harness's Usage block names no script path to derive the invocation from"
+  page="$(cat "${DOC_PAGE}")"
+  assert_contains_file "the page runs the harness directly" "${DOC_PAGE}" \
+    "^bash $(regex_of "${script}") .*\$"
+  # The harness ships 0644, so the ./ form the page must not teach would only fail.
+  assert_not_match "the page never offers the un-executable ./ form" \
+    "^\./$(regex_of "${script}")" "${page}"
+}
+
+@test 'the page names the floor override the harness advertises' {
+  local assign script page
+  assign="$(usage_value 'EVO_COV_[A-Z_]+=[0-9]+')"
+  script="$(usage_value 'tests/coverage/[a-z_]+\.sh')"
+  [[ -n ${assign} && -n ${script} ]] ||
+    fail "the harness's Usage block names no floor override to derive the page pin from"
+  page="$(cat "${DOC_PAGE}")"
+  # Anchored to a whole command line: a page that only mentions the variable in prose
+  # does not clear this.
+  assert_contains_file "the page carries the floor override as a runnable line" "${DOC_PAGE}" \
+    "^$(regex_of "${assign}") bash .*$(regex_of "${script}")"
+  assert_not_match "the page never advertises the floor the harness refuses" \
+    "${assign%%=*}=0" "${page}"
 }

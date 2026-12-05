@@ -264,8 +264,12 @@ _SUITE_PAYLOAD = {
     # harness execs into a scratch checkout and runs them against a fake bats runner
     # it writes there, so the harness bytes have to sit in this suite's runfiles
     # beside the suites it pins. scripts/lib/common.sh and the real bats_runner.sh it
-    # overwrites arrive with _BATS_COMMON; it opens no stack payload beyond them.
+    # overwrites arrive with _BATS_COMMON. //docs:content joins the list because the
+    # suite now reads the contributor page that documents this harness and refuses a
+    # page whose documented invocation no longer matches the harness's own Usage block,
+    # so the prose is one of this suite's inputs.
     "coverage-hermetic.bats": [
+        "//docs:content",
         "//tests:coverage_tools",
     ],
     "dashboard-password.bats": [],
