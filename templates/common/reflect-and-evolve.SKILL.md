@@ -153,7 +153,7 @@ Categorize findings:
 | Instruction gaps | Agent repeatedly does X wrong | Update `AGENTS.md` with explicit rule + example |
 | Missing capability | Same multi-step process reinvented | Create a skill or reusable script |
 | Inefficient path | Too many tool calls for a common action | Add a script or skill that steers faster |
-| Under-fanned run | Two or three children out where the profile admitted far more, and the run still reported success | Fix the split in the page that made it, and name on that line the command that prints the ceiling |
+| Under-fanned run | Two or three children out where the profile admitted far more, and the run still reported success | Land one change under `templates/common/` that fixes the split -- a seed sentence, a skill step, or a checker rule -- and quote that path plus the gate label covering it |
 | Config friction | Environment or tool setup causes errors | Update configs or add setup script |
 | Skill quality | Existing skill is incomplete or under-triggers | Improve skill (description, steps, evals) |
 | Architectural | Fundamental process is wrong | Larger redesign of AGENTS.md or skill graph |
@@ -261,11 +261,13 @@ command you did not run is not a claim.
   - What evidence was reviewed
   - Key problems identified
   - What the sweeper's `note: fan-out:` line answered, which the problems table above has to
-    carry: with fan-out evidence in the store and its `peak <p>` sitting below `<slots>`, that is
-    a finding, and it lands with the `Under-fanned run` row and a named remedy - cut the work
-    finer until a wave fills every slot, or record the reason the checker asks for in a `narrow:`
-    line; with no fan-out evidence in the store, the report says so on one line and goes no
-    further
+    carry: with fan-out evidence in the store, its `peak <p>` sitting below `<slots>`, and no
+    `narrow:` reason for that wave in the plan, that is a finding, and it closes only with the
+    `Under-fanned run` row and a landed change: one edit under `templates/common/` - a seed
+    sentence, a skill step, or a checker rule that cuts the work finer until a wave fills every
+    slot - quoted in this report by file path plus the gate label that covers it. A `narrow:`
+    reason already recorded is the only finding that closes with nothing written; with no
+    fan-out evidence in the store, the report says so on one line and goes no further
   - Fleet saturation, on its own line, quoted from the sweeper's `note: fan-out:` line and from
     nothing else: `<n> of <total> sessions called spawn_subagent`, the lane mix as
     `<alias>=<count>` busiest first, and the widest instant as `peak <p> of <slots> slots`. Copy
@@ -273,16 +275,15 @@ command you did not run is not a claim.
     the report transcribes it. A summary that leaves any of them out is an incomplete report, and
     so is one that reports a peak with no denominator beside it: a bare count of children cannot
     say how much of the fleet the run filled. Type no width, box count, or stream count in
-    yourself - a figure no command printed is not a measurement, and the figure sitting in the
-    report is what keeps an under-fanned run an admissible finding rather than a hunch. Three
+    yourself - a figure no command printed is not a measurement, and the figure in the report keeps an under-fanned run an admissible finding rather than a hunch. Three
     cases the note itself settles:
     - A store holding more aliases than the note names collapses the tail into
       `+N more (M sessions)`, and that collapsed tail is the mix. Transcribe it verbatim, and
       never name or invent an alias the note left out: the hidden session count is the only fact
       the sweep holds about those lanes, so an invented alias is a figure no command printed.
     - The peak is priced against the `<slots>` figure that same note prints, and nothing else -
-      the sweeper resolves that ceiling off the profile itself, so pricing the peak against a
-      figure read off anything else prices a different machine. Attribute it by naming the
+      the sweeper resolves that ceiling off the profile itself, so any other figure prices a
+      different machine. Attribute it by naming the
       sweeper's note as the source of `<slots>`, then cross-check it against
       `bazelisk run //scripts:subagent-check` and quote from that run the line carrying the
       ceiling, `note: slot ceiling = <n>, read off <key>`, naming the key that line reads off.
@@ -291,8 +292,8 @@ command you did not run is not a claim.
       never reads as one this machine declared.
       Where the same run calls one box's `PARALLEL` figure the useful width for a session-pinned
       writer set, report it as a clause of its own attributed to the line that printed it, and
-      keep it out of the peak's denominator: the slot ceiling is what the peak is priced against,
-      and the narrower figure says what that lane could deliver, which is a different claim.
+      keep it out of the peak's denominator: the narrower figure says what one lane could
+      deliver, which is a different claim.
     - When the sweep printed no `note: fan-out:` line at all - a store that held no readable
       session, or a `--store` the sweeper refused - mark saturation unmeasured on that same line,
       and quote verbatim whatever line stands in place of that note, the sweeper's own `error:`

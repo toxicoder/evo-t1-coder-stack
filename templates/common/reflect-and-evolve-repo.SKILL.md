@@ -244,11 +244,12 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
   - What evidence from the repo and the sessions was reviewed
   - The key problems or opportunities identified
   - What the sweeper's `note: fan-out:` line answered, which the problems table has to carry:
-    with fan-out evidence in the store and its `peak <p>` sitting below `<slots>`, that is a
-    finding, and it lands with a named remedy - cut the work finer until a wave fills every
-    slot, the count `bazelisk run //scripts:subagent-check` prints as `slot ceiling = <n>` and
-    the cap `plan_check.py --ready` holds its ready set to, or record the reason the checker asks
-    for in a `narrow:` line. A wider wave 1 alone does not pay it: a slot a landing child frees
+    with fan-out evidence in the store, its `peak <p>` sitting below `<slots>`, and no `narrow:`
+    reason for that wave in the plan, that is a finding, and it closes only with a landed change,
+    not a sentence: the run edits this repo's own guidance or gate once - a doc sentence, a skill
+    step, or a lint or checker rule that cuts the work finer until a wave fills every slot, the
+    count `bazelisk run //scripts:subagent-check` prints as `slot ceiling = <n>` and the cap
+    `plan_check.py --ready` holds its ready set to. A wider wave 1 alone does not pay it: a slot a landing child frees
     is refilled from a fresh `plan_check.py --ready` run in that same turn. With no fan-out
     evidence in the store, the report says so on one line and goes no further
   - Fleet saturation, on its own line of that summary, quoted from the sweeper's `note: fan-out:`
@@ -258,16 +259,14 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
     the repo's own report transcribes it. A summary that leaves any of them out is an incomplete
     report, and so is one that reports a peak with no denominator beside it: a bare count of
     children cannot say how much of this machine's fan-out ceiling the run filled. Type no width,
-    box count, or stream count in yourself - a figure no command printed is not a measurement, and
-    the figure sitting in the report is what keeps an under-fanned repo run an admissible finding
-    in the problems table rather than a hunch. Three shapes the note itself settles:
+    box count, or stream count in yourself - a figure no command printed is not a measurement, and the figure in the report keeps an under-fanned repo run an admissible finding in the problems table rather than a hunch. Three shapes the note itself settles:
     - A store holding more aliases than the note names collapses the mix into a tail reading
       `+N more (M sessions)`, and that collapsed tail is the mix. Transcribe it verbatim, and never
       name or invent an alias the note left out: the hidden session count is the only fact the
       sweep holds about those lanes, so an invented alias is a figure no command printed.
     - The peak is priced against the `<slots>` figure that same note prints, and nothing else - the
-      sweeper resolves that ceiling off the profile itself, so pricing the peak against a figure
-      read off anything else prices a different machine. Attribute it by naming the sweeper's note
+      sweeper resolves that ceiling off the profile itself, so any other figure prices a
+      different machine. Attribute it by naming the sweeper's note
       as the source of `<slots>`, then cross-check it against
       `bazelisk run //scripts:subagent-check` and quote from that run the line carrying the
       ceiling, `note: slot ceiling = <n>, read off <key>`, naming the key that line reads off.
@@ -275,9 +274,8 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
       copy beside it the fallback disclosure the sweeper prints itself, so a defaulted ceiling
       never reads as one this machine declared. Where the same run calls one box's `PARALLEL`
       figure the useful width for a session-pinned writer set, report it as a clause of its own
-      attributed to the line that printed it, and keep it out of the peak's denominator: the slot
-      ceiling is what the peak is priced against, and the narrower figure says what that one box
-      could deliver, which is a different claim.
+      attributed to the line that printed it, and keep it out of the peak's denominator:
+      the narrower figure says what that one box could deliver, which is a different claim.
     - When the sweep printed no `note: fan-out:` line at all - a store that held no readable
       session, or a `--store` the sweeper refused - mark saturation unmeasured on that same line,
       and quote verbatim whatever line stands in place of that note, the sweeper's own `error:`
