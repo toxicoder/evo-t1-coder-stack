@@ -1263,8 +1263,13 @@ the alias the render's pins gave the writer family - priced by `check_writers_la
 waives nothing (`templates/common/ez-micro-plan.plan_check.py`'s `parse_dispatch` and its
 `narrow_waves_waived`, the one reader both the opening-wave refusal and
 `check_level_width`'s warning consult)), `## Lanes`,
-`## Tasks`, `## Ledger`, and `## Not doing`. Beside it sit the context briefs and the
-child reports:
+`## Tasks`, `## Ledger`, `## Not doing`, and the optional `## Waiver` section - the only
+waiver the fat-wave refusal below hears, carrying both `narrow waves ok:` (the reason, read by
+that same `parse_dispatch`) and `instrument:` (the measurement that says the fleet was already
+busy, one of the four in `NARROW_WAIVER_INSTRUMENTS`: `cost-line`, `ready-line`,
+`subagent-check`, `subagents-table`), either half missing being a refusal that names the half
+missing (`fat_tail_waived` and `narrow_waiver_instrument`). Beside it sit the context briefs
+and the child reports:
 
 | file | answers | written by | read by | cap |
 |---|---|---|---|---|
@@ -1379,12 +1384,25 @@ ceiling they are measured against is the one `bazelisk run //scripts:subagent-ch
 on its `-> the ceiling` phase, which this page does not keep and the plan does not get to
 remember.
 
-Either branch is cleared by a reason rather than a switch: a `narrow: <reason>` line on the
-task or on the wave, or the plan-level `narrow waves ok:` in `## Dispatch` - and the value
-has to be a reason: a bare `narrow:` with nothing after the colon clears nothing
+The two shapes are waived apart, and the difference is who holds the pen. The first - work
+that waited on nothing, and the wave that already paid every stream the fleet holds - is
+cleared by a reason rather than a switch: a `narrow: <reason>` line on the task or on the
+wave, or the plan-level `narrow waves ok:` in `## Dispatch` - and the value has to be a
+reason: a bare `narrow:` with nothing after the colon clears nothing
 (`narrow_waves_waived` is the one reader both the opening-wave refusal and `check_level_width`
-consult). An under-wide wave is therefore a line you read off the checker, never a feeling
-about the plan.
+consult, and a `## Waiver` reason clears that shape too, being the same sentence off a
+stricter key). The fat shape hears neither free-text form: the plan that packed the files into
+one child is the plan that would write that it was fine, so `fat_tail_waived` reads only the
+`## Waiver` section, and only when it carries both keys - the reason, and an `instrument:`
+`narrow_waiver_instrument` recognises from `NARROW_WAIVER_INSTRUMENTS`, which is the figure a
+reviewer can re-run and disagree with. A `narrow waves ok:` in `## Dispatch`, those same two
+bullets written into `## Goal`, and a `### Waiver` block under `## Tasks` each leave the fat
+refusal standing: the first is read only by `narrow_waves_waived`, the second is prose no
+reader consults, and the third is a subsection, so `split_sections` - which keys on `## ` -
+hands its bullets to the task parser instead. The fat task's own `narrow:` line is refused by
+name as well, because the child that took the empty seats cannot write the note that excused
+taking them; that reason belongs on a task that is not fat. An under-wide wave is therefore a
+line you read off the checker, never a feeling about the plan.
 
 Placement is the third thing that gate asks about, and the plan answers it in its own
 `## Dispatch`: the optional `writers lane:` key records the alias the render's
@@ -1491,7 +1509,9 @@ It also refuses:
   `review:` panel level is exempt - its task needs everything, so it is
   narrow by construction - and the rule is waived for a plan that means to run narrow: a
   `narrow: <reason>` line on the task or on the wave, or `narrow waves ok:` in `## Dispatch`,
-  each carrying a reason, since a bare `narrow:` waives nothing. The check needs two candidates to compare at all: it stays
+  each carrying a reason, since a bare `narrow:` waives nothing - except the fat shape, whose
+  empty seats the plan's own split caused: `fat_tail_waived` hears only the `## Waiver`
+  section, and only with both its keys. The check needs two candidates to compare at all: it stays
   silent below two dispatchable non-reviewer tasks at a level, and where the forecast wave
   already fills `slots` (`templates/common/ez-micro-plan.plan_check.py`'s `check_level_width`,
   which forecasts the wave through its `fill_wave`).

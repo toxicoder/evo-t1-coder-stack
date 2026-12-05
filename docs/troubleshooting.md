@@ -2030,6 +2030,8 @@ wave 1 is <n> tasks wide against <slots> slots; the fleet idles, so split the co
     clear it: a `narrow: <reason>` line on the task or on the wave, or the plan-level
     `narrow waves ok:` in `## Dispatch`, whose value is a sentence rather than a switch. A
     bare `narrow:` with nothing after the colon names no reason and the refusal stands.
+    Those two forms answer every narrow-wave refusal in this list except the fat-tail one
+    at the end of it, and that one names what it does answer to.
 
   - A later level of the `needs:` graph prints the same sentence with its own wave number
     in it, and there a narrow level is often right - the graph genuinely runs one task deep
@@ -2040,6 +2042,43 @@ wave 1 is <n> tasks wide against <slots> slots; the fleet idles, so split the co
     every stream the fleet holds, so say why in \`narrow waves ok:\``. A wave bounded that
     way spent the last stream the boxes hold, so no finer split can buy it another seat,
     and a rule that pushed anyway is how a plan ends up inventing a task to look busy.
+
+  - The one shape that waiver does not reach is the fat tail, and it prints its own
+    refusal: the wave shipped every producer the plan holds, seats still sat empty, and a
+    task inside it owns more paths than a micro task carries. That wave is not small, it is
+    fat - one child is holding files other children could have taken at the same time - and
+    the author of the packed `owns:` is the author of the sentence that would excuse it, so
+    `fat_tail_waived` reads the excuse only from a named `## Waiver` section, and only when
+    that section carries both its keys.
+
+```text
+wave 1 is <n> tasks wide against <slots> slots with every producer shipped, and <ids> own more than the 3 files a micro task carries; split the fat task one file per child and the seats fill, or say why in `## Waiver` with the `instrument:` that says the fleet was already busy
+```
+
+  - `instrument:` is the half the plan cannot assert its way past: it names the
+    measurement that says the fleet was already busy, and only the four held in
+    `NARROW_WAIVER_INSTRUMENTS` answer - `cost-line` (the `cost: <n> streams of <fleet>`
+    line `--ready` writes), `ready-line` (the `ready: | wave: | slots:` line that same run
+    writes), `subagent-check` (`session_width` in `scripts/subagent-check.sh`, whose
+    ceiling the `<slots>` bullet above reads), and `subagents-table` (the `[subagents]`
+    table of the rendered profile). A name outside those four is a claim about the fleet
+    with no figure behind it, and `narrow_waiver_instrument` answers by listing them.
+
+  - Four waiver shapes will not clear the fat tail, and each is a shape a plan reaches
+    for first: the plan-level `narrow waves ok:` in `## Dispatch` (that key is read only
+    by `narrow_waves_waived`, so it clears every other refusal here and nothing in this
+    one); the same two bullets written into `## Goal`, which is prose no reader consults;
+    the same two keys under a `### Waiver` heading inside `## Tasks`, which
+    `split_sections` - keying on `## ` - hands to the task parser instead of the waiver
+    reader; and the fat task's own `narrow:` line, which `fat_tail_waived` refuses by
+    name, because the child that took the empty seats cannot write the note that excused
+    taking them. That reason belongs in `## Waiver` or on a task that is not fat.
+
+  - An incomplete waiver says which half it is missing: `## Waiver` waives the fat wave
+    but states no reason when only the instrument is there, and names no instrument the
+    checker can re-run when only the reason is. Splitting the fat task one file per child
+    is still the fix - the waiver is what an operator writes when a measurement says the
+    boxes were busy already.
 
 - What to run for a run that already went out narrow, or for a width no transcript
   settles: the reflection sweeper
