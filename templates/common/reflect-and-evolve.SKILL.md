@@ -118,6 +118,14 @@ Collect as much real signal as possible before proposing changes:
   `/tmp` scratch file.
 - Check configs (e.g. `.grok/`, tool configs, shell aliases, editor settings) for friction.
 - Note any previous CHANGELOG entries or improvement notes.
+- A gate the session under review ran, whenever it executed a script this repository also ships: a
+  helper under `~/.agents/skills/` or `~/.grok/` is a boot-time materialization of a
+  `templates/common/` seed, so the copy that ran and the tree disagree routinely and silently, and
+  the tree is the thing under review. Before trusting what that copy printed, `wc -l <ran> <seed>`
+  both sides, or `cmp -s <ran> <seed>` for the verdict alone, with `<ran>` the path the session
+  invoked and `<seed>` its `templates/common/` twin, and name that path in the evidence. A copy far
+  from the tree prints no evidence about the tree: re-run that gate from the tree's own path and
+  report which copy answered.
 
 #### When the history is thin
 

@@ -31,6 +31,12 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   `git status --short`, `git for-each-ref --sort=-committerdate refs/heads | head -10`
 - The gate baseline, run now, so a later red is yours or is not: `bazelisk test //:test-fast`,
   `bazelisk test //:lint --test_tag_filters=manual`
+- The same gate as the session under review actually ran it, whenever that session executed a script
+  this repository also ships: a helper under `~/.agents/skills/` or `~/.grok/` is a boot-time
+  materialization of a `templates/common/` seed, the tree is what this run reviews, and the two
+  disagree routinely and silently. `wc -l <booted> <seed>`, or `cmp -s <booted> <seed>`, and name
+  which copy the session invoked. A copy far from the tree prints no evidence about the tree: re-run
+  that gate from the tree's own path and report which copy answered.
 
 ### Limits binding on every read
 
