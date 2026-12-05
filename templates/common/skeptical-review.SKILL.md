@@ -170,8 +170,11 @@ Ask the same checker the writers answered to, rather than remembering how wide t
 meant to be: `plan_check.py --ready` names the review tasks whose `needs:` are done and prints
 `cost: <n> streams of <fleet>` beside them. The seats those free slots count off is the other
 figure, and read it rather than assuming it: `[subagents] max_concurrent` in
-`~/.grok/config.toml`, the number `bazelisk run //scripts:subagent-check` prints as
-`note: slot ceiling = <n>, read off <key>`. Report the panel's width against both ceilings --
+`~/.grok/config.toml` is where it usually comes from, but the ceiling is whichever of that and
+`[subagents] sampling_limit` binds first, so quote the number `bazelisk run
+//scripts:subagent-check` prints as `note: slot ceiling = <n>, read off <key>` and name the key
+that line read rather than naming a key yourself. Report the panel's width against both
+ceilings --
 the seats say how many skeptics this session holds at one instant and the streams say what the
 boxes can answer at once -- and a panel that fills one while the other sits half empty is a
 width to explain in the run, not a width to quote as saturation. That checker refuses a wave
