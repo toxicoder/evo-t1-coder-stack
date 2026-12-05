@@ -90,7 +90,11 @@ A missing line is a follow-up, not a change.
   `note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][,
   +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]`, where
   `peak <p>` is the widest fan-out this machine ever ran and `<slots>` is the
-  `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check` prints. The mix names at most six lanes
+  `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check` prints. Read that seat figure beside the
+  second bound the same CLI prints in its `-> the width` phase, the fleet's stream count it derives from the
+  `# fleet-width:` line beside `[subagents]` in the rendered profile: a pass that recommends widening a wave past that
+  count recommends streams the boxes refuse rather than queue, so a recommendation about width names both numbers or
+  names neither. The mix names at most six lanes
   and the fold entry carries the session count the rest hold, so a reader can tell whether the lanes hidden from it
   matter; `<total>` counts only the sessions the sweep could judge, so a skipped directory or an aged-out session
   cannot understate the dispatch rate; and the widening tail marks a sweep that folded in the children the store filed
