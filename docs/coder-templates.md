@@ -418,6 +418,18 @@ When a body really does need to grow past the budget, the options are:
 
 - **Move the prose out.** Rationale belongs in this file, not in `startup.sh.tftpl`.
   Comments in the template are bytes in everybody's argument; here they cost nothing.
+- **The case that took the first hatch, as the worked example.**
+  `templates/common/reflect-seed.sh.tftpl` crossed the bound the day the reflection
+  checklist gained its fleet-ceiling pairing, and its header comment came out rather than the
+  budget moving. Two facts that header carried, kept here where they are free: the family
+  rides a `coder_script` of its own because the two runbooks, the sweeper and the two
+  checklists they shell out to no longer fit beside the authoring trio and the interpolated
+  library inside one argument -- the same escape the rulebook took in
+  `coder_script "agents_seed"`; and the one call that bills any body is
+  `awk -f scripts/lib/startup_size.awk templates/workspace/main.tf | awk -F'\t' -v b=BODY
+  '$1==b{print $2}' | sort -u | xargs -I{} sh -c 'cat templates/workspace/{} 2>/dev/null ||
+  cat templates/common/{}' | wc -c`, naming the body in `b=` and the twin in both
+  `templates/` paths, because a `.tftpl` handed to that reader yields no record at all.
 - **Stage the payload as a file, not an argument.** The obvious resource does not
   exist: the OSS provider's `ResourcesMap` (`provider/provider.go`) registers
   `coder_agent`, `coder_agent_instance`, `coder_ai_task`, `coder_app`,
