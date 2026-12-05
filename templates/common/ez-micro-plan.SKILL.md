@@ -447,6 +447,16 @@ L0 is the shared cache and it is frozen before wave 1:
   flag name, a token, a path) written verbatim
 - the paths a child must not touch
 - the commands that prove the goal
+- the one way to drive this repository's test runner, written in the form that counts
+  failures: capture the run to a file once, then count with the matcher that runner
+  actually prints. Bats prints `not ok ` at the start of a failing line, so the failure
+  count is `grep -cE '^not ok '`. A matcher you invented yourself matches nothing and
+  prints a clean tally for a red suite, which is the worst output a fleet can produce:
+  every child reads green and the parent merges red.
+- where a child's scratch may go, and the rule that a `>` redirect never aims at a path
+  the child has not just looked at. A symlink or a tracked file on the receiving end is
+  truncated in place before the child learns it aimed wrong, and the budget the child
+  spends restoring it is budget that never reached its own deliverable.
 
 Anything two children both need belongs here; anything one child needs belongs in L2 or
 its prompt.
