@@ -28,6 +28,7 @@ CODER_TWINS=()
 MAIN_TWINS=()
 FANOUT_DOCS=()
 WIDTH_DOCS=()
+PEAK_SCOPE_DOCS=()
 RULEBOOK=""
 
 setup() {
@@ -39,6 +40,11 @@ setup() {
   MAIN_TWINS=("${REPO_ROOT}/templates/workspace/main.tf"
     "${REPO_ROOT}/templates/devcontainer/main.tf")
   RULEBOOK="${REPO_ROOT}/templates/common/GROK_BUILD_AGENTS.md"
+  # The two pages that teach the sweeper's fan-out line, and so the only two that can
+  # claim its peak measures one fan-out session. Named by hand like the rulebook: this is
+  # one sentence on two pages, not a kind of file.
+  PEAK_SCOPE_DOCS=("${RULEBOOK}"
+    "${REPO_ROOT}/docs/grok-build-and-agents.md")
   FANOUT_DOCS=("${REPO_ROOT}/README.md"
     "${REPO_ROOT}/docs/coder-templates.md"
     "${REPO_ROOT}/docs/grok-build-and-agents.md"
@@ -2711,4 +2717,385 @@ pinned_lane_surfaces() {
     echo "the seed no longer names the stale copy, so the clause names no path to avoid" >&2
     return 1
   }
+}
+
+# The one checker a shipped page may tell a reader to run: the in-tree seed, which is
+# the copy that enforces the rules the branch is writing. The materialized path below
+# is the copy this workspace BOOTED with, and it enforces only what existed at boot.
+CHECKER_IN_TREE="templates/common/ez-micro-plan.plan_check.py"
+CHECKER_BOOTED="~/.agents/skills/ez-micro-plan/scripts/plan_check.py"
+# Words that mark a mention of the booted path as the fallback it is rather than as the
+# copy to drive. A page may name the stale path all it likes while it says so.
+CHECKER_BOOTED_MARK='boot|fallback|stale'
+
+# @function checker_census_pages
+# Print the shipped pages that tell someone which plan_check.py to run: the four
+# delegated-role definitions, the two advisor skills, the operator front door, and the
+# two guides a fleet run reads before it drives a dispatch gate. Twelve sites used to
+# name the booted copy; the tree was corrected to name the in-tree seed, and these are
+# the pages that correction has to survive in.
+# Globals:
+#   REPO_ROOT - the checkout under test
+# Arguments:
+#   None
+# Outputs:
+#   One absolute page path per line, on stdout
+# Returns:
+#   0
+checker_census_pages() {
+  printf '%s\n' \
+    "${REPO_ROOT}/templates/common/architect.AGENT.md" \
+    "${REPO_ROOT}/templates/common/reviewer.AGENT.md" \
+    "${REPO_ROOT}/templates/common/security-auditor.AGENT.md" \
+    "${REPO_ROOT}/templates/common/tester.AGENT.md" \
+    "${REPO_ROOT}/templates/common/ez-strong-types.SKILL.md" \
+    "${REPO_ROOT}/templates/common/performance-optimizer.SKILL.md" \
+    "${REPO_ROOT}/README.md" \
+    "${REPO_ROOT}/docs/troubleshooting.md" \
+    "${REPO_ROOT}/docs/grok-build-and-agents.md"
+}
+
+# @function checker_booted_offences
+# Print one "<file>:<line>: <text>" line per line of <file> that names the booted checker
+# (CHECKER_BOOTED) in a sentence that does not mark it as the booted or fallback copy.
+# This prose is hard-wrapped, so the unit read is the blank-line-delimited block the hit
+# sits in, which is how one sentence reaches across three source lines. A list block is
+# read together with the paragraph that introduces it, because a seeded-path inventory
+# states what each path is once, above the items, and item text is a bare path.
+# Globals:
+#   CHECKER_BOOTED - the booted checker path
+#   CHECKER_BOOTED_MARK - ERE of the words that mark a mention as the fallback
+# Arguments:
+#   $1 - the file to read
+# Outputs:
+#   One offence line per unmarked booted-path mention, on stdout
+# Returns:
+#   0 always, so a grep that matched nothing is never mistaken for a failure
+checker_booted_offences() {
+  local file="${1}"
+  [[ -f "${file}" ]] || return 0
+  awk -v path="${CHECKER_BOOTED}" -v mark="${CHECKER_BOOTED_MARK}" -v fname="${file}" '
+    { line[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (index(line[i], path) == 0) continue
+        lo = i
+        while (lo > 1 && line[lo - 1] != "") lo--
+        hi = i
+        while (hi < NR && line[hi + 1] != "") hi++
+        legal = 0
+        for (j = lo; j <= hi; j++) {
+          if (tolower(line[j]) ~ mark) legal = 1
+        }
+        if (!legal && lo < i) {
+          listed = 1
+          for (j = lo; j <= hi; j++) {
+            if (line[j] !~ /^[ \t]*([0-9]+[.)]|[-*+])[ \t]/ && line[j] !~ /^[ \t]+[^ \t]/) listed = 0
+          }
+          if (listed) {
+            p = lo - 1
+            while (p > 0 && line[p] == "") p--
+            blo = p
+            while (blo > 1 && line[blo - 1] != "") blo--
+            for (j = blo; j <= p; j++) {
+              if (tolower(line[j]) ~ mark) legal = 1
+            }
+          }
+        }
+        if (!legal) printf "%s:%d: %s\n", fname, i, line[i]
+      }
+    }
+  ' "${file}"
+}
+
+# @function checker_census_offences
+# Print every checker-path offence in <file>: a page that names a plan_check.py at all
+# without naming the in-tree seed alongside it, plus every unmarked booted-path mention
+# (checker_booted_offences). Empty output means the page is clean, so the caller has to
+# know the page was readable before trusting it.
+# Globals:
+#   CHECKER_IN_TREE - the in-tree checker path every page has to name
+# Arguments:
+#   $1 - the file to read
+# Outputs:
+#   Offence lines on stdout, each carrying file:line
+# Returns:
+#   0 always
+checker_census_offences() {
+  local file="${1}"
+  [[ -f "${file}" ]] || return 0
+  if grep -qF -- 'plan_check.py' "${file}" && ! grep -qF -- "${CHECKER_IN_TREE}" "${file}"; then
+    printf '%s:1: names a plan_check.py but never names %s, so the reader is left on the copy this workspace booted with\n' \
+      "${file}" "${CHECKER_IN_TREE}"
+  fi
+  checker_booted_offences "${file}"
+}
+
+@test "checker path: every shipped page names the in-tree checker and marks the booted copy" {
+  # Measured on this stack's own fleet run: twelve shipped sites told the reader to run
+  # ~/.agents/skills/ez-micro-plan/scripts/plan_check.py -- the copy the workspace BOOTED
+  # with, enforcing only the rules that existed at boot -- while the seed under test in the
+  # same checkout had grown past it by more than a thousand lines. The tree now names
+  # templates/common/ez-micro-plan.plan_check.py, and nothing but this census stops those
+  # sites reverting one rewording at a time. A page is free to name the booted path while
+  # it says which copy that is; a page that hands it over as the gate is the regression.
+  local file rows offence scanned=0
+  while IFS= read -r file; do
+    [[ -n "${file}" ]] || continue
+    fleet_source_ready "${file}" || return 1
+    scanned=$((scanned + 1))
+    rows="$(checker_census_offences "${file}")"
+    if [[ -n "${rows}" ]]; then
+      while IFS= read -r offence; do
+        printf '%s\n' "${offence}" >&2
+      done <<<"${rows}"
+      echo "${file}: name ${CHECKER_IN_TREE} on some line of the page, and mark every mention of ${CHECKER_BOOTED} as the booted or fallback copy" >&2
+      return 1
+    fi
+  done < <(checker_census_pages)
+  (( scanned == 9 )) || {
+    printf 'FAIL: the checker-path census read %s of 9 pages, so it would convict nothing\n' \
+      "${scanned}" >&2
+    return 1
+  }
+}
+
+@test "checker path: a page handed back to the booted copy turns the census red" {
+  # Nine greps over nine files read exactly like nine files nobody opened, so each page is
+  # shown through the same scan twice on a scratch copy: the in-tree name replaced by the
+  # booted path, then a bare booted-path command planted in its own paragraph. A page that
+  # stays clean under either plant is a page the census above only pretends to read.
+  local scratch file probe rows
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/checker-census.XXXXXX")" || return 1
+  while IFS= read -r file; do
+    [[ -n "${file}" ]] || continue
+    fleet_source_ready "${file}" || return 1
+    probe="${scratch}/${file##*/}"
+    cp "${file}" "${probe}" || return 1
+    sed "s|${CHECKER_IN_TREE}|${CHECKER_BOOTED}|g" "${probe}" >"${probe}.swapped" || return 1
+    mv "${probe}.swapped" "${probe}" || return 1
+    grep -qF -- "${CHECKER_BOOTED}" "${probe}" || {
+      printf 'the swap planted no booted path in the copy of %s, so the red below would prove nothing\n' \
+        "${file}" >&2
+      return 1
+    }
+    rows="$(checker_census_offences "${probe}")"
+    [[ -n "${rows}" ]] || {
+      printf 'a copy of %s stripped of %s and handed the booted path tripped no census row\n' \
+        "${file}" "${CHECKER_IN_TREE}" >&2
+      return 1
+    }
+    cp "${file}" "${probe}" || return 1
+    printf '\n    python3 %s .grok/plans/slug/plan.md --ready\n' "${CHECKER_BOOTED}" >>"${probe}" || return 1
+    rows="$(checker_booted_offences "${probe}")"
+    [[ -n "${rows}" ]] || {
+      printf 'a bare booted-path command appended to a copy of %s tripped no booted-path row\n' \
+        "${file}" >&2
+      return 1
+    }
+    printf '%s\n' "${rows}" | grep -qF -- "${CHECKER_BOOTED}" || {
+      printf 'the row the plant in %s tripped does not carry the booted path it convicts\n' \
+        "${file}" >&2
+      return 1
+    }
+  done < <(checker_census_pages)
+}
+
+# The sweeper's peak is one store-wide figure: the session store keeps no parent link for
+# a child beyond session_kind, so no reading of it can describe a single fan-out. Both
+# pages used to claim the peak measured "any one fan-out session", which is the over-claim
+# that sent a parent reading a fleet-wide digit as the width of its own wave.
+
+# @function peak_scope_retired_rows
+# Print one "<label><TAB><ERE>" row per claim about peak <p> that the store cannot
+# support: each is the sweeper's figure described as measuring one fan-out session. The
+# pages owe the store-wide reading instead, and no other needle in this suite reads that
+# sentence, so it is pinned here.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   One row per line, on stdout
+# Returns:
+#   0
+peak_scope_retired_rows() {
+  printf '%s\t%s\n' \
+    'any one fan-out session' 'any[[:space:]]+one[[:space:]]+fan-out[[:space:]]+session' \
+    'inside any one fan-out session' 'inside[[:space:]]+any[[:space:]]+one[[:space:]]+fan-out[[:space:]]+session' \
+    'peak scoped to one fan-out session, any shape' 'one[[:space:]]+fan-out[[:space:]]+session'
+}
+
+# @function peak_scope_kept_rows
+# Print one "<label><TAB><literal>" row per store-wide phrase the pages have to keep: the
+# scope claim, the reason it is store-wide, and the sweeper's own grouping limit. Each is
+# load-bearing, so the retired half above is not the only half with teeth.
+# Globals:
+#   None
+# Arguments:
+#   None
+# Outputs:
+#   One row per line, on stdout
+# Returns:
+#   0
+peak_scope_kept_rows() {
+  printf '%s\t%s\n' \
+    'the store-wide scope' 'store-wide, not per-parent' \
+    'the absent parent link' 'keeps no parent link for a child beyond `session_kind`' \
+    'no grouping by spawner' 'sweeper groups no window by spawner'
+}
+
+# @function peak_scope_flat
+# Print <file> flattened to one line with runs of space folded, so a sentence survives the
+# hard wrap these pages are written at. The verdict is the output, so an unreadable file
+# answers empty and the caller checks the file is there before trusting a clean run.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the file to read
+# Outputs:
+#   The flattened page, on stdout
+# Returns:
+#   0
+peak_scope_flat() {
+  tr '\n' ' ' <"${1}" | tr -s ' '
+}
+
+# @function peak_scope_retired_offences
+# Print one line per retired one-fan-out-session claim present in <file>, each carrying
+# the row that caught it and a path:line where one exists. The claim runs across source
+# lines in the wrapped page, so the flattened text is what is matched and a hit with no
+# single-line match is still an offence, labelled as wrapped.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the file to read
+# Outputs:
+#   Offence lines on stdout
+# Returns:
+#   0 always
+peak_scope_retired_offences() {
+  local file="${1}" flat row label ere hits
+  [[ -f "${file}" ]] || return 0
+  flat="$(peak_scope_flat "${file}")"
+  while IFS= read -r row; do
+    [[ -n "${row}" ]] || continue
+    IFS=$'\t' read -r label ere <<<"${row}"
+    if printf '%s' "${flat}" | grep -qiE -- "${ere}"; then
+      hits="$(grep -niE -- "${ere}" "${file}" 2>/dev/null | head -3 || true)"
+      if [[ -n "${hits}" ]]; then
+        while IFS= read -r hit; do
+          printf '%s:%s: %s\n' "${file}" "${hit%%:*}" "${label}"
+        done <<<"${hits}"
+      else
+        printf '%s: %s (wrapped across source lines)\n' "${file}" "${label}"
+      fi
+    fi
+  done <<<"$(peak_scope_retired_rows)"
+}
+
+# @function peak_scope_kept_offences
+# Print one line per store-wide phrase missing from <file>, each carrying the row that
+# looked for it.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the file to read
+# Outputs:
+#   Offence lines on stdout
+# Returns:
+#   0 always
+peak_scope_kept_offences() {
+  local file="${1}" flat row label literal
+  [[ -f "${file}" ]] || return 0
+  flat="$(peak_scope_flat "${file}")"
+  while IFS= read -r row; do
+    [[ -n "${row}" ]] || continue
+    IFS=$'\t' read -r label literal <<<"${row}"
+    [[ "${flat}" == *"${literal}"* ]] || printf '%s: %s: dropped "%s"\n' "${file}" "${label}" "${literal}"
+  done <<<"$(peak_scope_kept_rows)"
+}
+
+@test "peak scope: both pages keep peak store-wide and never scope it to one fan-out" {
+  # `peak <p> of <slots>` is the largest number of recorded child sessions live at one
+  # instant across everything the sweep read. The store holds no parent link for a child
+  # beyond session_kind, so a sentence that reads that digit as the width of one
+  # fan-out session states something no stored field can answer -- and it is the sentence
+  # that sent a parent comparing its own wave against a fleet-wide peak. Only the two
+  # pages that teach the line are scanned, because only they carry it.
+  local file rows scanned=0
+  for file in "${PEAK_SCOPE_DOCS[@]}"; do
+    fleet_source_ready "${file}" || return 1
+    scanned=$((scanned + 1))
+    rows="$(peak_scope_retired_offences "${file}")"
+    if [[ -n "${rows}" ]]; then
+      printf '%s\n' "${rows}" >&2
+      echo "${file}: peak <p> is store-wide; the store keeps no parent link for a child beyond session_kind, so do not describe it as one fan-out session's width" >&2
+      return 1
+    fi
+    rows="$(peak_scope_kept_offences "${file}")"
+    if [[ -n "${rows}" ]]; then
+      printf '%s\n' "${rows}" >&2
+      echo "${file}: the store-wide reading of peak <p> has to stay in the page that teaches the line" >&2
+      return 1
+    fi
+  done
+  (( scanned == 2 )) || {
+    printf 'FAIL: the peak-scope pin read %s of 2 pages, so it would convict nothing\n' \
+      "${scanned}" >&2
+    return 1
+  }
+}
+
+@test "peak scope: replanting the one-session claim, or dropping the store-wide one, turns the pin red" {
+  # Two greps over two pages read exactly like two pages nobody opened, so each is shown
+  # through both halves of the scan on a scratch copy: green first, then the store-wide
+  # clause replaced by the retired claim, then the claim alone deleted. A copy that stays
+  # clean under either patch is a pin that pins nothing.
+  local scratch file probe flat before retired_literal
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/peak-scope.XXXXXX")" || return 1
+  retired_literal='store-wide, not per-parent'
+  for file in "${PEAK_SCOPE_DOCS[@]}"; do
+    fleet_source_ready "${file}" || return 1
+    probe="${scratch}/${file##*/}"
+    cp "${file}" "${probe}" || return 1
+    flat="$(peak_scope_flat "${probe}")"
+    [[ "${flat}" == *"${retired_literal}"* ]] || {
+      printf 'the copy of %s read red before anything was planted, so the red below would prove nothing\n' \
+        "${file}" >&2
+      return 1
+    }
+    # Plant the retired claim by replacing the store-wide clause with it: the same patch
+    # reopens both gaps at once, so each half is shown on its own copy.
+    before="${probe}.claim"
+    printf '%s\n' "${flat//${retired_literal}/measured inside any one fan-out session}" >"${before}" || return 1
+    [[ -n "$(peak_scope_retired_offences "${before}")" ]] || {
+      printf 'a copy of %s that reads peak as measured inside any one fan-out session tripped no retired row\n' \
+        "${file}" >&2
+      return 1
+    }
+    [[ -n "$(peak_scope_kept_offences "${before}")" ]] || {
+      printf 'a copy of %s stripped of "%s" tripped no kept row, so the store-wide clause is pinned in name only\n' \
+        "${file}" "${retired_literal}" >&2
+      return 1
+    }
+    # And the deletion side: a page that simply loses the sentence has to fail the kept
+    # half even with no retired claim planted.
+    before="${probe}.dropped"
+    printf '%s\n' "${flat//${retired_literal}/}" >"${before}" || return 1
+    [[ "${flat}" != "$(peak_scope_flat "${before}")" ]] || {
+      printf 'the strip matched nothing in the copy of %s, so the clause is not the literal above\n' \
+        "${file}" >&2
+      return 1
+    }
+    [[ -z "$(peak_scope_retired_offences "${before}")" ]] || {
+      printf 'the plain deletion copy of %s tripped a retired row, so the retired half fires on something other than the claim\n' \
+        "${file}" >&2
+      return 1
+    }
+    [[ -n "$(peak_scope_kept_offences "${before}")" ]] || {
+      printf 'a copy of %s with "%s" deleted tripped no kept row\n' "${file}" "${retired_literal}" >&2
+      return 1
+    }
+  done
 }
