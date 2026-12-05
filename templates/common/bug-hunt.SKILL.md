@@ -152,8 +152,12 @@ for by role name alone is a `general-purpose` child on the `general-purpose` key
 lane you meant it to ride.
 
 Fill the wave to the `slot ceiling = <n>` figure `bazelisk run //scripts:subagent-check` prints
--- that print rather than a figure the session carries over -- and a wave narrower than it is
-reported with its width and the reason it came in short, never shipped silently as a full one.
+-- that print rather than a figure the session carries over -- and spread it over every Spark box
+only as far as the fleet's own stream total reaches, the figure that same check prints on its
+`-> the width` verdict and carries as `fleet_width_derived` under `--json`, with the render's
+`# fleet-width:` comment the record that figure is weighed against rather than the source of it;
+a wave narrower than either ceiling is reported with its width and the reason it came in short,
+never shipped silently as a full one.
 
 The lane rule, one number for the whole tree: any wave of two or more independent children rides
 `agent-swarm`, which spreads them across every Spark box; only a single child runs on `agent`, and
@@ -191,11 +195,9 @@ Commit the test and the fix as the unit a reviewer reads as one step, and answer
 acceptance line from Step 0 with the command you ran and its result.
 
 A fix spanning two or more files is `/ez-micro-plan` territory, one file per task across
-every free slot the session has - the width is the `slot ceiling = <n>` figure
-`bazelisk run //scripts:subagent-check` prints and judges, which has already resolved the
-two caps a profile carries into the one a spawn queues behind and weighed it against the
-fleet's own stream total - checked by `/skeptical-review`, whose reviewer re-runs your
-`done:` command rather than believing it.
+every free slot the session has - priced by the two ceilings Step 3 names rather than restated
+here - checked by `/skeptical-review`, whose reviewer re-runs your `done:` command rather than
+believing it.
 
 When you cannot fix it, report the localisation instead:
 
