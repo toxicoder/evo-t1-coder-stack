@@ -106,7 +106,11 @@ as far as the fleet's own stream total reaches -- the figure the stack's `//scri
 check prints on its `-> the width` verdict and carries as `fleet_width_derived` under `--json`,
 with the render's `# fleet-width:` comment the record that figure is weighed against rather than
 the source of it; a wave of two rides it too, and only a single writer keeps the `agent` pin -- and
-you launch even that one in one turn. Every path sits in exactly one writer's set -- overlapping
+you launch even that one in one turn, that wave `min(slots, ready tasks)` across rather than at a
+width you pick by feel: `ready tasks` is the ready set `plan_check.py --ready` returns, `slots`
+the ceiling capping it -- `[subagents] max_concurrent` in `~/.grok/config.toml`, the
+`slot ceiling = <n>` the stack's `//scripts:subagent-check` check prints -- so the boxes never
+price a wave wider than the seats hold. Every path sits in exactly one writer's set -- overlapping
 globs are a collision, not a race. Each mapper you launch is read-only and ships no file; every
 document here stays its writer's own product.
 
