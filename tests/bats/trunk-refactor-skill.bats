@@ -313,12 +313,14 @@ main_block() {
     echo "missing ${SEED}: nothing seeds /trunk-refactor into a workspace" >&2
     return 1
   }
-  # Marker-aware, not absent-only -- the contract scripts/lib/config_seed.sh:564-570
-  # states and its cmp -s enforces: absent gets a fresh seed, a copy carrying the stack
-  # marker gets this boot's bytes, a marker-free copy stays the operator's. An absence
-  # guard alone freezes the first boot's text for the life of the workspace, so a later
+  # Marker-aware, not absent-only -- the contract the doc block above
+  # seed_container_seed() in scripts/lib/config_seed.sh states, over the states
+  # seed_target_owner() answers, and the cmp -s in that same function enforces: absent
+  # gets a fresh seed, a copy carrying the stack marker gets this boot's bytes, a
+  # marker-free copy stays the operator's. An absence guard alone freezes the first
+  # boot's text for the life of the workspace, so a later
   # fix: to the seed reaches every new workspace and no old one. The guard's shape is the
-  # one stack-fleet.sh.tftpl:61-63 ships for the role definitions, link refusal first:
+  # one the first role-definition guard in stack-fleet.sh.tftpl ships, link refusal first:
   # the marker test reads the file a managed path points at, so without it a planted link
   # would be written through. The directory and the write still have to be there: mkdir is
   # what makes the skills/<name>/ path exist for the copy.
@@ -360,9 +362,11 @@ main_block() {
   # chat reads and the ~/.agents copy what the Grok Build CLI reads. If the agents side
   # grew its own body the two drift the moment one is edited, and first-match-wins dedupe
   # decides which of the two the CLI actually runs.
-  # Same contract as the coder side, and the twin's drift test is the one file it is a
-  # copy of: cmp -s against the coder copy, which is the comparison config_seed.sh:643
-  # makes before it rewrites, so a start where nothing moved writes nothing.
+  # Same contract as the coder side -- the doc block above seed_container_seed() in
+  # scripts/lib/config_seed.sh, over the states seed_target_owner() answers -- and the
+  # twin's drift test is the one file it is a copy of: cmp -s against the coder copy,
+  # which is the comparison seed_container_seed() makes before it rewrites, so a start
+  # where nothing moved writes nothing.
   assert_contains_file "the agents write refuses a symlink" "${SEED}" \
     '^if ! \[ -L "\$HOME/\.agents/skills/trunk-refactor/SKILL\.md" \] \\$'
   assert_contains_file "and a twin that drifted from the coder copy is rewritten" "${SEED}" \
