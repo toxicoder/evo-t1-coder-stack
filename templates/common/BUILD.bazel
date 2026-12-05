@@ -31,3 +31,14 @@ filegroup(
         ],
     ),
 )
+
+# The package's own declaration record. It stays out of `payload` on purpose -- a BUILD file
+# that travelled would ship into every template push -- and it is named here so the root
+# //:bazel_files group can read it. //tests:bats_bazel_deps_test discovers BUILD files by
+# walking its runfiles tree, so a package whose own BUILD file sits in no group hides that
+# file, and its glob policy, from the gate.
+filegroup(
+    name = "build_file",
+    srcs = ["BUILD.bazel"],
+    visibility = ["//visibility:public"],
+)
