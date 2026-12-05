@@ -1472,8 +1472,11 @@ sweep read, which is what the checker above refuses a plan for once the plan hel
 rather than ran out of it - a peak under the ceiling on a plan that ships every producer it
 holds is the honest small change, not a finding; a peak at it says some wave filled the
 session and the split was already fine. The figure that measures one dispatch is the
-checker's: its `ready:` and `cost:` lines cap a wave at the seat count they print, so a peak
-is quoted beside those two lines and never in place of them. Compare the two figures against
+checker's: its `ready:` and `cost:` lines cap a wave at the seat count they print, and the one
+reading a parent can take while its own wave is still in flight is the same CLI's `-> the wave`
+phase, whose `live ~<n> of <slots>` counts the session directories written inside a freshness
+window -- a proxy the line labels as one, since the store keeps no parent link for a child. A
+peak is quoted beside those figures and never in place of them. Compare the two figures against
 each other and quote both, because a peak with no ceiling next to it is just another digit.
 The denominator counts only the sessions the sweep could judge, so a directory it skipped or a
 session aged out of the window cannot hold the dispatch rate down -- and it still moved, printing
