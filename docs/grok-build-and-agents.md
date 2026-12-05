@@ -1262,7 +1262,7 @@ the alias the render's pins gave the writer family - priced by `check_writers_la
 `narrow waves ok:` waiver whose value is a reason rather than a switch, so leaving it empty
 waives nothing (`templates/common/ez-micro-plan.plan_check.py`'s `parse_dispatch` and its
 `narrow_waves_waived`, the one reader both the opening-wave refusal and
-`check_level_width`'s warning consult)), `## Lanes`,
+`check_level_width`'s refusal consult)), `## Lanes`,
 `## Tasks`, `## Ledger`, `## Not doing`, and the optional `## Waiver` section - the only
 waiver the fat-wave refusal below hears, carrying both `narrow waves ok:` (the reason, read by
 that same `parse_dispatch`) and `instrument:` (the measurement that says the fleet was already
@@ -1504,16 +1504,19 @@ It also refuses:
   shipped every producer while a task inside it held more than the three files a micro task
   carries (`OWNS_SOFT_MAX`). A plan holding fewer producers than the session has seats is not
   refused, because nothing in it can fill the fleet. At every later level of the `needs:`
-  graph the same arithmetic is a warning, since a later level has no width until the levels
-  above it have run. The rule scolds a coarse plan, never a small one. The
+  graph the same arithmetic is a refusal too, forecast rather than sighted, since a later
+  level has no width until the levels above it have run, and the line it prints is ``wave <n>
+  is <w> tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further,
+  or say why in `narrow:```. The rule scolds a coarse plan, never a small one. The
   `review:` panel level is exempt - its task needs everything, so it is
   narrow by construction - and the rule is waived for a plan that means to run narrow: a
   `narrow: <reason>` line on the task or on the wave, or `narrow waves ok:` in `## Dispatch`,
   each carrying a reason, since a bare `narrow:` waives nothing - except the fat shape, whose
   empty seats the plan's own split caused: `fat_tail_waived` hears only the `## Waiver`
-  section, and only with both its keys. The check needs two candidates to compare at all: it stays
-  silent below two dispatchable non-reviewer tasks at a level, and where the forecast wave
-  already fills `slots` (`templates/common/ez-micro-plan.plan_check.py`'s `check_level_width`,
+  section, and only with both its keys (`narrow waves ok:` and `instrument:`). The check needs
+  two candidates to compare at all: it stays silent below two dispatchable non-reviewer tasks
+  at a level, and where the forecast wave already fills `slots`
+  (`templates/common/ez-micro-plan.plan_check.py`'s `check_level_width`,
   which forecasts the wave through its `fill_wave`).
 
 The flags:
