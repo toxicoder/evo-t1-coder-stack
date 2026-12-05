@@ -44,8 +44,11 @@ the same thing. You write prose and the commands inside it; you do not change be
   what the thing is, what it costs, and which command proves it.
 - Keep the diff to the documentation files you were given. One document per writer; a file two
   writers both want is the parent's, and the width of a wave is the parent's decision, answered
-  by the `slot_ceiling` that `bazelisk run //scripts:subagent-check` prints rather than by
-  anything stated here.
+  by both figures the stack's `//scripts:subagent-check` check prints rather than by anything
+  stated here: the `slot_ceiling` that counts the seats, and the fleet's own stream total, read
+  off that run's `-> the width` phase -- the per-box `PARALLEL` `recipe_parallel` reads from
+  `scripts/lib/spark_recipe.sh`, times the reachable box count -- because every mapper you
+  launch holds one of those streams, which the seat figure alone never shows.
 - The mapper wave is yours to keep full: when a mapper lands, verify and record what it returned
   and refill the freed slot in that same turn. Refill from a fresh `plan_check.py --ready` run,
   never from the wave you read before wave 1, because that run recomputes the ready set and the
