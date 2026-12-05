@@ -22,12 +22,16 @@ export default async function openBugs(args) {
   const onlyIssue = args?.issue;
   const label = args?.label ?? "bug";
   const workingLabel = args?.labelInProgress ?? "status:in-progress";
-  // The sweep is the wave, so its width is the fleet's: the default cap is the stream count,
-  // the Spark box count times the per-box PARALLEL that recipe_parallel in
-  // scripts/lib/spark_recipe.sh reads off the recipe, that product being
-  // fleet_stream_count in the same file. A workflow cannot read the repo, so the figure
-  // ships as the literal below -- the shipped default the gate proves -- which fills
-  // every seat on an unparameterised run instead of the five this used to take on.
+  // The sweep is the wave. The stream count bounds how many streams the fleet can hold; the
+  // wave itself is min(slots, ready tasks) wide -- the ready tasks come from the ready set
+  // plan_check.py --ready returns, and slots is the ceiling that caps them, [subagents]
+  // max_concurrent in ~/.grok/config.toml, which bazelisk run //scripts:subagent-check
+  // prints. The default cap is the fleet's stream count: the Spark box count times the
+  // per-box PARALLEL that recipe_parallel in scripts/lib/spark_recipe.sh reads off the
+  // recipe, that product being fleet_stream_count in the same file. A workflow cannot read
+  // the repo, so the figure ships as the literal below -- the shipped default the gate
+  // proves -- which fills the fleet's streams on an unparameterised run, still only ever
+  // min(slots, ready tasks) of them wide, instead of the five this used to take on.
   const limit = Number.isFinite(Number(args?.limit))
     ? Math.max(1, Math.floor(Number(args?.limit)))
     : 15;
