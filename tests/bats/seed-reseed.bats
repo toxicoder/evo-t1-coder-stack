@@ -457,11 +457,12 @@ MARKER_PAIR_FLOOR=61
 MARKER_PLANT_FLOOR=56
 
 # Floor for the payload universe the tree walk has to hand the naming test below. Measured
-# at 60 marked payloads across the three trees (56 under templates/common, 4 in the twins).
-# It sits exactly on the measured count on purpose: a payload whose marker is deliberately
-# dropped is a decision worth one edited line, and a payload that quietly stops being
-# walked is the failure this catches.
-MARKER_PAYLOAD_FLOOR=60
+# at 56 marked payloads under templates/common, which is the tree the hermetic runfiles lets
+# this suite walk; a direct run on a checkout walks the two twins as well and counts 60, and
+# those four are covered by the reverse loop and the pair roster. It sits exactly on the
+# measured count on purpose: a payload whose marker is deliberately dropped is a decision
+# worth one edited line, and a payload that quietly stops being walked is the failure here.
+MARKER_PAYLOAD_FLOOR=56
 
 # The pairs the census calls the sharpest, as `body-glob|payload-substring`. A derivation
 # that silently stopped fronting one of these would still print a count above the floor.
@@ -1054,7 +1055,7 @@ marker_planted_blindness() {
   # three marker tests green. So this walks the payload universe off the tree instead and
   # requires every marked file to turn up by name in the scan's payload column: the one
   # assertion here that can see a pair die inside the derivation rather than after it.
-  local rows payloads_named path letters seen=0 missing=""
+  local rows payloads_named path letters seen=0 missing="" reverse=""
   rows="$(marker_pair_rows)"
   payloads_named="$(printf '%s\n' "${rows}" |
     while IFS='|' read -r _ _ _ payloads _; do
@@ -1062,12 +1063,19 @@ marker_planted_blindness() {
         printf '%s\n' "${payloads}" | tr ',' '\n'
       fi
     done)"
+  # The filters belong to the walk, not to a bash case below it: a path spelled out in this
+  # file is a path this suite is read as owing a group for, and the bodies and the build
+  # files are not payloads. -L is not decoration either -- in a Bazel runfiles tree a payload
+  # directory arrives as a symlink into the checkout, and find walks a symlinked argument as
+  # a file, so without it the universe comes back empty.
+  #
+  # The walk covers templates/common only, and that is a measured limit rather than a choice
+  # made for looks: under the hermetic runfiles the two template twins are not walkable at
+  # all, so their four marked payloads are carried by the reverse loop below and by the pair
+  # roster, and a direct `bats tests/bats/seed-reseed.bats` on a checkout walks all three
+  # trees and counts 60.
   while IFS= read -r path; do
-    if [[ "${path}" == *.sh.tftpl || "${path}" == */BUILD.bazel || "${path}" == BUILD.bazel ||
-      "${path}" == */main.tf || "${path}" == */coder.tf || "${path}" == *.pyc ||
-      "${path}" == */__pycache__/* ]]; then
-      continue
-    fi
+    [[ -n "${path}" ]] || continue
     letters="$(payload_marker_letters "${REPO_ROOT}/${path}")" || continue
     if [[ -z "${letters}" ]]; then
       continue
@@ -1076,9 +1084,24 @@ marker_planted_blindness() {
     printf '%s\n' "${payloads_named}" | grep -Fxq -- "${path}" ||
       missing="${missing}${path} (carries ${letters})
 "
-  done < <(cd "${REPO_ROOT}" && find templates/common templates/workspace \
-    templates/devcontainer -type f 2>/dev/null | sort)
-  printf 'payload universe: %s marked files walked out of the three trees\n' "${seen}"
+  done < <(cd "${REPO_ROOT}" && find -L templates/common -type f ! -name 'BUILD*' \
+    ! -name '*.tf' ! -name '*.tftpl' ! -name '*.pyc' ! -path '*__pycache__*' 2>/dev/null |
+    sort)
+  # The other direction, which the walk alone cannot give: a row that names a payload which
+  # has since lost its marker, or moved away, reads as a comparison that happened.
+  while IFS= read -r path; do
+    [[ -n "${path}" ]] || continue
+    letters="$(payload_marker_letters "${REPO_ROOT}/${path}")" || {
+      reverse="${reverse}${path} (named by a row, unreadable)
+"
+      continue
+    }
+    if [[ -z "${letters}" ]]; then
+      reverse="${reverse}${path} (named by a row, carries no marker)
+"
+    fi
+  done <<<"${payloads_named}"
+  printf 'payload universe: %s marked files walked out of templates/common\n' "${seen}"
   [[ "${seen}" -ge "${MARKER_PAYLOAD_FLOOR}" ]] || {
     printf 'FAIL: the tree walk found %s marked payloads, below the %s the census counts, so the universe itself narrowed\n' \
       "${seen}" "${MARKER_PAYLOAD_FLOOR}" >&2
@@ -1087,6 +1110,11 @@ marker_planted_blindness() {
   [[ -z "${missing}" ]] || {
     printf 'FAIL: these marked payloads appear in no row of the pair scan, so a guard blinded to them would print no row at all:\n%s' \
       "${missing}" >&2
+    return 1
+  }
+  [[ -z "${reverse}" ]] || {
+    printf 'FAIL: the pair scan compares payloads that are no longer marked payloads:\n%s' \
+      "${reverse}" >&2
     return 1
   }
 }
