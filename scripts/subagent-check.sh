@@ -104,7 +104,7 @@
 #                     scripts/spark-configure.sh.
 #
 # Output: the house vocabulary - "== subagent slots ==", "-> the profile",
-#   "-> the width", "-> the lanes", "-> the depth", "-> the ceiling", and a closing
+#   "-> the width", "-> the wave", "-> the lanes", "-> the depth", "-> the ceiling",
 #   "summary: N ok, W warnings, F failed". Under --json stdout is that one flat
 #   object and every prose line goes to stderr.
 #
@@ -117,7 +117,7 @@
 # commentary and counts nothing: the findings stay with the phases that own them. The
 # measured peak of a real fan-out is not in any config file, so that line names the one
 # command that measures it - the reflection family's sweeper, whose single gated
-# fan-out line carries it - and this CLI never sweeps the session store in shell.
+# fan-out line carries it; the wave phase counts summary.json mtimes as a live proxy, nothing more.
 # The sweep prints "== subagent width sweep ==", then one "-> <workspace>
 #   (<container>)" phase line and exactly one verdict line per workspace, then
 #   the same closing summary. Under --json it prints one flat object per
@@ -453,7 +453,7 @@ SWEEP_JSON=""
 #   JSON_MODE, STRICT, SUMMARY_OK, SUMMARY_WARN, SUMMARY_FAIL, CONFIG,
 #   MARKER_JSON, PINNED_JSON, PINNED_CEILING, MAX_CONCURRENT, SAMPLING_LIMIT,
 #   FLEET_WIDTH, FLEET_WIDTH_DERIVED, WRITERS_LANE, WRITERS_ROLES_JSON, MAX_DEPTH,
-#   LIMIT_BEHAVIOR, SLOT_CEILING, JSON_ESCAPE_SED
+#   LIMIT_BEHAVIOR, SLOT_CEILING, LIVE_SESSIONS, LIVE_WINDOW, JSON_ESCAPE_SED
 # Arguments:
 #   None
 # Outputs:
@@ -466,14 +466,14 @@ finish() {
     local verdict="ok"
     [ "${SUMMARY_WARN:-0}" -gt 0 ] && verdict="warning"
     [ "${SUMMARY_FAIL:-0}" -gt 0 ] && verdict="error"
-    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"fleet_width_derived":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"pinned_ceiling":%s,"max_depth":%s,"limit_behavior":%s,"slot_ceiling":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
+    printf '{"config":"%s","marker":%s,"max_concurrent":%s,"sampling_limit":%s,"fleet_width":%s,"fleet_width_derived":%s,"writers_lane":%s,"writers_roles":%s,"pinned":%s,"pinned_ceiling":%s,"max_depth":%s,"limit_behavior":%s,"slot_ceiling":%s,"live_sessions":%s,"live_window_s":%s,"verdict":"%s","ok":%d,"warnings":%d,"failed":%d}\n' \
       "$(json_escape "${CONFIG}")" "${MARKER_JSON:-null}" \
       "$(json_value "${MAX_CONCURRENT}")" "$(json_value "${SAMPLING_LIMIT}")" \
       "$(json_value "${FLEET_WIDTH}")" "$(json_value "${FLEET_WIDTH_DERIVED}")" \
       "$(json_value "${WRITERS_LANE}")" "$(json_value "${WRITERS_ROLES_JSON}")" "${PINNED_JSON:-null}" \
       "$(json_value "${PINNED_CEILING}")" \
       "$(json_ceiling "${MAX_DEPTH}")" "$(json_ceiling "${LIMIT_BEHAVIOR}")" \
-      "$(json_value "${SLOT_CEILING}")" "${verdict}" \
+      "$(json_value "${SLOT_CEILING}")" "$(json_value "${LIVE_SESSIONS:-}")" "$(json_value "${LIVE_WINDOW:-}")" "${verdict}" \
       "${SUMMARY_OK:-0}" "${SUMMARY_WARN:-0}" "${SUMMARY_FAIL:-0}"
   fi
   if [ "${SUMMARY_FAIL:-0}" -gt 0 ]; then
@@ -2601,6 +2601,102 @@ lane_pin_remedy() {
   printf '%s\n' "--var ${var}=${shipped} puts a ${phrase} on every box -- ${shipped} is what templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin already default that --var to, so the move is a re-push that carries it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var ${var}=${shipped}, or bazelisk run //scripts:push-template, which passes no lane of its own and so re-pushes that coder.tf default; then build the workspace on that template version and restart it, because the value is baked into the startup script at push time."
 }
 
+# @function live_session_count
+# Count the live sessions in a store: every file named summary.json whose mtime
+# falls inside the last <window> seconds. That file is the one artifact a session
+# directory rewrites while the session runs, so its age is the only live signal the
+# store gives that asks for no transcript read - this counts names and mtimes and
+# opens nothing. Worktree children are filed under
+# <store>/<escaped-cwd>/worktrees/<repo>/<branch>/subagent-<uuid>/ rather than beside
+# the parent that spawned them, so the walk is deliberately unbounded in depth: a
+# sweep capped at the flat layout answers 0 for a wave whose every child rode a
+# worktree, and a false zero is the failure this phase exists to avoid. find's own
+# errors are swallowed, so one unreadable subdirectory reads as a session that was
+# never live - the same weakness the phase's own line admits.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the store root (the sessions directory beside the profile being judged)
+#   $2 - the freshness window in whole positive seconds
+# Outputs:
+#   The count on stdout; nothing when the store or the window is unusable
+# Returns:
+#   0 when it printed a count, 1 when the store is absent or unreadable or the window
+#   is not a positive integer, which the caller turns into a note
+live_session_count() {
+  local store="${1:-}" window="${2:-}" now="" cutoff="" count=""
+  [[ ${window} =~ ^[1-9][0-9]*$ ]] || return 1
+  if [ ! -d "${store}" ] || [ ! -r "${store}" ]; then
+    return 1
+  fi
+  now="$(date +%s)"
+  cutoff=$((now - window))
+  count="$(find "${store}" -type f -name summary.json -newermt "@${cutoff}" -print 2>/dev/null | wc -l)"
+  count="${count//[!0-9]/}"
+  if [ -z "${count}" ]; then
+    return 1
+  fi
+  printf '%s' "${count}"
+}
+
+# @function check_wave
+# The wave phase: how wide a dispatch this machine is serving right now. Every other
+# phase reads a config file and answers what a wave WOULD get; this one reads the
+# session store that sits beside the profile it is judging and answers what a wave
+# already running got, so an under-fanned run is visible while it still runs rather
+# than in a reflection sweep days later. The denominator is the ceiling the width and
+# ceiling phases resolve, through session_width, so the CLI quotes one number. It is a
+# proxy and its own line says so: the store keeps no parent link beyond session_kind,
+# so the count holds this run's own parent, any other session of the same owner
+# (shared mode gives one owner one store), and a worktree child filed under
+# .../worktrees/<repo>/<branch>/subagent-<uuid>/ alike, and a wave that finished
+# before the window closed reads as an idle fleet. So nothing here is ever an error:
+# an absent or unreadable store, and a count nobody can price, are notes, a wave under
+# half the ceiling is a warning, and the findings stay with the phases that own them.
+# Globals:
+#   CONFIG, LIVE_SESSIONS, LIVE_WINDOW, LIVE_WINDOW_SECONDS
+# Arguments:
+#   None
+# Outputs:
+#   The phase line, the live-count line, and the follow-up note or warning that names
+#   what the proxy conflates when the count sits far under the ceiling
+# Returns:
+#   0, always (a narrow wave is the operator's business, not a failed gate)
+check_wave() {
+  phase "the wave"
+  local store="${CONFIG%/*}/sessions" window="${LIVE_WINDOW_SECONDS:-120}"
+  local live="" pair="" slots=""
+  LIVE_SESSIONS=""
+  LIVE_WINDOW=""
+  if subagents_fanout_off; then
+    note "no wave to count - [subagents] enabled switches the fan-out off, so nothing started from this profile can spawn"
+    return 0
+  fi
+  pair="$(session_width "$(profile_int max_concurrent)" "$(profile_int sampling_limit)")"
+  if [ -z "${pair}" ]; then
+    note "no slot ceiling to price the live count against - [subagents] states no positive integer in either max_concurrent or sampling_limit"
+    return 0
+  fi
+  slots="${pair%%$'\t'*}"
+  if [ ! -d "${store}" ]; then
+    note "no session store at ${store} - the live width is not measurable here, which says nothing about the wave you just dispatched"
+    return 0
+  fi
+  if ! live="$(live_session_count "${store}" "${window}")"; then
+    note "the session store at ${store} is not readable by this user - the live width stays unmeasured, which is not a fleet that idled"
+    return 0
+  fi
+  LIVE_SESSIONS="${live}"
+  LIVE_WINDOW="${window}"
+  note "live ~${live} of ${slots} sessions active in the last ${window}s (proxy: no parent link in the store)"
+  if [ "${live}" -le 1 ]; then
+    note "one live session is this run's own parent or another session of the same owner, not a wave - the proxy cannot tell a parent, its sibling, or a worktree child under ${store}/<escaped-cwd>/worktrees/<repo>/<branch>/subagent-<uuid> apart"
+  elif [ "$((live * 2))" -lt "${slots}" ]; then
+    warn "~${live} of ${slots} live sessions is a narrow wave - the fleet idles unless you set the slots that way on purpose; the proxy counts this parent, another session of the same owner, and worktree children under ${store}/<escaped-cwd>/worktrees/<repo>/<branch>/subagent-<uuid> alike, and a wave that finished before ${window}s ago reads as an idle one"
+  fi
+  return 0
+}
+
 # @function main
 # Parse argv, then take one of two paths: the five phases under one section for
 # a single profile, or the host sweep for --all. The two share the readers, the
@@ -2703,6 +2799,7 @@ main() {
     finish
   fi
   check_width
+  check_wave
   check_lanes
   check_family_lanes
   check_pins

@@ -36,7 +36,7 @@
 # max_concurrent call a quoted key the width line it is, so a width is never compared
 # against nothing, the exit
 # code answers the same question the printout does (a failure is 1, a warning is 1 only
-# under --strict, a usage error is its own code), and --json reports the seventeen
+# under --strict, a usage error is its own code), and --json reports the nineteen
 # keys the prose just answered with - the newest carrying the slot ceiling the ceiling
 # phase quotes, the smaller of the two caps, which is the figure ez-micro-plan's
 # checker resolves too - while one --all row reports nine - the comment's
@@ -297,6 +297,8 @@ load_cli_functions() {
     'ok: stack-managed (the startup render still owns this file)' \
     '-> the width' \
     "ok: max_concurrent = 15, the fleet's own width" \
+    '-> the wave' \
+    "note: no session store at ${BATS_TEST_TMPDIR}/sessions - the live width is not measurable here, which says nothing about the wave you just dispatched" \
     '-> the lanes' \
     'ok: writers ride agent-swarm (unpinned: least-busy spreads over every box)' \
     '-> the depth' \
@@ -306,7 +308,7 @@ load_cli_functions() {
     'note: writer pins: general-purpose implementer documenter tester (agent-swarm) ride a pin-lifted alias, so a wave spreads over every box; none ride a session-pinned alias or no key at all, which queues them behind one box' \
     'note: the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints the one gated fan-out line that carries it, beside the lanes the child sessions rode' \
     'summary: 3 ok, 0 warnings, 0 failed')"
-  assert_eq "the five phases and their verdicts are exactly the contract" \
+  assert_eq "the six phases and their verdicts are exactly the contract" \
     "${expected}" "${output}"
 }
 
@@ -2575,7 +2577,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
 
 # -- the machine-readable channel --------------------------------------------------
 
-@test "subagent-check: --json is exactly one object carrying the seventeen pinned keys" {
+@test "subagent-check: --json is exactly one object carrying the nineteen pinned keys" {
   local cfg="${BATS_TEST_TMPDIR}/narrow.toml" stdout lines keys verdict
 
   write_profile "${cfg}" 4 15 agent-swarm 1 2
@@ -2589,7 +2591,7 @@ import json, sys
 d = json.load(sys.stdin)
 print(",".join(sorted(d)))')"
   assert_eq "the key set is exactly the contract's, with nothing beside it" \
-    "config,failed,fleet_width,fleet_width_derived,limit_behavior,marker,max_concurrent,max_depth,ok,pinned,pinned_ceiling,sampling_limit,slot_ceiling,verdict,warnings,writers_lane,writers_roles" \
+    "config,failed,fleet_width,fleet_width_derived,limit_behavior,live_sessions,live_window_s,marker,max_concurrent,max_depth,ok,pinned,pinned_ceiling,sampling_limit,slot_ceiling,verdict,warnings,writers_lane,writers_roles" \
     "${keys}"
 
   verdict="$(printf '%s\n' "${stdout}" | python3 -c '
@@ -4238,7 +4240,7 @@ max_concurrent = 4
   assert_match "the clean fleet stays clean" 'summary: 1 ok, 0 warnings, 0 failed' "${output}"
 }
 
-@test "subagent-check: --all absent still prints the five phases and never the daemon" {
+@test "subagent-check: --all absent still prints the six phases and never the daemon" {
   local cfg
   use_sweep_stubs
   cfg="${BATS_TEST_TMPDIR}/solo.toml"
@@ -4248,8 +4250,8 @@ max_concurrent = 4
   [ "${status}" -eq 0 ]
   assert_match "the single-profile report is byte-for-byte the report it was" \
     '== subagent slots ==' "${output}"
-  assert_eq "all five phases, in order" \
-    "$(printf '%s\n' '-> the profile' '-> the width' '-> the lanes' '-> the depth' \
+  assert_eq "all six phases, in order" \
+    "$(printf '%s\n' '-> the profile' '-> the width' '-> the wave' '-> the lanes' '-> the depth' \
       '-> the ceiling')" \
     "$(printf '%s\n' "${output}" | grep '^-> ')"
   assert_not_match "the sweep section never prints without its flag" 'subagent width sweep' "${output}"
@@ -5775,4 +5777,94 @@ max_depth = 2
     done
     fail "${msg}"
   fi
+}
+
+# -- the wave phase: how wide a dispatch is really running -------------------------
+
+# write_session_store <root> <prefix> <count> [age] - <count> live sessions under
+# <root>/<prefix>/: one directory per session holding a summary.json stamped <age>
+# seconds old. Only the name and the mtime of that one file matter, because the wave
+# phase stats it and never opens it, and a real store's transcripts stay entirely out
+# of this fixture.
+write_session_store() {
+  local root="$1" prefix="$2" count="$3" age="${4:-0}" now="" dir i
+  now="$(date +%s)"
+  for ((i = 1; i <= count; i++)); do
+    dir="${root}/${prefix}/sess${i}"
+    mkdir -p "${dir}"
+    : >"${dir}/summary.json"
+    touch -d "@$((now - age))" "${dir}/summary.json"
+  done
+}
+
+@test "subagent-check: check_wave and live_session_count price the live count on the slot ceiling" {
+  local cfg="${BATS_TEST_TMPDIR}/wave.toml" store="${BATS_TEST_TMPDIR}/sessions"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  write_session_store "${store}" "-home-coder-workspace-demo" 3
+  mkdir -p "${store}/-home-coder-workspace-demo/worktrees/demo/feat-x/subagent-1"
+  : >"${store}/-home-coder-workspace-demo/worktrees/demo/feat-x/subagent-1/summary.json"
+
+  run_check "${cfg}"
+  assert_match "the live count is priced on the same ceiling the width phase reads" \
+    "note: live ~4 of 15 sessions active in the last 120s" "${output}"
+  assert_match "and the line says plainly that it is a proxy" \
+    "proxy: no parent link in the store" "${output}"
+  assert_match "and a wave under half the ceiling is said out loud with what it conflates" \
+    "~4 of 15 live sessions is a narrow wave" "${output}"
+}
+
+@test "subagent-check: sessions past the freshness window are not counted as live" {
+  local cfg="${BATS_TEST_TMPDIR}/stale.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  write_session_store "${BATS_TEST_TMPDIR}/sessions" "-home-coder-workspace-demo" 3 900
+  write_session_store "${BATS_TEST_TMPDIR}/sessions" "-home-coder-workspace-other" 1
+
+  run_check "${cfg}"
+  assert_match "only the fresh session is live" \
+    "note: live ~1 of 15 sessions active in the last 120s" "${output}"
+  assert_not_match "and one live session is never called a narrow wave" \
+    "is a narrow wave" "${output}"
+}
+
+@test "subagent-check: a wave at or over the ceiling earns no finding at all" {
+  local cfg="${BATS_TEST_TMPDIR}/busy.toml"
+  write_profile "${cfg}" 4 15 agent-swarm 1 2
+  write_session_store "${BATS_TEST_TMPDIR}/sessions" "-home-coder-workspace-demo" 8
+
+  run_check "${cfg}"
+  assert_match "the live count is printed over the ceiling it outranks" \
+    "note: live ~8 of 4 sessions active in the last 120s" "${output}"
+  assert_not_match "and a full wave is never reported as a finding" \
+    "is a narrow wave" "${output}"
+  assert_match "and the wave phase itself adds no finding to the tally" \
+    "summary: 2 ok, 1 warnings, 0 failed" "${output}"
+}
+
+@test "subagent-check: an absent session store is a note and counts nothing" {
+  local cfg="${BATS_TEST_TMPDIR}/nostore.toml"
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+
+  run_check "${cfg}"
+  assert_match "the note names the store it could not find" \
+    "note: no session store at ${BATS_TEST_TMPDIR}/sessions - the live width is not measurable here" "${output}"
+  assert_match "and a store nobody can read moves no counter" \
+    "summary: 3 ok, 0 warnings, 0 failed" "${output}"
+}
+
+@test "subagent-check: --json carries the live count and its window, or null" {
+  local cfg="${BATS_TEST_TMPDIR}/jsonwave.toml" store="${BATS_TEST_TMPDIR}/sessions"
+  local json="" pair=""
+  write_profile "${cfg}" 15 15 agent-swarm 1 2
+  write_session_store "${store}" "-home-coder-workspace-demo" 4
+  json="$(check_stdout_only "${cfg}" --json)"
+  pair="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; d = json.load(sys.stdin); print("%s|%s" % (d["live_sessions"], d["live_window_s"]))')"
+  assert_eq "the object reports the live count beside the window it was measured over" \
+    "4|120" "${pair}"
+
+  rm -rf "${store}"
+  json="$(check_stdout_only "${cfg}" --json)"
+  pair="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; d = json.load(sys.stdin); print("%s|%s" % (d["live_sessions"], d["live_window_s"]))')"
+  assert_eq "and both are null when no store was there to count" "None|None" "${pair}"
 }
