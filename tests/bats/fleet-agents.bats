@@ -1132,6 +1132,19 @@ wave_pair_offences() {
   fi
 }
 
+# The floors for the scan below, in the shape every other vacuity floor in this file takes:
+# a count of what the walk opened, compared against what the tree really holds. Measured
+# today: the role arm opens eight pages (the seven *.AGENT.md the fleet and the advisor seed
+# plus the rulebook) and the skill arm opens twenty-one *.SKILL.md and two *.checklist.md,
+# the checklists joined because the reflection checklist bounded a wave on the seat ceiling
+# alone and no glob reached it. Each floor sits one page below that, because this is a floor
+# against a vacuous walk, not a census to keep current --
+# an unrelated page landing beside either family must not redden the gate, while a glob that
+# matches nothing (a rename, a moved templates/common, a runfiles walk that returns zero)
+# must not be able to pass it by opening no page at all.
+PAIR_SCAN_ROLE_FLOOR=7
+PAIR_SCAN_SKILL_FLOOR=20
+
 @test "definitions: every seeded page that bounds a wave names both ceilings" {
   # The spawner gate above asks the pair of the roles that launch children of their own
   # and leaves the rest, which is the blind spot: a leaf body that tells its child to
@@ -1145,18 +1158,28 @@ wave_pair_offences() {
   # slipped, not just the first.
   local f line
   local -a offences=()
+  local n_role=0 n_skill=0
   for f in "${COMMON}"/*.AGENT.md "${COMMON}"/GROK_BUILD_AGENTS.md; do
     [[ -e "${f}" ]] || continue
+    n_role=$((n_role + 1))
     while IFS= read -r line; do
       [[ -n "${line}" ]] && offences+=("${line}")
     done < <(wave_pair_offences "${f}" yes)
   done
-  for f in "${COMMON}"/*.SKILL.md; do
+  for f in "${COMMON}"/*.SKILL.md "${COMMON}"/*.checklist.md; do
     [[ -e "${f}" ]] || continue
+    n_skill=$((n_skill + 1))
     while IFS= read -r line; do
       [[ -n "${line}" ]] && offences+=("${line}")
     done < <(wave_pair_offences "${f}" no)
   done
+  # Counted per arm, not in one total, for the reason the widened scans in this file give
+  # for counting each kind on its own: one number here would let an arm that matched
+  # nothing hide behind the pages the other arm opened.
+  (( n_role >= PAIR_SCAN_ROLE_FLOOR && n_skill >= PAIR_SCAN_SKILL_FLOOR )) || {
+    printf 'FAIL: %s held role pages=%s skill pages=%s against the floors %s and %s, so this scan would be vacuous\n' \
+      "${COMMON}" "${n_role}" "${n_skill}" "${PAIR_SCAN_ROLE_FLOOR}" "${PAIR_SCAN_SKILL_FLOOR}" >&2
+    return 1; }
   if [[ "${#offences[@]}" -gt 0 ]]; then
     for line in "${offences[@]}"; do
       printf 'FAIL: %s\n' "${line}" >&2
@@ -1191,7 +1214,16 @@ wave_pair_offences() {
     return 1
   }
   kept="$(grep -Eic -- 'wave|fan[- _]out|dispatch|spawn_subagent' <"${f}" || true)"
+  # The witness for the arm below. It is the only thing that exercises the wave-word arm of
+  # the pair gate, and it runs behind a guard, so an edit that made `kept` zero -- a narrower
+  # plant filter, a reworded role body -- would have deleted that half of this test while the
+  # run stayed green. The arm records its own entry and the record is what is asserted, so a
+  # guard narrowed any other way answers here too. The plant is a body that bounds a wave
+  # with its figures stripped, so a copy holding no wave word is the plant having been cut
+  # too deep, never the arm having passed.
+  local ran_wave_arm=0
   if [[ "${kept}" -ge 1 ]]; then
+    ran_wave_arm=1
     offences="$(wave_pair_offences "${f}" no)"
     printf '%s\n' "${offences}" | grep -q -- 'neither of the two ceilings' || {
       printf 'FAIL: a wave-talking page stripped of every width figure passed the wave arm:\n%s\n' \
@@ -1199,6 +1231,45 @@ wave_pair_offences() {
       return 1
     }
   fi
+  [ "${ran_wave_arm}" -eq 1 ] || {
+    printf 'FAIL: the plant kept no wave word (kept=%s), so the skill-page arm never ran and the wave arm of the pair gate went untested\n' \
+      "${kept}" >&2
+    return 1
+  }
+}
+
+@test "definitions: the pair scan's page floors are floors and not zeroes" {
+  # The floors above are themselves two numbers someone can defuse, and zeroing either one
+  # returns the scan to the exact vacuous pass it was written to refuse -- which is the same
+  # failure the counted scans in this file guard by printing what they counted. So the floors
+  # answer for themselves here: each has to guard at least one page, and each has to sit at
+  # or below what the directory actually holds under the scan's own filters, because a floor
+  # above the real count is a gate that reddens on an unrelated page and a floor at zero is a
+  # gate that measures nothing. The walk is the scan's own, globs and -e filter included, so
+  # this test cannot pass by agreeing with a count no longer taken the same way.
+  local f n_role=0 n_skill=0
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/GROK_BUILD_AGENTS.md; do
+    [[ -e "${f}" ]] && n_role=$((n_role + 1))
+  done
+  for f in "${COMMON}"/*.SKILL.md "${COMMON}"/*.checklist.md; do
+    [[ -e "${f}" ]] && n_skill=$((n_skill + 1))
+  done
+  [ "${PAIR_SCAN_ROLE_FLOOR}" -ge 1 ] || {
+    printf 'FAIL: PAIR_SCAN_ROLE_FLOOR=%s guards no page at all, so the role arm can walk nothing and still pass\n' \
+      "${PAIR_SCAN_ROLE_FLOOR}" >&2
+    return 1; }
+  [ "${PAIR_SCAN_SKILL_FLOOR}" -ge 1 ] || {
+    printf 'FAIL: PAIR_SCAN_SKILL_FLOOR=%s guards no page at all, so the skill arm can walk nothing and still pass\n' \
+      "${PAIR_SCAN_SKILL_FLOOR}" >&2
+    return 1; }
+  [ "${PAIR_SCAN_ROLE_FLOOR}" -le "${n_role}" ] || {
+    printf 'FAIL: PAIR_SCAN_ROLE_FLOOR=%s names more role pages than %s holds, which is %s\n' \
+      "${PAIR_SCAN_ROLE_FLOOR}" "${COMMON}" "${n_role}" >&2
+    return 1; }
+  [ "${PAIR_SCAN_SKILL_FLOOR}" -le "${n_skill}" ] || {
+    printf 'FAIL: PAIR_SCAN_SKILL_FLOOR=%s names more skill pages than %s holds, which is %s\n' \
+      "${PAIR_SCAN_SKILL_FLOOR}" "${COMMON}" "${n_skill}" >&2
+    return 1; }
 }
 
 # @function refill_duty_offences
