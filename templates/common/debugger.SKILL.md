@@ -82,9 +82,14 @@ prompt text -- one per disjoint question:
 - what changed since it last worked
 - what the tests around it assert
 
-Fill the wave to the `slot ceiling = <n>` the stack's `//scripts:subagent-check` check prints --
-the printed figure rather than one the session remembers -- and a wave narrower than that figure
-is reported with its width and the reason it came in short, never shipped silently as a full one.
+Fill the wave to the `slot ceiling = <n>` the stack's `//scripts:subagent-check` check prints, and
+no wider than the fleet's own stream total that same check prints on its `-> the width` verdict and
+carries as `fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment the
+record that figure is weighed against rather than the source of it, since the lane spreads the wave
+over every Spark box only as far as that total reaches and a stream past it the box refuses rather
+than queues -- both printed figures rather than ones the session remembers -- and a wave narrower
+than either is reported with its width and the reason it came in short, never shipped silently as a
+full one.
 
 Every claim comes back with its `path:line` -- a mapper that quotes no line did not read
 the file.
@@ -125,9 +130,13 @@ A cause with no ruling-out observation is a belief: park it.
 Then fan the tests out as read-only probes, one child per cause, all in one turn on
 `agent-swarm`, the fan-out lane. The width is not a feel, and no `[subagents]` key read off
 the profile decides it: it is the `slot ceiling = <n>` note the stack's
-`//scripts:subagent-check` check prints, the cap a spawn actually queues behind -- one probe
-per cause, and a wave narrower than that cap needs a reason, with the causes past it waiting
-for a later turn rather than queueing in the proxy. Each gets:
+`//scripts:subagent-check` check prints, the cap a spawn actually queues behind, and the fleet's
+own stream total on top of it -- the figure that check prints on its `-> the width` verdict and
+carries as `fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment the
+record that figure is weighed against rather than the source of it, since the lane spreads the wave
+over every Spark box only as far as that total reaches and a stream past it the box refuses rather
+than queues -- one probe per cause, and a wave narrower than either figure needs a reason, with the
+causes past them waiting for a later turn rather than queueing in the proxy. Each gets:
 
 - the repro command
 - the narrowed file set
