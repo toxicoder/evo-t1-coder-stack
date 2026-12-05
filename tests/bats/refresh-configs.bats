@@ -62,7 +62,7 @@ scratch_home() {
   # The global ez-bazel-first copy the earlier boot left behind, and the shape
   # it has to be left in for the retirement below to mean anything: all six
   # files still carry the stack marker, because seed_retire_renamed deletes only
-  # a copy reads as managed (scripts/lib/config_seed.sh:512). Plant them without
+  # a copy seed_target_owner() reads as managed. Plant them without
   # the marker and a retire that deletes nothing looks exactly like success.
   mkdir -p "${1}/.coder/skills/ez-bazel-first/scripts" \
     "${1}/.agents/skills/ez-bazel-first/scripts"
@@ -137,7 +137,7 @@ scratch_home() {
   # ~/.grok is per workspace now, so config.toml (the model list, the
   # session-affinity key, the Grok theme) is rendered by the workspace itself and
   # has no row here: a shared reseed of it is precisely what the per-workspace
-  # profile removes. scripts/lib/config_seed.sh:85 states the same.
+  # profile removes. The same sentence closes seed_seed_targets()'s doc block.
   assert_not_match "config.toml is not a reseed target" '\.grok/config\.toml' "${lines}"
   # The rendered payload the reseed does carry is the editor settings, and the
   # only rendered target is workspace's settings.json.tftpl.
@@ -498,7 +498,7 @@ scratch_home() {
   # The stack's own stale global ez-bazel-first copies are gone, all six of them.
   # The fixture planted each with the marker on, which is what makes this a claim
   # rather than a silence: seed_retire_renamed deletes only a copy that reads as
-  # managed (scripts/lib/config_seed.sh:512), so a retire run against a marker-free
+  # managed by seed_target_owner(), so a retire run against a marker-free
   # file would leave it in place and print nothing. The skill has exactly one home
   # now -- the repository tier stack-repo-skills.sh.tftpl writes -- so every global
   # path the earlier boot created has to be named here and in the log.

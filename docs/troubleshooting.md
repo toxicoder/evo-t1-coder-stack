@@ -2091,7 +2091,7 @@ note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on 
 ```
 
   - Each optional part carries a finding of its own. The mix names at most six lanes
-    (`LANE_MAX` at `templates/common/reflect-and-evolve.session_signals.py:57`), busiest
+    (`LANE_MAX` in `templates/common/reflect-and-evolve.session_signals.py`), busiest
     first, and the fold entry carries the session count the suppressed aliases hold -
     whether a hidden lane matters is a question only that count answers. `<total>` counts
     only the sessions the sweep could judge, so a directory it skipped or a session aged out

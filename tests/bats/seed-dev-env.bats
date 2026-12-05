@@ -223,7 +223,8 @@ assert_contributor_home() {
   # working on a project that has none. Absence on its own would also pass a
   # manifest that merely lost the rows, so the retire list has to carry all six
   # paths -- that list is what turns a stack-owned leftover into one a reseed
-  # deletes, and the marker guard that lets it is scripts/lib/config_seed.sh:485.
+  # deletes, and the marker guard that lets it is seed_retire_renamed() over the
+  # states seed_target_owner() answers.
   local stale_target
   for stale_target in \
     '.coder/skills/ez-bazel-first/SKILL.md' \
