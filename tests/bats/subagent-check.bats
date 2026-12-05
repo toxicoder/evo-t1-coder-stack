@@ -915,9 +915,21 @@ require_recipe_parallel() {
 
 # extracted_body <file> <name> - the exact bytes of one column-0 function, which is
 # the same text load_shell_function evals, so comparing two copies of a function
-# compares what actually runs rather than a grep's impression of it.
+# compares what actually runs rather than a grep's impression of it. Under
+# //tests:shell_coverage ${REPO_ROOT} resolves into the instrumented mirror, and the
+# mirror opens every function with one ledger statement naming its own file, so two
+# byte-identical copies of a function in two different files can never compare equal
+# once instrumented. Drop that one statement here, in the comparison helper only, so
+# the compare sees the body rather than the mirror's bookkeeping; tests/extract_fn.py
+# still prints it, because a suite that evals an extracted function is credited in
+# the ledger by exactly that statement.
 extracted_body() {
-  python3 "${REPO_ROOT}/tests/extract_fn.py" "${1}" "${2}"
+  local body="" status=0
+  body="$(python3 "${REPO_ROOT}/tests/extract_fn.py" "${1}" "${2}")" ||
+    status=$?
+  [ "${status}" -eq 0 ] || return "${status}"
+  printf '%s\n' "${body}" |
+    sed -E '\#^  printf .* >>"\$\{EVO_COV_LEDGER:-/dev/null\}";$#d'
 }
 
 # write_recipe_state <path> <value> - the recipe's keys= line with PARALLEL set to
