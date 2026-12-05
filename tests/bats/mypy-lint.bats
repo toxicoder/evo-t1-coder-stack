@@ -56,7 +56,7 @@ runner_targets() {
        inside && NF { gsub(/^[[:space:]]*|["[:space:]]*$/, ""); print }' "${RUNNER}"
 }
 
-# mypy_target_block — the sh_test(name = "mypy") declaration, whole, so a runfiles
+# mypy_target_block -- the sh_test(name = "mypy") declaration, whole, so a runfiles
 # claim is checked against the target that owes it and not against a group some
 # sibling target in the same file happens to declare.
 mypy_target_block() {
@@ -68,7 +68,7 @@ mypy_target_block() {
        }' "${LINTS_BUILD}"
 }
 
-# exempt_sections — print every [mypy-<module>] section that switches error codes
+# exempt_sections -- print every [mypy-<module>] section that switches error codes
 # off, one section name per line. That list is the ratchet.
 exempt_sections() {
   awk '/^[[:space:]]*\[/ {
@@ -85,7 +85,7 @@ exempt_sections() {
        END { for (i = 1; i <= count; i++) print order[i] }' "${MYPY_INI}"
 }
 
-# exempt_codes <section> — print the code list that section switches off.
+# exempt_codes <section> -- print the code list that section switches off.
 exempt_codes() {
   awk -v want="$1" '/^[[:space:]]*\[/ {
          section = $0
@@ -99,7 +99,7 @@ exempt_codes() {
        }' "${MYPY_INI}"
 }
 
-# debt_block <section> — the run of comment lines sitting directly above a section
+# debt_block <section> -- the run of comment lines sitting directly above a section
 # header, which is the only place the debt note may live.
 debt_block() {
   awk -v want="$1" '{ line[NR] = $0 }
@@ -116,7 +116,7 @@ debt_block() {
        }' "${MYPY_INI}"
 }
 
-# module_file_exists <dotted.name> — a per-module section has to name a file that
+# module_file_exists <dotted.name> -- a per-module section has to name a file that
 # is really there, either in package form (a/b/c.py) or in the form the seeded
 # helpers use, where the dash in the file name leaves the last dot inside it.
 module_file_exists() {

@@ -63,7 +63,7 @@
 #      every box that answered and compared with each other. Any key that comes back
 #      with two different values is a FAIL (exit 1). A mixed fleet — two boxes on
 #      tensorfold/decode-native:0.6.1-cu130 and one on another tag, or one box on the
-#      recipe's PARALLEL beside a box on another value — is exactly what this exists to
+#      recipe's PARALLEL beside a box on another value -- is exactly what this exists to
 #      catch: the three boxes sit behind one
 #      `agent` model group whose session pins ride on top of `least-busy` and
 #      have no `order:` tier, so a differently-configured box is not shunned:
