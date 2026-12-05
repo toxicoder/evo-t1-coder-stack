@@ -1193,10 +1193,11 @@ rather than reading their reports. The default panel is three angles:
 - proof, which runs the `done:` commands and quotes what they printed
 - adversary, which looks for the regression, the edge state and the flag-off path
 
-Each skeptic runs up to three read-only mappers of its own under the depth above - the cap
-`templates/common/feature-implementation.SKILL.md` gives the panel - so a skeptic scopes its
-own evidence instead of handing the request back through the parent, while the tree's
-`1 + spawns` total still has to stay inside the fleet's streams.
+Each skeptic runs at least three read-only mappers of its own under the depth above - three is
+the floor `templates/common/feature-implementation.SKILL.md` gives the panel, never a ceiling,
+and what bounds the number is the free streams the tree budget leaves rather than the count
+three - so a skeptic scopes its own evidence instead of handing the request back through the
+parent, while the tree's `1 + spawns` total still has to stay inside the fleet's streams.
 
 `templates/common/ez-micro-plan.plan_check.py`'s `check_review_task` accepts a `review:`
 key naming the whole panel, comma or space separated, and its `check_reviewer` holds each
@@ -1306,10 +1307,13 @@ every workspace start while the copy on disk still carries the stack marker, so 
 landed in the seed reaches the command below instead of waiting for someone to run
 `refresh-configs`; a copy whose marker an operator deleted is theirs, is left byte for
 byte as it is, and is said out loud on the start log - one `note:` per home that holds
-one - rather than kept silently stale:
+one - rather than kept silently stale. Inside a checkout that carries
+`templates/common/ez-micro-plan.plan_check.py`, run THAT copy, because the one under
+`~/.agents/skills` is whatever the workspace booted with and a rule landed after that boot is
+invisible to the gate deciding your wave:
 
 ```sh
-python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py \
+python3 templates/common/ez-micro-plan.plan_check.py \
   .grok/plans/<slug>/plan.md --ready
 ```
 
@@ -1456,18 +1460,21 @@ peak above folds them`. A declared path that names no store, or resolves to a di
 none, is refused rather than ignored: exit 2, no table, and no fan-out line at all, which is a
 run that measured nothing rather than one that measured a narrow wave; the two refusal lines and
 the reason they cost the run sit under [The session reviewer](#the-session-reviewer).
-The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of child
-sessions that were live at the same instant inside any one fan-out session, and `<slots>` is
-this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
+The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of
+recorded child sessions live at the same instant anywhere the sweep read - store-wide, not
+per-parent, because the store keeps no parent link for a child beyond `session_kind` and the
+sweeper groups no window by spawner, so nothing it prints can say how wide any one fan-out
+ran - and `<slots>` is this machine's `[subagents] max_concurrent` - the ceiling `bazelisk run
 //scripts:subagent-check` quotes as `slot_ceiling` on its `-> the ceiling` phase, which is the
 smaller of that key and `sampling_limit` and so parts from `<slots>` the moment a profile
-carries both. A peak that sits well under it is the fleet
-idling on a split that never went wide, which is what the checker above refuses a plan for
-once the plan held work back rather than ran out of it - a peak under the ceiling on a plan
-that ships every producer it holds is the honest small change, not a finding; a
-peak at it says the wave filled the session and the split was already fine. Compare the two
-figures against each other and quote both, because a peak with no ceiling next to it is just
-another digit.
+carries both. A peak that sits well under it is the fleet idling across every session the
+sweep read, which is what the checker above refuses a plan for once the plan held work back
+rather than ran out of it - a peak under the ceiling on a plan that ships every producer it
+holds is the honest small change, not a finding; a peak at it says some wave filled the
+session and the split was already fine. The figure that measures one dispatch is the
+checker's: its `ready:` and `cost:` lines cap a wave at the seat count they print, so a peak
+is quoted beside those two lines and never in place of them. Compare the two figures against
+each other and quote both, because a peak with no ceiling next to it is just another digit.
 The denominator counts only the sessions the sweep could judge, so a directory it skipped or a
 session aged out of the window cannot hold the dispatch rate down -- and it still moved, printing
 three different numbers in this one repository while this change was being written. The
@@ -2788,9 +2795,12 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
   It is the one path in this list that is stack-owned rather than absent-only: it is the
   command the fan-out seam above tells every parent to run, so a copy that still carries
   the stack marker is refreshed from the seed whenever it drifted and a marker-free copy
-  is left as the operator's own, named on the start log. Each `.agents` copy is a `cp` of
-  what the `.coder` copy now holds, never a second inline body, so the pair cannot
-  disagree.
+  is left as the operator's own, named on the start log. Run that command from the checkout
+  as `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, because the one
+  under `~/.agents/skills` is whatever the workspace
+  booted with and a rule landed after that boot is invisible to the gate deciding your wave.
+  Each `.agents` copy is a `cp` of what the `.coder` copy now holds, never a second inline
+  body, so the pair cannot disagree.
 - 25-26 are `/trunk-refactor`, written by `coder_script.trunk_refactor_command`, the first
   command of that family to buy a body of its own.
 
