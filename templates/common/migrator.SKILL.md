@@ -113,7 +113,12 @@ which spreads it over every Spark box up to the `cost:` figure `plan_check.py --
 that figure prices the boxes, not the seats, so the wave itself is `min(slots, ready tasks)`
 wide: `ready tasks` is the ready set that same run returns and `slots` is the ceiling capping
 it, `[subagents] max_concurrent` in `~/.grok/config.toml`, printed by the stack's
-`//scripts:subagent-check` check; only a single writer runs on `agent`, in one turn. Each
+`//scripts:subagent-check` check; only a single writer runs on `agent`, in one turn. Quote both
+figures to whoever asks how wide the wave is -- the seat ceiling above, and the fleet width the
+same check derives, the `# fleet-width:` line the render writes beside `[subagents]` in the
+profile, whose per-box part `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the
+recipe -- because a wave priced on one of them is priced against the wrong wall: the seats cap how
+many children this session holds and the streams cap what the boxes can answer at once. Each
 writer gets its owns list, a must-not-touch list, the old and new version strings, a literal done
 command.
 

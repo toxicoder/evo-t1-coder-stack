@@ -168,8 +168,15 @@ only while every slot is already full; the fix itself is not yours to spend a sl
 
 Ask the same checker the writers answered to, rather than remembering how wide the panel was
 meant to be: `plan_check.py --ready` names the review tasks whose `needs:` are done and prints
-`cost: <n> streams of <fleet>` beside them. That checker refuses a wave narrower than the free
-slots at every level of the `needs:` graph, and it exempts this one by construction -- a level
+`cost: <n> streams of <fleet>` beside them. The seats those free slots count off is the other
+figure, and read it rather than assuming it: `[subagents] max_concurrent` in
+`~/.grok/config.toml`, the number `bazelisk run //scripts:subagent-check` prints as
+`note: slot ceiling = <n>, read off <key>`. Report the panel's width against both ceilings --
+the seats say how many skeptics this session holds at one instant and the streams say what the
+boxes can answer at once -- and a panel that fills one while the other sits half empty is a
+width to explain in the run, not a width to quote as saturation. That checker refuses a wave
+narrower than the free slots at every level of the `needs:` graph, and it exempts this one by
+construction -- a level
 made only of `review:` tasks is narrow because each of those tasks needs every producer, so a
 three-angle panel against a wide session clears the gate without a `narrow:` line. What the
 exemption does not buy is a half crew: the panel still goes out three angles deep in one turn,

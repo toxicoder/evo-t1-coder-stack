@@ -1069,19 +1069,51 @@ body_width_planted_finding() {
   # reading one ceiling splits the next wave too narrow. Measured before this test existed,
   # implementer.AGENT.md was the only body with a seat figure and no fleet figure, at
   # seat=3/fleet=0 against seat>=2/fleet>=2 for every other quoting body, so the pair below
-  # is what would have caught it. Scanned from the directory, not from AGENTS, because a
+  # is what would have caught it. Both directions are asked, because a page that prices a
+  # wave on the fleet's streams alone under-prices it the same way, and both seeded families
+  # are scanned: a skill page carries the same advice in a wider voice than a role does.
+  # Scanned from the directory, not from AGENTS, because a
   # hand-typed roster has already lost the documenter once.
-  local f body seat fleet
-  for f in "${COMMON}"/*.AGENT.md; do
+  local f body seat fleet para
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md \
+    "${COMMON}"/GROK_BUILD_AGENTS.md; do
     [[ -e "${f}" ]] || continue
-    body="$(awk 'NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next } b' "${f}")"
-    seat="$(printf '%s' "${body}" | grep -Eic -- 'slot ceiling|max_concurrent|sampling_limit' || true)"
-    [ "${seat}" -ge 1 ] || continue
-    fleet="$(printf '%s' "${body}" | grep -Eic -- "fleet-width|fleet's width|fleet:|streams of|the width|spark_recipe|PARALLEL|stream" || true)"
-    [ "${fleet}" -ge 1 ] || {
+    # Two shapes reach here and each needs its own guard, because both fail the same
+    # way: a strip that scores 0 on both sides passes both arms without reading a line.
+    # A page with no frontmatter at all (the rulebook) is scanned whole; a page that
+    # opens a frontmatter block owes a body after it, and a blank one is the vacuous
+    # pass this block exists to refuse.
+    if [[ "$(head -n 1 "${f}")" == "---" ]]; then
+      body="$(awk 'NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next } b' "${f}")"
+      [[ -n "${body//[[:space:]]/}" ]] || {
+        printf 'FAIL: %s opens a frontmatter block and carries no body after it, so neither arm below can fire\n' \
+          "${f}" >&2
+        return 1
+      }
+    else
+      body="$(cat "${f}")"
+      [[ -n "${body//[[:space:]]/}" ]] || {
+        printf 'FAIL: %s holds nothing to scan, so neither arm below can fire\n' "${f}" >&2
+        return 1
+      }
+    fi
+    seat="$(printf '%s' "${body}" | grep -Eic -- 'slot[ _]ceiling|max_concurrent|sampling_limit' || true)"
+    fleet="$(printf '%s' "${body}" | grep -Eic -- "fleet-width|fleet's width|fleet:|streams of|stream total|the width|spark_recipe|recipe_parallel" || true)"
+    # The recipe's per-box key is the recipe's own spelling, so it is asked for case
+    # sensitively: folded, the token reads the prose word "parallel" and charges a page
+    # with pricing a wave on streams when it only said two reviewers ran side by side.
+    para="$(printf '%s' "${body}" | grep -Ec -- 'PARALLEL' || true)"
+    fleet=$((fleet + para))
+    if [[ "${seat}" -ge 1 && "${fleet}" -lt 1 ]]; then
       printf 'FAIL: %s quotes the seat ceiling (%s lines) and never names the fleet width, so a child quoting its figure under-prices the wave\n' \
         "${f}" "${seat}" >&2
-      return 1; }
+      return 1
+    fi
+    if [[ "${fleet}" -ge 1 && "${seat}" -lt 1 ]]; then
+      printf 'FAIL: %s names the fleet width (%s lines) and never the seat ceiling, so a parent reading it fills seats it does not have\n' \
+        "${f}" "${fleet}" >&2
+      return 1
+    fi
   done
 }
 
