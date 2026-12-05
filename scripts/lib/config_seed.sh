@@ -597,7 +597,7 @@ seed_ensure_mode() {
 # contract: absent gets a fresh seed, marker-carrying gets a reseed when the
 # content drifted, marker-free stays untouched unless force is 1.
 # Globals:
-#   STACK_MARKER_TEXT, STACK_MARKER_JSON
+#   STACK_MARKER_TEXT, STACK_MARKER_JSON, STACK_MARKER_TOML
 # Arguments:
 #   $1 - container name ("" for a host directory tree)
 #   $2 - home root (where home-relative targets live)
