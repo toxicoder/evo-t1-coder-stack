@@ -1200,7 +1200,8 @@ def dispatchable(task, states):
 
     One predicate for two questions: which tasks `ready_wave` can put on the fleet,
     and how many the graph actually unblocks at a level. The two must agree or the
-    width rule warns about a wave the dispatcher would never have built.
+    width rule refuses a wave the dispatcher would never have built: that rule
+    answers with `report.error`, never a warning.
     """
     if states.get(task["id"], "ready") in (
         "running",
