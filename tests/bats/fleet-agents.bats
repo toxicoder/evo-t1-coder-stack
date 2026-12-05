@@ -1062,59 +1062,143 @@ body_width_planted_finding() {
   done
 }
 
-@test "definitions: a body that quotes the seat ceiling also names the fleet width" {
-  # The spawner gate above asks the pair of the roles that bound a wave of their own, and
-  # leaves the rest, which is the blind spot: a leaf body that tells its child to quote
-  # `slot ceiling = <n>` still sends that figure into the parent's report, and a parent
-  # reading one ceiling splits the next wave too narrow. Measured before this test existed,
-  # implementer.AGENT.md was the only body with a seat figure and no fleet figure, at
-  # seat=3/fleet=0 against seat>=2/fleet>=2 for every other quoting body, so the pair below
-  # is what would have caught it. Both directions are asked, because a page that prices a
-  # wave on the fleet's streams alone under-prices it the same way, and both seeded families
-  # are scanned: a skill page carries the same advice in a wider voice than a role does.
-  # Scanned from the directory, not from AGENTS, because a
-  # hand-typed roster has already lost the documenter once.
-  local f body seat fleet para
-  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/*.SKILL.md \
-    "${COMMON}"/GROK_BUILD_AGENTS.md; do
+# @function wave_pair_offences
+# Print one line per ceiling a seeded page bounds a wave against and never names, and
+# nothing when the page either stays out of the business of bounding a wave or prices one
+# on both ceilings. $1 is the page to read; $2 is "yes" for a page that owes the pair
+# whatever it talks about, which is every role definition and the rulebook. The greps are
+# deliberately factored out of the test below so the plant test can drive the same
+# classification the gate runs, rather than a paraphrase of it that can drift.
+wave_pair_offences() {
+  local f="$1" require_pair="${2:-no}" body seat fleet para wave
+  if [[ ! -e "${f}" ]]; then
+    printf '%s: the named page is missing, so the scan saw nothing\n' "${f}"
+    return 0
+  fi
+  # Two shapes reach here and each needs its own guard, because both fail the same way:
+  # a strip that scores 0 on every side passes every arm without reading a line. A page
+  # that opens a frontmatter block owes a body after it; a page with none (the rulebook)
+  # is scanned whole. The block opener is matched with its trailing space tolerated,
+  # because `--- ` on line one is the same block and the stricter match skipped it.
+  if [[ "$(head -n 1 "${f}")" =~ ^---[[:space:]]*$ ]]; then
+    body="$(awk 'NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next } b' "${f}")"
+    if [[ -z "${body//[[:space:]]/}" ]]; then
+      printf '%s: opens a frontmatter block and carries no body after it\n' "${f}"
+      return 0
+    fi
+  else
+    body="$(cat "${f}")"
+    if [[ -z "${body//[[:space:]]/}" ]]; then
+      printf '%s: holds nothing to scan\n' "${f}"
+      return 0
+    fi
+  fi
+  seat="$(printf '%s' "${body}" | grep -Eic -- 'slot[ _]ceiling|max_concurrent|sampling_limit' || true)"
+  # `the width` and a bare `fleet:` are out on purpose: they match prose that names no
+  # figure, and a page could satisfy the gate with "the width of the diff".
+  fleet="$(printf '%s' "${body}" | grep -Eic -- "fleet-width|fleet's width|fleet stream|streams of|stream total|recipe_parallel|spark_recipe|-> the width" || true)"
+  # The recipe's per-box key is its own spelling, so it is asked for case sensitively:
+  # folded, the token reads the prose word "parallel" and charges a page with pricing a
+  # wave on streams when it only said two reviewers ran side by side.
+  para="$(printf '%s' "${body}" | grep -Ec -- 'PARALLEL' || true)"
+  fleet=$((fleet + para))
+  wave="$(printf '%s' "${body}" | grep -Eic -- 'wave|fan[- _]out|dispatch|spawn_subagent' || true)"
+  if [[ "${seat}" -ge 1 && "${fleet}" -lt 1 ]]; then
+    printf '%s: quotes the seat ceiling %s times and never names the fleet stream count\n' \
+      "${f}" "${seat}"
+  fi
+  if [[ "${fleet}" -ge 1 && "${seat}" -lt 1 ]]; then
+    printf '%s: names the fleet stream count %s times and never the seat ceiling\n' \
+      "${f}" "${fleet}"
+  fi
+  # The third arm is what closes the hole the first two leave: a page can drop its whole
+  # width pair and score 0/0, which the pair above reads as compliant. Measured, deleting
+  # implementer.AGENT.md's width bullet outright left that page at 0/0/0 and the two arms
+  # above called it compliant, because the bullet carried the page's only wave words too.
+  # So a role definition or the rulebook owes the pair unconditionally, and a skill page
+  # owes it as soon as it talks about waves at all.
+  if [[ "${require_pair}" == "yes" && ( "${seat}" -lt 1 || "${fleet}" -lt 1 ) ]] ||
+    [[ "${require_pair}" != "yes" && "${wave}" -ge 1 &&
+      ( "${seat}" -lt 1 || "${fleet}" -lt 1 ) ]]; then
+    local missing="one" subject="a page that bounds a wave ${wave} times"
+    if [[ "${seat}" -lt 1 && "${fleet}" -lt 1 ]]; then
+      missing="neither"
+    fi
+    if [[ "${require_pair}" == "yes" ]]; then
+      subject="a seeded role or the rulebook"
+    fi
+    printf '%s: %s names %s of the two ceilings\n' \
+      "${f}" "${subject}" "${missing}"
+  fi
+}
+
+@test "definitions: every seeded page that bounds a wave names both ceilings" {
+  # The spawner gate above asks the pair of the roles that launch children of their own
+  # and leaves the rest, which is the blind spot: a leaf body that tells its child to
+  # quote `slot ceiling = <n>` still sends that figure into the parent's report, and a
+  # parent reading one ceiling splits the next wave too narrow. Measured before this test
+  # existed, implementer.AGENT.md was the only body with a seat figure and no fleet
+  # figure, at seat=3/fleet=0 against seat>=2/fleet>=2 for every other quoting body. All
+  # three arms are asked of every page in both seeded families plus the rulebook, scanned
+  # off the directory rather than a hand-typed roster, because a hand-typed roster has
+  # already lost the documenter once. Offences accumulate so one run names every page that
+  # slipped, not just the first.
+  local f line
+  local -a offences=()
+  for f in "${COMMON}"/*.AGENT.md "${COMMON}"/GROK_BUILD_AGENTS.md; do
     [[ -e "${f}" ]] || continue
-    # Two shapes reach here and each needs its own guard, because both fail the same
-    # way: a strip that scores 0 on both sides passes both arms without reading a line.
-    # A page with no frontmatter at all (the rulebook) is scanned whole; a page that
-    # opens a frontmatter block owes a body after it, and a blank one is the vacuous
-    # pass this block exists to refuse.
-    if [[ "$(head -n 1 "${f}")" == "---" ]]; then
-      body="$(awk 'NR > 1 && /^---[[:space:]]*$/ && !b { b = 1; next } b' "${f}")"
-      [[ -n "${body//[[:space:]]/}" ]] || {
-        printf 'FAIL: %s opens a frontmatter block and carries no body after it, so neither arm below can fire\n' \
-          "${f}" >&2
-        return 1
-      }
-    else
-      body="$(cat "${f}")"
-      [[ -n "${body//[[:space:]]/}" ]] || {
-        printf 'FAIL: %s holds nothing to scan, so neither arm below can fire\n' "${f}" >&2
-        return 1
-      }
-    fi
-    seat="$(printf '%s' "${body}" | grep -Eic -- 'slot[ _]ceiling|max_concurrent|sampling_limit' || true)"
-    fleet="$(printf '%s' "${body}" | grep -Eic -- "fleet-width|fleet's width|fleet:|streams of|stream total|the width|spark_recipe|recipe_parallel" || true)"
-    # The recipe's per-box key is the recipe's own spelling, so it is asked for case
-    # sensitively: folded, the token reads the prose word "parallel" and charges a page
-    # with pricing a wave on streams when it only said two reviewers ran side by side.
-    para="$(printf '%s' "${body}" | grep -Ec -- 'PARALLEL' || true)"
-    fleet=$((fleet + para))
-    if [[ "${seat}" -ge 1 && "${fleet}" -lt 1 ]]; then
-      printf 'FAIL: %s quotes the seat ceiling (%s lines) and never names the fleet width, so a child quoting its figure under-prices the wave\n' \
-        "${f}" "${seat}" >&2
-      return 1
-    fi
-    if [[ "${fleet}" -ge 1 && "${seat}" -lt 1 ]]; then
-      printf 'FAIL: %s names the fleet width (%s lines) and never the seat ceiling, so a parent reading it fills seats it does not have\n' \
-        "${f}" "${fleet}" >&2
-      return 1
-    fi
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && offences+=("${line}")
+    done < <(wave_pair_offences "${f}" yes)
   done
+  for f in "${COMMON}"/*.SKILL.md; do
+    [[ -e "${f}" ]] || continue
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && offences+=("${line}")
+    done < <(wave_pair_offences "${f}" no)
+  done
+  if [[ "${#offences[@]}" -gt 0 ]]; then
+    for line in "${offences[@]}"; do
+      printf 'FAIL: %s\n' "${line}" >&2
+    done
+    return 1
+  fi
+}
+
+@test "definitions: the pair gate convicts a page that lost its width pair entirely" {
+  # This file's own convention: a gate ships with the plant that proves it bites, because
+  # a gate that only ever sees a compliant tree has never been shown to be able to fail.
+  # The plant is the failure the two original arms cannot see -- every figure line gone,
+  # the page still talking about waves -- which is exactly how a width bullet is lost in
+  # practice: someone rewrites the paragraph and the pair goes with it.
+  local src f offences kept
+  src="${COMMON}/implementer.AGENT.md"
+  assert_file_exists "the implementer definition is seeded" "${src}"
+  f="${BATS_TEST_TMPDIR}/implementer.AGENT.md"
+  grep -vE 'max_concurrent|sampling_limit|slot ceiling|PARALLEL|recipe_parallel|spark_recipe|streams of|stream total|fleet stream|fleet-width|-> the width' \
+    "${src}" >"${f}"
+  # The plant is run twice over: as the role it is, where the unconditional arm must catch
+  # it even with every wave word gone, and as a skill page, where only the wave words can
+  # convict -- so the plant that still talks about waves proves the second of those.
+  offences="$(wave_pair_offences "${f}" yes)"
+  [ -n "${offences}" ] || {
+    printf 'FAIL: a page stripped of every width figure still passed the pair gate\n' >&2
+    return 1
+  }
+  printf '%s\n' "${offences}" | grep -q -- 'neither of the two ceilings' || {
+    printf 'FAIL: a role stripped of every width figure was not convicted by the unconditional arm:\n%s\n' \
+      "${offences}" >&2
+    return 1
+  }
+  kept="$(grep -Eic -- 'wave|fan[- _]out|dispatch|spawn_subagent' <"${f}" || true)"
+  if [[ "${kept}" -ge 1 ]]; then
+    offences="$(wave_pair_offences "${f}" no)"
+    printf '%s\n' "${offences}" | grep -q -- 'neither of the two ceilings' || {
+      printf 'FAIL: a wave-talking page stripped of every width figure passed the wave arm:\n%s\n' \
+        "${offences}" >&2
+      return 1
+    }
+  fi
 }
 
 # @function refill_duty_offences
