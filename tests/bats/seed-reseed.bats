@@ -452,6 +452,13 @@ MARKER_PAIR_FLOOR=55
 # be stripped as one file, so those are skipped -- 61 of today's 67 are plantable.
 MARKER_PLANT_FLOOR=50
 
+# Floor for the payload universe the tree walk has to hand the naming test below. Measured
+# at 60 marked payloads across the three trees (56 under templates/common, 4 in the twins).
+# It sits exactly on the measured count on purpose: a payload whose marker is deliberately
+# dropped is a decision worth one edited line, and a payload that quietly stops being
+# walked is the failure this catches.
+MARKER_PAYLOAD_FLOOR=60
+
 # The pairs the census calls the sharpest, as `body-glob|payload-substring`. A derivation
 # that silently stopped fronting one of these would still print a count above the floor.
 MARKER_PAIR_ROSTER=(
@@ -1032,6 +1039,52 @@ marker_planted_blindness() {
       return 1
     }
   done <<<"${rows}"
+}
+
+@test "marker gate: every marked payload is named by the pair scan" {
+  # The floor and the roster both read the list the scan produced, so a pair that never
+  # entered that list is invisible to them: a run of 67 rows and a run that quietly dropped
+  # two pairs print the same kind of pass. Measured on this tree, replacing one body's
+  # marker probe with a bare symlink test, or wrapping one map key in ${trimspace(...)},
+  # each left 65 rows, no row naming templates/common/mcp-cache-proxy.json, and the other
+  # three marker tests green. So this walks the payload universe off the tree instead and
+  # requires every marked file to turn up by name in the scan's payload column: the one
+  # assertion here that can see a pair die inside the derivation rather than after it.
+  local rows payloads_named path letters seen=0 missing=""
+  rows="$(marker_pair_rows)"
+  payloads_named="$(printf '%s\n' "${rows}" |
+    while IFS='|' read -r _ _ _ payloads _; do
+      if [[ -n "${payloads}" ]]; then
+        printf '%s\n' "${payloads}" | tr ',' '\n'
+      fi
+    done)"
+  while IFS= read -r path; do
+    if [[ "${path}" == *.sh.tftpl || "${path}" == */BUILD.bazel || "${path}" == BUILD.bazel ||
+      "${path}" == */main.tf || "${path}" == */coder.tf || "${path}" == *.pyc ||
+      "${path}" == */__pycache__/* ]]; then
+      continue
+    fi
+    letters="$(payload_marker_letters "${REPO_ROOT}/${path}")" || continue
+    if [[ -z "${letters}" ]]; then
+      continue
+    fi
+    seen=$((seen + 1))
+    printf '%s\n' "${payloads_named}" | grep -Fxq -- "${path}" ||
+      missing="${missing}${path} (carries ${letters})
+"
+  done < <(cd "${REPO_ROOT}" && find templates/common templates/workspace \
+    templates/devcontainer -type f 2>/dev/null | sort)
+  printf 'payload universe: %s marked files walked out of the three trees\n' "${seen}"
+  [[ "${seen}" -ge "${MARKER_PAYLOAD_FLOOR}" ]] || {
+    printf 'FAIL: the tree walk found %s marked payloads, below the %s the census counts, so the universe itself narrowed\n' \
+      "${seen}" "${MARKER_PAYLOAD_FLOOR}" >&2
+    return 1
+  }
+  [[ -z "${missing}" ]] || {
+    printf 'FAIL: these marked payloads appear in no row of the pair scan, so a guard blinded to them would print no row at all:\n%s' \
+      "${missing}" >&2
+    return 1
+  }
 }
 
 @test "seed payloads: every manifest source carries the marker the probe reads" {
