@@ -287,26 +287,16 @@ GROK_CONFIG_EOF
   fi
   boot_ok "config.toml re-materialized with the stack markers"
   # fleet-width advisory: the rendered width against the ceiling the same render
-  # wrote above it. The scoping and the tolerances match profile_table in
-  # scripts/subagent-check.sh, which is the CLI's copy of this check.
   sub_prog='/^[[:space:]]*\[/{h=$0;sub(/[[:space:]]*#.*$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);sub(/^\[/,"",h);sub(/\]$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);inside=(h==want);next} inside{print}'
   sub_w="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | sed -nE 's/^[[:space:]]*"?max_concurrent"?[[:space:]]*=[[:space:]]*\+?([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
   sub_f="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | awk '/^[[:space:]]*$/{next} /^[[:space:]]*max_concurrent[[:space:]]*=/{print prev;exit} {prev=$0}' | sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
-  # The comparison runs in awk on purpose: bash's integer test prints an error and
-  # lets the condition fall through on a value too large for it, and a startup log
-  # has no business carrying that.
   sub_narrow="$(awk -v w="$sub_w" -v f="$sub_f" 'BEGIN{if (w ~ /^[0-9]+$/ && f ~ /^[0-9]+$/ && w+0 <= 9999 && f+0 <= 9999 && w+0 < f+0) print "y"}')"
   if [ "$sub_narrow" = "y" ]; then
     boot_note "subagents width $sub_w is below the fleet's $sub_f - a value that outlived its template, unless you set it on purpose (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
   fi
-  # writer-lane advisory: the same is_unpinned_lane test scripts/subagent-check.sh
-  # runs, over the pins this render just wrote. The pin itself lives in LiteLLM's
-  # config, which is not on this path, so the pin-lifted aliases are that CLI's
-  # UNPINNED_LANES list while the alias printed is read from the file, never copied
-  # here. No per-box figure either: the recipe carrying PARALLEL is unreachable from
-  # a boot body, so this names one box's streams and leaves the number to the CLI.
-  # The lifted set is a padded string read with index(): mawk 1.3.4 cannot match a
-  # split-created key with "in".
+  # writer-lane advisory: same verdict as is_unpinned_lane in scripts/subagent-check.sh,
+  # over the pins this render just wrote. Why each piece reads the way it does is in
+  # docs/coder-templates.md#the-startup-lane-advisories.
   sub_lanes="$(awk -v want='subagents.models' "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null |
     sed -nE 's/^[[:space:]]*"?(general-purpose|implementer|documenter|tester)"?[[:space:]]*=[[:space:]]*"([^"]*)".*/\2/p')"
   sub_pinned="$(awk -v lanes="$sub_lanes" 'BEGIN{lifted=" agent-swarm agent-explore agent-review agent-swarm-fast ";for(i=1;i<=split(lanes,a);i++){n++;if(index(lifted," "a[i]" ")>0)unpinned++;else if(!seen)seen=a[i]}if(n&&unpinned==0)print seen}')"
@@ -390,9 +380,6 @@ repo_folder="$(printf '%s' "$repo_leaf" | sed 's/\.git$//')"
 repo_folder="$(printf '%s' "$repo_folder" | sed 's/[^A-Za-z0-9._-]/-/g')"
 printf '%s' "$repo_folder" | grep -qE '^[A-Za-z0-9]' || repo_folder="repo"
 target="$dc_dir/$repo_folder"
-# Made before git runs, and before the code-server script's own mkdir: the editor
-# starts in parallel and opens an empty tree while the clone is still writing, and
-# git clone accepts empty, so the guard below still rules.
 if [ -n "$repo_url_raw" ]; then
   mkdir -p -- "$target" 2>/dev/null || true
 fi
@@ -481,8 +468,6 @@ else
       chown -R "$clone_owner" "$target" 2>/dev/null || true
     fi
   else
-    # Loud and non-fatal on purpose: the devcontainer build reports the same problem a
-    # second time, and the workspace still boots for someone to fix it.
     echo "==============================================================" >&2
     boot_err "the repository clone failed — the dev container will not build."
     echo "  repository: $repo_url_raw" >&2

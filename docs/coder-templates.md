@@ -1476,6 +1476,31 @@ workspace restart.
 - The config file usually already exists, because an earlier start of this workspace
   wrote it, so the marker rather than first boot is what decides.
 
+#### The startup lane advisories
+
+The two `note:` lines stage 6 prints about the fan-out width and the writer lane are
+sliced and driven by `tests/bats/workspace.bats`, so their opening comment lines stay in
+`startup.sh.tftpl`. The reasoning behind them lives here instead of in the startup
+argument, which [one byte gate](#the-one-argument-ceiling) holds to 122880 bytes.
+
+- The fleet-width comparison runs inside `awk` on purpose: bash's integer test prints an
+  error and lets the condition fall through on a value too large for it, and a startup log
+  has no business carrying that. The scoping and the tolerances match `profile_table` in
+  `scripts/subagent-check.sh`, which is the CLI's copy of this check.
+- The writer-lane advisory is the same `is_unpinned_lane` test that CLI runs, over the pins
+  this render just wrote. The pin itself lives in LiteLLM's config, which is not on this
+  path, so the pin-lifted aliases are that CLI's `UNPINNED_LANES` list while the alias
+  printed is read from the file, never copied here. No per-box figure either: the recipe
+  carrying `PARALLEL` is unreachable from a boot body, so this names one box's streams and
+  leaves the number to the CLI. The lifted set is a padded string read with `index()`:
+  mawk 1.3.4 cannot match a split-created key with `in`.
+- Two guards in the clone chain carry their own reason for being there, out of the same
+  argument: the clone directory is made before git runs, and before `coder_script.code_server`'s
+  own mkdir, because the editor starts in parallel and opens an empty tree while the clone is
+  still writing, and `git clone` accepts empty, so the guard there still rules.
+- And the preflight is loud and non-fatal on purpose: the devcontainer build reports the same
+  problem a second time, and the workspace still boots for someone to fix it.
+
 #### What the re-render carries over
 
 - Re-rendering carries over the tables the CLI owns instead of wiping them: `[cli]` holds
