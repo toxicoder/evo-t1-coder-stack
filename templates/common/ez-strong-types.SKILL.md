@@ -145,8 +145,13 @@ that carries that file run THAT copy, because the one under
 `~/.agents/skills/ez-micro-plan/scripts/` is whatever the workspace booted with and a rule
 landed after that boot is invisible to the gate deciding your wave -- in one
 turn, capped by the smaller of `[subagents] max_concurrent` and `sampling_limit` in
-`~/.grok/config.toml`, the ceiling `bazelisk run //scripts:subagent-check` prints as
-`slot_ceiling` under `--json`, rather than a remembered number. A wave that
+`~/.grok/config.toml` -- the seat ceiling `bazelisk run //scripts:subagent-check` prints as
+`slot_ceiling` under `--json` -- and by the fleet's own stream total, which spreads the wave
+over every Spark box only as far as that total reaches -- the figure the same
+`bazelisk run //scripts:subagent-check` check prints on its `-> the width` verdict and
+carries as `fleet_width_derived` under `--json`, with the render's `# fleet-width:` comment
+the record that figure is weighed against rather than the source of it -- rather than a
+remembered number. A wave that
 comes back narrower than the free slots is a split too coarse to dispatch: split it again
 before you send anything. The count is not what keeps a type-baseline edit from colliding,
 the set is: one writer per file, a disjoint OWN list each, everything shared held by you
