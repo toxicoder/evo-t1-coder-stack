@@ -1694,3 +1694,149 @@ saturation_gaps() {
     return 1
   }
 }
+
+# spawner_tail_gaps <file> - print one line per sub-claim the step-1 reading of the sweeper's
+# zero-spawner tail fails to answer, and nothing when it answers all of them. The sweeper prints
+# that tail (`session_signals.py`, fan_out_note) when every session it judged is a recorded child,
+# and the store keeps no child-to-parent link, so a worktree-hosted parent reads as nobody having
+# dispatched. Each needle is a phrase the clause has to carry verbatim and each sits on one line of
+# its own, so a probe can delete it: the tail quoted, the remedy the tail itself names, the
+# worktree-hosted parent that explains the zero, the right reading, and the counter-literal - the
+# wrong reading the clause has to refuse out loud. A page that only transcribed the tail answers
+# none of them.
+spawner_tail_gaps() {
+  local file="${1}" step pair needle why
+  step="$(subsection "${file}" "#### Collect the real signal first")"
+  if [[ -z "${step}" ]]; then
+    echo "no '#### Collect the real signal first' section in ${file}"
+    return 0
+  fi
+  for pair in \
+    'no spawner in this sweep|the tail the sweeper prints, quoted verbatim' \
+    'name the dispatching store with --store|the remedy that tail carries' \
+    'worktree-hosted parent|the parent whose children sit in the worktree store' \
+    'never read the spawner|the reading that says the sweep missed the spawner' \
+    'not a run that fanned out to nobody|the counter-literal refusing an un-dispatched run' \
+    'reporting the run unfanned|the report the zero must not be allowed to produce'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+}
+
+# checker_provenance_gaps <file> - print one line per sub-claim the step-5 report shape fails to
+# answer about which copy of the plan checker answered. Both reflection pages run their fleet's
+# width gate out of a checker this repository also ships, so a run that quotes a verdict without
+# naming the file that printed it can certify rules the copy it drove never enforced. The counter-
+# literal is the booted path: naming it as the copy to drive is the failure, so the page has to
+# carry the tree path and must never carry the booted one.
+checker_provenance_gaps() {
+  local file="${1}" step pair needle why
+  step="$(report_shape_section "${file}")"
+  if [[ -z "${step}" ]]; then
+    echo "no '### 5. Validate and Summarize' section in ${file}"
+    return 0
+  fi
+  for pair in \
+    'note: checker <path> (<n> lines)|the provenance line the report has to quote' \
+    '~/.agents/skills/|the booted copy named as the suspect' \
+    'templates/common/ez-micro-plan.plan_check.py|the tree copy the run has to drive instead' \
+    'certifies a gate it never ran|the refusal of a report that names no checker'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+  if grep -qF -- 'skills/ez-micro-plan' <<<"${step}"; then
+    echo "names the booted checker as the one to drive: skills/ez-micro-plan"
+  fi
+}
+
+@test "reflect_and_evolve_skill: the zero-spawner tail is read as an unread store, not an unfanned run" {
+  # The measured failure: a sweep of a worktree-hosted fleet printed zero spawners because the
+  # parent sits in another store, and the reflection read that as a run that never fanned out. The
+  # sweeper already says so in its own tail (fan_out_note's spawner_outside clause); the body's job
+  # is to tell the run what that line means and to send it back with --store.
+  local gaps
+  gaps="$(spawner_tail_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "step 1 does not read the sweeper's zero-spawner tail as a store it never looked at" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: deleting a line of the zero-spawner clause reopens its own gap" {
+  # The perturbation probe for the claim above: each needle is read off the line that carries it, so
+  # deleting that line has to reopen the gap it answers. A probe that stayed green would mean the
+  # claim matched prose sitting anywhere in the page rather than in the clause.
+  local probe gaps i=0
+  for needle in \
+    'no spawner in this sweep' \
+    'name the dispatching store with --store' \
+    'worktree-hosted parent' \
+    'never read the spawner' \
+    'not a run that fanned out to nobody' \
+    'reporting the run unfanned'; do
+    probe="${BATS_TEST_TMPDIR}/skill-no-spawner-$((i += 1)).md"
+    grep -vF -- "${needle}" "${SKILL}" >"${probe}"
+    gaps="$(spawner_tail_gaps "${probe}")"
+    printf '%s\n' "${gaps}" | grep -qF -- "${needle}" || {
+      echo "deleting the line carrying '${needle}' left that claim green; gaps: ${gaps:-none}" >&2
+      return 1
+    }
+  done
+  [[ -z "$(spawner_tail_gaps "${SKILL}")" ]] || {
+    echo "the seed as written does not answer every zero-spawner sub-claim" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: both step-5 report shapes name the checker that answered" {
+  # A fleet run decides its wave widths from plan_check.py, and the copy under ~/.agents/skills is
+  # whatever this workspace booted with: it enforces only the rules that existed at boot. The tree's
+  # copy is the gate under test, so neither page may let a run certify a gate it never ran.
+  local repo_skill="${REPO_ROOT}/templates/common/reflect-and-evolve-repo.SKILL.md" file gaps
+  [[ -f "${repo_skill}" ]] || {
+    echo "missing the repo-tier page: ${repo_skill}" >&2
+    return 1
+  }
+  for file in "${SKILL}" "${repo_skill}"; do
+    gaps="$(checker_provenance_gaps "${file}")"
+    [[ -z "${gaps}" ]] || {
+      printf '%s\n' "${gaps}" >&2
+      echo "the step-5 report shape of ${file} does not force the run to name its checker" >&2
+      return 1
+    }
+  done
+}
+
+@test "reflect_and_evolve_skill: dropping a provenance line or naming the booted copy reopens that gap" {
+  # The perturbation probe plus the counter-literal: every provenance needle sits on a line whose
+  # deletion reopens its own gap, and the booted checker path is convicted wherever either page
+  # names it as the copy to drive.
+  local repo_skill="${REPO_ROOT}/templates/common/reflect-and-evolve-repo.SKILL.md"
+  local probe gaps file i=0
+  for file in "${SKILL}" "${repo_skill}"; do
+    for needle in \
+      'note: checker <path> (<n> lines)' \
+      '~/.agents/skills/|the booted copy' \
+      'templates/common/ez-micro-plan.plan_check.py' \
+      'certifies a gate it never ran'; do
+      probe="${BATS_TEST_TMPDIR}/skill-no-checker-$((i += 1)).md"
+      grep -vF -- "${needle%%|*}" "${file}" >"${probe}"
+      gaps="$(checker_provenance_gaps "${probe}")"
+      printf '%s\n' "${gaps}" | grep -qF -- "${needle%%|*}" || {
+        echo "deleting the line carrying '${needle%%|*}' left that claim green; gaps: ${gaps:-none}" >&2
+        return 1
+      }
+    done
+    probe="${BATS_TEST_TMPDIR}/skill-booted-checker-$((i += 1)).md"
+    sed 's|templates/common/ez-micro-plan.plan_check.py|~/.agents/skills/ez-micro-plan/scripts/plan_check.py|' \
+      "${file}" >"${probe}"
+    gaps="$(checker_provenance_gaps "${probe}")"
+    printf '%s\n' "${gaps}" | grep -qF -- 'skills/ez-micro-plan' || {
+      echo "pointing the run at the booted checker left it green; gaps: ${gaps:-none}" >&2
+      return 1
+    }
+  done
+}

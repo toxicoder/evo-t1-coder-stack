@@ -284,6 +284,11 @@ under `templates/common/` and re-materialize it, never the copy that lives in a 
       line or the `note:` line it printed instead, beside the closing `summary:` line the run ended
       on. Carry the unreadable store as a follow-up finding of the repo run rather than a clean
       sweep, and fill nothing in from memory, from another store, or from another command.
+  - Which checker answered, whenever a wave width came from `plan_check.py`: quote that run's
+    `note: checker <path> (<n> lines)` line. A copy under `~/.agents/skills/` enforces only the
+    rules that existed at boot, so drive the tree's own --
+    `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready` -- and quote that line.
+    A report naming no checker certifies a gate it never ran.
   - The changes made, with file paths and a brief rationale for each
   - Why each change improves the project going forward
   - Any recommended follow-up or residual risk

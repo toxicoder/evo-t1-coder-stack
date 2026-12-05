@@ -71,6 +71,12 @@ Collect as much real signal as possible before proposing changes:
     directory it skipped or a session aged out of the window cannot hold the dispatch rate down.
     The widening tail prints only when the sweep folded in children the store filed under their
     worktrees, which is what tells a widened sweep apart from a store that always held that many.
+    A tail printed only when every session the sweep judged is a recorded child reads its own
+    remedy: `no spawner in this sweep - every session here is a recorded child, so
+    name the dispatching store with --store`. A worktree-hosted parent files its children under the
+    worktree's own store, so that zero is a sweep that never read the spawner, and it is
+    not a run that fanned out to nobody. Name that store with `--store` and re-run before
+    reporting the run unfanned.
     `peak <p>` is the widest fan-out this machine ever ran - the largest number of children live
     at one instant in any one session - and `<slots>` is this
     machine's `[subagents] max_concurrent`, so a peak below the slots is capacity the operator
@@ -293,6 +299,11 @@ command you did not run is not a claim.
       line or the `note:` line it printed instead, beside the closing `summary:` line the run
       ended on. Carry the unreadable store as a follow-up finding rather than a clean run, and
       fill nothing in from memory, from another store, or from another command.
+  - Which checker answered, whenever a wave width came from `plan_check.py`: quote that run's
+    `note: checker <path> (<n> lines)` line. A copy under `~/.agents/skills/` enforces only the
+    rules that existed at boot, so drive the tree's own --
+    `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready` -- and quote that line.
+    A report naming no checker certifies a gate it never ran.
   - Changes made (with file paths)
   - Why each change should improve future sessions
   - Any recommended follow-up or residual risks
