@@ -443,14 +443,18 @@ MARKER_JSON='"__evoT1Stack": true'
 MARKER_TOML='__evoT1Stack = true'
 
 # Floor for the guard/payload pairs the scan compares. The seeding bodies front 67 today;
-# the floor is set where a scan that quietly stopped walking the bodies, or that lost a
-# family's writes or a whole payload set, goes red rather than printing a narrower pass.
-MARKER_PAIR_FLOOR=55
+# the floor sits six under that, where a scan that quietly stopped walking the bodies, or
+# that lost a family's writes or a whole payload set, goes red rather than printing a
+# narrower pass. It was 55 until an audit of the gate itself noted the floor sat 12 under
+# the count, which left room for twelve pairs to leave unnoticed; the payload-universe test
+# below is what now catches a pair that vanishes outright.
+MARKER_PAIR_FLOOR=61
 
 # Floor for the same pairs the plant runs. A pair whose guard probes all three spellings
 # cannot be blinded by construction, and a pair whose write joins several payloads cannot
-# be stripped as one file, so those are skipped -- 61 of today's 67 are plantable.
-MARKER_PLANT_FLOOR=50
+# be stripped as one file, so those are skipped -- 61 of today's 67 are plantable. Five
+# under that count, for the same reason as the pair floor above.
+MARKER_PLANT_FLOOR=56
 
 # Floor for the payload universe the tree walk has to hand the naming test below. Measured
 # at 60 marked payloads across the three trees (56 under templates/common, 4 in the twins).
