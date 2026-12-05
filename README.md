@@ -926,11 +926,14 @@ the extra spawn with `NoRoom`, so shrinking a shared fleet is a two-knob job:
 - move `grok_subagent_max_concurrent` in the same push, or a session still sized for the
   old ceiling meets `NoRoom` on the smaller fleet
 
-The profile keeps both numbers side by side: `[subagents]` carries `# fleet-width: 15`
-directly above `max_concurrent` (`templates/workspace/grok-config.toml.tftpl`, fed from
-`var.grok_swarm_width` in `coder_agent "main"`'s `grok_config` map), so 15 printed over 4
-reads as a `--var` that outlived its template - on the template, or on the workspace,
-whose copy sits in the Coder database and is out of reach from inside the container.
+The profile keeps the pair side by side: `[subagents]` carries its `# fleet-width:` above
+`max_concurrent` (`templates/workspace/grok-config.toml.tftpl`, fed from
+`var.grok_swarm_width` in `coder_agent "main"`'s `grok_config` map). Its figure is the
+fleet's stream count - the box count times the recipe's `PARALLEL` - which
+`fleet_stream_count` and `recipe_parallel` in `scripts/lib/spark_recipe.sh` derive and
+`//scripts:subagent-check` prints on `-> the width`, so a fleet figure over a narrower
+`max_concurrent` reads as a `--var` that outlived its template - on the template, or on the
+workspace, whose copy sits in the Coder database, out of reach from inside the container.
 
 ### Reading a rendered profile
 
