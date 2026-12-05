@@ -11,7 +11,10 @@ graph -- leaves the fleet idle for the whole run and is refused outright by
 a level the wave could not have widened anyway (the fleet ran out of streams, or
 every task in it is already thin) stays silent rather than blamed. Only a written
 reason waives one: `narrow: <why>` on a task block of that wave, or the plan-wide
-`narrow waves ok:` line. Two
+`narrow waves ok:` line. The opening wave's second refusal -- every producer shipped,
+seats still empty, a task in the wave holding more files than a micro task carries --
+answers to neither: a plan cannot excuse its own fat tail with a sentence it typed into
+prose, so that branch hears only the structured `## Waiver` section below. Two
 ready tasks that share a file collide the moment both are spawned, so both are
 refused here rather than discovered at wave 3.
 
@@ -21,7 +24,11 @@ optional `fleet:` stream ceiling, `lane:`, the optional `writers lane:`
 record of the alias the session pins the writer roles to, the optional `review:`
 skeptic panel -- three angles at least, since one skeptic re-reads its own report --
 and the optional `narrow waves ok:` waiver, which speaks for every narrow-wave rule
-from the opening wave up, the `--ready` dispatch included, a `## Lanes` table,
+from the opening wave up, the `--ready` dispatch included; the optional `## Waiver`
+section, which is the only waiver the fat-tail refusal hears and carries two keys read
+the way `## Dispatch` reads `slots:` and `fleet:` -- `narrow waves ok:` giving the
+reason and `instrument:` naming the measurement that proves the fleet was already busy
+(`cost-line`, `ready-line`, `subagent-check`, or `subagents-table`); a `## Lanes` table,
 `### T<nn> -- <summary>` task blocks each carrying
 lane/role/owns/reads/needs/calls/done/report and the optional `spawns:`, and a
 `## Ledger` table with one row per task.
@@ -222,6 +229,25 @@ NARROW_WAVES_UNWAIVED = (
 # absent from TASK_KEYS, which lists the keys every task block MUST carry -- a wave's
 # reason is optional by construction, and nothing else reads this key.
 NARROW_TASK_KEY = "narrow"
+# The named section the structured waiver lives in, and the two keys it carries. A
+# wave that shipped every producer with seats still empty -- the fat-tail branch -- is
+# the one under-fan the plan alone proves, so the sentence that excuses it has to cost
+# something a plan cannot invent on the spot: a reason in words AND the name of the
+# measurement that says the fleet was already busy. Both are read by `parse_dispatch`,
+# the reader `## Dispatch` uses for `slots:` and `fleet:`, so the waiver is a key in a
+# named section and not a sentence dropped into prose and called a justification.
+NARROW_WAIVER_SECTION = "Waiver"
+NARROW_WAIVER_REASON_KEY = "narrow waves ok"
+NARROW_WAIVER_INSTRUMENT_KEY = "instrument"
+# The measurements that can answer "was the fleet already busy": each prints the figure
+# a waiver leans on, so a named instrument is one a reviewer can re-run and disagree
+# with. An instrument outside this list names nothing checkable and is refused.
+NARROW_WAIVER_INSTRUMENTS = (
+    "cost-line",  # the `cost: <n> streams of <fleet>` line --ready prints
+    "ready-line",  # the `ready: | wave: | slots:` line the same run prints
+    "subagent-check",  # session_width in scripts/subagent-check.sh
+    "subagents-table",  # the [subagents] table of the rendered profile
+)
 # The tail the later-wave refusal answers with. It names `narrow:` rather than the
 # dispatch key, because a wave's own reason is the one line that clears that wave alone.
 LATER_WAVE_TAIL = (
@@ -244,10 +270,12 @@ OPENING_WAVE_PAID_TAIL = (
 )
 # The tail for the one narrow opening wave whose idleness the plan itself explains: a
 # task in it holding more files than a micro task carries. The advice names the split,
-# because that split is what buys the seats back.
+# because that split is what buys the seats back. It names `## Waiver` rather than the
+# `narrow waves ok:` line the other two point at, because this is the one branch a
+# sentence the plan typed cannot clear -- see `fat_tail_waived`.
 OPENING_WAVE_FAT_TAIL = (
     "split the fat task one file per child and the seats fill, or say why in "
-    "`narrow waves ok:`"
+    "`## Waiver` with the `instrument:` that says the fleet was already busy"
 )
 # The table the pin lives in -- `[subagents.models]`, not `[subagents]` above it and not
 # any other table whose name happens to end in those two words.
@@ -1294,6 +1322,20 @@ def ready_wave(tasks, states, slots, fleet):
     return [task["id"] for task in wave], streams
 
 
+def waiver_value(entry, key):
+    """One waiver key's value, or None when it carries no reason.
+
+    The single reading every waiver shape goes through, so a placeholder cannot be a
+    reason at one entry point and a reason at another: the empty value, and the falsy
+    spellings an author types to say "not waived" (`none`, `false`, `no`, and their
+    kin), are the nothing the plan said, not the something the rule asks for.
+    """
+    value = (entry.get(key) or "").strip()
+    if value.lower() in NARROW_WAVES_UNWAIVED:
+        return None
+    return value
+
+
 def narrow_waves_waived(entry, key=NARROW_WAVES_OK_KEY):
     """The reason one entry gave for a wave it knows is narrow, or None.
 
@@ -1306,10 +1348,87 @@ def narrow_waves_waived(entry, key=NARROW_WAVES_OK_KEY):
     (`none`, `false`, `no`, and their kin) are what an author types to say "not waived",
     so neither form waives anything.
     """
-    waiver = (entry.get(key) or "").strip()
-    if waiver.lower() in NARROW_WAVES_UNWAIVED:
-        return None
-    return waiver
+    return waiver_value(entry, key)
+
+
+def narrow_waiver_instrument(sections, report):
+    """The instrument `## Waiver` names, or None when it names nothing checkable.
+
+    The half of the waiver a plan cannot assert its way past: the plan has to name the
+    measurement that proves the fleet was already busy, and the only names that answer
+    are the ones this checker and `scripts/subagent-check.sh` actually print. It is read
+    as a `## Dispatch` key -- one bullet, one colon, one value, decoration folded away
+    the way `normalize_dispatch_key` folds the way a hand-typed plan types a key -- so
+    the same words in a paragraph buy nothing.
+    """
+    waiver = parse_dispatch(sections.get(NARROW_WAIVER_SECTION, []))
+    named = normalize_dispatch_key(
+        waiver.get(NARROW_WAIVER_INSTRUMENT_KEY) or ""
+    )
+    if named in NARROW_WAIVER_INSTRUMENTS:
+        return named
+    report.error(
+        "`## %s` names no instrument the checker can re-run; say which measurement "
+        "proves the fleet was already busy (%s)"
+        % (NARROW_WAIVER_SECTION, ", ".join(NARROW_WAIVER_INSTRUMENTS))
+    )
+    return None
+
+
+def fat_tail_waived(sections, wave_tasks, fat, report):
+    """Whether the plan's structured waiver speaks for the fat-tail refusal.
+
+    The branch this answers for shipped every producer the plan holds and left seats
+    empty because a task in the wave is holding files other children could have taken,
+    so the plan is not small -- it is fat -- and the only person writing the excuse is
+    the person who packed the files in. Two things make the waiver worth honouring: a
+    reason in words, and an instrument (`narrow_waiver_instrument`) naming the figure
+    that says the fleet was busy anyway. The reason may ride the wave's own `narrow:`
+    line, because that is the one place a wave speaks for itself, but never on one of
+    the fat tasks themselves: the child that took the empty seats cannot write the note
+    that excuses taking them, which is the difference between a plan that explains the
+    split and a plan that asserts it was fine.
+    """
+    waiver = parse_dispatch(sections.get(NARROW_WAIVER_SECTION, []))
+    reason = waiver_value(waiver, NARROW_WAIVER_REASON_KEY)
+    self_waived = []
+    if reason is None:
+        for task in wave_tasks:
+            own = waiver_value(task, NARROW_TASK_KEY)
+            if own is None:
+                continue
+            if task["id"] in fat:
+                self_waived.append(task["id"])
+            else:
+                reason = own
+                break
+    instrument = narrow_waiver_instrument(sections, report)
+    if reason is None:
+        if self_waived:
+            report.error(
+                "the `narrow:` reason waiving the fat wave is written by %s, which %s "
+                "the %d files a micro task carries; the fat task cannot waive its own "
+                "tail, so say why in `## %s` or on a task that is not fat"
+                % (
+                    ", ".join(self_waived),
+                    "own" if len(self_waived) > 1 else "owns",
+                    OWNS_SOFT_MAX,
+                    NARROW_WAIVER_SECTION,
+                )
+            )
+        else:
+            report.error(
+                "`## %s` waives the fat wave but states no reason; %s %s more than the "
+                "%d files a micro task carries and the plan has to say in words what "
+                "the split could not take back"
+                % (
+                    NARROW_WAIVER_SECTION,
+                    ", ".join(fat),
+                    "own" if len(fat) > 1 else "owns",
+                    OWNS_SOFT_MAX,
+                )
+            )
+    return reason is not None and instrument is not None
 
 
 def panel_ids(dispatch):
@@ -1698,8 +1817,12 @@ def main():
         # `--ready` is about to print, and refusing it here makes the parent re-litigate
         # a sentence it wrote. One wave's reason belongs on that wave, so a `narrow:`
         # line on any task the wave would have sent clears it too. With no reason on the
-        # page the rule still refuses.
-        opening_waived = narrow_waves_waived(dispatch)
+        # page the rule still refuses. A structured `## Waiver` reason is the same
+        # sentence off a stricter key, so it clears this branch as well.
+        opening_waived = narrow_waves_waived(dispatch) or waiver_value(
+            parse_dispatch(sections.get(NARROW_WAIVER_SECTION, [])),
+            NARROW_WAIVER_REASON_KEY,
+        )
         for task in initial_ready:
             opening_waived = opening_waived or narrow_waves_waived(
                 task, NARROW_TASK_KEY
@@ -1716,19 +1839,23 @@ def main():
                 "wave 1 is %d tasks wide against %d slots; %s"
                 % (len(initial_ready), slots, tail)
             )
-        elif len(initial_ready) < slots and not opening_waived:
+        elif len(initial_ready) < slots:
             # The wave shipped every producer the plan holds and seats still sit empty.
             # That is the change being smaller than the fleet, which no split repairs --
             # unless a task in the wave is holding files other children could have taken
             # at the same time. A task over the micro cap is the rulebook's "fewer,
             # fatter children" failure, and it is the one under-fan the plan alone can
-            # prove, so this is the branch that refuses it.
+            # prove, so this is the branch that refuses it. A free-text sentence is not
+            # read here: the plan that packed the files in is the plan that would write
+            # "it was fine", so this branch answers only to the structured `## Waiver`.
             fat = [
                 task["id"]
                 for task in initial_ready
                 if len(split_list(task.get("owns"))) > OWNS_SOFT_MAX
             ]
-            if fat:
+            if fat and not fat_tail_waived(
+                sections, initial_ready, fat, report
+            ):
                 report.error(
                     "wave 1 is %d tasks wide against %d slots with every producer "
                     "shipped, and %s %s more than the %d files a micro task carries; %s"

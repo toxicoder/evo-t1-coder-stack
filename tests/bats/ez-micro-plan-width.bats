@@ -45,14 +45,30 @@ PROFILE=""
 # other value is the reason itself.
 NARROW_OK="omit"
 NARROW_T01="omit"
+NARROW_T02="omit"
 NARROW_T90="omit"
+# The structured waiver: the `## Waiver` section the fat-tail refusal answers to, its
+# reason, and the instrument that says the fleet was busy. The section is rendered when
+# either half is set, which is how "it carries a reason but names nothing" is a shape a
+# test can ask for.
+WAIVER_OK="omit"
+WAIVER_INSTRUMENT="omit"
+# A waiver-shaped sentence dropped into prose instead of a key: one bullet in `## Goal`,
+# which no reader of this checker consults.
+PROSE_OK="omit"
+# The same sentence as a `### Waiver` block under `## Tasks`, which split_sections hands
+# to the task parser rather than the waiver reader.
+PROSE_WAIVER="omit"
 LEVEL1_TASKS=0
 LEVEL2_TASKS=0
 # OWNED_FILES is how many paths each producer's `owns:` names; the fat branch reads it
 # against OWNS_SOFT_MAX. GATE_TAIL holds that many trailing producers behind T01 instead
 # of on nothing, which is the shape that leaves a seat idle with work still ready.
+# FAT_ONLY narrows the fatness to the ids named, so a wave can hold one fat task and a
+# thin one beside it -- the pair the fat-carrier rule is about.
 OWNED_FILES=1
 GATE_TAIL=0
+FAT_ONLY=""
 
 setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" ||
@@ -61,11 +77,17 @@ setup() {
   [[ -f "${CHECKER}" ]] || skip "the checker seed is missing at ${CHECKER}"
   NARROW_OK="omit"
   NARROW_T01="omit"
+  NARROW_T02="omit"
   NARROW_T90="omit"
+  WAIVER_OK="omit"
+  WAIVER_INSTRUMENT="omit"
+  PROSE_OK="omit"
+  PROSE_WAIVER="omit"
   LEVEL1_TASKS=0
   LEVEL2_TASKS=0
   OWNED_FILES=1
   GATE_TAIL=0
+  FAT_ONLY=""
   SCRATCH="$(make_scratch)"
   PLAN_DIR="${SCRATCH}/.grok/plans/width"
   PLAN="${PLAN_DIR}/plan.md"
@@ -104,13 +126,16 @@ task_block() {
 # level, and the three-angle `review:` panel behind all of it.
 write_plan() {
   local producers="$1"
-  local id ids="" later="" all_ids="" n e owned needs ungated
+  local id ids="" later="" all_ids="" n e owned needs ungated files narrow
   {
     printf '# Micro-plan: width-fixture\n\n<!-- ez-micro-plan v1 -->\n\n'
     printf '## Goal\n'
     printf 'Send one opening wave that fills every seat the session has, then review it.\n'
     printf -- '- A1: the checker prices the opening wave -- check: `grep -q initial_ready %s`\n\n' \
       "${CHECKER}"
+    if [[ "${PROSE_OK}" != "omit" ]]; then
+      printf -- '- narrow waves ok: %s\n' "${PROSE_OK}"
+    fi
     printf '## Dispatch\n'
     printf -- '- lane: agent-swarm\n'
     printf -- '- slots: 15\n'
@@ -123,6 +148,17 @@ write_plan() {
       empty) printf -- '- narrow waves ok:\n' ;;
       *) printf -- '- narrow waves ok: %s\n' "${NARROW_OK}" ;;
     esac
+    if [[ "${WAIVER_OK}" != "omit" || "${WAIVER_INSTRUMENT}" != "omit" ]]; then
+      printf '\n## Waiver\n'
+      case "${WAIVER_OK}" in
+        omit) ;;
+        empty) printf -- '- narrow waves ok:\n' ;;
+        *) printf -- '- narrow waves ok: %s\n' "${WAIVER_OK}" ;;
+      esac
+      if [[ "${WAIVER_INSTRUMENT}" != "omit" ]]; then
+        printf -- '- instrument: %s\n' "${WAIVER_INSTRUMENT}"
+      fi
+    fi
     printf '\n## Lanes\n'
     printf '| lane | owns | role | brief | notes |\n'
     printf '|---|---|---|---|---|\n'
@@ -134,7 +170,11 @@ write_plan() {
       ids+="${ids:+, }${id}"
       all_ids+="${all_ids:+, }${id}"
       owned=""
-      for ((e = 1; e <= OWNED_FILES; e++)); do
+      files="${OWNED_FILES}"
+      if [[ -n "${FAT_ONLY}" && ",${FAT_ONLY}," != *",${id},"* ]]; then
+        files=1
+      fi
+      for ((e = 1; e <= files; e++)); do
         owned+="${owned:+, }scripts/lib/${id}-${e}.sh"
       done
       # GATE_TAIL producers at the tail wait on T01, so the wave can sit idle with work
@@ -144,8 +184,12 @@ write_plan() {
       if [[ "${GATE_TAIL}" != "0" && ${n} -gt ${ungated} && ${n} -gt 1 ]]; then
         needs="T01"
       fi
+      narrow="${NARROW_T01}"
+      if [[ "${id}" == "T02" ]]; then
+        narrow="${NARROW_T02}"
+      fi
       task_block "${id}" general-purpose src "${owned}" \
-        "L0, L1-src" "${needs}" 8 "${NARROW_T01}"
+        "L0, L1-src" "${needs}" 8 "${narrow}"
     done
     # The T5x/T6x block keeps the later levels clear of the T01..T15 opening wave,
     # which a test may fill to all fifteen seats.
@@ -166,6 +210,14 @@ write_plan() {
       task_block "${id}" explore map "-" "L0, L1-map" "${all_ids}" 6 \
         "${NARROW_T90}"
     done
+    if [[ "${PROSE_WAIVER}" != "omit" ]]; then
+      # A `### Waiver` block inside `## Tasks`: a subsection, not a named section, so
+      # `split_sections` hands its keys to the task parser and the waiver reader never
+      # sees them. This is the waiver written where a plan is tempted to write it.
+      printf '\n### Waiver -- not a task\n'
+      printf -- '- narrow waves ok: %s\n' "${PROSE_WAIVER}"
+      printf -- '- instrument: cost-line\n'
+    fi
     printf '## Ledger\n'
     printf '| task | state | wave | slot | result | verified |\n'
     printf '|---|---|---|---|---|---|\n'
@@ -252,38 +304,39 @@ run_checker() {
   # The documented escape for a wave that really is as fine as the change allows:
   # `narrow waves ok: <why>` in `## Dispatch`. Without the reason the key is a checkbox,
   # and a checkbox is not a sentence a reviewer can read, so the refusal has to stand.
-  # OWNED_FILES=4 keeps the wave inside the branch that refuses it.
-  OWNED_FILES=4
+  # GATE_TAIL keeps the wave inside the branch that sentence rules: ready work sitting
+  # behind T01, which is the idle fleet the plan chose.
+  GATE_TAIL=7
   NARROW_OK="one file per commit, so one child is the whole split"
-  write_plan 1
+  write_plan 8
   run_checker
   assert_eq "a plan that recorded why owes no width refusal" 0 "${status}"
   assert_not_match "the waiver must clear the opening width line" \
     'wave 1 is' "${output}"
   # Non-vacuous side: the same plan, with the reason taken back out of the same line.
   NARROW_OK="empty"
-  write_plan 1
+  write_plan 8
   run_checker
   assert_eq "an empty waiver must not clear the rule" 1 "${status}"
   assert_match "the empty waiver still names the width" \
-    '^error: wave 1 is 1 tasks wide against 15 slots with every producer shipped' \
+    '^error: wave 1 is 1 tasks wide against 15 slots; the fleet idles' \
     "${output}"
 }
 
 @test "narrow: none on the wave's own task waives nothing" {
   # The per-wave key, read the same way as the plan-wide one: a falsy value is the
   # nothing an author types to say "not waived".
-  OWNED_FILES=4
+  GATE_TAIL=7
   NARROW_T01="none"
-  write_plan 1
+  write_plan 8
   run_checker
   assert_eq "narrow: none must not clear the rule" 1 "${status}"
   assert_match "narrow: none still names the width" \
-    '^error: wave 1 is 1 tasks wide against 15 slots with every producer shipped' \
+    '^error: wave 1 is 1 tasks wide against 15 slots; the fleet idles' \
     "${output}"
   # Non-vacuous side: a real reason on that very line, on that very task.
   NARROW_T01="the change is one file and one commit"
-  write_plan 1
+  write_plan 8
   run_checker
   assert_eq "a reason on the wave's own task must clear it" 0 "${status}"
   assert_not_match "the per-task waiver must clear the opening width line" \
@@ -293,17 +346,17 @@ run_checker() {
 @test "a reason on a later wave does not excuse the opening wave" {
   # Scope, which is what makes the waiver safe to honour at all: `narrow:` clears the
   # wave its task sits in and no other, so one sentence cannot waive a whole plan.
-  OWNED_FILES=4
+  GATE_TAIL=7
   NARROW_T90="the panel is three angles by construction"
-  write_plan 1
+  write_plan 8
   run_checker
   assert_eq "a skeptic's reason cannot clear wave 1" 1 "${status}"
   assert_match "the untouched opening wave is still refused" \
-    '^error: wave 1 is 1 tasks wide against 15 slots with every producer shipped' \
+    '^error: wave 1 is 1 tasks wide against 15 slots; the fleet idles' \
     "${output}"
   # Non-vacuous side: the reason moves onto a task of wave 1 and the refusal goes.
   NARROW_T01="the change is one file and one commit"
-  write_plan 1
+  write_plan 8
   run_checker
   assert_eq "the same reason on a wave-1 task clears it" 0 "${status}"
   assert_not_match "wave 1's own waiver clears wave 1" \
@@ -349,4 +402,100 @@ run_checker() {
     "${stderr}"
   assert_match "a full wave prices itself at the fleet ceiling" \
     '^cost: 15 streams of 15$' "${stderr}"
+}
+
+@test "the fat wave answers to the structured waiver and to no waiver-shaped prose" {
+  # The hole this rule closes: the fat branch is the one under-fan the plan alone proves,
+  # and the author of the fat task is the author of the sentence that would excuse it. A
+  # Dispatch reason and two prose look-alikes all have to read as nothing, and the same
+  # two facts as keys of a named `## Waiver` have to read as the waiver.
+  local fat='^error: wave 1 is 1 tasks wide against 15 slots with every producer shipped, and T01 owns more than the 3 files'
+  OWNED_FILES=4
+  NARROW_OK="one file per commit, so one child is the whole split"
+  write_plan 1
+  run_checker
+  assert_eq "a Dispatch sentence must not clear the fat wave" 1 "${status}"
+  assert_match "the refusal still names the fat task" "${fat}" "${output}"
+  # A waiver written as a bullet in `## Goal` is prose, and no reader of the checker
+  # consults it -- the shape a plan reaches for when it wants the rule quiet.
+  NARROW_OK="omit"
+  PROSE_OK="one file per commit, so one child is the whole split"
+  write_plan 1
+  run_checker
+  assert_eq "a waiver bullet in the Goal must not clear the fat wave" 1 "${status}"
+  assert_match "the Goal bullet still leaves the refusal" "${fat}" "${output}"
+  # The same two keys as a `### Waiver` block under `## Tasks`: a subsection, so
+  # split_sections hands them to the task parser and the waiver reader never sees them.
+  PROSE_OK="omit"
+  PROSE_WAIVER="one file per commit, so one child is the whole split"
+  write_plan 1
+  run_checker
+  assert_eq "a Waiver subsection must not clear the fat wave" 1 "${status}"
+  assert_match "the subsection still leaves the refusal" "${fat}" "${output}"
+  # Non-vacuous side: the identical two facts as keys of the named section clear it.
+  PROSE_WAIVER="omit"
+  WAIVER_OK="one file per commit, so one child is the whole split"
+  WAIVER_INSTRUMENT="cost-line"
+  write_plan 1
+  run_checker
+  assert_eq "the structured waiver clears the fat wave" 0 "${status}"
+  assert_not_match "the structured waiver clears the width line" \
+    'wave 1 is' "${output}"
+}
+
+@test "the fat waiver owes a reason and an instrument the checker can re-run" {
+  # Both halves are load-bearing. The reason is the sentence a reviewer reads; the
+  # instrument is the figure the sentence leans on, and only the four this checker and
+  # scripts/subagent-check.sh actually print answer, because a waiver a reviewer cannot
+  # re-run is a claim about the fleet with no measurement behind it.
+  OWNED_FILES=4
+  WAIVER_OK="one file per commit, so one child is the whole split"
+  write_plan 1
+  run_checker
+  assert_eq "a reason with no instrument must not clear the fat wave" 1 "${status}"
+  assert_match "the refusal asks for the measurement" \
+    'names no instrument the checker can re-run' "${output}"
+  WAIVER_INSTRUMENT="vibes"
+  write_plan 1
+  run_checker
+  assert_eq "an instrument no command prints must not clear the fat wave" 1 "${status}"
+  assert_match "the refusal lists the instruments it accepts" \
+    'cost-line, ready-line, subagent-check, subagents-table' "${output}"
+  # Non-vacuous side one: any one of the four named instruments answers.
+  WAIVER_INSTRUMENT="subagent-check"
+  write_plan 1
+  run_checker
+  assert_eq "a named instrument clears the fat wave" 0 "${status}"
+  # Non-vacuous side two: the instrument alone is a checkbox, and a checkbox is not a
+  # sentence -- the reason half still has to be there.
+  WAIVER_OK="empty"
+  write_plan 1
+  run_checker
+  assert_eq "an instrument with no reason must not clear the fat wave" 1 "${status}"
+  assert_match "the no-reason refusal says which half is missing" \
+    'waives the fat wave but states no reason' "${output}"
+}
+
+@test "the fat task cannot write the note that excuses its own tail" {
+  # Who may hold the pen is the difference between a plan that explains its split and a
+  # plan that asserts it was fine. A wave holding one fat producer and one thin one is
+  # the pair: the fat child's own `narrow:` cannot clear the wave its own fatness made,
+  # and the same sentence on the thin child in that wave does.
+  OWNED_FILES=4
+  FAT_ONLY="T01"
+  NARROW_T01="the change is one file and one commit"
+  WAIVER_INSTRUMENT="cost-line"
+  write_plan 2
+  run_checker
+  assert_eq "the fat task's own reason must not clear the fat wave" 1 "${status}"
+  assert_match "the refusal names who wrote the note" \
+    'the `narrow:` reason waiving the fat wave is written by T01' "${output}"
+  # Non-vacuous side: the identical sentence moves onto the thin task of the same wave.
+  NARROW_T01="omit"
+  NARROW_T02="the second file is the test for the first"
+  write_plan 2
+  run_checker
+  assert_eq "a thin task's reason clears the fat wave" 0 "${status}"
+  assert_not_match "the thin task's waiver clears the width line" \
+    'wave 1 is' "${output}"
 }

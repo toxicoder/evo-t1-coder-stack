@@ -102,8 +102,9 @@ stream the boxes do not hold. The second is a wave that shipped every producer t
 holds with seats still empty and a task in it owning more files than a micro task carries:
 `` wave 1 is <n> tasks wide against <slots> slots with every producer shipped, and <ids>
 own more than the <cap> files a micro task carries; split the fat task one file per child
-and the seats fill, or say why in `narrow waves ok:` `` -- `<cap>` is the checker's
-`OWNS_SOFT_MAX`, and one file per task is how the seats fill. A plan whose whole producer
+and the seats fill, or say why in `## Waiver` with the `instrument:` that says the fleet
+was already busy `` -- `<cap>` is the checker's `OWNS_SOFT_MAX`, and one file per task is
+how the seats fill. A plan whose whole producer
 count sits below the slots is not refused once every producer it holds has gone out:
 nothing in it can fill the fleet, and refusing it asks a parent to invent a task to look
 busy, so its widths only print, on stderr, as `ready: <n> | wave: <w> | slots: <s>` beside
@@ -391,6 +392,28 @@ written twice. The one narrow wave that stands without a waiver is a plan that s
 every producer it holds while its whole producer count sat below the seats: nothing in it
 can fill the fleet, so the checker prints that width instead of refusing it.
 
+The fat wave answers to a stricter form, because it is the one under-fan the plan alone
+proves and the author of the fat task is the author of the sentence excusing it. A named
+`## Waiver` section is the only thing it hears, and it carries two keys read the way
+`## Dispatch` reads `slots:` and `fleet:`:
+
+    ## Waiver
+
+    - narrow waves ok: the change is one generated client, and its four files move together
+    - instrument: cost-line
+
+`instrument:` names the measurement that says the fleet was already busy, and the only
+names that answer are ones a command prints: `cost-line` for the `cost: <n> streams of
+<fleet>` line `--ready` prints, `ready-line` for the `ready: | wave: | slots:` line beside
+it, `subagent-check` for the ceiling `bazelisk run //scripts:subagent-check` prints, and
+`subagents-table` for the `[subagents]` block of the rendered profile. A reason without an
+instrument, an instrument outside that list, or the same two lines dropped into a
+paragraph or a `### Waiver` block under `## Tasks` all read as no waiver at all: the
+waiver is a key in a named section, and a reviewer has to be able to re-run the figure it
+leans on. A fat task's own `narrow:` line cannot excuse its own tail either -- the child
+that took the empty seats is not the one that writes the note saying that was fine -- so
+put the reason on the section, or on a task in that wave that is not fat.
+
 #### The fleet ceiling
 
 `fleet:` in the same block is the tree's model-stream ceiling, which `slots:` does not
@@ -563,7 +586,8 @@ It errors on:
   has while a task in it owned more files than a micro task carries: `wave 1 is <n> tasks
   wide against <m> slots with every producer shipped, and <ids> own more than the <cap>
   files a micro task carries; split the fat task one file per child and the seats fill, or
-  say why in narrow waves ok:` -- there the small plan is not the defect and the fat task in
+  say why in `## Waiver` with the `instrument:` that says the fleet was already busy --
+  there the small plan is not the defect and the fat task in
   it is, and one file per task is how the seats fill
 - a plan that still holds open work with nothing ready and nothing running, warned rather
   than refused because a `failed` producer is a legitimate Ledger row -- but a stranded
