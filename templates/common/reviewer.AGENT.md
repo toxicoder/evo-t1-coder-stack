@@ -75,9 +75,11 @@ artifact says otherwise.
   mapper you send with no type is a `general-purpose` child on that key's pin, whichever lane
   this definition itself rides. Price your whole tree against that count before the wave goes
   out and leave room for the parent and the siblings beside you, and price it with the program
-  that does the pricing: `python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan>
-  --ready` prints `cost: <n> streams of <fleet>` on stderr and refuses a first wave narrower
-  than the slots. And that same run judges the lane your mappers ride, in its `-> the lanes`
+  that does the pricing: `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`
+  -- run that in-tree copy wherever the checkout ships it, because the one under
+  `~/.agents/skills/` is whatever this workspace booted with and enforces only the rules that
+  existed at boot -- prints `cost: <n> streams of <fleet>` on stderr and refuses a first wave
+  narrower than the slots. And that same run judges the lane your mappers ride, in its `-> the lanes`
   phase, so a wave you priced against a lane you never read is priced against a guess.
 - Keep the wave you launched full while it runs: when a mapper lands, verify and record what
   it returned and refill the freed slot in that same turn. Read the refill from a fresh
