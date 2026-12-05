@@ -622,15 +622,16 @@ ascii_gate() {
   done
 }
 
-@test "payload: the ez-bazel-first pitfalls list carries the three hazards a fleet run actually paid for" {
-  # Each of these three cost a session its verdict, and each was invisible until it
+@test "payload: the ez-bazel-first pitfalls list carries the four hazards a fleet run actually paid for" {
+  # Each of these four cost a session its verdict, and each was invisible until it
   # fired: a new asserting gate that stayed green through the mutation it was written
   # to catch; a `setup_file failed` on a suite edited while its own target read it
-  # through the runfiles symlinks; and a payload walk whose `-type f` matched nothing
+  # through the runfiles symlinks; a payload walk whose `-type f` matched nothing
   # because runfiles delivers those files as symlinks, which let a floor get set from a
-  # number the target never printed. The page is where a contributor learns the Bazel
-  # discipline, so the list is the seam, and the tokens below are the ones a future
-  # edit would have to delete to lose the lesson.
+  # number the target never printed; and prose added to a seeded payload that the
+  # coder_script inlining that page paid for, which is its own test below. The page is
+  # where a contributor learns the Bazel discipline, so the list is the seam, and the
+  # tokens below are the ones a future edit would have to delete to lose the lesson.
   local f body rows
   f="$(payload_path "ez-bazel-first.SKILL.md")"
   body="$(cat "${f}")"
@@ -638,11 +639,13 @@ ascii_gate() {
     'A gate that guards nothing'
     'Editing a suite while its target runs'
     'A walk that finds nothing where the target runs'
+    'A prose edit billed to the body that inlines it'
   )
   local -a tokens=(
     'read its `FAIL:` line before you restore from the copy'
     'setup_file failed'
     'find -L'
+    'scripts/lib/startup_size.awk'
   )
   local i
   for i in "${!hazards[@]}"; do
@@ -656,10 +659,45 @@ ascii_gate() {
       return 1; }
   done
   rows="$(grep -Ec '^[0-9]+\. \*\*' <<<"${body}")"
-  [ "${rows}" -ge 14 ] || {
-    printf 'FAIL: the pitfalls list holds %s numbered rows, below the 14 the run left it at, so a row was dropped whole\n' \
+  [ "${rows}" -ge 15 ] || {
+    printf 'FAIL: the pitfalls list holds %s numbered rows, below the 15 the run left it at, so a row was dropped whole\n' \
       "${rows}" >&2
     return 1; }
+}
+
+@test "payload: the ez-bazel-first page bills a seeded-payload edit to the body that inlines it" {
+  # Pitfall 15 is the lesson a red gate on this branch paid for: a prose edit of about
+  # 330 bytes to the seeded templates/common/reflect-and-evolve.checklist.md was billed
+  # to the coder_script body inlining that page, which composed to 123149 bytes and
+  # tripped //tests:bats_startup_script_size_test -- the kernel execs each body as one
+  # argument and this repo holds every body to 122880 of its 131072 cap. Moving the
+  # rationale to docs/coder-templates.md#the-one-argument-ceiling and shortening the
+  # sentence brought it back to 122188. The row is only a lesson while the reader that
+  # bills it, the gate that refuses it, both numbers, and that escape hatch stay named
+  # on the page, so each is a needle here and a future trim that drops one turns this
+  # suite red.
+  local f body
+  f="$(payload_path "ez-bazel-first.SKILL.md")"
+  body="$(cat "${f}")"
+  local -a billing=(
+    'A prose edit billed to the body that inlines it'
+    'scripts/lib/startup_size.awk'
+    '//tests:bats_startup_script_size_test'
+    '122880'
+    '131072'
+    'docs/coder-templates.md#the-one-argument-ceiling'
+  )
+  local i
+  for i in "${!billing[@]}"; do
+    printf '%s\n' "${body}" | grep -Fq -- "${billing[i]}" || {
+      printf 'FAIL: pitfall 15 lost "%s", so the page names the hazard and drops how to bill or escape it\n' \
+        "${billing[i]}" >&2
+      return 1; }
+  done
+  # Non-vacuity: the row has to still be the fifteenth, or the tokens above could sit in
+  # prose anywhere and the list would have lost its numbered pitfall.
+  assert_eq "the page numbers exactly one pitfall 15" "1" \
+    "$(grep -cE '^15\. \*\*' <<<"${body}")"
 }
 
 @test "payload: the four SKILL.md frontmatters parse, carry only documented keys, and name themselves" {

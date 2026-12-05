@@ -470,6 +470,9 @@ _SUITE_PAYLOAD = {
         # GLOBAL_PAYLOADS names, which this group carries.
         "//:stack_data",
         "//:templates_payload",
+        # Pitfall 15's billing test reads the escape-hatch anchor out of the coder
+        # templates page, so the page is this suite's own read, not a stray path.
+        "//docs:content",
     ],
     "litellm-config.bats": [
         "//:env_example",
