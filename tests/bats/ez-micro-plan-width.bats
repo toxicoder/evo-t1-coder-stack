@@ -24,6 +24,12 @@
 # suite writes, so nothing here reads this machine's ~/.grok/config.toml or the plan the
 # run is being driven from.
 #
+# The last two cases price something other than a width: this gate exists twice on a
+# stack box -- the seed this suite reads, and the copy the boot materialized under a skill
+# home -- and a run of the stale twin reports clean on rules the seed already grew. So the
+# answer has to name the file that gave it, and name the checkout's copy when the two
+# disagree.
+#
 # Usage: env -u DOCKER_HOST bats tests/bats/ez-micro-plan-width.bats
 #        bazelisk test //tests:bats_ez_micro_plan_width_test
 # Safety: writes only under its own scratch dir; reads the checker seed.
@@ -498,4 +504,74 @@ run_checker() {
   assert_eq "a thin task's reason clears the fat wave" 0 "${status}"
   assert_not_match "the thin task's waiver clears the width line" \
     'wave 1 is' "${output}"
+}
+
+@test "every run names the checker that answered, off its own bytes" {
+  # Which copy of this program ran decides which rules it grew, so a width gate that
+  # cannot say who is answering is not a gate: the boot materializes
+  # ~/.agents/skills/ez-micro-plan/scripts/plan_check.py and that twin stays where the
+  # boot left it, so a parent driving it read `0 errors` out of a checker that never
+  # checked the very rule deciding its wave. The figures therefore come off `__file__`
+  # and that file's bytes, and nothing about the line is typed.
+  write_plan 1
+  run_checker
+  assert_eq "a clean plan still dispatches under the note" 0 "${status}"
+  assert_eq "the run opens by naming the file and its own line count" \
+    "note: checker ${CHECKER} ($(wc -l <"${CHECKER}" | tr -d ' ') lines)" \
+    "$(printf '%s\n' "${stderr}" | head -n 1)"
+  assert_eq "the stream price still closes stderr, below the note" \
+    "cost: 1 stream of 15" "$(printf '%s\n' "${stderr}" | tail -n 1)"
+  assert_not_match "a tree holding no other copy owes no clause" \
+    "this plan's repo holds" "${stderr}"
+  # Non-vacuous side: the same bytes run from another path name THAT path. A line that
+  # could not move would be a string in the source rather than a provenance.
+  local other
+  other="${SCRATCH}/elsewhere-plan_check.py"
+  cp "${CHECKER}" "${other}"
+  run --separate-stderr python3 "${other}" "${PLAN}" --config "${PROFILE}" --ready
+  assert_eq "the second copy dispatches as clean as the seed" 0 "${status}"
+  assert_eq "the note follows the file that is running, not the one that shipped it" \
+    "note: checker ${other} ($(wc -l <"${other}" | tr -d ' ') lines)" \
+    "$(printf '%s\n' "${stderr}" | head -n 1)"
+}
+
+@test "a plan whose repo holds another checker copy is told which one to run" {
+  # The load-bearing half. Naming the running file only helps a parent that already knows
+  # what it meant to run, so the checker reads the plan's own path -- the
+  # `<root>/.grok/plans/<slug>/plan.md` shape its `plan` argument documents -- looks for
+  # the seed beside that root, and says which copy to run when the two are not one file.
+  local planted planted_lines head want
+  planted="${SCRATCH}/templates/common/ez-micro-plan.plan_check.py"
+  mkdir -p "${SCRATCH}/templates/common"
+  cp "${CHECKER}" "${planted}"
+  printf '# the checkout grew a rule the boot copy never saw\n' >>"${planted}"
+  planted_lines="$(wc -l <"${planted}" | tr -d ' ')"
+  write_plan 1
+  run_checker
+  assert_eq "the clause moves nothing in the verdict" 0 "${status}"
+  head="$(printf '%s\n' "${stderr}" | head -n 1)"
+  want="note: checker ${CHECKER} ($(wc -l <"${CHECKER}" | tr -d ' ') lines)"
+  want+="; this plan's repo holds ${planted} (${planted_lines} lines) -- run that copy"
+  assert_eq "the note names the running file and the newer copy beside the plan" \
+    "${want}" "${head}"
+  # Non-vacuous side: run THAT copy and the clause is gone -- the same plan, the same
+  # tree, the same rules, one honest file. The clause is about the copy, not the tree.
+  run --separate-stderr python3 "${planted}" "${PLAN}" --config "${PROFILE}" --ready
+  assert_eq "the checkout's own copy dispatches clean" 0 "${status}"
+  assert_not_match "the copy that is running owes no run-that-copy clause" \
+    "this plan's repo holds" "${stderr}"
+  assert_eq "and it names itself" \
+    "note: checker ${planted} (${planted_lines} lines)" \
+    "$(printf '%s\n' "${stderr}" | head -n 1)"
+  # Non-vacuous side two: the same tree with the plan lifted out of the
+  # `<root>/.grok/plans/<slug>/plan.md` shape that ties a document to a checkout. The
+  # other copy is still sitting there and the checker now says nothing about it, because
+  # the root is read off the plan's own path -- never off a directory search, and never
+  # off the cwd, which is how this suite once graded a neighbouring worktree's checker.
+  cp "${PLAN}" "${SCRATCH}/loose-plan.md"
+  run --separate-stderr python3 "${CHECKER}" "${SCRATCH}/loose-plan.md" \
+    --config "${PROFILE}" --ready --no-files
+  assert_eq "a plan that names no checkout still dispatches" 0 "${status}"
+  assert_not_match "a plan outside .grok/plans has no root and gets no clause" \
+    "this plan's repo holds" "${stderr}"
 }

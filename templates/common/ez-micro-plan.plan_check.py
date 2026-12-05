@@ -79,6 +79,15 @@ row still has in flight. `slots_source` names where the `slots` figure came from
 (`cli`, `plan`, `plan+config`, `config`, or `default`) and `slots_configured` is the
 count the session's own config answered, or the default it fell back to.
 `--ready --json` prints the object first and the bare ids after it.
+
+Every run opens stderr with one provenance line -- `note: checker <path> (<n> lines)`,
+both figures read off the bytes that are actually running and `<n>` counted the way
+`wc -l` counts -- because this gate exists twice on a stack box: the seed at
+`templates/common/ez-micro-plan.plan_check.py` and the copy the boot materialized under
+a skill home, which stays at whatever that workspace booted with. When the plan's own
+checkout holds a checker that is not the running file, the same line names that copy and
+says to run it, because the stale twin reports zero errors on rules it never grew. The
+line rides stderr, so `--json` stdout and the `--ready` id list stay a bare list.
 """
 
 import argparse
@@ -300,6 +309,18 @@ DISPATCH_RE = re.compile(
     r"""\s*["'`*_]*\s*:\s*(.*)$"""
 )
 TABLE_RE = re.compile(r"^\|(.*)\|\s*$")
+# Where this checker's own canonical copy sits inside a checkout. The boot materializes a
+# second copy at ~/.agents/skills/ez-micro-plan/scripts/plan_check.py (see the
+# `config_seed` manifest in scripts/lib/config_seed.sh), and that twin is frozen at the
+# boot: a rule the seed grew afterwards never reaches the gate a parent is driving, so
+# the answer this program gives depends on which copy was called. The provenance line
+# below names both.
+SEED_CHECKER_TAIL = os.path.join("templates", "common", "ez-micro-plan.plan_check.py")
+# The two directory names a plan sits under -- `<root>/.grok/plans/<slug>/plan.md`, the
+# shape `main`'s own `plan` argument documents. It is the one thing that ties a plan
+# document to a checkout without asking the cwd, which is the neighbour's root (see the
+# decoy in tests/bats/ez-micro-plan.bats).
+PLAN_DIR_TAIL = (".grok", "plans")
 
 
 class Report:
@@ -1625,6 +1646,59 @@ def check_stalled_wave(tasks, states, report):
     )
 
 
+def file_line_count(path):
+    """Count <path>'s lines the way `wc -l` does, off the file's own bytes.
+
+    The figure a parent sees has to be the figure `wc -l` gives it, because the whole
+    point of printing it is comparing one copy of this checker against another.
+    """
+    with open(path, "rb") as handle:
+        return handle.read().count(b"\n")
+
+
+def plan_repo_root(plan_path):
+    """Return the checkout <plan_path> sits in, or None when its path says nothing.
+
+    A plan belongs to the tree that carries its `.grok/plans/` directory, so the root is
+    read off the path's own shape rather than off a marker file or the cwd: a scratch
+    fixture holds a plan and nothing else, and a cwd walk-up stops at whatever neighbour
+    happens to hold a marker.
+    """
+    here = os.path.dirname(os.path.abspath(plan_path))
+    while True:
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        if (
+            os.path.basename(parent) == PLAN_DIR_TAIL[1]
+            and os.path.basename(os.path.dirname(parent)) == PLAN_DIR_TAIL[0]
+        ):
+            return os.path.dirname(os.path.dirname(parent))
+        here = parent
+
+
+def checker_provenance(plan_path):
+    """One line naming the checker that is answering, and the copy the plan's repo holds.
+
+    Two copies of this program answer on a stack box: the seed in the checkout and the
+    twin the boot materialized under a skill home. Only the first grows, so the parent
+    that drives the second reads `0 errors` out of a gate that never checked the rule it
+    is relying on. Both figures come off the bytes running now -- `__file__` and its line
+    count -- and nothing here is typed, because a printed identity a caller could not
+    falsify is the only kind worth reading.
+    """
+    running = os.path.abspath(__file__)
+    line = "note: checker %s (%d lines)" % (running, file_line_count(running))
+    root = plan_repo_root(plan_path)
+    seed = os.path.join(root, SEED_CHECKER_TAIL) if root else None
+    if seed and os.path.isfile(seed) and not os.path.samefile(seed, running):
+        line += "; this plan's repo holds %s (%d lines) -- run that copy" % (
+            seed,
+            file_line_count(seed),
+        )
+    return line
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Check a micro-plan and print its ready wave."
@@ -1658,6 +1732,12 @@ def main():
         "--strict", action="store_true", help="treat warnings as failures"
     )
     args = parser.parse_args()
+
+    # Provenance before anything else this run says: the width rules a wave is dispatched
+    # on live in whichever copy of this file was called, and a stale twin is silent rather
+    # than wrong. It rides stderr, above the `ready:` and `cost:` lines a parent quotes, so
+    # the id list and the `--json` object stay exactly as pipeable as they were.
+    sys.stderr.write(checker_provenance(args.plan) + "\n")
 
     if not os.path.isfile(args.plan):
         sys.stderr.write("error: no plan at %s\n" % args.plan)

@@ -538,6 +538,12 @@ Run the check before you dispatch, and fix what it names:
     python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py \
       .grok/plans/<slug>/plan.md --ready
 
+Inside a checkout that carries `templates/common/ez-micro-plan.plan_check.py`, run THAT
+copy, because the one under `~/.agents/skills` is whatever the workspace booted with and
+a rule landed after that boot is invisible to the gate deciding your wave -- every run
+opens stderr with `note: checker <path> (<n> lines)`, and names the checkout's copy when
+it is not the file that answered.
+
 It errors on:
 
 - a task missing a key
