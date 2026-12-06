@@ -306,7 +306,7 @@ load_cli_functions() {
     '-> the ceiling' \
     'note: slot ceiling = 15, read off max_concurrent (sampling_limit is absent, so it defaults to this same figure)' \
     'note: writer pins: general-purpose implementer documenter tester (agent-swarm) ride a pin-lifted alias, so a wave spreads over every box; none ride a session-pinned alias or no key at all, which queues them behind one box' \
-    'note: the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints the one gated fan-out line that carries it, beside the lanes the child sessions rode' \
+    'note: the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints two fan-out lines, and the gated note: fan-out children: one carries it, beside the lanes the child sessions rode; the bare note: fan-out: line closes every run and carries no peak' \
     'summary: 3 ok, 0 warnings, 0 failed')"
   assert_eq "the six phases and their verdicts are exactly the contract" \
     "${expected}" "${output}"

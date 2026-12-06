@@ -1,47 +1,37 @@
 #!/bin/sh
-# tftpl: coder_script body; the five reflection payloads are interpolated from the map
-# main.tf passes, each into a quoted here-doc so no shell text inside one is expanded.
-# This family rides a coder_script of its own rather than travelling in
-# stack-skills.sh.tftpl beside the authoring trio: the agent execs every body as one
-# argument, and this tree's gate holds every body to the bound that
-# tests/bats/startup-script-size.bats names. Why the family no longer fits beside the trio,
-# and the one call that bills this body against the files it inlines, live in
-# docs/coder-templates.md#the-one-argument-ceiling -- the rationale moved there because a
-# comment here is a byte in everybody's argument. No figure is copied into this file on
-# purpose: a hand-kept number is stale the moment it is written.
+# tftpl: coder_script body; the two /reflect-and-evolve payloads this body owns are
+# interpolated from the map main.tf passes, each into a quoted here-doc. The family's
+# session sweeper rides reflect-sweeper-seed.sh.tftpl instead, with a body and an argument
+# ceiling of its own: that one python file is wide enough that all three payloads together
+# compose past the bound this tree's gate holds every exec'd body to. Rationale:
+# docs/coder-templates.md.
 set -u
 
-# The library arrives as one map value main.tf passes. Terraform does not re-interpolate
-# a map value, so its own dollar-brace text lands here verbatim: no here-doc, no temp
-# file, and every comment in this file spells that token out instead of writing it.
 ${boot_log_lib}
 
-# The marker contract this repo already states for the config seeds at
-# scripts/lib/config_seed.sh, in the function that stages each payload and compares it,
-# seed_container_seed(), which is also where cmp -s runs: a copy that is absent
-# gets a fresh seed, a copy carrying the stack marker is the stack's own and gets the
-# payload this body carries now, and a marker-free copy belongs to the operator and is
-# left untouched. A bare [ ! -f ] guard froze every copy at whatever the first boot wrote,
-# so a rule that landed afterwards never reached the home the CLI actually reads -- and the
-# runbooks exec those paths, so a frozen helper reads as a silent gap rather than as drift.
-# The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents copy what the
-# Grok Build CLI reads; the twin is always a cp of the managed ~/.coder copy, never a
-# second inline body. The two runbooks shell out to the sweeper and to the two checklists
-# rather than carrying that text inline, so each helper is seeded beside its own SKILL.md
-# (under scripts/ or references/) and needs its twin exactly as much as the body does.
+# True when no component below $HOME of any argument is a link.
+link_free() {
+  for _lf_d in "$@"; do
+    while [ "$_lf_d" != "$HOME" ]; do
+      [ -L "$_lf_d" ] && {
+        boot_err "$_lf_d is a symlink; nothing is written through it"
+        return 1
+      }
+      _lf_d="$${_lf_d%/*}"
+    done
+  done
+}
+
+# One guard, two definitions, every use. A guard spelled out at each write is one place per
+# write where the contract can drift apart, which is how the config seeds and these bodies
+# came to disagree. The contract is seed_target_owner() and seed_container_seed() in
+# scripts/lib/config_seed.sh, and tests/bats/seed-reseed.bats refuses a home write that
+# misses it: a path that is absent gets this boot's bytes; a copy carrying the stack marker
+# is stack-owned and gets them again whenever they drift, which is the only way a rule
+# landed after a workspace's first boot ever reaches that home; and a marker-free copy
+# belongs to the operator and stays untouched. An absent-only test freezes every copy at
+# whatever the first boot wrote, so it is the refusal, not a weaker default.
 #
-# This body seeds only the reflection family: the authoring trio stays with
-# stack-skills.sh.tftpl, and neither body waits on the other. coder_script bodies are not
-# ordered against each other, so each creates its own directories and reads back only the
-# payloads it owns -- see the read-back at the foot of this file.
-
-boot_begin "reflection runbooks" 2
-
-boot_stage 1 "the two runbooks and their helpers into $HOME/.coder/skills"
-boot_phase "writing each payload into the coder skills home"
-
-# One guard, two definitions, ten uses: a guard spelled out at each write is ten places the
-# contract can drift apart, which is how the config seeds and these bodies came to disagree.
 # The -L test runs ahead of the marker test on purpose: grep reads through a link, so a
 # marker-only guard let the boot replace whatever a person aimed one of these paths at.
 # Neither definition spells a dollar-brace: templatefile interpolates that form, so every
@@ -50,13 +40,15 @@ seed_coder() {
   seed_path="$1"
   seed_label="$2"
   if [ -L "$seed_path" ]; then
-    boot_warn "refusing to write: $seed_path is a symlink"
+    boot_err "refusing to write: $seed_path is a symlink"
   elif [ -f "$seed_path" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$seed_path"; then
     boot_note "$seed_label left alone, the coder copy is the operator's own"
   else
     mkdir -p "$(dirname "$seed_path")" 2>/dev/null
     cat >"$seed_path"
-    if [ -s "$seed_path" ]; then
+    # -f is load-bearing beside -s: a directory left at a managed path has a non-zero size,
+    # so a bare -s would let the boot claim a payload it never wrote.
+    if [ -f "$seed_path" ] && [ -s "$seed_path" ]; then
       boot_ok "$seed_label written into the coder skills home"
     else
       boot_warn "$seed_label did not land in the coder skills home"
@@ -65,21 +57,21 @@ seed_coder() {
 }
 
 # The twin stays a cp -- a second here-doc would be a second copy of the same bytes -- and
-# keeps its read-back from the file, because cp keeps its stderr to itself and a twin that
-# never landed would otherwise be silent. The marker on the twin is what is asked about, so
-# an operator's own agents copy stays theirs even when the coder copy refreshed.
+# is read back with cmp rather than trusted, because cp keeps its stderr to itself and a
+# twin that never landed would otherwise be silent. The marker on the twin is what is asked
+# about, so an operator's own agents copy stays theirs even when the coder copy refreshed.
 seed_twin() {
   seed_src="$1"
   seed_dst="$2"
   seed_label="$3"
-  if [ -L "$seed_dst" ]; then
-    boot_warn "refusing to write: $seed_dst is a symlink"
+  if [ -L "$seed_dst" ] || [ -L "$seed_src" ]; then
+    boot_err "refusing to copy: $seed_dst or the coder copy behind it is a symlink"
   elif [ -f "$seed_dst" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$seed_dst"; then
     boot_note "$seed_label twin left alone, the agents copy is the operator's own"
   else
     mkdir -p "$(dirname "$seed_dst")" 2>/dev/null
     cp "$seed_src" "$seed_dst" 2>/dev/null
-    if [ -s "$seed_dst" ]; then
+    if [ -s "$seed_src" ] && cmp -s "$seed_src" "$seed_dst" 2>/dev/null; then
       boot_ok "$seed_label twin copied into the agents skills home"
     else
       boot_warn "$seed_label twin did not land in the agents skills home"
@@ -87,64 +79,42 @@ seed_twin() {
   fi
 }
 
-seed_coder "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" "reflect-and-evolve SKILL.md" <<'REFLECT_AND_EVOLVE_SKILL_MD_EOF'
+boot_begin "reflection runbook" 2
+
+boot_stage 1 "the runbook and its working checklist into $HOME/.coder/skills"
+boot_phase "writing each file into the coder skills home"
+
+# A link above the coder paths lands both payloads outside the home.
+if ! link_free "$HOME/.coder/skills/reflect-and-evolve/references"; then
+  boot_summary
+  exit 0
+fi
+
+seed_coder "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
+  "reflect-and-evolve SKILL.md" <<'REFLECT_AND_EVOLVE_SKILL_MD_EOF'
 ${reflect_and_evolve_skill}
 REFLECT_AND_EVOLVE_SKILL_MD_EOF
 
-seed_coder "$HOME/.coder/skills/reflect-and-evolve-repo/SKILL.md" "reflect-and-evolve-repo SKILL.md" <<'REFLECT_AND_EVOLVE_REPO_SKILL_MD_EOF'
-${reflect_and_evolve_repo_skill}
-REFLECT_AND_EVOLVE_REPO_SKILL_MD_EOF
-
-# The two runbooks shell out to these rather than carrying the text inline: each body
-# names the ~/.agents path of its sweeper and its checklist, so each helper is seeded
-# beside its SKILL.md and needs its twin exactly as much as the body does. Same
-# marker-aware guard as every block above, so a stale helper is repaired as well.
-
-seed_coder "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" "session_signals.py" <<'REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF'
-${reflect_and_evolve_session_signals}
-REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF
-
-seed_coder "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" "reflect-and-evolve checklist.md" <<'REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF'
+seed_coder "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
+  "reflect-and-evolve checklist.md" <<'REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF'
 ${reflect_and_evolve_checklist}
 REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF
 
-seed_coder "$HOME/.coder/skills/reflect-and-evolve-repo/references/checklist.md" "reflect-and-evolve-repo checklist.md" <<'REFLECT_AND_EVOLVE_REPO_CHECKLIST_MD_EOF'
-${reflect_and_evolve_repo_checklist}
-REFLECT_AND_EVOLVE_REPO_CHECKLIST_MD_EOF
-
 boot_stage 2 "the cp twin into $HOME/.agents/skills"
 boot_phase "copying each managed copy into the agents skills home"
-# The cp keeps its 2>/dev/null, so each twin is read back from the file rather
-# assumed: a twin that did not land is a warning, not a silence.
 
-seed_twin "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" "reflect-and-evolve"
+# The same walk on the twin side, ahead of the cp.
+if ! link_free "$HOME/.agents/skills/reflect-and-evolve/references"; then
+  boot_summary
+  exit 0
+fi
 
-seed_twin "$HOME/.coder/skills/reflect-and-evolve-repo/SKILL.md" "$HOME/.agents/skills/reflect-and-evolve-repo/SKILL.md" "reflect-and-evolve-repo"
+seed_twin "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
+  "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" "reflect-and-evolve"
 
-seed_twin "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" "session_signals.py"
-
-seed_twin "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" "reflect-and-evolve checklist.md"
-
-seed_twin "$HOME/.coder/skills/reflect-and-evolve-repo/references/checklist.md" "$HOME/.agents/skills/reflect-and-evolve-repo/references/checklist.md" "reflect-and-evolve-repo checklist.md"
-
-# Bodies are not ordered against each other, so this one proves its own payloads in both
-# homes rather than trusting the writes and copies above, and it names only paths this
-# body owns -- the trio is proved by stack-skills.sh.tftpl, never here. A payload that is
-# missing, a directory, or a zero-byte file is a seed that failed quietly.
-for seeded in \
-  .coder/skills/reflect-and-evolve/SKILL.md \
-  .coder/skills/reflect-and-evolve-repo/SKILL.md \
-  .coder/skills/reflect-and-evolve/scripts/session_signals.py \
-  .coder/skills/reflect-and-evolve/references/checklist.md \
-  .coder/skills/reflect-and-evolve-repo/references/checklist.md \
-  .agents/skills/reflect-and-evolve/SKILL.md \
-  .agents/skills/reflect-and-evolve-repo/SKILL.md \
-  .agents/skills/reflect-and-evolve/scripts/session_signals.py \
-  .agents/skills/reflect-and-evolve/references/checklist.md \
-  .agents/skills/reflect-and-evolve-repo/references/checklist.md; do
-  [ -s "$HOME/$seeded" ] ||
-    boot_warn "no readable copy of $seeded after the reflection seed"
-done
+seed_twin "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
+  "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" \
+  "reflect-and-evolve checklist.md"
 
 boot_summary
 

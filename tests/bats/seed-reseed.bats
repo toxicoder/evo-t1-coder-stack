@@ -184,8 +184,8 @@ render_keys() {
   # while checking no body at all.
   local count
   count="$(seed_body_paths | wc -l | tr -d ' ')"
-  [[ "${count}" -ge 12 ]] || {
-    printf 'FAIL: the discovery predicate found %s home-writing bodies, fewer than the 12\n'\
+  [[ "${count}" -ge 13 ]] || {
+    printf 'FAIL: the discovery predicate found %s home-writing bodies, fewer than the 13\n'\
 'the reseed contract covers, so the detection is broken:\n%s\n' \
       "${count}" "$(seed_body_paths)" >&2
     return 1
@@ -203,6 +203,7 @@ render_keys() {
     "templates/common/stack-skills.sh.tftpl"
     "templates/common/trunk-refactor-seed.sh.tftpl"
     "templates/common/reflect-seed.sh.tftpl"
+    "templates/common/reflect-sweeper-seed.sh.tftpl"
     "templates/common/stack-fleet.sh.tftpl"
     "templates/common/stack-repo-skills.sh.tftpl"
     "templates/common/stack-advisors.sh.tftpl"
@@ -1148,4 +1149,60 @@ marker_planted_blindness() {
   [[ -z "${missing}" ]] || {
     printf 'FAIL: these manifest payloads would be staged marker-free:\n%s' "${missing}" >&2
     return 1; }
+}
+
+# ---------------------------------------------------------------------------
+# Read-back coverage: a body that proves its own writes has to name all of them.
+# ---------------------------------------------------------------------------
+
+# written_home_paths <body> -- every home-relative payload path this body writes, one per
+# line, derived from the write statements themselves. Continuations are joined first
+# because a cp whose destination wrapped onto the next line would otherwise contribute
+# only its source, which is the exact shape of hole this test is here to catch.
+written_home_paths() {
+  sed -e :a -e '/\\$/N; s/\\\n/ /; ta' "${1}" |
+    grep -E 'cat >"\$HOME/|cp "\$HOME/' |
+    grep -oE '"\$HOME/\.(coder|agents)/[^"]+"' |
+    sed -e 's|^"\$HOME/||' -e 's|"$||' |
+    sort -u
+}
+
+# readback_paths <body> -- the paths that body's trailing read-back loop tests, in the same
+# home-relative spelling. An empty result means the body carries no such loop. The final
+# entry carries the `;` that closes the list, so the class excludes it beside the line
+# continuation and the quote: a path that ends in punctuation matches nothing on the other
+# side and reads as an unproven payload.
+readback_paths() {
+  sed -n '/for seeded in/,/^done/p' "${1}" |
+    sed -e 's|\$HOME/||g' |
+    grep -oE '\.(coder|agents)/[^ "\\;]+' |
+    sort -u
+}
+
+@test "reseed contract: a body that reads back its payloads names every one it writes" {
+  # The trailing loop is a body's own proof that its writes landed. A payload that joined
+  # the writes and not the loop fails quietly: the boot still prints its summary, the
+  # suite still passes, and the home keeps the hole until an agent opens the page nobody
+  # checked. Two reflection paths went unproven this way when the repo-tier pages stayed
+  # behind in stack-skills.sh.tftpl while the loop kept the trio it was written for.
+  local body checked=0 written loop unproven
+  while IFS= read -r body; do
+    [[ -n "${body}" ]] || continue
+    loop="$(readback_paths "${body}")"
+    [[ -n "${loop}" ]] || continue
+    checked=$((checked + 1))
+    written="$(written_home_paths "${body}")"
+    unproven="$(comm -23 <(printf '%s\n' "${written}") <(printf '%s\n' "${loop}"))"
+    [[ -z "${unproven}" ]] || {
+      printf 'FAIL: %s writes payloads its read-back loop never tests:\n%s\n' \
+        "${body#"${REPO_ROOT}/"}" "${unproven}" >&2
+      return 1
+    }
+  done < <(seed_body_paths)
+  (( checked > 0 )) || {
+    printf 'FAIL: no seed body carries a "for seeded in" read-back loop, so this test\n' >&2
+    printf '      proved nothing. If the bodies moved to per-write guards, retire this\n' >&2
+    printf '      test in the same change that moved them.\n' >&2
+    return 1
+  }
 }

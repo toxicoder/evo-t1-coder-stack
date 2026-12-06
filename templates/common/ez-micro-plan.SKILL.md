@@ -143,9 +143,9 @@ writing down: the reflection family's session sweeper prints how many sessions h
 fanned out and which lanes they rode, and its `<total>` counts only the sessions the sweep
 could judge at the moment you ask -- it printed three different numbers in this repository
 while this paragraph was being written, and a directory it skipped or a session aged out of
-the window cannot hold the dispatch rate down. Quote its `note: fan-out:` line into the plan
-when you have it -- it reads `<n> of <total> sessions called spawn_subagent; child sessions
-on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[;
+the window cannot hold the dispatch rate down. Quote its `note: fan-out children:` line into
+the plan when you have it -- it reads `<n> of <total> sessions called spawn_subagent; child
+sessions on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[;
 sweep widened with <w> worktree child session[s]]`, it counts child sessions rather than
 children, and it prints only when the store holds fan-out evidence at all, so silence means
 no run here ever dispatched. Each optional part is a finding: the mix names at most six

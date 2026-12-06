@@ -68,8 +68,12 @@ targets=(
   docs-site/scripts/gen_nav.py
   docs-site/test_gen_nav.py
   litellm/compaction_router.py
-  # The seeded skill helpers: typed as a set, exempted per file in mypy.ini.
-  templates/common
+  # The seeded skill helpers are Python the workspace runs and no gate looked at
+  # until now: tests/bats/mypy-lint.bats walks this directory and refuses a file
+  # that joins neither list below, so the four still untyped helpers are named
+  # debt rather than silence.
+  templates/common/ez-code-index.code_index.py
+  templates/common/reflect-and-evolve.session_signals.py
 )
 # The cache goes outside the checkout: a gate that leaves a cache directory
 # behind is one a developer then has to reason about when it is stale, and this

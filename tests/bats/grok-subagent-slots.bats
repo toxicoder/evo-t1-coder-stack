@@ -40,11 +40,12 @@ setup() {
   MAIN_TWINS=("${REPO_ROOT}/templates/workspace/main.tf"
     "${REPO_ROOT}/templates/devcontainer/main.tf")
   RULEBOOK="${REPO_ROOT}/templates/common/GROK_BUILD_AGENTS.md"
-  # The two pages that teach the sweeper's fan-out line, and so the only two that can
+  # The three pages that teach the sweeper's fan-out notes, and so the only three that can
   # claim its peak measures one fan-out session. Named by hand like the rulebook: this is
-  # one sentence on two pages, not a kind of file.
+  # one sentence on three pages, not a kind of file.
   PEAK_SCOPE_DOCS=("${RULEBOOK}"
-    "${REPO_ROOT}/docs/grok-build-and-agents.md")
+    "${REPO_ROOT}/docs/grok-build-and-agents.md"
+    "${REPO_ROOT}/docs/troubleshooting.md")
   FANOUT_DOCS=("${REPO_ROOT}/README.md"
     "${REPO_ROOT}/docs/coder-templates.md"
     "${REPO_ROOT}/docs/grok-build-and-agents.md"
@@ -3016,7 +3017,7 @@ peak_scope_kept_offences() {
   done <<<"$(peak_scope_kept_rows)"
 }
 
-@test "peak scope: both pages keep peak store-wide and never scope it to one fan-out" {
+@test "peak scope: every page keeps peak store-wide and never scope it to one fan-out" {
   # `peak <p> of <slots>` is the largest number of recorded child sessions live at one
   # instant across everything the sweep read. The store holds no parent link for a child
   # beyond session_kind, so a sentence that reads that digit as the width of one
@@ -3040,16 +3041,20 @@ peak_scope_kept_offences() {
       return 1
     fi
   done
-  (( scanned == 2 )) || {
-    printf 'FAIL: the peak-scope pin read %s of 2 pages, so it would convict nothing\n' \
-      "${scanned}" >&2
+  # The floor is the list itself: a page the loop skipped is a page this pin never read, so
+  # a hand-added page that never reached the scan would leave the count short and the verdict
+  # empty. Deriving it here is what lets setup() gain a third or fourth page without a second
+  # edit in the loop's tail.
+  (( scanned == ${#PEAK_SCOPE_DOCS[@]} )) || {
+    printf 'FAIL: the peak-scope pin read %s of %s pages, so it would convict nothing\n' \
+      "${scanned}" "${#PEAK_SCOPE_DOCS[@]}" >&2
     return 1
   }
 }
 
 @test "peak scope: replanting the one-session claim, or dropping the store-wide one, turns the pin red" {
-  # Two greps over two pages read exactly like two pages nobody opened, so each is shown
-  # through both halves of the scan on a scratch copy: green first, then the store-wide
+  # Two greps over a hand-named page list read exactly like pages nobody opened, so each is
+  # shown through both halves of the scan on a scratch copy: green first, then the store-wide
   # clause replaced by the retired claim, then the claim alone deleted. A copy that stays
   # clean under either patch is a pin that pins nothing.
   local scratch file probe flat before retired_literal

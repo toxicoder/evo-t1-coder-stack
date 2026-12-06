@@ -211,7 +211,7 @@ scratch_home() {
     $'~/.agents/skills/ez-create-skill/SKILL.md\tfile:templates/common/ez-create-skill.SKILL.md' "${lines}"
   # ez-bazel-first has no row here any more. The skill converts a repository, so
   # stack-repo-skills.sh.tftpl seeds exactly one copy per Bazel repository into
-  # <repo>/.grok/skills/ (templates/common/stack-repo-skills.sh.tftpl:93) and a
+  # <repo>/.grok/skills/ (templates/common/stack-repo-skills.sh.tftpl:119) and a
   # global copy would advertise a Bazel gate to a session working on a project
   # that has none. Both halves of that move are pinned: the six paths the earlier
   # boot left in the global homes are gone from the reseed list AND present on

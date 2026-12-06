@@ -1,2 +1,4 @@
 {"turnCount": 6, "toolCallCount": 20, "toolFailureCount": 0, "errorCount": 0,
- "regenerationCount": 1, "compactionCount": 0, "contextWindowUsage": 11}
+ "regenerationCount": 1, "compactionCount": 0, "contextWindowUsage": 11,
+ "primaryModelId": "agent-explore",
+ "toolsUsed": ["use_tool", "search_tool", "use_tool", "", 42]}

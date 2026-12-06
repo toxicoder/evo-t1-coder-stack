@@ -149,8 +149,8 @@ behind that one box's per-box stream figure -- the `PARALLEL` the recipe writes,
 `recipe_parallel` in `scripts/lib/spark_recipe.sh` prints -- so the width that is useful
 there is that figure and not `max_concurrent`, and only the unpinned `agent-swarm` lane
 places a wave over every box. How often this machine fans out at all, and on which lanes, is
-a store question the sanctioned reader answers -- run it and quote its `note: fan-out:` line,
-which reads `<n> of <total> sessions called spawn_subagent; child sessions on lanes:
+a store question the sanctioned reader answers -- run it and quote its `note: fan-out children:`
+line, which reads `<n> of <total> sessions called spawn_subagent; child sessions on lanes:
 <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened
 with <w> worktree child session[s]]`, counts child sessions rather than children, and
 prints only when the store holds fan-out evidence at all, so silence means no run here ever
@@ -158,8 +158,10 @@ dispatched. Quote all of it: the mix names at most six aliases and its fold entr
 session count the suppressed ones hold, which is what tells you whether the lanes hidden from
 the line matter, and the widening tail says the sweep folded in the children the store filed
 under their worktrees, so a widened sweep is not read as a store that always held that many.
-`peak <p>` is the widest fan-out any session on this machine ran -- the largest
-number of children live at one instant -- and `<slots>` is the `[subagents] max_concurrent`
+`peak <p>` is the widest fan-out this machine ever ran -- the largest number of recorded
+child sessions live at the same instant anywhere the sweep read, store-wide, not per-parent,
+because the store keeps no parent link for a child beyond `session_kind` -- and `<slots>` is
+the `[subagents] max_concurrent`
 figure `bazelisk run //scripts:subagent-check` prints, so a peak under the slots is capacity
 the operator paid for and that run threw away. Never copy an integer out of that line into a
 plan, because `<total>` counts only the sessions the sweep could judge at the moment you ask, and

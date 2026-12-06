@@ -181,6 +181,11 @@ payloads both templates consume:
 - `ez-skillify.SKILL.md`
 - `ez-create-skill.SKILL.md`
 - `stack-skills.sh.tftpl`
+- `reflect-and-evolve.SKILL.md`
+- `reflect-and-evolve.checklist.md`
+- `reflect-and-evolve.session_signals.py`
+- `reflect-seed.sh.tftpl`
+- `reflect-sweeper-seed.sh.tftpl`
 - `ez-bazel-first.SKILL.md`
 - `ez-bazel-first.owned_files_check.py`
 - `ez-bazel-first.glob_budget.py`
@@ -204,17 +209,28 @@ is `templatefile()` because it interpolates `${github_auth_id}`.
 and on `devcontainer` also `dind-bootstrap.sh.tftpl`) rendered with `templatefile()`.
 
 `gh-token-refresh.sh.tftpl`, `stack-skills.sh.tftpl` (the body that seeds the
-`ez-learn` / `ez-skillify` / `ez-create-skill` trio) and `stack-repo-skills.sh.tftpl` (the
+`ez-learn` / `ez-skillify` / `ez-create-skill` trio plus the `/reflect-and-evolve-repo`
+runbook and its `references/checklist.md`), `reflect-seed.sh.tftpl` (the body that seeds
+the `/reflect-and-evolve` runbook and its evidence checklist) and
+`reflect-sweeper-seed.sh.tftpl` (that family's sweeper in a body of its own), the pair
+moved out of the shared body once that one read 122846 bytes against the 122880 bound
+`startup_size_guard` enforces) and `stack-repo-skills.sh.tftpl` (the
 body that seeds the four-command repository family `ez-bazel-first` / `ez-strong-types` /
 `ez-trunk-based-repo` / `stack-repo-commands`, each python helper into a `scripts/` subdir
 beside its `SKILL.md`; the `/ez-micro-plan` planner split out of it into its own
 `ez-micro-plan-seed.sh.tftpl` body, under `coder_script "ez_micro_plan_command"`, for the
 single-argument ceiling)
-are three of the bodies that live in
+are five of the bodies that live in
 `templates/common/` instead, so both twins share one copy of them. That directory holds
 every body a family shares between the twins, so a new seed family lands there rather than
 being written twice; the per-twin `code-server.sh.tftpl` and `dind-bootstrap.sh.tftpl`
 stay beside their own `main.tf`.
+
+The reflection family rides two of those bodies rather than one, because the agent execs
+each `coder_script.script` as a single argument: a family that outgrows that ceiling buys
+a second body, never a bigger number. The ceiling, the reader that bills a body against
+it, and the escape hatches:
+[coder-templates.md](coder-templates.md#the-one-argument-ceiling).
 
 ### The push and the SVG
 

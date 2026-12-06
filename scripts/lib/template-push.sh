@@ -24,7 +24,10 @@
 #     reflect pair (reflect-and-evolve.SKILL.md
 #     with its checklist and its session_signals.py helper,
 #     reflect-and-evolve-repo.SKILL.md with its checklist) and their
-#     reflect-seed.sh.tftpl seed body, the repository-command skills
+#     stack-skills.sh.tftpl seed body -- the first member of that pair seeds from
+#     its own reflect-seed.sh.tftpl body now, and that body's session sweeper rides
+#     reflect-sweeper-seed.sh.tftpl of its own, because the shared argument passed the
+#     one-argument ceiling -- the repository-command skills
 #     (ez-bazel-first.SKILL.md with its two helpers, ez-strong-types.SKILL.md
 #     with its one, stack-repo-commands.SKILL.md with none, and
 #     ez-trunk-based-repo.SKILL.md with none) and their
@@ -108,7 +111,9 @@ fi
 # ez-micro-plan-seed.sh.tftpl, ez-micro-plan-check-seed.sh.tftpl,
 # stack-repo-commands.SKILL.md,
 # reflect-and-evolve.SKILL.md, reflect-and-evolve.session_signals.py,
-# reflect-and-evolve.checklist.md, reflect-and-evolve-repo.SKILL.md,
+# reflect-and-evolve.checklist.md, reflect-seed.sh.tftpl,
+# reflect-sweeper-seed.sh.tftpl,
+# reflect-and-evolve-repo.SKILL.md,
 # reflect-and-evolve-repo.checklist.md, trunk-refactor.SKILL.md,
 # trunk-refactor-seed.sh.tftpl,
 # explorer.AGENT.md, architect.AGENT.md, implementer.AGENT.md, tester.AGENT.md,
@@ -239,6 +244,7 @@ template_push_one() {
     agents-seed.sh.tftpl \
     stack-skills.sh.tftpl \
     reflect-seed.sh.tftpl \
+    reflect-sweeper-seed.sh.tftpl \
     boot-log.lib.sh \
     tz-setup.sh.tftpl \
     tz.sh \

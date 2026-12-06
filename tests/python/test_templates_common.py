@@ -307,7 +307,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(2, len([line for line in out.splitlines()
                                  if line.startswith("f000000")]), out)
-        self.assertIn("note: showing 2 of 3 sessions; raise --limit for the rest", out)
+        self.assertIn("note: showing 2 of 3 sessions read; raise --limit for the rest", out)
         self.assertNotIn("f0000000", out, "the frictionless session is the one cut")
 
     def test_json_mode_keeps_stdout_machine_readable(self) -> None:
@@ -327,7 +327,7 @@ class SessionSignalsTest(unittest.TestCase):
         # The prose moves to stderr so stdout stays one object per line.
         self.assertIn("summary: 1 ok, 1 warnings, 0 failed", err)
         self.assertIn("warning: dddd4444 has no readable summary.json or "
-                      "signals.json, skipped (store %s)" % FIXTURE_STORE_NAME, err)
+                      "signals.json, skipped", err)
         self.assertNotIn("== session signals ==", out)
 
     def test_a_store_that_does_not_exist_is_a_note_not_a_failure(self) -> None:
@@ -343,8 +343,10 @@ class SessionSignalsTest(unittest.TestCase):
             "not a directory\n", encoding="utf-8")
         code, out, err = self.sweep()
         # A store that exists and will not open is a failure of that store, not
-        # of the run, which is what read it and answered for it.
-        self.assertEqual(code, 0, out + err)
+        # of the run, which is what read it and answered for it. Either way the
+        # run answers non-zero: a sweep that could not read a store it was pointed
+        # at has not answered the question it was asked.
+        self.assertEqual(code, 1, out + err)
         self.assertTrue(error_lines(out, err), out + err)
         self.assertIn("cannot read", out)
         self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out)
@@ -546,14 +548,18 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
         self.assertEqual(len(warning_lines(out, err)), 4, out + err)
+        # One store on the command line, so the sweeper names it once in the opening
+        # `note: reading store` line and keeps the per-session skip line bare; the
+        # suffix returns only when a second store makes it load-bearing, which is
+        # what the two-store test below pins.
         self.assertIn("aaaa1111 has no readable summary.json or signals.json, "
-                      "skipped (store %s)" % FIXTURE_STORE_NAME, out)
+                      "skipped", out)
         self.assertIn("bbbb2222 has no readable signals.json, "
-                      "skipped (store %s)" % FIXTURE_STORE_NAME, out)
+                      "skipped", out)
         self.assertIn("cccc3333 has no readable summary.json, "
-                      "skipped (store %s)" % FIXTURE_STORE_NAME, out)
+                      "skipped", out)
         self.assertIn("dddd4444 has no readable summary.json, "
-                      "skipped (store %s)" % FIXTURE_STORE_NAME, out,
+                      "skipped", out,
                       "truncated JSON is that session's problem, not the run's")
         self.assertIn("summary: 0 ok, 4 warnings, 0 failed", out)
 
@@ -564,7 +570,9 @@ class SessionSignalsTest(unittest.TestCase):
         (session / "signals.json").unlink()
         (session / "signals.json").mkdir()
         code, out, err = self.sweep()
-        self.assertEqual(code, 0, out + err)
+        # A session this run could not read is a failure it has to report, so the
+        # exit is non-zero beside the error line and the closing tally.
+        self.assertEqual(code, 1, out + err)
         self.assertIn("error: aaaa1111 could not be read:", out)
         self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out)
 
@@ -609,11 +617,11 @@ class SessionSignalsTest(unittest.TestCase):
         record = self.module.json_row(row)
         self.assertEqual(list(record), ["sid", "title", "turns", "tools", "toolfail",
                                         "errors", "regen", "compaction", "ctx%",
-                                        "age"])
+                                        "age", "model", "toolset", "subagents"])
         self.assertEqual(record["ctx%"], 8)
         self.assertEqual(record["age"], "-")
 
-    # -- the fan-out note -------------------------------------------------------
+    # -- the two fan-out notes --------------------------------------------------
 
     def test_the_sweep_notes_the_fan_out_the_store_records(self) -> None:
         self.add("aaaa1111", {"generated_title": "the parent"},
@@ -625,7 +633,7 @@ class SessionSignalsTest(unittest.TestCase):
                  {"turnCount": 1, "toolsUsed": ["read_file"]})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertIn("note: fan-out: 1 of 3 sessions called spawn_subagent; "
+        self.assertIn("note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                       "child sessions on lanes: agent-swarm=1", out)
         self.assertIn("summary: 3 ok, 0 warnings, 0 failed", out,
                       "the note is a note, not a warning or a failure")
@@ -634,15 +642,17 @@ class SessionSignalsTest(unittest.TestCase):
         self.add("aaaa1111", {"generated_title": "one"}, {"turnCount": 2})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertNotIn("fan-out:", out + err,
-                         "silence is the claim when the store never dispatched")
+        self.assertEqual(["note: fan-out: 0 of 1 sessions read spawned a subagent"],
+                         self.fan_out_notes(out, err),
+                         "a store that never dispatched prints no children line at "
+                         "all, and the closing zero carries no lanes tail")
 
     def test_a_fan_out_with_no_child_session_in_the_store_says_none(self) -> None:
         self.add("aaaa1111", {"generated_title": "one"},
                  {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertIn("note: fan-out: 1 of 1 sessions called spawn_subagent; "
+        self.assertIn("note: fan-out children: 1 of 1 sessions called spawn_subagent; "
                       "child sessions on lanes: none", out)
 
     # The tail the sweep adds when it read nothing but children. The store carries no link
@@ -668,10 +678,12 @@ class SessionSignalsTest(unittest.TestCase):
                         {"turnCount": 1, "primaryModelId": "agent-swarm"})
         code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-spawner"])
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=2; "
                           "peak 2 of 15 slots; "
-                          "sweep widened with 2 worktree child sessions"],
+                          "sweep widened with 2 worktree child sessions",
+                          "note: fan-out: 1 of 3 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
                          "a sweep that met the spawner counts it and says nothing more")
         self.assertNotIn("no spawner in this sweep", out + err,
@@ -694,10 +706,11 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-orphan"])
         self.assertEqual(code, 0, out + err)
         self.assertEqual(
-            ["note: fan-out: 0 of 2 sessions called spawn_subagent; "
+            ["note: fan-out children: 0 of 2 sessions called spawn_subagent; "
              "child sessions on lanes: agent-swarm=2; "
              "peak 2 of 15 slots; "
-             "sweep widened with 2 worktree child sessions" + self.SPAWNER_CLAUSE],
+             "sweep widened with 2 worktree child sessions" + self.SPAWNER_CLAUSE,
+             "note: fan-out: 0 of 2 sessions read spawned a subagent"],
             self.fan_out_notes(out, err),
             "the clause rides the tail so the quoted figures cannot drift")
         self.assertIn("summary: 2 ok, 0 warnings, 0 failed", out)
@@ -713,9 +726,10 @@ class SessionSignalsTest(unittest.TestCase):
                      {"turnCount": 1, "primaryModelId": "agent"})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 0 of 3 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 0 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent=2; "
-                          "peak 0 of 15 slots"],
+                          "peak 0 of 15 slots",
+                          "note: fan-out: 0 of 3 sessions read spawned a subagent"],
                          self.fan_out_notes(out, err),
                          "one non-child session in the sweep is a spawner it did meet")
         self.assertNotIn("no spawner in this sweep", out + err)
@@ -735,7 +749,8 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-quiet"])
         self.assertEqual(code, 0, out + err)
         notes = self.fan_out_notes(out, err)
-        self.assertEqual(1, len(notes), out + err)
+        self.assertEqual(2, len(notes),
+                         "the children line and the closing line, each once: " + out + err)
         self.assertTrue(notes[0].endswith(self.SPAWNER_CLAUSE), notes[0])
         self.assertFalse(any(char.isdigit()
                              for char in self.SPAWNER_CLAUSE.split("; ", 1)[1]),
@@ -751,9 +766,9 @@ class SessionSignalsTest(unittest.TestCase):
                      {"turnCount": 1, "primaryModelId": "lane-%d" % index})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        notes = [line for line in (out + err).splitlines()
-                 if line.startswith("note: fan-out:")]
-        self.assertEqual(1, len(notes), out + err)
+        notes = self.fan_out_notes(out, err)
+        self.assertEqual(2, len(notes),
+                         "the children line and the closing line, each once: " + out + err)
         self.assertIn("1 of 9 sessions called spawn_subagent", notes[0])
         self.assertIn("lane-1=1, lane-2=1, lane-3=1, lane-4=1, lane-5=1, lane-6=1, "
                       "+2 more (2 sessions)", notes[0],
@@ -785,10 +800,24 @@ class SessionSignalsTest(unittest.TestCase):
         path.write_text(body, encoding="utf-8")
         return path
 
+    # The two notes, each under a prefix of its own. The children line answers how wide
+    # the dispatching ran and the closing line how much of the sweep fanned out; only the
+    # closing one keeps the bare `note: fan-out:` prefix the trunk shipped, so matching
+    # both on that prefix alone would leave the children line invisible to this suite.
+    FAN_OUT_CHILDREN_PREFIX = "note: fan-out children: "
+    FAN_OUT_CLOSING_PREFIX = "note: fan-out: "
+
     def fan_out_notes(self, *texts: str) -> list[str]:
-        """Every `note: fan-out:` line the run printed, which has to be exactly one."""
+        """Every fan-out line the run printed, in the order it prints them.
+
+        Each note is counted under its own prefix, so a second copy of either one is a
+        longer list here rather than a second reading of the same note. The children line
+        prints only when the store holds fan-out evidence and the closing line prints on
+        every run, zero included, so a call site compares the exact lines it expects.
+        """
         return [line for line in "\n".join(texts).splitlines()
-                if line.startswith("note: fan-out:")]
+                if line.startswith(self.FAN_OUT_CHILDREN_PREFIX)
+                or line.startswith(self.FAN_OUT_CLOSING_PREFIX)]
 
     def test_the_fallback_names_the_owner_beside_the_figure(self) -> None:
         """A width no profile declared is traced to the template that owns it.
@@ -818,7 +847,7 @@ class SessionSignalsTest(unittest.TestCase):
                  {"turnCount": 3, "toolsUsed": ["spawn_subagent"]})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(1, len(self.fan_out_notes(out, err)), out + err)
+        self.assertEqual(2, len(self.fan_out_notes(out, err)), out + err)
         self.assertIn("note: no [subagents] width key at %s" % (self.home / "config.toml"),
                       out + err)
         self.assertIn(str(self.module.SLOTS_OWNER), out + err,
@@ -904,8 +933,10 @@ class SessionSignalsTest(unittest.TestCase):
                  {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots"],
+        self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "note: fan-out: 1 of 1 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
                          "a profile that never rendered still prints a denominator")
 
@@ -927,9 +958,11 @@ class SessionSignalsTest(unittest.TestCase):
                      {"turnCount": 1, "primaryModelId": "agent-swarm"})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 6 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 1 of 6 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=5; "
-                          "peak 5 of 3 slots"],
+                          "peak 5 of 3 slots",
+                          "note: fan-out: 1 of 6 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err))
 
     # -- how many children were live at one instant ---------------------------
@@ -995,8 +1028,10 @@ class SessionSignalsTest(unittest.TestCase):
                  {"turnCount": 1, "primaryModelId": "agent"})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
-                          "child sessions on lanes: agent=2; peak 1 of 15 slots"],
+        self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
+                          "child sessions on lanes: agent=2; peak 1 of 15 slots",
+                          "note: fan-out: 1 of 3 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
                          "the lane mix keeps the child the sweep could not date")
 
@@ -1008,10 +1043,11 @@ class SessionSignalsTest(unittest.TestCase):
                      {"turnCount": index, "toolsUsed": ["read_file", "grep"]})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        notes = [line for line in (out + err).splitlines()
-                 if line.startswith("note: ")]
-        self.assertEqual([], notes,
-                         "a store that never dispatched claims nothing at all")
+        notes = self.fan_out_notes(out, err)
+        self.assertEqual(["note: fan-out: 0 of 3 sessions read spawned a subagent"],
+                         notes,
+                         "a store that never dispatched prints no children line at "
+                         "all, and the closing zero carries no lanes tail")
         self.assertIn("summary: 3 ok, 0 warnings, 0 failed", out)
 
     # -- the denominator, the capped mix, and the worktree-isolated children ----
@@ -1065,9 +1101,11 @@ class SessionSignalsTest(unittest.TestCase):
                  {"turnCount": 1, "toolsUsed": ["spawn_subagent"]})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=1; "
-                          "peak 0 of 15 slots"],
+                          "peak 0 of 15 slots",
+                          "note: fan-out: 1 of 3 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
                          "of six directories the sweep judged three")
         self.assertIn("summary: 3 ok, 2 warnings, 0 failed", out)
@@ -1088,7 +1126,8 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
         notes = self.fan_out_notes(out, err)
-        self.assertEqual(1, len(notes), out + err)
+        self.assertEqual(2, len(notes),
+                         "the children line and the closing line, each once: " + out + err)
         self.assertIn("1 of 37 sessions called spawn_subagent", notes[0])
         self.assertIn("lane-1=5, lane-2=5, lane-3=5, lane-4=5, lane-5=5, lane-6=5, "
                       "+2 more (6 sessions)", notes[0])
@@ -1108,10 +1147,12 @@ class SessionSignalsTest(unittest.TestCase):
                         {"turnCount": 1, "primaryModelId": "agent-swarm"})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=2; "
                           "peak 2 of 15 slots; "
-                          "sweep widened with 2 worktree child sessions"],
+                          "sweep widened with 2 worktree child sessions",
+                          "note: fan-out: 1 of 3 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
                          "children filed elsewhere still set the peak they belonged to")
         self.assertIn("isolated child", out, "the folded children are rows as well")
@@ -1126,10 +1167,12 @@ class SessionSignalsTest(unittest.TestCase):
                     {"turnCount": 1, "primaryModelId": "agent-explore"})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 2 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 1 of 2 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-explore=1; "
                           "peak 1 of 15 slots; "
-                          "sweep widened with 1 worktree child session"],
+                          "sweep widened with 1 worktree child session",
+                          "note: fan-out: 1 of 2 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err))
 
     def test_an_empty_worktree_store_widens_the_sweep_by_nothing(self) -> None:
@@ -1138,8 +1181,10 @@ class SessionSignalsTest(unittest.TestCase):
         self.worktree_store("subagent-empty")
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots"],
+        self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "note: fan-out: 1 of 1 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
                          "a sibling directory holding nothing widened the sweep by zero")
 
@@ -1154,8 +1199,10 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("not mine", out, "another repo's fleet is not this repo's")
-        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots"],
+        self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "note: fan-out: 1 of 1 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err))
 
     def test_a_worktree_root_belonging_to_the_repo_ends_with_its_name(self) -> None:
@@ -1205,9 +1252,10 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("summary: 1 ok, 0 warnings, 0 failed", out,
                       "the swept store is read once, not again as its own sibling")
-        self.assertEqual(["note: fan-out: 0 of 1 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 0 of 1 sessions called spawn_subagent; "
                           "child sessions on lanes: agent=1; peak 1 of 15 slots"
-                          + self.SPAWNER_CLAUSE],
+                          + self.SPAWNER_CLAUSE,
+                          "note: fan-out: 0 of 1 sessions read spawned a subagent"],
                          self.fan_out_notes(out, err),
                          "a child cwd ends in the child's own name, so it names no "
                          "sibling set: the widened sweep is a repository's view, and "
@@ -1291,8 +1339,10 @@ class SessionSignalsTest(unittest.TestCase):
                          error_lines(out, err),
                          "one line naming the value verbatim, never a silent skip")
         self.assertNotIn("== session signals ==", out, "a refused run prints no table")
-        self.assertNotIn("fan-out:", out + err,
-                         "a run that lost a declared path may not price the wave")
+        self.assertEqual(["note: fan-out: 0 of 0 sessions read spawned a subagent"],
+                         self.fan_out_notes(out, err),
+                         "a run that lost a declared path prices nothing: the closing "
+                         "zero still prints and the children line stays silent")
         self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out + err)
 
     def test_an_empty_declared_value_is_refused_not_a_sweep_of_the_root(self) -> None:
@@ -1309,8 +1359,11 @@ class SessionSignalsTest(unittest.TestCase):
                              error_lines(out, err),
                              "the empty spelling is refused on the existing line")
             self.assertNotIn("== session signals ==", out, "a refused run prints no table")
-            self.assertNotIn("fan-out:", out + err,
-                             "a run that swept the root instead of a store may not price it")
+            self.assertEqual(["note: fan-out: 0 of 0 sessions read spawned a subagent"],
+                             self.fan_out_notes(out, err),
+                             "a run that swept the root instead of a store prices "
+                             "nothing: the closing zero still prints and the children "
+                             "line stays silent")
 
     def test_a_declared_directory_holding_no_session_directory_is_refused(self) -> None:
         # Existence used to be the only test a value had to pass, so `--store /` walked the
@@ -1328,8 +1381,10 @@ class SessionSignalsTest(unittest.TestCase):
                           % (stray, stray)], error_lines(out, err),
                          "one line naming the directory the resolver inspected")
         self.assertNotIn("== session signals ==", out, "a refused run prints no table")
-        self.assertNotIn("fan-out:", out + err,
-                         "a run that folded in no store may not price the wave")
+        self.assertEqual(["note: fan-out: 0 of 0 sessions read spawned a subagent"],
+                         self.fan_out_notes(out, err),
+                         "a run that folded in no store prices nothing: the closing zero "
+                         "still prints and the children line stays silent")
         self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out + err)
 
     def test_a_directory_with_no_readable_session_is_not_a_store(self) -> None:
@@ -1376,29 +1431,38 @@ class SessionSignalsTest(unittest.TestCase):
                         {"turnCount": 1, "primaryModelId": "agent-swarm"})
         code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-scratch"])
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+        self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=2; "
                           "peak 2 of 15 slots; "
-                          "sweep widened with 2 worktree child sessions"],
+                          "sweep widened with 2 worktree child sessions",
+                          "note: fan-out: 1 of 3 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
                          "a scratch worktree's children set the peak they belonged to")
         self.assertEqual(
-            ["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+            ["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
              "child sessions on lanes: agent-swarm=2; "
              "peak 2 of 15 slots; "
              "sweep widened with 2 worktree child sessions",
              "note: sweep declared 1 store adding 2 sessions - "
-             "the peak above folds them"],
-            self.notes(out, err)[:2],
-            "the declared line follows the fan-out line it explains")
+             "the peak above folds them",
+             "note: fan-out: 1 of 3 sessions read spawned a subagent; "
+             "lanes: no lane x1"],
+            [line for line in self.notes(out, err)
+             if line.startswith(self.FAN_OUT_CHILDREN_PREFIX)
+             or line.startswith(self.FAN_OUT_CLOSING_PREFIX)
+             or "sweep declared" in line],
+            "the declared line follows the children line it explains and the closing "
+            "count comes last")
         self.assertIn("scratch child", out, "the declared children are rows as well")
 
     def test_each_of_the_two_notes_prints_exactly_once(self) -> None:
-        """One fan-out line and one declared-store line: each note, once.
+        """The two fan-out lines and one declared-store line: each note, once.
 
-        Both lines are sanctioned and the declared one follows the fan-out note, so what
-        a reader may not meet is a second copy of either: a run reads these lines as its
-        fan-out evidence, and a duplicate makes which line it meant ambiguous.
+        All three are sanctioned and the declared one follows the children line it
+        explains, so what a reader may not meet is a second copy of any of them: a run
+        reads these lines as its fan-out evidence, and a duplicate makes which line it
+        meant ambiguous.
         """
         self.add("aaaa1111", {"generated_title": "the parent"},
                  {"turnCount": 4, "toolsUsed": ["spawn_subagent"]})
@@ -1414,12 +1478,14 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-once"])
         self.assertEqual(code, 0, out + err)
         self.assertEqual(
-            ["note: fan-out: 1 of 3 sessions called spawn_subagent; "
+            ["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
              "child sessions on lanes: agent-swarm=2; "
              "peak 2 of 15 slots; "
-             "sweep widened with 2 worktree child sessions"],
+             "sweep widened with 2 worktree child sessions",
+             "note: fan-out: 1 of 3 sessions read spawned a subagent; "
+             "lanes: no lane x1"],
             self.fan_out_notes(out, err),
-            "the fan-out note is printed once, not twice")
+            "each fan-out note is printed once, not twice")
         self.assertEqual(
             ["note: sweep declared 1 store adding 2 sessions - "
              "the peak above folds them"],
@@ -1439,8 +1505,10 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("sweep declared", out + err,
                          "a declared store that kept no session added nothing to fold")
-        self.assertEqual(["note: fan-out: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots"],
+        self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
+                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "note: fan-out: 1 of 1 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
                          self.fan_out_notes(out, err))
 
     def test_declared_stores_are_counted_whether_or_not_they_added(self) -> None:
@@ -1509,7 +1577,11 @@ class SessionSignalsTest(unittest.TestCase):
         self.add("aaaa1111", {"generated_title": "one"}, {"turnCount": 1})
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
-        self.assertNotIn("--home", out + err,
+        # The flag lesson above is the text that has to go once the store answers. A
+        # store whose rows carry no lane or tool set still earns the staleness note,
+        # and that note quotes `--home "$HOME"` as the remedy it is offering, so the
+        # bare flag name is intended output here and only the lesson is not.
+        self.assertNotIn("--home is the Grok profile home", out + err,
                          "a store that answered needs no lesson in its own flags")
 
     def test_the_seeded_sweeper_carries_the_stack_marker(self) -> None:
@@ -1531,6 +1603,569 @@ class SessionSignalsTest(unittest.TestCase):
                          "a new helper needs a suite that executes it before "
                          "py_cov.sh's seeded floor at templates/common bills it "
                          "never executed by any suite")
+
+    # -- the read path's own refusals ------------------------------------------
+    #
+    # Everything above hands the reader well-formed JSON. This family hands it a link, a
+    # locked file, a file that is too big, and a file that lied about being small, which is
+    # where `load_json_object` answers with a ReadError instead of a document, and where the
+    # run's exit code and its `error:` count are decided.
+
+    def scratch_session(self, sid: str, files: dict[str, str]) -> pathlib.Path:
+        """One session directory whose files the caller wrote as bytes, not as objects.
+
+        `add` can only write a document that parses; every fixture here is refused before
+        the decoder is reached, so it has to own the bytes it plants.
+        """
+        session = self.store() / sid
+        session.mkdir(parents=True)
+        for filename, body in files.items():
+            (session / filename).write_text(body, encoding="utf-8")
+        return session
+
+    def patch_os(self, name: str, value: object) -> None:
+        """Swap one `os` attribute for the duration of the test, and put it back after.
+
+        Three of the refusals below are named in the module's own comments as answers for a
+        platform or a medium this box is not -- a kernel with no `O_NOFOLLOW` to getattr, a
+        special or networked file whose bytes disagree with the size `fstat` reported, a
+        directory that vanished between two calls. None of them has a fixture shape here, so
+        the seam the code reads is what the test moves, and it moves back. Every one of them
+        still asserts the refusal the comment promises, not the seam.
+        """
+        saved = getattr(os, name)
+        setattr(os, name, value)
+        self.addCleanup(setattr, os, name, saved)
+
+    def test_a_planted_symlink_is_named_a_symlink_and_not_by_the_kernel(self) -> None:
+        # O_NOFOLLOW answers every link the open refuses with ELOOP, whose kernel wording is
+        # "too many levels of symbolic links": it names no file and points at nothing to
+        # repair, on a store this owner's every workspace shares. The reader is told which
+        # document to go and unlink.
+        outside = self.scratch_file("outside.json", '{"turnCount": 1}')
+        session = self.scratch_session("aaaa1111",
+                                       {"summary.json": '{"generated_title": "linked"}'})
+        (session / "signals.json").symlink_to(outside)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(["error: aaaa1111 could not be read: signals.json is a symlink"],
+                         error_lines(out, err),
+                         "the refusal names the document and calls it a symlink")
+        self.assertNotIn("Too many levels", out + err,
+                         "the kernel's own ELOOP wording never reaches the reader")
+        self.assertIn("summary: 0 ok, 0 warnings, 1 failed", out)
+
+    def test_a_document_the_kernel_will_not_open_keeps_the_kernel_wording(self) -> None:
+        # The link arm above rewrites what the kernel said; this arm is the one that does
+        # not, so an unreadable file has to arrive quoted rather than collapse into the
+        # generic "could not be read" a reader could not act on.
+        session = self.scratch_session("aaaa1111",
+                                       {"summary.json": '{"generated_title": "locked"}'})
+        doc = session / "signals.json"
+        doc.write_text('{"turnCount": 1}', encoding="utf-8")
+        doc.chmod(0o000)
+        self.addCleanup(doc.chmod, 0o644)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(["error: aaaa1111 could not be read: "
+                          "[Errno 13] Permission denied: '%s'" % doc],
+                         error_lines(out, err),
+                         "a refusal that is not a link quotes the kernel verbatim")
+
+    def test_a_document_over_the_read_cap_is_refused_by_its_stated_size(self) -> None:
+        # One session document is a few hundred bytes, so this is a planted file rather than
+        # a session, and the message carries both figures so the reader can tell a planted
+        # one from a cap that has become too tight to use.
+        cap = self.module.MAX_SIGNAL_BYTES
+        session = self.scratch_session("aaaa1111",
+                                       {"summary.json": '{"generated_title": "huge"}'})
+        (session / "signals.json").write_text("{}", encoding="utf-8")
+        os.truncate(str(session / "signals.json"), cap + 1)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(["error: aaaa1111 could not be read: signals.json is %d bytes, "
+                          "over the %d byte read cap" % (cap + 1, cap)],
+                         error_lines(out, err),
+                         "st_size is named in the refusal it exceeded")
+
+    def test_a_document_that_lies_about_its_length_is_refused_by_the_read_itself(self) -> None:
+        # The size cap is not the bound; the bounded read is. The comment says a special or
+        # networked file can lie about st_size, and no regular file on this box will, so the
+        # test moves the one call the module reads between the fstat and the read and lets
+        # the file report one length to the stat and hand out another to the read.
+        cap = self.module.MAX_SIGNAL_BYTES
+        session = self.scratch_session("aaaa1111",
+                                       {"summary.json": '{"generated_title": "liar"}'})
+        doc = session / "signals.json"
+        doc.write_text("", encoding="utf-8")
+        real_fdopen = os.fdopen
+
+        def lying_fdopen(fd: int, mode: str = "rb") -> object:
+            handle = real_fdopen(fd, mode)
+            grower = os.open(str(doc), os.O_WRONLY)
+            try:
+                os.ftruncate(grower, cap + 1)
+            finally:
+                os.close(grower)
+            return handle
+
+        self.patch_os("fdopen", lying_fdopen)
+        with self.assertRaises(self.module.ReadError) as caught:
+            self.module.load_json_object(str(doc))
+        self.assertIn("signals.json is at least %d bytes, over the %d byte read cap"
+                      % (cap + 1, cap), str(caught.exception),
+                      "the read's own length is what refused it, said as an estimate")
+        self.assertNotIn("is %d bytes" % (cap + 1), str(caught.exception),
+                         "the size the stat never reported is never printed as fact")
+
+    def test_an_oserror_after_the_open_becomes_a_read_error_that_closes_its_fd(self) -> None:
+        # The finally below the try is the only thing standing between a store this program
+        # cannot read and a sweep that leaks one descriptor per refusal.
+        session = self.scratch_session("aaaa1111",
+                                       {"summary.json": '{"generated_title": "broken"}'})
+        doc = session / "summary.json"
+
+        def failing_fdopen(fd: int, mode: str = "rb") -> object:
+            raise OSError(5, "Input/output error")
+
+        self.patch_os("fdopen", failing_fdopen)
+        before = sorted(os.listdir("/proc/self/fd"))
+        with self.assertRaises(self.module.ReadError) as caught:
+            self.module.load_json_object(str(doc))
+        self.assertEqual("[Errno 5] Input/output error", str(caught.exception))
+        self.assertEqual(before, sorted(os.listdir("/proc/self/fd")),
+                         "the descriptor opened before the failure was closed anyway")
+
+    def test_a_planted_link_is_still_named_a_symlink_where_O_NOFOLLOW_is_absent(self) -> None:
+        # A platform with no O_NOFOLLOW to getattr follows the link at the open, so the only
+        # answer is the one the code reads as "this session never wrote the file". islink is
+        # what keeps a planted link from reading as an absent document, and the only way to
+        # stand on that platform from this one is to delete the flag for the call and put it
+        # back afterwards.
+        session = self.scratch_session("aaaa1111",
+                                       {"summary.json": '{"generated_title": "dangling"}'})
+        gone = pathlib.Path(self._tmp.name) / "never-written.json"
+        (session / "signals.json").symlink_to(gone)
+        saved = os.O_NOFOLLOW
+        del os.O_NOFOLLOW
+        self.addCleanup(setattr, os, "O_NOFOLLOW", saved)
+        with self.assertRaises(self.module.ReadError) as caught:
+            self.module.load_json_object(str(session / "signals.json"))
+        self.assertEqual("signals.json is a symlink", str(caught.exception),
+                         "the ENOENT leg still names the link ahead of calling it absent")
+        self.assertNotIn("No such file", str(caught.exception))
+
+    def test_a_non_regular_file_where_a_document_belongs_is_refused(self) -> None:
+        # open() on a FIFO named signals.json blocks forever and takes the sweep with it, so
+        # anything the descriptor is not a regular file for is refused the way an unreadable
+        # file already was.
+        session = self.scratch_session("aaaa1111",
+                                       {"summary.json": '{"generated_title": "fifo"}'})
+        os.mkfifo(session / "signals.json")
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(["error: aaaa1111 could not be read: signals.json is not a "
+                          "regular file"], error_lines(out, err),
+                         "the sweep returns rather than opening the pipe")
+
+    # -- the two folding caps, and the lines counted apart from the store ------
+
+    def test_the_warning_flood_folds_at_the_print_cap_and_still_counts(self) -> None:
+        # A store of twenty thousand half-empty sessions used to write twenty thousand lines
+        # at --limit 1. Past the cap each kind folds into one note -- and every one of them
+        # still counts in the summary, or the fold would be a cover-up.
+        for index in range(1, 26):
+            self.add("s%07d" % index, {"generated_title": "half written"})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        printed = warning_lines(out, err)
+        self.assertEqual(20, len(printed), "\n".join(printed))
+        self.assertEqual(printed[0],
+                         "warning: s0000001 has no readable signals.json, skipped",
+                         "the lines that print are the first ones, in store order")
+        self.assertIn("note: 5 more warnings folded", self.notes(out, err),
+                      "the fold says how many it swallowed, not that it was tidy")
+        self.assertNotIn("s0000021", out, "the folded half never reaches the stream")
+        self.assertIn("summary: 0 ok, 25 warnings, 0 failed "
+                      "(of 25 session directories considered store-wide)", out,
+                      "the five the reader never saw are still in the total")
+
+    def test_the_failure_flood_folds_at_the_print_cap_and_still_counts(self) -> None:
+        # The other half of the same cap: a sibling that planted a link where every session's
+        # signals.json belongs costs this run one failure per directory.
+        outside = self.scratch_file("outside.json", '{"turnCount": 1}')
+        for index in range(1, 26):
+            session = self.scratch_session("f%07d" % index,
+                                           {"summary.json": '{"generated_title": "linked"}'})
+            (session / "signals.json").symlink_to(outside)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        printed = error_lines(out, err)
+        self.assertEqual(20, len(printed), "\n".join(printed))
+        self.assertIn("note: 5 more errors folded", self.notes(out, err))
+        self.assertNotIn("f0000021", out, "the folded half never reaches the stream")
+        self.assertIn("summary: 0 ok, 0 warnings, 25 failed "
+                      "(of 25 session directories considered store-wide)", out,
+                      "a folded failure is still a failed run")
+
+    def test_a_run_level_warning_is_counted_apart_from_the_store(self) -> None:
+        # The seed lays this helper into both skill homes only when absent, so the copy a
+        # workspace booted with keeps the rules of that boot while closing with the same
+        # confident summary the tracked source prints. Which file answered is therefore a
+        # fact about the run, and no session directory produced it, so it must not join the
+        # warnings the summary divides by the directories it considered.
+        profile_home = os.path.expanduser("~")
+        seeded = os.path.join(profile_home, ".coder", "skills",
+                              "reflect-and-evolve", PROGRAM)
+        saved_file = self.module.__file__
+        self.addCleanup(setattr, self.module, "__file__", saved_file)
+        self.module.__file__ = seeded
+        self.add("aaaa1111", {"generated_title": "one"}, {"turnCount": 1})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        warnings = warning_lines(out, err)
+        self.assertEqual(1, len(warnings), "\n".join(warnings))
+        self.assertTrue(warnings[0].startswith("warning: this run is a seeded copy at "),
+                        warnings[0])
+        self.assertIn(seeded, warnings[0], "the line names the copy that answered")
+        self.assertIn(self.module.TRACKED_SOURCE, warnings[0],
+                      "and the source it may sit behind")
+        self.assertIn("summary: 1 ok, 0 warnings, 0 failed "
+                      "(of 1 session directories considered store-wide; "
+                      "1 line about this run)", out,
+                      "the store's own warning count stays clean and the clause carries it")
+
+    # -- the store path itself, refused before anything is listed ---------------
+
+    def test_a_store_directory_that_is_a_link_fails_the_run_apart_from_the_store(self) -> None:
+        # The session directory one level down refuses a link; no component above it may
+        # either, because this store rides the per-owner volume every one of that owner's
+        # workspaces mounts. Such a refusal names a store this run never opened, so it sits
+        # outside the count the summary divides by the directories it considered, and the
+        # run still costs the caller a non-zero status.
+        elsewhere = self.home / "somebody-elses-tree"
+        self.add_in(elsewhere, "aaaa1111", {"generated_title": "not mine"},
+                    {"turnCount": 1})
+        sessions = self.home / "sessions"
+        sessions.mkdir()
+        (sessions / FIXTURE_STORE_NAME).symlink_to(elsewhere)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(["cannot read %s: the store directory is a symlink"
+                          % (sessions / FIXTURE_STORE_NAME)],
+                         [line[len("error: "):] for line in error_lines(out, err)],
+                         "the refusal names the directory the operator has to repair")
+        self.assertNotIn("not mine", out, "the tree behind the link is never ranked")
+        self.assertIn("summary: 0 ok, 0 warnings, 0 failed "
+                      "(of 0 session directories considered store-wide; "
+                      "1 line about this run)", out,
+                      "the refusal is the run's own, not some directory's outcome")
+
+    def test_a_linked_component_of_the_store_path_names_the_component_to_repair(self) -> None:
+        # lstat'ing only the leaf walked straight through a link planted on `sessions`
+        # itself, ranked another tree's sessions as this repository's, and closed at exit 0.
+        # Every component is checked from the shallowest down and the first link is the one
+        # named, because that is the one the operator can go and unlink.
+        real = self.home / "real-sessions"
+        self.add_in(real / FIXTURE_STORE_NAME, "aaaa1111",
+                    {"generated_title": "borrowed"}, {"turnCount": 1})
+        (self.home / "sessions").symlink_to(real)
+        profile_home = os.path.expanduser("~")
+        saved_file = self.module.__file__
+        self.addCleanup(setattr, self.module, "__file__", saved_file)
+        self.module.__file__ = os.path.join(profile_home, ".agents", "skills",
+                                            "reflect-and-evolve", PROGRAM)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(["cannot read %s: the store path component %s is a symlink"
+                          % (self.home / "sessions" / FIXTURE_STORE_NAME,
+                             self.home / "sessions")],
+                         [line[len("error: "):] for line in error_lines(out, err)],
+                         "the shallowest link is named, not the deepest path")
+        self.assertNotIn("borrowed", out, "nothing behind the link is ranked")
+        self.assertIn("; 2 lines about this run)", out,
+                      "a run-level failure and a run-level warning sum together")
+
+    def test_a_store_the_run_cannot_list_fails_the_run_apart_from_the_store(self) -> None:
+        # A store this run could not reach at all is a refusal about the run, which is what
+        # the closing clause counts; a store it reached and could not read bills the store's
+        # own failure count instead. The two arms answer to different numbers on the same
+        # line, so this one pins the refusal wording and the clause together.
+        store = self.store()
+        store.chmod(0o000)
+        self.addCleanup(store.chmod, 0o755)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(["cannot read %s: [Errno 13] Permission denied: '%s'"
+                          % (store, store)],
+                         [line[len("error: "):] for line in error_lines(out, err)],
+                         "the kernel's own reason is quoted beside the store it refused")
+        self.assertIn("summary: 0 ok, 0 warnings, 0 failed "
+                      "(of 0 session directories considered store-wide; "
+                      "1 line about this run)", out)
+
+    def test_a_sibling_store_that_vanished_costs_the_run_no_note(self) -> None:
+        # A widened sweep opens stores the operator never pointed at, and a sibling the
+        # listing found can be gone by the time the read reaches it. Only the repository's
+        # own absent directory earns the "no sessions for" lesson; a discovered sibling that
+        # is simply not there any more is not the operator aiming at the wrong home.
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        sibling = self.worktree_store("subagent-01")
+        self.add_in(sibling, "bbbb2222", {"generated_title": "gone"}, {"turnCount": 1})
+        real_listdir = os.listdir
+
+        def listing(path: object) -> list[str]:
+            if str(path) == str(sibling):
+                raise FileNotFoundError(2, "No such file or directory")
+            return real_listdir(str(path))
+
+        self.patch_os("listdir", listing)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual([], [line for line in self.notes(out, err)
+                              if line.startswith("note: no sessions for")],
+                         "the lesson about --home and --repo belongs to the repository's "
+                         "own missing store alone")
+        self.assertIn("the parent", out)
+        self.assertIn("summary: 1 ok, 0 warnings, 0 failed "
+                      "(of 1 session directories considered store-wide)", out,
+                      "a store that was never listed contributed no denominator")
+
+    def test_an_entry_that_vanished_before_its_stat_costs_no_line_and_no_count(self) -> None:
+        # `seen` counts an entry as it produces an outcome, never below the arm that produced
+        # it, so an entry that yielded no line at all sits outside the population the warnings
+        # and failures are divided by. This is the shape of a child reaped between the
+        # listing and the stat.
+        self.add("aaaa1111", {"generated_title": "kept"}, {"turnCount": 1})
+        gone = self.store() / "bbbb2222"
+        gone.mkdir()
+        real_lstat = os.lstat
+
+        def lstat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+            if str(path) == str(gone):
+                raise FileNotFoundError(2, "No such file or directory")
+            return real_lstat(str(path))
+
+        self.patch_os("lstat", lstat)
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual([], warning_lines(out, err),
+                         "an entry that produced no outcome produces no warning")
+        self.assertEqual([], error_lines(out, err))
+        self.assertIn("summary: 1 ok, 0 warnings, 0 failed "
+                      "(of 1 session directories considered store-wide)", out,
+                      "the vanished entry is not in the denominator it never spoke for")
+
+    def test_a_session_directory_that_is_a_link_is_counted_before_it_is_skipped(self) -> None:
+        # A store of nothing but links used to report its warnings out of zero directories:
+        # the link has to join `seen` on the way to the skip it costs, or the closing line
+        # divides a population that does not contain the lines it is describing.
+        (self.store() / "bbbb2222").symlink_to(self.home / "somewhere-else")
+        self.add("aaaa1111", {"generated_title": "kept"}, {"turnCount": 1})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["warning: bbbb2222 is a symlink, skipped"],
+                         warning_lines(out, err))
+        self.assertIn("summary: 1 ok, 1 warnings, 0 failed "
+                      "(of 2 session directories considered store-wide)", out,
+                      "the refused link sits inside the population its warning came out of")
+
+    # -- what may reach the two streams ----------------------------------------
+
+    def test_a_row_still_carrying_a_byte_outside_printable_ascii_is_folded(self) -> None:
+        # Every cell of a row arrives pre-folded by its own sanitizer, so this arm is the
+        # last guard on the stream rather than the usual route to it: the table may never put
+        # a byte outside printable ASCII on it, whatever a future column forgets.
+        self.assertEqual("plain row", self.module.screen_row("plain row"),
+                         "a row that is already ASCII comes back byte for byte, which is "
+                         "why a folded lane label must not be folded twice")
+        folded = self.module.screen_row("caf\u00e9 \u0085row")
+        self.assertTrue(folded.isascii(), folded)
+        self.assertEqual("caf\\xe9 \\x85row", folded,
+                         "both the accent and the U+0085 separator leave as escapes")
+
+    def test_a_wide_character_at_the_title_cap_is_cut_whole_not_in_half(self) -> None:
+        # The cap counts terminal bytes and the cut is taken on the unfolded text, so a cap
+        # landing inside one astral character has to back the whole character out: half an
+        # escape is a string the reader's own unescape raises on.
+        title = "\U0001f600" * 20
+        row = self.module.row_for("aaaa1111", {"generated_title": title}, {}, NOW)
+        self.assertTrue(row.title.endswith(".."), row.title)
+        body = row.title[:-2]
+        self.assertLessEqual(len(body), self.module.TITLE_MAX)
+        self.assertEqual("\U0001f600" * 4, body.encode("ascii").decode("unicode_escape"),
+                         "the cut lands on a whole escape and unescapes back exactly")
+
+    def test_a_session_name_opening_with_a_report_prefix_cannot_forge_a_report_line(self) -> None:
+        # Rows and report prose share one stream, and the first column is the head of a
+        # store directory name, so a directory named `error: x` printed a row that a reader
+        # counting '^error:' took for a report line. The colon goes to a dot and the column
+        # keeps its width.
+        for name in ("error:deadbeef", "summary:forged", "NOTE: quiet"):
+            self.scratch_session(name, {"summary.json": '{"generated_title": "row"}',
+                                        "signals.json": '{"turnCount": 1}'})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        rows = [line for line in out.splitlines()
+                if not line.startswith(("==", "note:", "warning:", "error:", "summary:"))]
+        self.assertEqual(["NOTE. qu", "error.de", "summary."],
+                         sorted(line[:8] for line in rows),
+                         "each planted name loses its colon to a dot, case-folded, and "
+                         "keeps its eight-character column")
+        self.assertEqual([], [line for line in out.splitlines() if line.startswith("error:")],
+                         "a planted directory name cannot print a line a reader counts as "
+                         "a failure")
+        self.assertEqual(1, len([line for line in out.splitlines()
+                                 if line.startswith("summary:")]),
+                         "the run's own closing line is the only summary: on the stream")
+
+    def test_a_tool_name_that_is_not_a_string_is_dropped_by_both_readers(self) -> None:
+        # `toolsUsed` is model-written store text: a number, a null and a name that folds to
+        # nothing each arrive, and neither the printed set nor the counted one may carry them.
+        doc = {"toolsUsed": ["grep", 7, None, "   ", "grep", "\u0001\u0002"]}
+        self.assertEqual(("grep",), self.module.tool_names(doc),
+                         "the printed reader drops the non-string, the blank and the "
+                         "control-only name")
+        self.assertEqual(("grep",), self.module.stored_tool_names(doc),
+                         "the counted reader agrees, or the fan-out counts a name nobody "
+                         "could print")
+
+    def test_a_namespaced_spawn_tool_counts_its_session_as_a_fan_out(self) -> None:
+        # The set test admits the verb only whole, so the qualified spelling the store writes
+        # as often needs the segment leg beneath it, or a namespaced dispatch reads as a
+        # session that ran alone.
+        self.add("aaaa1111", {"generated_title": "spawner", "num_messages": 2,
+                              "last_active_at": iso(NOW)},
+                 {"turnCount": 3, "toolsUsed": ["mcp__fleet__spawn_subagent", "read_file"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(["note: fan-out: 1 of 1 sessions read spawned a subagent; "
+                          "lanes: no lane x1"],
+                         [line for line in self.notes(out, err)
+                          if line.startswith(self.FAN_OUT_CLOSING_PREFIX)],
+                         "the closing line prices the namespaced dispatch as a fan-out")
+
+    def test_the_lane_mix_folds_every_lane_past_the_first_five(self) -> None:
+        # The five busiest lanes carry the finding; a store spanning every lane ever
+        # configured must not put its whole roster on one line. The count that folds says how
+        # much was suppressed, because a hidden lane holding a third of the children is not
+        # the finding a hidden lane holding two is.
+        for index, lane in enumerate(("lane-a", "lane-b", "lane-c", "lane-d", "lane-e",
+                                      "lane-f", "lane-g")):
+            self.add("c%07d" % index,
+                     {"generated_title": "child %s" % lane, "session_kind": "subagent",
+                      "last_active_at": iso(NOW)},
+                     {"turnCount": 1, "primaryModelId": lane,
+                      "toolsUsed": ["spawn_subagent"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        closing = [line for line in self.notes(out, err)
+                   if line.startswith(self.FAN_OUT_CLOSING_PREFIX)]
+        self.assertEqual(["note: fan-out: 7 of 7 sessions read spawned a subagent; "
+                          "lanes: lane-a x1, lane-b x1, lane-c x1, lane-d x1, lane-e x1; "
+                          "2 more lanes folded"], closing)
+        self.assertNotIn("lane-f", closing[0], "the cut is five lanes, whatever the tail says")
+        self.assertNotIn("lane-g", closing[0])
+
+    def test_one_folded_lane_says_lane_and_not_lanes(self) -> None:
+        # The same line at exactly one over the cap: the count and the noun have to agree, or
+        # a reader reads a roster they were never shown.
+        for index, lane in enumerate(("lane-a", "lane-b", "lane-c", "lane-d", "lane-e",
+                                      "lane-f")):
+            self.add("c%07d" % index,
+                     {"generated_title": "child %s" % lane, "session_kind": "subagent",
+                      "last_active_at": iso(NOW)},
+                     {"turnCount": 1, "primaryModelId": lane,
+                      "toolsUsed": ["spawn_subagent"]})
+        code, out, err = self.sweep()
+        self.assertEqual(code, 0, out + err)
+        closing = [line for line in self.notes(out, err)
+                   if line.startswith(self.FAN_OUT_CLOSING_PREFIX)]
+        self.assertEqual(["note: fan-out: 6 of 6 sessions read spawned a subagent; "
+                          "lanes: lane-a x1, lane-b x1, lane-c x1, lane-d x1, lane-e x1; "
+                          "1 more lane folded"], closing)
+
+    def test_a_skip_line_in_a_widened_sweep_names_which_document_is_missing(self) -> None:
+        # A widened sweep opens stores the operator never pointed at, so its lines name the
+        # store; and the line has to say which of the two documents the directory lacks,
+        # because "unreadable" for a session that wrote a summary and never got to its
+        # signals is a different repair from one that wrote neither.
+        self.add("aaaa1111", {"generated_title": "the parent"},
+                 {"turnCount": 2, "toolsUsed": ["spawn_subagent"]})
+        declared = self.scratch_store("/tmp/pr2-one")
+        self.add_in(declared, "bbbb2222", {"generated_title": "no signals"})
+        self.add_in(declared, "cccc3333", None, {"turnCount": 1})
+        code, out, err = self.sweep(stores=["%2Ftmp%2Fpr2-one"])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(
+            ["warning: bbbb2222 has no readable signals.json, skipped "
+             "(store %2Ftmp%2Fpr2-one)",
+             "warning: cccc3333 has no readable summary.json, skipped "
+             "(store %2Ftmp%2Fpr2-one)"],
+            warning_lines(out, err),
+            "each half-empty directory is named by the one document it never wrote")
+
+    def test_a_seeded_copy_is_named_and_an_ordinary_checkout_is_not(self) -> None:
+        # Both skill homes hold a copy the seed writes only when absent, so the one a
+        # workspace booted with keeps whatever rules that boot shipped. Nothing in the store
+        # tells the two apart, so the question goes to the file that is executing.
+        profile_home = os.path.expanduser("~")
+        for subdir in (".agents", ".coder"):
+            copy = os.path.join(profile_home, subdir, "skills", "reflect-and-evolve",
+                                PROGRAM)
+            warning = self.module.seeded_copy_warning(copy)
+            self.assertIsNotNone(warning, "%s holds a copy the seed lays absent-only" % subdir)
+            self.assertIn("this run is a seeded copy at %s" % copy, str(warning))
+            self.assertIn(self.module.TRACKED_SOURCE, str(warning),
+                          "the line names the tracked source to run instead")
+        self.assertIsNone(
+            self.module.seeded_copy_warning(str(HELPERS / PROGRAM)),
+            "the checkout's own copy is the one the warning tells the reader to use")
+        saved_home = os.environ.get("HOME")
+
+        def restore_home() -> None:
+            if saved_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = saved_home
+
+        os.environ["HOME"] = ""
+        self.addCleanup(restore_home)
+        seeded = os.path.join("/somewhere", ".coder", "skills", "reflect-and-evolve", PROGRAM)
+        self.assertIsNone(self.module.seeded_copy_warning(seeded),
+                          "with no home to compare against there is no seeded copy to "
+                          "accuse, and the run prints no warning it cannot support")
+
+    def test_a_window_past_the_ceiling_is_a_usage_error(self) -> None:
+        # timedelta(days=) raises OverflowError past this bound, so an out-of-range --since
+        # has to be a refusal that says the bound rather than a traceback.
+        code, out, err = self.cli("--since", str(self.module.MAX_SINCE_DAYS + 1))
+        self.assertEqual(2, code, out + err)
+        self.assertIn("--since must be %d days or fewer" % self.module.MAX_SINCE_DAYS, err)
+
+    def test_an_empty_home_or_repo_value_is_refused_rather_than_defaulted(self) -> None:
+        # `--home "$MISSET"` used to fall through to the real profile store, so a run that
+        # meant to read one home ranked another one's sessions and printed the same summary.
+        for flag, message in (("--home", "--home needs a directory"),
+                              ("--repo", "--repo needs a path")):
+            argv = ["--home", str(self.home), "--repo", FIXTURE_REPO]
+            argv[argv.index(flag) + 1] = ""
+            code, out, err = call_main(self.module, argv)
+            self.assertEqual(2, code, out + err)
+            self.assertIn(message, err, "%s with an empty value is a usage error" % flag)
+            self.assertNotIn("== session signals ==", out,
+                             "a refused run reads no store and prints no table")
+
+    def test_a_percent_escaped_repo_value_is_refused(self) -> None:
+        # The store key is the absolute cwd with every slash spelled %2F, so a value already
+        # carrying an escape reads some other repository's sessions and nothing printed names
+        # the store it came from.
+        code, out, err = call_main(self.module, ["--home", str(self.home),
+                                                 "--repo", "/a%2Fb"])
+        self.assertEqual(2, code, out + err)
+        self.assertIn("not a %-escaped store name", err)
+        self.assertNotIn("== session signals ==", out)
 
 
 # The plan checker this suite drives alongside tests/python/test_skill_helpers.py, and the

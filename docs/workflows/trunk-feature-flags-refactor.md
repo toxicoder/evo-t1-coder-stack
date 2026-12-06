@@ -346,9 +346,11 @@ body into the two skill homes the agents read, the coder copy first and the agen
     cp templates/common/trunk-refactor.SKILL.md ~/.coder/skills/trunk-refactor/SKILL.md
     cp ~/.coder/skills/trunk-refactor/SKILL.md ~/.agents/skills/trunk-refactor/SKILL.md
 
-A repository under this stack does not need the copy: the `stack_repo_skills` coder script,
-whose body is `templates/common/stack-repo-skills.sh.tftpl`, writes both homes absent-only and
-stages the repository's own `.grok/skills/trunk-refactor/SKILL.md` link beside the body.
+A repository under this stack does not need the copy: the `trunk_refactor_command` coder script,
+whose body is `templates/common/trunk-refactor-seed.sh.tftpl`, seeds each home when the copy is
+absent and refreshes it while it carries the stack marker, leaving a marker-free copy alone. Its
+payloads are the coder copy and its `cp` twin, nothing else; the repository's own
+`.grok/skills/trunk-refactor/SKILL.md` link is tracked by the repository, not staged by the boot.
 
 Then, in a new session in the repository you want to convert:
 

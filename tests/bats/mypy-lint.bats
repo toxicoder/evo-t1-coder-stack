@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 #
-# ## mypy-lint.bats — the Python type gate is wired, aimed, and unreachable by Any
+# ## mypy-lint.bats - the Python type gate is wired, aimed, and unreachable by Any
 #
 # //lints:mypy is the Python half of this repo's strong-types rule, and like the
 # other lint runners it is only as good as its wiring: a runner that is not a
@@ -48,7 +48,7 @@ setup() {
   [ -f "${RUNNER}" ]
 }
 
-# runner_targets — print the `targets` array entries, one per line, quotes out.
+# runner_targets - print the `targets` array entries, one per line, quotes out.
 runner_targets() {
   awk '/^targets=\(/ { inside = 1; next }
        inside && /^\)/ { exit }
@@ -128,7 +128,37 @@ module_file_exists() {
   [ -f "${REPO_ROOT}/$(printf '%s' "${rest}" | tr '.' '/').${stem}.py" ]
 }
 
-# ── the profile is the rule ─────────────────────────────────────────────────
+# runner_covers <path> - 0 when the runner's own array names <path> or a directory above it.
+# The completeness claim is read off the array rather than a second list spelled here, so
+# a file the gate starts checking stops looking like a stray the moment it is checked.
+runner_covers() {
+  local rel="${1}"
+  while [ -n "${rel}" ] && [ "${rel}" != "." ]; do
+    if runner_targets | grep -qxF -- "${rel}"; then
+      return 0
+    fi
+    if [[ "${rel}" != */* ]]; then
+      break
+    fi
+    rel="${rel%/*}"
+  done
+  return 1
+}
+
+# untyped_seeded_helpers - the seeded helpers still outside the type gate, one per line.
+# Debt, recorded rather than hidden. The repo's own mypy profile reports 78 findings in
+# ez-micro-plan.plan_check.py, 16 in ez-bazel-first.owned_files_check.py, 8 in
+# ez-strong-types.type_baseline.py, and 4 in ez-bazel-first.glob_budget.py; each one
+# retires with the chore: that annotates it and moves its path into the runner's array.
+untyped_seeded_helpers() {
+  printf '%s\n' \
+    templates/common/ez-bazel-first.glob_budget.py \
+    templates/common/ez-bazel-first.owned_files_check.py \
+    templates/common/ez-micro-plan.plan_check.py \
+    templates/common/ez-strong-types.type_baseline.py
+}
+
+# -- the profile is the rule -------------------------------------------------
 
 @test "mypy.ini is the strict profile, named option by option" {
   assert_contains_file "untyped defs are refused" "${MYPY_INI}" 'disallow_untyped_defs = True'
@@ -222,7 +252,7 @@ module_file_exists() {
   fi
 }
 
-# ── the gate is reachable from CI ───────────────────────────────────────────
+# -- the gate is reachable from CI -------------------------------------------
 
 @test "lints:all lists :mypy so //:lint and //:test-all reach it" {
   # :all is the single place a lint runner joins //:lint, //:test-all, and the
@@ -263,7 +293,7 @@ module_file_exists() {
   assert_contains_file "it reads the repo profile, not a flag soup" "${RUNNER}" '--config-file mypy.ini'
 }
 
-# ── the target list aims at real, complete coverage ─────────────────────────
+# -- the target list aims at real, complete coverage -------------------------
 
 @test "the runner opens the seeded skill helpers under templates/common" {
   # The blind spot this change closes: the six .py programs the stack copies into a
@@ -273,6 +303,12 @@ module_file_exists() {
   local t hit=0
   while IFS= read -r t; do
     [ "${t}" = "templates/common" ] && hit=1
+    # The root opens either as the directory or as the typed files it holds, so the
+    # claim is read off the runner's own array rather than one spelling; the census
+    # test below walks the directory and counts what is still untyped.
+    case "${t}" in
+      templates/common/*.py) hit=1 ;;
+    esac
   done < <(runner_targets)
   [ "${hit}" -eq 1 ] || { printf 'FAIL: templates/common is not an entry in the runner targets array\n' >&2; return 1; }
   assert_contains_file "the runner says where the exemptions live" "${RUNNER}" 'mypy.ini'
@@ -295,12 +331,31 @@ module_file_exists() {
   # Completeness, the other direction: a new .py that lands outside the runner's
   # list is unchecked Python that looks gated. tests/bats/fixtures is the one
   # sanctioned exclusion - that tree is scaffold payload typed in the repository
-  # it is copied into. templates/common is covered as a directory, so a seventh
-  # seeded helper is typed the day it lands.
+  # it is copied into - and so is anything git ignores, because a local
+  # `npm install` under docs-site drags vendored Python into the walk that the
+  # gate's own runfiles never ship.
   local f rel
   local -a strays=()
   while IFS= read -r f; do
     rel="${f#"${REPO_ROOT}"/}"
+    if git -C "${REPO_ROOT}" check-ignore -q -- "${rel}" 2>/dev/null; then
+      continue
+    fi
+    if ! runner_covers "${rel}"; then
+      strays+=("${rel}")
+    fi
+  done < <(find "${REPO_ROOT}/scripts" "${REPO_ROOT}/tests" "${REPO_ROOT}/docs-site" \
+              -name '*.py' -type f ! -path '*/tests/bats/*' ! -path '*/__pycache__/*' 2>/dev/null | sort)
+  # The second walk bills the same files against the sanctioned list as well, so a
+  # file the array and that list both miss is named. tests/bats/fixtures stays out
+  # of both, being scaffold payload typed in the repository
+  # it is copied into. templates/common is covered as a directory, so a seventh
+  # seeded helper is typed the day it lands.
+  while IFS= read -r f; do
+    rel="${f#"${REPO_ROOT}"/}"
+    if git -C "${REPO_ROOT}" check-ignore -q -- "${rel}" 2>/dev/null; then
+      continue
+    fi
     case "${rel}" in
       scripts/lib/*.py|tests/bazel_deps.py|tests/extract_fn.py|tests/homepage_config_check.py|tests/owned_files_check.py|tests/coverage/*.py|tests/python/*.py|docs-site/scripts/gen_nav.py|docs-site/test_gen_nav.py|templates/common/*.py) ;;
       *) strays+=("${rel}") ;;
@@ -335,6 +390,21 @@ module_file_exists() {
       # inside sh_test(name = "mypy") alone: //templates/common:payload appears in
       # this file already, for the shell linters, and a whole-file grep would let
       # another target's data edge vouch for this one.
+      # The seeded skill helpers ship whole through //templates/common:payload, the
+      # same group //lints:mypy now carries: the body lays all of them down and the
+      # runner names the typed ones, so shipping one without the others would leave
+      # the completeness walk below reading a partial directory. The edge is read off
+      # lints/BUILD.bazel here rather than taken on trust, and off the :mypy target's
+      # own block rather than the whole file, because _LINT_SHELL_SOURCES spells the
+      # same label and would keep a whole-file grep green with the data edge dropped.
+      # The specific arm runs first, so the seeded helpers are billed against the
+      # target that owes them; the general one covers any other templates/ entry.
+      templates/common/*)
+        if awk '/^sh_test\(/ { buf = "" } { buf = buf $0 ORS } /name = "mypy"/ { found = 1 } /^\)/ { if (found) { printf "%s", buf; exit } }' \
+          "${LINTS_BUILD}" | grep -qF -- '"//templates/common:payload",'; then
+          covered=1
+        fi
+        ;;
       templates/*)
         mypy_target_block | grep -q '//templates/common:payload' || {
           printf 'FAIL: target %s is under no declared data group; add "//templates/common:payload", to the data list of sh_test(name = "mypy") in lints/BUILD.bazel\n' "${t}" >&2
@@ -346,7 +416,60 @@ module_file_exists() {
   done < <(runner_targets)
 }
 
-# ── the rule holds on the code, not just the config ─────────────────────────
+# -- the rule holds on the code, not just the config -------------------------
+
+@test "no seeded skill helper hides from the type gate" {
+  # The blind spot this pins: templates/common holds the Python a workspace actually
+  # runs -- the reflection sweeper, the planner's checker, the code indexer -- and the
+  # completeness assertion above walks scripts, tests and docs-site only, so a helper
+  # could grow a thousand lines and no gate would ever read them. Every file in that
+  # directory has to be either checked by the runner or named here as debt with the
+  # error count it owes, which is what turns "nobody looked" into a number that has to
+  # go down. An empty debt list is the goal; a new helper absent from both lists is a
+  # failure, and so is a debt row whose file has since gone clean.
+  local f rel
+  local -a strays=() walked=() stale=() gone=()
+  while IFS= read -r f; do
+    rel="${f#"${REPO_ROOT}"/}"
+    walked+=("${rel}")
+    if ! runner_targets | grep -qxF -- "${rel}" \
+      && ! untyped_seeded_helpers | grep -qxF -- "${rel}"; then
+      strays+=("${rel}")
+    fi
+  done < <(find -L "${REPO_ROOT}/templates/common" -name '*.py' -type f 2>/dev/null | sort)
+  # The walk itself has to be real: //templates/common:payload is this suite's declared
+  # read, and a group that stopped shipping the helpers would turn every assertion
+  # below into a pass over an empty list.
+  if [ "${#walked[@]}" -eq 0 ]; then
+    printf 'FAIL: templates/common holds no .py under the runfiles, so the walk proved nothing\n' >&2
+    return 1
+  fi
+  if [ "${#strays[@]}" -gt 0 ]; then
+    printf 'FAIL: seeded helper under no type gate and unlisted as debt: %s\n' \
+      "${strays[*]}" >&2
+    return 1
+  fi
+  # Two ways a debt row goes stale, and both have to fail: the runner taking the file
+  # over (the list then overstates the work left), and the file going away (the list
+  # then names something nobody can go and finish).
+  while IFS= read -r rel; do
+    if runner_targets | grep -qxF -- "${rel}"; then
+      stale+=("${rel}")
+    fi
+    if [ ! -e "${REPO_ROOT}/${rel}" ]; then
+      gone+=("${rel}")
+    fi
+  done < <(untyped_seeded_helpers)
+  if [ "${#stale[@]}" -gt 0 ]; then
+    printf 'FAIL: listed as untyped debt but already checked by the runner: %s\n' \
+      "${stale[*]}" >&2
+    return 1
+  fi
+  if [ "${#gone[@]}" -gt 0 ]; then
+    printf 'FAIL: listed as untyped debt but no longer in the tree: %s\n' "${gone[*]}" >&2
+    return 1
+  fi
+}
 
 # any_in_code <file>... - ask the interpreter, not grep, whether the broad type
 # reaches real code. Prints one "path:line: reason" per finding and exits 1 on any,

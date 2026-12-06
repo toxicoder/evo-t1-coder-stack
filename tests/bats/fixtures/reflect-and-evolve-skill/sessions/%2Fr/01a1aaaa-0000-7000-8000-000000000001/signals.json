@@ -1,2 +1,4 @@
 {"turnCount": 40, "toolCallCount": 180, "toolFailureCount": 4, "errorCount": 1,
- "regenerationCount": 2, "compactionCount": 1, "contextWindowUsage": 72}
+ "regenerationCount": 2, "compactionCount": 1, "contextWindowUsage": 72,
+ "primaryModelId": "agent",
+ "toolsUsed": ["run_terminal_command", "write", "read_file"]}

@@ -523,7 +523,10 @@ report for a script. What the report should read here:
   - The three payloads - `templates/common/ez-learn.SKILL.md`, `ez-skillify.SKILL.md` and
   `ez-create-skill.SKILL.md` - are seeded at workspace start by
   `coder_script.stack_skills`: each is written into `~/.coder/skills/<name>/SKILL.md` and
-  twin-copied to `~/.agents/skills/<name>/SKILL.md`, each only while that file is absent.
+  twin-copied to `~/.agents/skills/<name>/SKILL.md`, each on the reseed contract that body's
+  `stack_seed_wanted()` implements - absent gets this boot's bytes, a copy still carrying
+  `managed-by: evo-t1-coder-stack` is stack-owned and gets them again, a marker-free copy is
+  the operator's own and is left alone.
 
   - To take a copy over, edit it and delete the `managed-by: evo-t1-coder-stack` marker
   line: a marker-free file is user-owned, and the seeder leaves it alone unless you pass
@@ -550,11 +553,14 @@ report for a script. What the report should read here:
   They are seeded the same way, and by two bodies: the first three from
   `coder_script.stack_repo_skills`, off `templates/common/ez-bazel-first.SKILL.md`,
   `ez-strong-types.SKILL.md` and `ez-trunk-based-repo.SKILL.md`, plus the three python
-  helpers two of them shell out to, and `/trunk-refactor` from its own
+  helpers two of them shell out to, and `/trunk-refactor` from its own body,
+  `templates/common/trunk-refactor-seed.sh.tftpl` under
   `coder_script.trunk_refactor_command`, off `templates/common/trunk-refactor.SKILL.md`.
   Each body buys its own ceiling for the reason
-  [coder-templates.md](coder-templates.md#the-one-argument-ceiling) gives. Same
-  absent-only contract, same marker-based takeover rule, same `[skills] disabled` escape
+  [coder-templates.md](coder-templates.md#the-one-argument-ceiling) gives. Same ownership
+  rule as every other seeded page: a copy that is absent gets the seed, a copy carrying the
+  stack marker is stack-owned and is refreshed when it drifts, and a marker-free copy is the
+  operator's or the repository's own and stays untouched. Same `[skills] disabled` escape
   hatch.
 
 #### The four seed tiers
@@ -565,8 +571,8 @@ implements these four by destination directory, and nothing crosses over:
 | Tier | Destination | Written by |
 | ---- | ----------- | ---------- |
 | A - global rulebook, roles, hooks | `~/.grok/AGENTS.md`, `~/.grok/agents/`, `~/.grok/personas/`, `~/.grok/hooks/` | `agents-seed.sh.tftpl`, `stack-fleet.sh.tftpl`, `stack-advisors.sh.tftpl`, `stack-hooks.sh.tftpl` |
-| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `ez-micro-plan-seed.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
-| C - per clone | `<clone>/.grok/skills/<x>/SKILL.md` for a folder under `/home/coder/workspace/`, absent-only and link-guarded | `stack-repo-skills.sh.tftpl`, which gates each member of the tier on its own predicate |
+| B - global skill pair | `~/.coder/skills/<x>/SKILL.md` plus the `cp` twin in `~/.agents/skills/<x>/` | `stack-skills.sh.tftpl`, `reflect-seed.sh.tftpl`, `reflect-sweeper-seed.sh.tftpl`, `stack-repo-skills.sh.tftpl`, `ez-micro-plan-seed.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` |
+| C - per clone | `<clone>/.grok/skills/<x>/SKILL.md` for a folder under `/home/coder/workspace/`, seeded when absent, refreshed on drift while it carries the stack marker, and refused behind a link | `stack-repo-skills.sh.tftpl`, which gates each member of the tier on its own predicate |
 | D - per owner | `~/.grok/notes`, `~/.grok/memory`, `~/.grok/sessions`, on the per-owner volumes | the volumes themselves, not a boot body |
 
 - Tier C is the tier that keeps one repository's own commands out of every other
@@ -623,12 +629,12 @@ implements these four by destination directory, and nothing crosses over:
     (`templates/workspace/main.tf`, `templates/devcontainer/main.tf`), which passes two
     `chomp(file())` entries - the skill and `boot_log_lib` - into one here-doc.
   - Its payloads are `templates/common/ez-micro-plan.SKILL.md`, seeded into
-    `~/.coder/skills/` and its `~/.agents` twin on the same absent-only contract as the
+    `~/.coder/skills/` and its `~/.agents` twin on the same reseed contract as the
     trio's, and `templates/common/ez-micro-plan.plan_check.py`, which rides a body of its
     own (`templates/common/ez-micro-plan-check-seed.sh.tftpl`,
     `coder_script "ez_micro_plan_check"`) so it buys its own single-argument ceiling
-    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). The helper is not
-    absent-only: it is stack-owned, so a copy under either home that still
+    ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). Both are
+    stack-owned, so a copy under either home that still
     carries the stack marker is re-materialized from the seed whenever it drifted, and a
     copy with no marker is left alone as the operator's own and named once on the start
     log. It sits under `scripts/` in both homes like the trio's.
@@ -1443,7 +1449,11 @@ behind it to have drifted.
 How often this machine fans out at all, on which lanes, and how wide its busiest wave ever
 got, is a store question, and it is one that should never be answered by a number sitting in
 this file. The sanctioned reader is
-the reflection family's session sweeper, whose `note: fan-out:` line reads
+the reflection family's session sweeper, which prints two fan-out notes and keeps each on
+its own prefix. The table-closing count is
+`note: fan-out: <n> of <m> sessions read spawned a subagent; lanes: <a> x1, <b> x2; <k> more lanes folded`
+and at zero `note: fan-out: 0 of <m> sessions read spawned a subagent`. The dispatch-width one,
+`note: fan-out children:`, reads
 `<n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][,
 +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]` --
 child sessions rather than children, and only when the store holds fan-out evidence at all, so
@@ -1455,9 +1465,11 @@ folding in the worktree directories its isolated children were filed under, whic
 thing that separates a widened sweep from a store that always held that many; a store declared
 with `--store` folds in the same way, so its sessions reach `peak <p>` the same way an
 auto-folded worktree child's do, and a store that actually contributed says so on the line
-straight after the fan-out one - `note: sweep declared <k> store[s] adding <s> session[s] - the
+straight after the `note: fan-out children:` one - `note: sweep declared <k> store[s] adding <s> session[s] - the
 peak above folds them`. A declared path that names no store, or resolves to a directory holding
-none, is refused rather than ignored: exit 2, no table, and no fan-out line at all, which is a
+none, is refused rather than ignored: exit 2, no table, and no `note: fan-out children:` line,
+only the table-closing `note: fan-out: 0 of <m> sessions read spawned a subagent` over the store
+it never swept, which is a
 run that measured nothing rather than one that measured a narrow wave; the two refusal lines and
 the reason they cost the run sit under [The session reviewer](#the-session-reviewer).
 The tail is the figure the under-wide wave turns on: `peak <p>` is the largest number of
@@ -1705,8 +1717,9 @@ map described at the end of this section.
 
 Same contract and same two homes as the four above:
 `~/.coder/skills/<name>/SKILL.md` for the chat and the
-`cp` twin at `~/.agents/skills/<name>/SKILL.md` for the CLI, each written only while
-absent, and `//scripts:seed-dev-env` seeds the same copies into a contributor home
+`cp` twin at `~/.agents/skills/<name>/SKILL.md` for the CLI, each on the reseed contract
+that body's `writable()` implements, and `//scripts:seed-dev-env` seeds the same copies into
+a contributor home
 through the twelve advisor rows of `seed_seed_targets`
 (`scripts/lib/config_seed.sh:148-159`).
 
@@ -1843,8 +1856,8 @@ definitions and the personas already take. Where each piece lives:
   like `.grok/agents/architect.md` is, so there is one copy of each to edit;
 - the seed: `templates/common/stack-workflows.sh.tftpl`, declared in both template twins.
 
-The seed is marker-aware, the hooks contract rather than the absent-only one the skills
-keep: a written file carries `// managed-by: evo-t1-coder-stack`, a copy still carrying it
+The seed is marker-aware, the hooks contract rather than a first-boot-only write:
+a written file carries `// managed-by: evo-t1-coder-stack`, a copy still carrying it
 gets the current bytes on every boot, a copy whose marker you deleted is yours and the boot
 leaves it alone with a `note:`. Nothing is ever deleted. A workflow you write yourself under
 `~/.grok/workflows/` under a name the stack does not use is untouched, and a project
@@ -1995,7 +2008,8 @@ Two things seed them, and both are wanted. `coder_script "stack_hooks"`
 `data.coder_workspace.me.start_count`), and `scripts/lib/config_seed.sh:160-165` carries the
 same six targets for a host tree or a workspace that missed a boot.
 
-This family is **marker-aware** rather than absent-only like the skills: a copy that still
+This family is **marker-aware**, the reseed contract the seeded skill families ride as
+well: a copy that still
 carries the stack marker - the `"__evoT1Stack": true` key in the manifest, which has to stay
 parseable JSON, and the `managed-by: evo-t1-coder-stack` comment in the shell files - is
 rewritten on every start.
@@ -2037,13 +2051,16 @@ The family splits by home, and the split is deliberate:
   comment in the four scripts and the deny list. A guard that drifted from the seed is a
   behaviour change nobody sees, so this family gets the refresh rather than the first-write
   rule. See [Hooks](#hooks).
-- The skill copies are **absent-only**, like the `ez-` families: a `SKILL.md` that
-  already exists belongs to the user and is never rewritten - the fleet's eight, and the
+- The skill copies are **marker-aware** on that same contract - the fleet's eight, and the
   advisor family's twelve, which are five `SKILL.md`s plus `code_index.py` in each of the two
-  homes. The advisor family's `~/.grok/agents/documenter.md` rides that absent-only contract
-  with the skill it serves rather than the refresh the fleet's six keep, on the body's own
-  reasoning that a stale piece of advice misleads one run while a stale guard decides what a
-  session may do.
+  homes, and beside them the four `coder_script.stack_skills` commands and the reflection
+  family's three payloads. Each body
+  names its guard once: `seed_skill_target()` in `stack-fleet.sh.tftpl`, `writable()` in
+  `stack-advisors.sh.tftpl`, `stack_seed_wanted()` in `stack-skills.sh.tftpl`,
+  `seed_coder()` and `seed_twin()` in the two reflection bodies. A `SKILL.md` stays the
+  person's own only once its marker line is gone. The advisor family's
+  `~/.grok/agents/documenter.md` rides that contract out of the same body as the skill it
+  serves, so a start has the command and its role or has neither.
 - A managed path that is a **symlink** is left alone in both families. The marker test
   reads the file a path points at, so writing through a link would replace a file the
   stack does not own - a link aimed at `~/.grok/AGENTS.md` would have the seed overwrite
@@ -2728,10 +2745,12 @@ decisions stop at the top-level chat.
 
 ### What seeds the agent's context
 
-Twenty-six files seed into every new workspace, on first boot and only while the file is
-absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
+Twenty-six files seed into every new workspace, each on the reseed contract in
+[How a seeded file becomes yours](#how-a-seeded-file-becomes-yours) - absent gets this
+boot's bytes, a copy still carrying the stack marker gets them again, a marker-free copy is
+left alone. The fleet family adds seventeen more paths under `~/.grok/agents`,
 `~/.grok/personas` and the two skill homes, on the contracts in
-[The seeded fleet suite](#the-seeded-fleet-suite)):
+[The seeded fleet suite](#the-seeded-fleet-suite):
 
 1. `~/.coder/AGENTS.md`
 2. `~/.coder/skills/grok-build-delegation/SKILL.md`
@@ -2770,11 +2789,22 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
 
 #### Which body writes each family
 
-- 1-4 are written by `startup.sh.tftpl`. 5-14 are the stack's five single-agent skill
-  commands and are written by `coder_script.stack_skills`, whose own `execve` carries the
-  five payloads;
-  they ride their own script body rather than the startup argument because that argument
-  has a single-argument ceiling of its own
+- 1-4 are written by `startup.sh.tftpl`. 5-10 and 13-14 are the stack's four single-agent
+  skill commands - `/ez-learn`, `/ez-skillify`, `/ez-create-skill` and
+  `/reflect-and-evolve-repo`, the last with the `references/checklist.md` it reads - and
+  are written by `coder_script.stack_skills`, whose own `execve` carries one `SKILL.md`
+  per command plus that checklist; 11-12 are `/reflect-and-evolve` and are written by
+  `coder_script.reflect_and_evolve`, whose `reflect-seed.sh.tftpl` body carries that
+  runbook and its `references/checklist.md`, while its `scripts/session_signals.py` sweeper
+  comes from the family's second body, `coder_script.reflect_and_evolve_sweeper`, off
+  `templates/common/reflect-sweeper-seed.sh.tftpl`, each payload twin-copied beside it under
+  `~/.agents/skills/reflect-and-evolve/` (the numbered
+  list above counts one `SKILL.md` pair per command, so those two paths are named here
+  rather than numbered there). The family left the shared body once that one read 122846
+  bytes against this repo's 122880 bound, and the sweeper left the runbook's body once those
+  three payloads composed past that bound together. Each of the family's two bodies rides its
+  own `execve` rather than
+  the startup argument because that argument has a single-argument ceiling of its own
   ([coder-templates.md](coder-templates.md#the-one-argument-ceiling)). Each `.agents`
   copy is a `cp` of the managed `.coder` copy, never a second inline body, so the pair
   cannot drift.
@@ -2782,21 +2812,22 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
   `coder_script.stack_repo_skills`, a second body with its own ceiling, for the same
   reason and because this family also ships python helpers beside its `SKILL.md` files -
   17-18 here, and two more that travel with `/ez-bazel-first` - which its commands invoke
-  by `~/.agents` path. Same absent-only contract and
-  the same `cp` twin rule; the helper directories are made by the body, so a workspace that
+  by `~/.agents` path. Same reseed contract - `evo_t1_seed_wanted()` in that body - and the
+  same `cp` twin rule; the helper directories are made by the body, so a workspace that
   already has the `SKILL.md` but lost a helper still gets the helper back. That body seeds
   four commands from eight `chomp(file())` entries in each twin - one `SKILL.md` per
   command, the three python helpers, and `boot_log_lib` - written from seven here-docs, and
   the other two are absent from this list on purpose: `/ez-bazel-first` is seeded into each
   Bazel repository's own checkout rather than into the two skill homes, and
   `/stack-repo-commands` into a clone that tracks the stack's own sentinel.
-- 21-22 are the `/ez-micro-plan` prose, written absent-only by
-  `coder_script.ez_micro_plan_command` from `templates/common/ez-micro-plan-seed.sh.tftpl`.
-  23-24 are its readiness checker, written by `coder_script.ez_micro_plan_check` from
+- 21-22 are the `/ez-micro-plan` prose, written on that same contract by
+  `coder_script.ez_micro_plan_command` from `templates/common/ez-micro-plan-seed.sh.tftpl`,
+  whose `writable()` guard covers both homes. 23-24 are its readiness checker, written by
+  `coder_script.ez_micro_plan_check` from
   `templates/common/ez-micro-plan-check-seed.sh.tftpl` - a body of its own with a ceiling
   of its own, because the checker alone is larger than the room the planner body has left.
-  It is the one path in this list that is stack-owned rather than absent-only: it is the
-  command the fan-out seam above tells every parent to run, so a copy that still carries
+  It is stack-owned like every other path in this list, and it is also
+  the command the fan-out seam above tells every parent to run, so a copy that still carries
   the stack marker is refreshed from the seed whenever it drifted and a marker-free copy
   is left as the operator's own, named on the start log. Run that command from the checkout
   as `python3 templates/common/ez-micro-plan.plan_check.py <plan> --ready`, because the one
@@ -2804,8 +2835,10 @@ absent (the fleet family adds seventeen more paths under `~/.grok/agents`,
   booted with and a rule landed after that boot is invisible to the gate deciding your wave.
   Each `.agents` copy is a `cp` of what the `.coder` copy now holds, never a second inline
   body, so the pair cannot disagree.
-- 25-26 are `/trunk-refactor`, written by `coder_script.trunk_refactor_command`, the first
-  command of that family to buy a body of its own.
+- 25-26 are `/trunk-refactor`, the fourth of the four repository conversions, written by
+  `coder_script.trunk_refactor_command` off `templates/common/trunk-refactor-seed.sh.tftpl` -
+  the first command of that family to buy a body of its own, and that body carries that one
+  runbook and nothing else. Same reseed contract and the same `cp` twin rule.
 
 #### The memory and skill trio
 
@@ -2823,7 +2856,8 @@ operator describes.
 
 The three payloads are
 `templates/common/ez-learn.SKILL.md`, `ez-skillify.SKILL.md` and
-`ez-create-skill.SKILL.md`, on the same absent-only contract.
+`ez-create-skill.SKILL.md`, each on the reseed contract its body's
+`stack_seed_wanted()` applies.
 
 `/ez-create-skill` stands in for the bundled platform skill
 `create-skill`, which arrives only in the skills
@@ -2909,7 +2943,7 @@ This is workflow curation, separate from the memory system, which stores durable
 `AGENTS.md`, which is the always-loaded rules file. A skill loads when its `description`
 matches, and holds a procedure.
 
-### The three repository-conversion commands
+### The four repository-conversion commands
 
 One line each: `/ez-bazel-first` puts every tracked file behind a build target, budgets the
 `glob()`s and drives the gate to full file coverage; `/ez-strong-types` pins a strict
@@ -2954,7 +2988,7 @@ sanctioned way into `~/.grok/sessions/` - plus the `/ez-learn` session logs and 
 `--store <path>`, repeatable, folds one more store into that sweep - a directory, or its escaped
 name under `sessions/` - for children a scratch `git worktree add` filed where the profile's own
 worktrees root cannot reach them. A store that contributed is claimed by a note of its own,
-printed immediately after the fan-out line, and a declared store that reaches nowhere is refused
+printed immediately after the `note: fan-out children:` line, and a declared store that reaches nowhere is refused
 on one `error:` line naming both the value it was given and the root it was looked for under:
 
 ```text
@@ -2971,17 +3005,44 @@ before it sweeps. The third is a directory that resolves and then holds no sessi
 session directory being one that holds a `summary.json` or a `signals.json`; that is the likelier
 of the two and the quieter to type, because the path exists and is still the wrong one - a worktree
 root, a home directory, or the parent of the store rather than the store. Either refusal exits 2
-and prints no table and no `note: fan-out:` line, so the run stops there rather than sweeping the
+and prints no table and no `note: fan-out children:` line, only the table-closing
+`note: fan-out: 0 of <m> sessions read spawned a subagent` over the store it never swept, so the
+run stops there rather than sweeping the
 narrower set it did find. That is the miss the flag exists to close, not a new one: an invisible
 fleet under-prices the wave that ran, and a path declared by hand that lands nowhere is exactly
 where those child sessions would have been, so a table narrowed to the stores that did answer would
 price the fleet by the sessions the sweep failed to locate. Fix the value, or drop the flag and
-read the fan-out line as what it then claims - only the store the profile could reach on its own.
-It changes the seeds in the shipping repository, never the copies a workspace booted with.
-Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
-`templates/common/reflect-and-evolve.SKILL.md`, and discovered in the shipping repository
-through the `.grok/skills/reflect-and-evolve/SKILL.md` symlink, pinned by
-`tests/bats/reflect-and-evolve-skill.bats`.
+read the `note: fan-out children:` line as what it then claims - only the store the profile could reach on its own.
+Each `--json` row also carries the session's `model` lane and `toolset` (the tool names it used),
+so a run concentrates `toolFailureCount` on one tool or one lane straight off the ranked table,
+without opening a transcript. It changes the seeds in the shipping repository, never the copies a
+workspace booted with.
+Seeded by its own body, `templates/common/reflect-seed.sh.tftpl`, under
+`coder_script.reflect_and_evolve`: canonical at `templates/common/reflect-and-evolve.SKILL.md`,
+and discovered in the shipping repository through the `.grok/skills/reflect-and-evolve/SKILL.md`
+symlink, pinned by `tests/bats/reflect-and-evolve-skill.bats`. One payload rides that body
+beside it - `templates/common/reflect-and-evolve.checklist.md`, laid as
+`references/checklist.md`. The sweeper rides the family's second body,
+`coder_script.reflect_and_evolve_sweeper` off `templates/common/reflect-sweeper-seed.sh.tftpl`,
+which lays `templates/common/reflect-and-evolve.session_signals.py` as
+`scripts/session_signals.py` and nothing else - each payload written into
+`~/.coder/skills/reflect-and-evolve/` and then
+`cp`'d as its twin into `~/.agents/skills/reflect-and-evolve/`, each on the reseed
+contract. Its sibling `/reflect-and-evolve-repo` still rides `coder_script.stack_skills`.
+
+Each of those two bodies asks the question through its `seed_coder()` and `seed_twin()`
+helpers: a path with nothing at it gets this boot's bytes, a copy that still carries the
+`managed-by: evo-t1-coder-stack` marker the payload carries is stack-owned and gets them
+again whenever it drifted, and a marker-free copy is the operator's own and keeps the
+behaviour it was booted with. What replaces that last kind is
+`bazelisk run //scripts:refresh-configs -- --force` from a host shell, or
+`bazelisk run //scripts:refresh-configs -- --force --home "$HOME"` from inside the workspace
+whose home it names -- run there without `--home` and the CLI finds no `coder-*` container,
+reports `0 ok`, and lands nothing.
+A sweeper too old to know the two attribution fields prints rows with an empty `model` and an empty `toolset` and exits 0,
+which reads as a clean store; the current program prints
+`note: no session recorded a lane or a tool set` on stderr instead. Repair comes from the CLI
+either way, never from editing the copy.
 
 ### The repo-scoped runbook
 
@@ -2997,7 +3058,8 @@ canonical source the seed reads), which stays the only
 sanctioned way into `~/.grok/sessions/`, and it adds what a repo run has and a session run does
 not: git history, and the repo's own tooling and gate.
 
-Seeded like the rest of the suite by `coder_script.stack_skills`: canonical at
+Seeded by `coder_script.stack_skills`, the body that lays the authoring trio, beside its own
+evidence checklist (`templates/common/reflect-and-evolve-repo.checklist.md`): canonical at
 `templates/common/reflect-and-evolve-repo.SKILL.md`, and discovered in the shipping
 repository through the `.grok/skills/reflect-and-evolve-repo/SKILL.md` symlink, pinned by
 `tests/bats/reflect-and-evolve-repo-skill.bats`.

@@ -99,9 +99,9 @@ missing one fails the push before the CLI runs.
 
   Skill authoring is those last two - `/ez-learn` stores facts, not procedures. They ride
   `coder_script.stack_skills` rather than the startup argument (see
-  "The one-argument ceiling"), which writes each absent skill into
+  "The one-argument ceiling"), which writes each skill into
   `~/.coder/skills/<name>/SKILL.md` and twin-copies it to
-  `~/.agents/skills/<name>/SKILL.md`, each only while absent.
+  `~/.agents/skills/<name>/SKILL.md`, each on the reseed contract.
 
   Upstream there is no `/learn` and no `/skillify` to shadow: no published source names
   either one.
@@ -115,10 +115,88 @@ missing one fails the push before the CLI runs.
 
   So these payloads are what make the three commands exist, and the `ez-` prefix is what
   keeps them clear of those upstream names.
-- `stack-skills.sh.tftpl` is the `coder_script "stack_skills"` body that seeds that trio,
-  rendered with `templatefile()` from the three `chomp(file())` entries `main.tf` passes it.
-  It is absent-only and silent on a healthy workspace, because its log is what an operator
-  reads when a skill is missing.
+- `stack-skills.sh.tftpl` is the `coder_script "stack_skills"` body that seeds that trio
+  and the `/reflect-and-evolve-repo` runbook with the `references/checklist.md` it reads,
+  rendered with `templatefile()` from the six `chomp(file())` entries `main.tf` passes it:
+  `boot_log_lib`, `ez_learn_skill`, `ez_skillify_skill`, `ez_create_skill_skill`,
+  `reflect_and_evolve_repo_skill` and `reflect_and_evolve_repo_checklist`.
+  Its guard is `stack_seed_wanted()`, the reseed contract rather than an absent-only test:
+  a path with nothing at it gets this boot's bytes, a copy still carrying
+  `managed-by: evo-t1-coder-stack` is stack-owned and gets them again, and a marker-free copy
+  is the operator's own and stays untouched. Each write it makes is named on the log, because
+  that log is what an operator reads when a skill is missing.
+- `reflect-and-evolve.SKILL.md`, `reflect-and-evolve.checklist.md` and
+  `reflect-and-evolve.session_signals.py` are the reflection runbook, the evidence
+  checklist it reads, and the python sweeper that ranks the sessions it reviews.
+  The family rides two bodies, the way `/ez-micro-plan` and its readiness checker do.
+  `reflect-seed.sh.tftpl` is the `coder_script "reflect_and_evolve"` body that seeds the
+  runbook and its checklist, from three `chomp(file())` entries: `boot_log_lib`,
+  `reflect_and_evolve_skill` and `reflect_and_evolve_checklist`.
+  `reflect-sweeper-seed.sh.tftpl` is the `coder_script "reflect_and_evolve_sweeper"` body
+  that seeds the sweeper, from two: `boot_log_lib` and
+  `reflect_and_evolve_session_signals`. Each goes into
+  `~/.coder/skills/reflect-and-evolve/` - as `SKILL.md`, as `scripts/session_signals.py`,
+  as `references/checklist.md` - and is then `cp`'d as its twin into
+  `~/.agents/skills/reflect-and-evolve/`, each on the reseed contract. Each of the two names
+  itself in `boot_begin` - `reflection runbook`, `reflection sweeper` - and each runs its
+  two stages the same way: the write into the coder home, then the `cp` twin. Each rides a body of its
+  own rather than the one above for the reason that body exists at all: see "The
+  one-argument ceiling".
+
+  - The sweeper rides alone because it is the widest file in the family and the three
+  payloads together no longer fit one argument. What the tree added is a resource, not a
+  shorter file: a second ceiling, not a trim - the sweeper did not raise the wall, it bought
+  a second one, the move `coder_script "ez_micro_plan_check"` made for the same reason.
+
+  - Why the three are seeded at all: `/reflect-and-evolve` is a stack-written runbook with
+  no upstream counterpart, the Coder Agents chat reads the `~/.coder` copy and the Grok
+  Build CLI reads the `~/.agents` copy, and the two homes never dedupe each other. The
+  twin is always a `cp` of the managed `~/.coder` copy, never a second inline body, or the
+  two drift and first-match-wins dedupe decides which one the CLI actually runs.
+  [grok-build-and-agents.md](grok-build-and-agents.md).
+
+  - "Holds bytes" is part of that reseed contract, not a tightening of it, and the
+  verdict on each of the six writes sits in a read-back rather than in silencing an error.
+  The read-back asks for a regular file AND bytes, because `-s` alone is true for a
+  directory (its `st_size` is the block size) and a target that pre-exists as a directory
+  makes the `cat` die with "Is a directory" while no file exists. No bytes is absent
+  either: a 0-byte file is what a boot killed mid-write leaves behind, and no operator
+  authored the sweeper that way -- the runbook execs it and it answers nothing with exit 0.
+  So each arm rewrites what it manages and leaves a copy that carries content exactly as
+  it stands. Only the `mkdir` runs with its errors quieted; the `cat` keeps its stderr, so
+  a write the home refused is on the boot log beside the `warning:` that counts it.
+
+  - Each arm refuses a link ahead of those tests, because `-f`, `-s` and `cmp` all follow
+  one: the guard would otherwise read a foreign file as the operator's own copy, or the
+  `cat` would write the payload through the link and land it where none yet exists. A twin
+  arm refuses the coder copy behind it in the same breath, because `cmp` follows a link
+  exactly as `cp` does, so a twin written through one satisfies the read-back while the CLI
+  home ends up running whatever the link names. Each refusal is one counted `error:` -- a
+  body that refused a write it was asked to make has to close with that write failed.
+
+  - Above the leaf, each stage walks its own managed path with `link_free` before anything
+  is written: `$HOME/.coder`, its `skills` dir, and every directory below those, then the
+  same under `$HOME/.agents`. The leaf arms cannot see a link sitting above their own last
+  element, and `mkdir -p` walks straight through one, so a linked `~/.coder` or
+  `~/.coder/skills` sent all six payloads to the far end of the link and the log still
+  closed at `summary: 6 ok, 0 warnings, 0 failed`. The walk stops at `$HOME`, which this
+  seed does not own either -- the same line `boot_ensure_dir` draws -- and it names the
+  shallowest linked component, the way `first_linked_component` in
+  `reflect-and-evolve.session_signals.py` names the one component the operator has to
+  repair. It is `stack-advisors.sh.tftpl`'s shape too: that body leaves its whole family
+  alone at a linked skill home, and each of the two bodies prints `boot_summary` and exits 0 ahead of the
+  arms it can no longer honour. The stage-2 walk runs after the coder copies landed, so a
+  link in the CLI home alone still leaves the chat home seeded.
+  That `6 ok` is the one body this family rode before the split: the runbook body closes at
+  `summary: 4 ok, 0 warnings, 0 failed` and the sweeper body at
+  `summary: 2 ok, 0 warnings, 0 failed`, four writes and two, and each walks its own path
+  ahead of its own arms.
+
+  - That rationale lives here and not beside the guard because every comment in that body
+  is a byte in the one argument the agent execs; see the measurement at the end of "Measured
+  sizes of the composed bodies".
+  That is true of each of the two bodies the family now rides, so the rationale for both
+  guards sits here rather than twice over in two arguments.
 
 #### The rulebook body and the repository-conversion family
 
@@ -128,8 +206,8 @@ missing one fails the push before the CLI runs.
   lines a person deleted stays theirs. `scripts/lib/config_seed.sh` names the same file and
   target for the host-side reseed.
 - `ez-bazel-first.SKILL.md`, `ez-strong-types.SKILL.md` and `ez-trunk-based-repo.SKILL.md`
-  are the stack's three repository-conversion commands, and they stand in for nothing
-  upstream:
+  are three of the stack's four repository-conversion commands, and they stand in for
+  nothing upstream:
 
   - `/ez-bazel-first` puts every tracked file behind a target and budgets the `glob()`s
   - `/ez-strong-types` pins a strict checker profile per language and ratchets the
@@ -164,6 +242,13 @@ missing one fails the push before the CLI runs.
   more heredocs in the first one for the reason this whole file keeps repeating: each
   `coder_script.script` is its own `execve` argument with its own ceiling, and a family
   that ships helpers grows faster than one that ships a `SKILL.md` each.
+
+  - `origin/main` counted this map while `/ez-micro-plan` and its checker still sat inside
+  it, so its version of the same bullet described the body as seeding
+  that family, from ten `chomp(file())` entries: one `SKILL.md` per command, the four
+  python helpers, the `stack-repo-commands` recipe sheet, and the boot log lib. It is a
+  second body rather than nine
+  more heredocs in the first one.
 - `trunk-refactor.SKILL.md` is the `/trunk-refactor` command, the procedure form that
   converts a repository onto trunk-based development, and `trunk-refactor-seed.sh.tftpl`
   is its `coder_script "trunk_refactor_command"` body. It was the first command of that
@@ -171,8 +256,11 @@ missing one fails the push before the CLI runs.
   adding a fifth `SKILL.md` to that map is what crossed the bound the first time. The
   `/ez-micro-plan` planner crossed it the same way, and seeds from
   `ez-micro-plan-seed.sh.tftpl` under `coder_script "ez_micro_plan_command"`, whose map
-  passes three `chomp(file())` entries - the skill, `ez-micro-plan.plan_check.py`, and
-  `boot_log_lib` - into two heredocs.
+  passes two `chomp(file())` entries - the skill and `boot_log_lib` - into one heredoc.
+  Its readiness checker crossed the bound again and rides
+  `ez-micro-plan-check-seed.sh.tftpl` under `coder_script "ez_micro_plan_check"`, again
+  two entries and one heredoc, which is why the checker did not simply join the body
+  above it.
 
 #### The advisor commands and their body
 
@@ -186,8 +274,10 @@ missing one fails the push before the CLI runs.
 - `stack-advisors.sh.tftpl` is the `coder_script "stack_advisors"` body that seeds those seven
   payloads: each skill into `~/.coder/skills/<name>/` and its `cp` twin into
   `~/.agents/skills/<name>/`, with `documenter.md` written under `~/.grok/agents/` beside the
-  skill that needs it so a start has the command and its role or has neither. Absent-only and
-  silent on a healthy workspace, the way the two skill bodies above are.
+  skill that needs it so a start has the command and its role or has neither. Marker-aware
+  on the same reseed contract as the skill bodies above, through that body's own `writable()`
+  guard: a stack copy that drifted gets this boot's bytes again, and a marker-free copy is
+  the operator's own and stays untouched.
 
 #### Hooks, the MCP cache proxy, token refresh, and the vault fetch
 
@@ -201,7 +291,7 @@ missing one fails the push before the CLI runs.
 - `stack-hooks.sh.tftpl` is the `coder_script "stack_hooks"` body that seeds that family, from
   six `chomp(file())` entries, on its own body for the usual ceiling reason.
 
-  Unlike the three skill bodies above it is **marker-aware** rather than absent-only: a
+  It is **marker-aware**, on the same reseed contract as the three skill bodies above: a
   copy still carrying the marker is rewritten on every start, because a guard that drifted
   from the seed silently changes what a session may run and what it may write.
 
@@ -367,6 +457,8 @@ Measured on 2026-11-06 with the byte algorithm in `tests/bats/startup-script-siz
   total is copied here because both of those bodies still exist and still grow.
 - Before the trio moved out that same devcontainer body measured 122389 with only 491
   clear, and `ez-learn.SKILL.md` plus its heredoc accounted for roughly 7 KB of it.
+- The three payloads travelled into their own body, `coder_script.stack_skills`, which
+  composed to 36847 bytes that day.
 - The three payloads now travel in their own body, `coder_script.stack_skills`, and the
   same reader prints its total; none is kept here, because that body is where a further
   skill payload lands.
@@ -397,6 +489,25 @@ family body is back to 113597 (9283 clear) and the new body composes to 30210 (9
 clear). This is the ceiling behaving as documented - the fifth payload did not raise
 the wall, it bought a second one.
 
+Measured again on 2026-11-30 with the same reader
+(`awk -f scripts/lib/startup_size.awk templates/workspace/main.tf`, bytes summed per
+body), after the reflection family left `coder_script.stack_skills` for its own
+`reflect-seed.sh.tftpl` body under `coder_script.reflect_and_evolve`. With all five
+single-agent skills in it, that shared body read 122846 bytes - 34 clear of the 122880
+budget, the tightest margin any entry above records - and the reflection runbook was the
+growth. Each body now stands alone: `coder_script.stack_skills` composes to 74566 (48314
+clear) and `coder_script.reflect_and_evolve` to 56847 (66033 clear), and neither startup
+twin moved. The bound did not move either; the family did, the way `/trunk-refactor` did
+above.
+
+Measured again on 2026-12-03 with the same reader, after the reflection body took one
+symlink refusal per managed copy and one directory walk per stage:
+`coder_script.reflect_and_evolve` composes to 122717 bytes, 163 clear of the budget - the
+tightest body in the stack by a wide margin, because the sweeper payload alone is 69307 of
+those bytes and the other two payloads are 21059 and 18752. The rationale for those guards
+used to sit in that body's own comments; it sits in this file now, which is the only place
+a comment costs nothing.
+
 Measured again on 2026-12-01, after `/ez-micro-plan` left that family for a body of its own.
 Its skill and helper had grown `coder_script.stack_repo_skills` past the 122880 budget, so
 those two payloads now ride `coder_script.ez_micro_plan_command` in
@@ -412,6 +523,20 @@ and `tests/bats/startup-script-size.bats` holds the bound without printing a num
 figure the entries above carry belongs to the day its own entry names, so re-measure before
 quoting one.
 
+Measured again on 2026-12-06 with the same reader, after the sweeper payload outgrew the
+163 bytes of margin the 2026-12-03 entry records. The family now rides two bodies: the
+`coder_script.reflect_and_evolve` above carries the runbook and its checklist, and a new
+`coder_script.reflect_and_evolve_sweeper` carries the sweeper alone. Under this reader, on
+this reading, the runbook body composes to 69466 bytes (53414 clear) and the sweeper body to
+106259 (16621 clear), each identical in both twins because both `.tftpl` files and all three
+payloads sit in `templates/common/`. Nothing was trimmed to
+buy that: each merged payload is larger than the `origin/main` copy it grew from (the
+sweeper from 69307, the runbook from 21059, the checklist from 18752), so the second
+resource is what made room, exactly as the 2026-12-01 entry puts it - the family moved, the
+budget did not. Those two totals are this reading's: the three payloads are the widest files
+in the seed and still move, so the rule at the end of the entry above applies to them, and
+`awk -f scripts/lib/startup_size.awk templates/workspace/main.tf` is what bills a body today.
+
 #### Escape hatches when a body outgrows the bound
 
 When a body really does need to grow past the budget, the options are:
@@ -422,7 +547,7 @@ When a body really does need to grow past the budget, the options are:
   `templates/common/reflect-seed.sh.tftpl` crossed the bound the day the reflection
   checklist gained its fleet-ceiling pairing, and its header comment came out rather than the
   budget moving. Two facts that header carried, kept here where they are free: the family
-  rides a `coder_script` of its own because the two runbooks, the sweeper and the two
+  rode a `coder_script` of its own because the two runbooks, the sweeper and the two
   checklists they shell out to no longer fit beside the authoring trio and the interpolated
   library inside one argument -- the same escape the rulebook took in
   `coder_script "agents_seed"`; and the one call that bills any body is
@@ -430,6 +555,10 @@ When a body really does need to grow past the budget, the options are:
   '$1==b{print $2}' | sort -u | xargs -I{} sh -c 'cat templates/workspace/{} 2>/dev/null ||
   cat templates/common/{}' | wc -c`, naming the body in `b=` and the twin in both
   `templates/` paths, because a `.tftpl` handed to that reader yields no record at all.
+  The family rides two bodies today: the sweeper, the widest file in it, holds
+  `coder_script "reflect_and_evolve_sweeper"` of its own, and that is a second ceiling
+  rather than a trim of the helper - the same move `coder_script "ez_micro_plan_check"`
+  made, the same wall rather than a higher one.
 - **Stage the payload as a file, not an argument.** The obvious resource does not
   exist: the OSS provider's `ResourcesMap` (`provider/provider.go`) registers
   `coder_agent`, `coder_agent_instance`, `coder_ai_task`, `coder_app`,
@@ -1411,9 +1540,9 @@ The order above is not incidental; each line is a constraint the script has to k
 
 ### Marker ownership of the seeded files
 
-Most seeded files are written only while absent, so a hand-edited copy is user-owned and
-the stage re-runs harmlessly. The rest are rewritten on every start, and ownership is
-decided by a marker - never by mtime and never by first boot. Each of them takes the same
+A seeded copy whose marker is gone is user-owned and the stage re-runs harmlessly; the rest
+are rewritten when they drift. Ownership is decided by a marker - never by mtime and never
+by first boot. Each of them takes the same
 three answers: a path with nothing at it is this build's to write, a copy carrying any of
 the marker spellings is refreshed, and a marker-free copy is named once and left byte for
 byte:
@@ -1454,9 +1583,11 @@ workspace restart.
   list.
 
   A hook decides what a session may run and what it may write, so a copy that drifted
-  from the seed is a silent behaviour change, while a stale `SKILL.md` misleads one run; that
-  difference is why the skills stay absent-only (the advisors' twelve copies and their
-  `~/.grok/agents/documenter.md` included) and this family does not. Each write ends by
+  from the seed is a silent behaviour change, while a stale `SKILL.md` misleads one run;
+  that difference is what makes this family the stricter of the two. The
+  skills ride that same reseed contract (the advisors' twelve copies and their
+  `~/.grok/agents/documenter.md` included), and a drifted guard is the worse of the two
+  failures. Each write ends by
   appending the marker line if the payload lost its own, so a rewritten file never becomes
   unrecognisable as stack-owned on the next boot.
 
@@ -1737,7 +1868,8 @@ this checkout when the intent really is to rewrite it.
 
 #### The `/ez-learn` seed and the bundled catalog
 
-- `/ez-learn` is seeded on the same absent-only contract because nothing here supplies the
+- `/ez-learn` is seeded on the same reseed contract as its three siblings because nothing
+  here supplies the
   command: no published source ships an upstream `/learn` at all, and the built-in memory
   family it copies is gated behind a memory store that is off by default, so those names
   stay hidden.
@@ -1768,8 +1900,8 @@ vocabulary covers the host CLIs and the workspace boot.
 
 - The verbs live in one payload, `templates/common/boot-log.lib.sh`, and both twins hand it
   to every exec'd body as the `boot_log_lib` key of that body's `templatefile()` map: the
-  startup body plus fourteen `coder_script`s in `workspace`
-  (`templates/workspace/main.tf:558-559`), and fifteen in the `devcontainer` twin, which
+  startup body plus seventeen `coder_script`s in `workspace`
+  (`templates/workspace/main.tf:558-559`), and eighteen in the `devcontainer` twin, which
   adds one body, `dind-bootstrap.sh.tftpl`.
 
   The two bodies nothing execs, `settings.json.tftpl` and
@@ -1890,8 +2022,13 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
 
   The payloads of the other families are not among them:
 
-  - `ez_learn_skill`, `ez_skillify_skill` and `ez_create_skill_skill` belong to the
+  - `ez_learn_skill`, `ez_skillify_skill`, `ez_create_skill_skill`,
+    `reflect_and_evolve_repo_skill` and `reflect_and_evolve_repo_checklist` belong to the
     `coder_script.stack_skills` map
+  - `reflect_and_evolve_skill` and `reflect_and_evolve_checklist` belong to the
+    `coder_script.reflect_and_evolve` map, and
+    `reflect_and_evolve_session_signals` to the
+    `coder_script.reflect_and_evolve_sweeper` map
   - `tz_probe` to `coder_script.tz_setup`
   - `grok_build_agents` to `coder_script.agents_seed`
   - the fleet's thirteen to `coder_script.stack_fleet`

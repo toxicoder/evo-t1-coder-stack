@@ -507,10 +507,13 @@ EOF
 # twin, remembers the templatefile() path it is inside of, and reports the path whenever a
 # boot_log_lib key appears in the map that follows it.
 boot_body_list() {
-  local want="${1:-}" flavor tf name cand dir
+  local want="${1:-}" tf_override="${2:-}" flavor tf name cand dir
   for flavor in workspace devcontainer; do
     [ -z "${want}" ] || [ "${flavor}" = "${want}" ] || continue
-    tf="${REPO_ROOT}/templates/${flavor}/main.tf"
+    # The second argument points this read at some other copy of a twin, which is what lets
+    # the tamper pair below drive the shipped check against a scratch main.tf. Every other
+    # caller leaves it empty and reads the file the tree ships.
+    tf="${tf_override:-${REPO_ROOT}/templates/${flavor}/main.tf}"
     [ -f "${tf}" ] || continue
     awk '
       match($0, /templatefile\( *"[^"]+"/) {
@@ -532,31 +535,172 @@ boot_body_list() {
   done | sort -u
 }
 
+# The sentinel the walk in boot_wiring_assert prints for a templatefile() whose path is not
+# a literal string, which no name-by-name comparison can resolve.
+BOOT_WIRING_UNNAMED='<templatefile with no literal path>'
+
+# boot_body_path <flavor> <name> -- resolve one templatefile() basename the way
+# boot_body_list resolves them: the twin's own directory first, then the shared one. Prints
+# the path, or returns 1 when no such body is in the tree.
+boot_body_path() {
+  local flavor="${1:-}" name="${2:-}" dir cand
+  for dir in "${REPO_ROOT}/templates/${flavor}" "${REPO_ROOT}/templates/common"; do
+    cand="${dir}/${name}"
+    [ -f "${cand}" ] || continue
+    printf '%s\n' "${cand}"
+    return 0
+  done
+  return 1
+}
+
+# boot_wiring_assert <flavor> [tf] -- the wiring claim for one twin, as a callable check.
+#
+# Two independent reads of the same main.tf have to name the same set of bodies. The first
+# is boot_body_list, which keys on the boot_log_lib handoff and so cannot see a body that
+# lost it. The second is the block walk below, which keys on the attribute that hands a
+# rendered script to the agent -- script or run inside a coder_script, startup_script inside
+# the coder_agent -- and so names the body whether or not the key is there. Comparing them
+# for equality is what replaces the floors this check supersedes: those were 12 and 13
+# against the 15 and 16 the tree actually ships, so three bodies could lose the handoff from
+# either twin, and a fourth from the devcontainer twin, with //:test-fast still green.
+#
+# Nothing here is a number anyone has to remember: a body wired in next week raises the bar
+# on its own, a body that loses its key is red and named on stderr, and a derivation that
+# reads nothing is red rather than quietly equal to an empty handoff list. The walk also
+# counts the script each coder_script block renders, because a block left with none has its
+# key hung by the handoff read on whichever templatefile() the file last mentioned, and the
+# two sides agree on the wrong name that way.
+#
+# One shape this cannot see: a body handed the library through an attribute other than
+# script, run, or startup_script is reported as rendered by nothing. That is a loud failure
+# asking the reader to name the new attribute in the walk below, not a silent pass.
+boot_wiring_assert() {
+  local flavor="${1:-}"
+  # Declared after flavor: local creates every name it lists before it assigns any of them,
+  # so a default that reads flavor has to wait for it.
+  local tf="${2:-${REPO_ROOT}/templates/${flavor}/main.tf}"
+  local given="${BATS_TEST_TMPDIR}/given-${flavor}" expect="${BATS_TEST_TMPDIR}/expect-${flavor}"
+  local name path bad=0
+  if [ ! -f "${tf}" ]; then
+    printf 'no main.tf for the %s twin to read at %s\n' "${flavor}" "${tf}" >&2
+    return 1
+  fi
+  boot_body_list "${flavor}" "${tf}" >"${given}"
+  : >"${expect}"
+  while IFS= read -r name; do
+    [ -n "${name}" ] || continue
+    case "${name}" in
+      '@@'*)
+        printf 'templates/%s/main.tf: %s\n' "${flavor}" "${name#'@@'}" >&2
+        bad=1
+        continue
+        ;;
+    esac
+    if [ "${name}" = "${BOOT_WIRING_UNNAMED}" ]; then
+      printf 'templates/%s/main.tf renders a body through a templatefile() with no literal path, which neither side of this check can name\n' "${flavor}" >&2
+      bad=1
+      continue
+    fi
+    if path="$(boot_body_path "${flavor}" "${name}")"; then
+      printf '%s\n' "${path}" >>"${expect}"
+    else
+      printf 'templates/%s/main.tf renders %s, which is no file under templates/%s or templates/common\n' \
+        "${flavor}" "${name}" "${flavor}" >&2
+      bad=1
+    fi
+  done < <(awk '
+    function path_of(line,    s) {
+      if (match(line, /templatefile\( *"[^"]*"/) == 0) return ""
+      s = substr(line, RSTART, RLENGTH)
+      sub(/^templatefile\( *"/, "", s)
+      sub(/^.*\//, "", s)
+      gsub(/"/, "", s)
+      return s
+    }
+    # A resource line at column zero owns everything below it until the next one, so a
+    # script = templatefile() belongs to the coder_script that declares it instead of to
+    # whichever templatefile() the file last mentioned -- which is how the walk above can
+    # hang a key on the wrong body when one block nests a second templatefile().
+    /^resource[ \t]+"coder_script"[ \t]+"/ {
+      rtype = "coder_script"
+      rname = $0
+      sub(/^resource[ \t]+"coder_script"[ \t]+"/, "", rname)
+      sub(/".*$/, "", rname)
+      scripts[rname] = 0
+      next
+    }
+    /^resource[ \t]+"/ {
+      rtype = $0
+      sub(/^resource[ \t]+"/, "", rtype)
+      sub(/".*$/, "", rtype)
+      rname = ""
+      next
+    }
+    rtype == "coder_script" && /^[ \t]*(script|run)[ \t]*=[ \t]*templatefile\(/ {
+      name = path_of($0)
+      if (rname != "") scripts[rname]++
+      print (name == "" ? unnamed : name)
+      next
+    }
+    rtype == "coder_agent" && /^[ \t]*startup_script[ \t]*=[ \t]*templatefile\(/ {
+      name = path_of($0)
+      print (name == "" ? unnamed : name)
+      next
+    }
+    # One coder_script is one narrating body: a block that renders no script leaves its
+    # boot_log_lib key hanging on whatever templatefile() the file last mentioned, which is
+    # the mis-attribution this whole walk exists to refuse. @@ keeps these off the name list.
+    END {
+      for (block in scripts) {
+        if (scripts[block] != 1) {
+          printf "@@coder_script \"%s\" renders %d templatefile() scripts, so nothing here can say which body it narrates\n",
+            block, scripts[block]
+        }
+      }
+    }
+  ' unnamed="${BOOT_WIRING_UNNAMED}" "${tf}" | sort -u)
+  if [ ! -s "${expect}" ]; then
+    printf 'the block walk over templates/%s/main.tf named no body at all, so it cannot vouch for that twin\n' "${flavor}" >&2
+    return 1
+  fi
+  while IFS= read -r path; do
+    [ -n "${path}" ] || continue
+    if ! grep -qxF -- "${path}" "${expect}"; then
+      printf 'templates/%s/main.tf hands boot_log_lib to %s, which no coder_script script and no coder_agent startup_script renders\n' \
+        "${flavor}" "${path#"${REPO_ROOT}/"}" >&2
+      bad=1
+    fi
+  done <"${given}"
+  while IFS= read -r path; do
+    [ -n "${path}" ] || continue
+    if ! grep -qxF -- "${path}" "${given}"; then
+      printf 'templates/%s/main.tf renders %s but never hands it boot_log_lib, so that body boots in silence\n' \
+        "${flavor}" "${path#"${REPO_ROOT}/"}" >&2
+      bad=1
+    fi
+  done <"${expect}"
+  [ "${bad}" -eq 0 ]
+}
+
 @test "wiring: every body main.tf gives boot_log_lib to interpolates it exactly once" {
   # A body that reads ${boot_log_lib} twice pastes the library twice and the second
   # definition wins, which is invisible until a verb changes under one of the two copies.
   # A body that stopped referencing it still receives the key and prints nothing: the
   # start log reads as a clean boot that did nothing.
   local bodies="${BATS_TEST_TMPDIR}/bodies" f refs
-  # Each twin is floored on its own, and not at one shared number: a key dropped from the
-  # workspace copy of a body that the devcontainer also declares would leave the union
-  # intact and quietly un-narrate half the fleet. The floors are the shipped counts read
-  # off both main.tf files as they stand: 12 bodies in the workspace twin (every
-  # coder_script that renders a templatefile plus startup.sh.tftpl, which the agent runs
-  # as its startup_script and main.tf hands the library to as well), and 13 in the
-  # devcontainer twin, which adds dind-bootstrap. A body wired in later only ever raises
-  # them, and a key dropped from either twin is red.
-  local twin count want
+  # Each twin is checked on its own, and not against one shared number: a key dropped from
+  # the workspace copy of a body the devcontainer also declares would leave the union intact
+  # and quietly un-narrate half the fleet. The bar is not a count either. It is the set of
+  # bodies that same main.tf renders -- every coder_script's script (startup.sh.tftpl, which
+  # the agent runs as its startup_script, included) -- so a body wired in next week raises
+  # it by itself and a body that loses its boot_log_lib key is red and named, with no comment
+  # here for anyone to forget to update. The floors this replaced were 12 and 13 against the
+  # 15 and 16 the tree ships, which is exactly how a third of the fleet could go silent in
+  # green; boot_wiring_assert is the pair of reads that cannot both be wrong that way.
+  local twin
   for twin in workspace devcontainer; do
-    case "${twin}" in
-      workspace) want=12 ;;
-      devcontainer) want=13 ;;
-    esac
-    count="$(boot_body_list "${twin}" | wc -l)"
-    [ "${count}" -ge "${want}" ] || {
-      boot_body_list "${twin}" >&2
-      fail "templates/${twin}/main.tf hands boot_log_lib to ${count} bodies, under the ${want} it must"
-    }
+    boot_wiring_assert "${twin}" ||
+      fail "templates/${twin}/main.tf and the bodies it hands boot_log_lib to no longer name the same set"
   done
   boot_body_list >"${bodies}"
   while IFS= read -r f; do
@@ -587,6 +731,67 @@ boot_body_list() {
       END { exit bad }
     ' "${f}" || return 1
   done <"${bodies}"
+}
+
+@test "wiring: the untouched tree passes the check the tamper below is driven by" {
+  # The green half of the pair, and the only thing standing between the red below and a
+  # check that simply fails on everything. It calls boot_wiring_assert exactly the way the
+  # test above does, so a check gone blind on the shipped tree is caught here rather than
+  # hiding behind a tamper that would have gone red either way.
+  local twin out
+  for twin in workspace devcontainer; do
+    out="$(boot_wiring_assert "${twin}" 2>&1)" || {
+      printf '%s\n' "${out}" >&2
+      fail "the untouched templates/${twin}/main.tf failed its own wiring check"
+    }
+    [ -z "${out}" ] || {
+      printf '%s\n' "${out}" >&2
+      fail "the untouched templates/${twin}/main.tf passed with a complaint still to report"
+    }
+  done
+}
+
+@test "wiring: one boot_log_lib key dropped from a twin is red and names that body" {
+  # The exact failure the hand-kept floors missed: they floored the workspace twin at 12 and
+  # the devcontainer twin at 13 while both main.tf files shipped 15 and 16, so a body could
+  # stop receiving the library and //:test-fast stayed green. Nothing here changes but one
+  # scratch copy of one twin's main.tf -- that twin's tz_setup block, minus the single line
+  # that hands its body the library -- and it goes through the same boot_wiring_assert the
+  # untouched tree passes one test up.
+  local victim=tz-setup.sh.tftpl
+  local src="${REPO_ROOT}/templates/workspace/main.tf"
+  local tf="${BATS_TEST_TMPDIR}/tampered-main.tf"
+  local out rc=0 changed blamed
+  awk -v want="${victim}" '
+    !hit && seen && /^[[:space:]]*boot_log_lib[[:space:]]*=/ { hit = 1; next }
+    !hit && index($0, want) { seen = 1 }
+    { print }
+  ' "${src}" >"${tf}"
+  # A tamper that never landed is the other way this pair goes quietly green, so the diff is
+  # read back: one line gone, and that line the boot_log_lib handoff and nothing else.
+  changed="$(diff "${src}" "${tf}" | grep -cE '^[<>]' || true)"
+  blamed="$(diff "${src}" "${tf}" | grep -cE '^< [[:space:]]*boot_log_lib[[:space:]]*=' || true)"
+  if [ "${changed}" -ne 1 ] || [ "${blamed}" -ne 1 ]; then
+    printf 'the scratch copy changed %s lines and %s of them were a boot_log_lib handoff\n' \
+      "${changed}" "${blamed}" >&2
+    fail "the ${victim} boot_log_lib key was not removed cleanly, so this proves nothing"
+  fi
+  out="$(boot_wiring_assert workspace "${tf}" 2>&1)" || rc=$?
+  if [ "${rc}" -eq 0 ]; then
+    printf '%s\n' "${out}" >&2
+    fail "a twin that stopped handing boot_log_lib to ${victim} passed the wiring check"
+  fi
+  printf '%s\n' "${out}" >&2
+  [[ "${out}" == *"${victim}"* ]] ||
+    fail "the failure went red without naming ${victim}: ${out}"
+  [[ "${out}" == *"never hands it boot_log_lib"* ]] ||
+    fail "the failure did not say which seam broke: ${out}"
+  # The matched half: the identical call against the file the scratch copy came from is
+  # green, so the red above is the missing key and not the scratch copy or the twin.
+  out="$(boot_wiring_assert workspace "${src}" 2>&1)" || {
+    printf '%s\n' "${out}" >&2
+    fail "the untouched workspace twin failed the very check the scratch copy failed"
+  }
 }
 
 @test "wiring: no body floods the agent log, which is one 1 MiB budget shared by them all" {

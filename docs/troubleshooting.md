@@ -2091,11 +2091,15 @@ wave 1 is <n> tasks wide against <slots> slots with every producer shipped, and 
 - What to run for a run that already went out narrow, or for a width no transcript
   settles: the reflection sweeper
   `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - the session sweeper
-  step 1 of the `reflect-and-evolve` runbook runs - prints one fan-out line, and its tail
-  is the figure that settles whether the lanes were used at all:
+  step 1 of the `reflect-and-evolve` runbook runs - prints two fan-out notes and keeps each
+  on its own prefix. The table-closing one counts how much of the sweep fanned out and prints
+  on every run, a zero included, with its `lanes:` tail only when something dispatched; the
+  dispatch-width one is the note whose tail settles whether the lanes were used at all, and it
+  prints only when the store holds fan-out evidence at all:
 
 ```text
-note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]
+note: fan-out: <n> of <m> sessions read spawned a subagent[; lanes: <alias> x<count>[, ...][; <k> more lanes folded]
+note: fan-out children: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]
 ```
 
   - Each optional part carries a finding of its own. The mix names at most six lanes
@@ -2115,7 +2119,7 @@ note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on 
     lands on no directory is refused rather than ignored: one `error:` line naming that value
     and exit 2, because a sweep that quietly dropped the path would price the fleet by the
     sessions it failed to locate. Each store that did resolve is claimed by a second note,
-    printed immediately after the fan-out line:
+    printed immediately after the `note: fan-out children:` line:
     `note: sweep declared <k> store[s] adding <s> session[s] - the peak above folds them`.
 
   - Which half of that resolution failed is in the line itself, and `<sessions dir>` is the
@@ -2129,8 +2133,10 @@ note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on 
     directory, or the parent of the store rather than the store itself.
 
   - Either refusal costs the whole run - exit 2, no `== session signals ==` table, and no
-    `note: fan-out:` line, with the `summary:` closing on that single `error:`. Nothing printing
-    is the point: a path declared by hand that resolves nowhere is exactly where those child
+    `note: fan-out children:` line, with the `summary:` closing on that single `error:`. The
+    table-closing note is the one fan-out note that still prints, and it prints at zero:
+    `note: fan-out: 0 of 0 sessions read spawned a subagent`. Nothing printing on the children
+    prefix is the point: a path declared by hand that resolves nowhere is where those child
     sessions would have been, so the sweep cannot tell a fleet that never fanned out from a
     mistyped path, and a table narrowed to the stores that did answer would print a peak nobody
     measured. That is the very miss `--store` exists to close - an invisible fleet under-prices
@@ -2138,8 +2144,12 @@ note: fan-out: <n> of <total> sessions called spawn_subagent; child sessions on 
     than quietly shrinking the denominator. Correct the value and re-run; drop the flag instead
     and the fan-out line that comes back prices only what the profile could reach on its own.
 
-  - `peak <p>` is the largest number of child sessions live at the same instant in any one
-    fan-out session: a measurement of what this machine did, not of what a plan intended.
+  - `peak <p>` is the largest number of recorded child sessions live at the same instant
+    anywhere the sweep read - store-wide, not per-parent. The store keeps no parent link for a
+    child beyond `session_kind`, and `peak_children` in
+    `templates/common/reflect-and-evolve.session_signals.py` folds every child window the
+    sweep holds into one pass and the sweeper groups no window by spawner, so the digit prices what this
+    machine did, not what a plan intended, and never the width of a single wave.
     A peak near the ceiling says the wave filled the session and the split was already
     fine; a peak far under it says the wave was never wide, which is the split's fault and
     not the fleet's. No digits print when the store holds no fan-out evidence, so a missing
@@ -2466,7 +2476,7 @@ note: writer pins: <roles> (<alias>) ride a pin-lifted alias, so a wave spreads 
     The phase then refuses to invent a measurement and names the command that holds one:
 
 ```text
-note: the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints the one gated fan-out line that carries it, beside the lanes the child sessions rode
+note: the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints two fan-out lines, and the gated note: fan-out children: one carries it, beside the lanes the child sessions rode; the bare note: fan-out: line closes every run and carries no peak
 ```
 
     so the peak of a real wave is read from that sweeper and never off a config file.

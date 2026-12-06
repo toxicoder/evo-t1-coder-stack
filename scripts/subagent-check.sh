@@ -116,8 +116,8 @@
 # session-pinned alias or no key at all and so sit behind one box. It prints only
 # commentary and counts nothing: the findings stay with the phases that own them. The
 # measured peak of a real fan-out is not in any config file, so that line names the one
-# command that measures it - the reflection family's sweeper, whose single gated
-# fan-out line carries it; the wave phase counts summary.json mtimes as a live proxy, nothing more.
+# command that measures it - the reflection family's sweeper, whose two fan-out lines carry the lane mix and whose
+# note: fan-out children: line carries that peak and the bare note: fan-out: line carries no peak. The wave phase counts summary.json mtimes as a live proxy, nothing more.
 # The sweep prints "== subagent width sweep ==", then one "-> <workspace>
 #   (<container>)" phase line and exactly one verdict line per workspace, then
 #   the same closing summary. Under --json it prints one flat object per
@@ -2039,7 +2039,7 @@ check_ceiling() {
     done <<<"${groups}"
     note "writer pins: ${spread:-none} ride a pin-lifted alias, so a wave spreads over every box; ${bound:-none} ride a session-pinned alias or no key at all, which queues them behind one box"
   fi
-  note "the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints the one gated fan-out line that carries it, beside the lanes the child sessions rode"
+  note "the measured peak lives in the reflection sweeper, not in this run: python3 ~/.agents/skills/reflect-and-evolve/scripts/session_signals.py --repo . prints two fan-out lines, and the gated note: fan-out children: one carries it, beside the lanes the child sessions rode; the bare note: fan-out: line closes every run and carries no peak"
   return 0
 }
 
