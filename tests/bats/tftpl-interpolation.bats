@@ -50,9 +50,12 @@ one_pair() {
 # copies. The two role lanes stay out because [subagents.models] pins them rather than a
 # person choosing them, and compaction-fast stays out because no client names it - see
 # docs/coder-templates.md and the "Where an alias edit lands" list in
-# docs/litellm-routing.md.
+# docs/litellm-routing.md. The four turbo/bench entries are the third tier beside Spark
+# and Arc, and compaction-turbo stays out for the same reason as its Arc twin: the
+# compaction router serves it, no session starts on it.
 FORM_MODEL_CHOICES=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast
-  agent-swarm agent-swarm-fast coder coder-fast chat)
+  agent-swarm agent-swarm-fast agent-turbo bench bench-1 bench-2
+  coder coder-fast chat)
 
 # The list's own region: model_options appends a synthetic Custom (<key>) entry to a
 # copy of this same list, so a slice that ran to the end of the block would bill that
@@ -69,6 +72,26 @@ model_choices_values() {
 # model_choices_key_count <main.tf> <key> - how many entries carry that object key.
 model_choices_key_count() {
   model_choices_region "$1" | sed -n "s/^[[:space:]]*$2[[:space:]]*=.*/x/p" | wc -l
+}
+
+# roster_aliases - the aliases scripts/coder-agents.sh registers for the Coder Agents
+# picker, one per line, in CHAT_MODEL_ROSTER order. Each row reads
+# alias|context_limit|display_name|id_variable|failure_message[|note], so the alias is
+# what sits before the first pipe.
+roster_aliases() {
+  sed -n '/^CHAT_MODEL_ROSTER=(/,/^)/p' "${REPO_ROOT}/scripts/coder-agents.sh" |
+    sed -n 's/^[[:space:]]*"\([^"|]*\)|.*/\1/p'
+}
+
+# catalog_model_keys <grok-config.toml.tftpl> - one line per [model."<key>"] block, which
+# is the set the workspace's rendered Grok catalog can resolve an alias against.
+catalog_model_keys() {
+  sed -n 's/^\[model\."\([^"]*\)"\].*/\1/p' "$1"
+}
+
+# in_list <needle> <file> - true when one whole line of the file equals the needle.
+in_list() {
+  grep -qxF -- "$1" "$2"
 }
 
 @test "checker: the shipped twins interpolate only names their main.tf declares" {
@@ -317,6 +340,62 @@ echo "${payload} $${shell_var}"'
         return 1
       }
     done
+  done
+}
+
+@test "form: the create form, the Agents roster, and the Grok catalog name the same aliases" {
+  # The set above agrees with main.tf, so a gate that only compares the two cannot see an
+  # alias that joined litellm/config.yaml, the Grok catalog, and the Agents registry and
+  # still never reached the dropdown - which is exactly how the turbo and bench tier
+  # shipped without a picker row. So bill the form against the two sources that decide
+  # whether an option means anything: every alias CHAT_MODEL_ROSTER registers has to be
+  # an option a person can actually choose, and every option the form offers has to be a
+  # [model.*] block both catalog twins declare, because an option naming a model the
+  # catalog does not carry lands a workspace on a default no client can resolve.
+  local twin file alias offered
+  local ws_catalog="${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl"
+  local dc_catalog="${REPO_ROOT}/templates/devcontainer/grok-config.toml.tftpl"
+
+  local roster
+  roster="$(roster_aliases)"
+  [ -n "${roster}" ] || {
+    printf 'scripts/coder-agents.sh: CHAT_MODEL_ROSTER parsed to nothing, so this test proves nothing\n' >&2
+    return 1
+  }
+
+  for twin in workspace devcontainer; do
+    file="${REPO_ROOT}/templates/${twin}/main.tf"
+    offered="$(model_choices_values "${file}")"
+    [ -n "${offered}" ] || {
+      printf '%s: no local.model_choices list to read\n' "${file}" >&2
+      return 1
+    }
+
+    while IFS= read -r alias; do
+      if ! in_list "${alias}" <(printf '%s\n' "${offered}"); then
+        printf '%s: CHAT_MODEL_ROSTER registers %s and the create form does not offer it\n' \
+          "${file}" "${alias}" >&2
+        return 1
+      fi
+    done <<<"${roster}"
+
+    while IFS= read -r alias; do
+      if ! in_list "${alias}" <(catalog_model_keys "${ws_catalog}") ||
+        ! in_list "${alias}" <(catalog_model_keys "${dc_catalog}"); then
+        printf '%s: the create form offers %s, which no catalog twin declares as [model."%s"]\n' \
+          "${file}" "${alias}" "${alias}" >&2
+        return 1
+      fi
+    done <<<"${offered}"
+
+    # Absent from the registry and absent here: the compaction router serves it for
+    # EVO_T1_FAST_COMPACTION_TARGET, so a picker row would advertise a chat nobody asks
+    # for. Pinned on the form side because the registry's own exclusion is its suite's.
+    if in_list compaction-turbo <(printf '%s\n' "${offered}"); then
+      printf '%s: compaction-turbo is a summarisation target, not an alias a workspace starts on\n' \
+        "${file}" >&2
+      return 1
+    fi
   done
 }
 

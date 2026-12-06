@@ -119,6 +119,36 @@ locals {
       name        = "Agent swarm (all DGX Sparks, fast compaction)"
       description = "Spark agent lane; every request on the least-busy Spark, summary call on the fast Arc lane"
     },
+    # The turbo vLLM box and the two EVO-X2 llama.cpp bench boxes: a third tier
+    # beside Spark and Arc, measured at a 131072-token window with native
+    # tool_calls on all three. Names and descriptions are the ones the
+    # [model.*] blocks in grok-config.toml.tftpl carry, so the dropdown row and
+    # the Grok catalog row say the same thing. The bench entries name no model
+    # family on purpose: those boxes reply with whichever GGUF is loaded.
+    # compaction-turbo stays out of this list exactly as it stays out of
+    # CHAT_MODEL_ROSTER in scripts/coder-agents.sh: it is a summarisation target
+    # the LiteLLM compaction router serves for EVO_T1_FAST_COMPACTION_TARGET, so
+    # a workspace never starts a session on it.
+    {
+      value       = "agent-turbo"
+      name        = "Agent (Turbo vLLM box)"
+      description = "Turbo box agent lane; emits reasoning and native tool_calls"
+    },
+    {
+      value       = "bench"
+      name        = "Bench (EVO-X2 llama.cpp, either box)"
+      description = "llama.cpp bench tier; answers with whichever GGUF is loaded"
+    },
+    {
+      value       = "bench-1"
+      name        = "Bench box 1 (EVO-X2 llama.cpp)"
+      description = "llama.cpp bench tier, box 1; answers with the loaded GGUF"
+    },
+    {
+      value       = "bench-2"
+      name        = "Bench box 2 (EVO-X2 llama.cpp)"
+      description = "llama.cpp bench tier, box 2; answers with the loaded GGUF"
+    },
     {
       value       = "coder"
       name        = "coder (Arc iGPU)"
@@ -315,7 +345,7 @@ data "coder_parameter" "grok_profile_mode" {
 data "coder_parameter" "grok_default_model" {
   name         = "grok_default_model"
   display_name = "Grok default model"
-  description  = "The model alias new Grok Build sessions in this workspace start on. Written into the rendered ~/.grok/config.toml as [models] default. Only the Spark vLLM aliases return a real tool_calls array on this runtime; the Arc aliases answer tool calls as plain text, so they suit chat and summarisation."
+  description  = "The model alias new Grok Build sessions in this workspace start on. Written into the rendered ~/.grok/config.toml as [models] default. The Spark vLLM, turbo vLLM, and EVO-X2 llama.cpp aliases all return a real tool_calls array on their own runtime (measured per box); the Arc aliases answer tool calls as plain text, so they suit chat and summarisation."
   type         = "string"
   form_type    = "dropdown"
   # Fixed at create time for the same reason as the profile mode: the file that
