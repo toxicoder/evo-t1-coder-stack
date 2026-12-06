@@ -388,10 +388,12 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 
 ### The pinless aliases
 
-- **`agent-swarm`** is one of the nine Spark aliases, and one of four - with
-  **`agent-explore`**, **`agent-review`** and **`agent-swarm-fast`** - that the LiteLLM
-  session pin does not cover: same model, same three boxes, same baked `xhigh`, but each
-  request is placed on the least-busy healthy box.
+- **`agent-swarm`** is one of the Spark aliases `litellm/config.yaml` defines - the
+  deployment ids there are the roster, and `bazelisk run //scripts:subagent-check` prints
+  the verdict - and one of four - with **`agent-explore`**, **`agent-review`** and
+  **`agent-swarm-fast`** - that the LiteLLM session pin does not cover: same model, the
+  same boxes as `agent`, same baked `xhigh`, but each request is placed on the least-busy
+  healthy box.
 
   It is the lane for a parallel fan-out, not for one long Hermes session - a single
   thread would give up the pin's prefix-cache locality and could be prefilled on a

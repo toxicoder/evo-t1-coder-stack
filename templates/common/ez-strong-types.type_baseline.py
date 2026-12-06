@@ -23,8 +23,24 @@ import os
 import re
 import subprocess
 import sys
+from typing import Dict, Tuple, TypedDict
 
-LANGS = {
+
+class LangSpec(TypedDict):
+    """One language's entry in the census table.
+
+    The two fields are deliberately different kinds: `ext` is the suffix list that
+    selects the language's files and `metrics` is the named pattern set `measure()`
+    compiles per entry. Left undeclared, mypy joined the two value kinds into their
+    one common base and read `spec["metrics"].items()` as a call on `Collection[str]`
+    -- so the kinds are named here rather than inferred.
+    """
+
+    ext: Tuple[str, ...]
+    metrics: Dict[str, str]
+
+
+LANGS: Dict[str, LangSpec] = {
     "python": {
         "ext": (".py",),
         "metrics": {

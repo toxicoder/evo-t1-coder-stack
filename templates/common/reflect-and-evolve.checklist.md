@@ -77,6 +77,9 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   Every run closes with one `note: fan-out: N of M sessions read spawned a subagent; lanes: ...` line
   (at most 5 lanes named, the rest folded into `N more lanes folded`, the program printing the
   singular `N more lane folded` for exactly one) plus a per-row `"subagents"` flag in `--json` output.
+  At zero that closing line keeps only its count clause, `note: fan-out: 0 of M sessions read spawned a
+  subagent`, and prints no `lanes:` tail; the dispatch-width reading is a separate line, the
+  `note: fan-out children:` note quoted under the change quality bar below.
   Divide inside that one line: N counts the sessions this run read that spawned a subagent, and M
   is the `--since` window this same line calls read, so take the share as N over the M printed
   there -- never over the rows the table kept, and never over the closing line's
@@ -93,8 +96,8 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   `agent` lane is a template variable to move, not a behaviour to lecture about.
   Outside a checkout, run the same program from its managed home,
   `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`, in both commands below.
-  That home is a managed copy, laid absent-only by `coder_script "reflect_and_evolve"`, rendered
-  from `templates/common/reflect-seed.sh.tftpl`, and never the thing you edit; the canonical source
+  That home is a managed copy, laid absent-only by `coder_script "reflect_and_evolve_sweeper"`,
+  rendered from `templates/common/reflect-sweeper-seed.sh.tftpl`, and never the thing you edit; the canonical source
   is the tracked file the command above runs, in this repository,
   `templates/common/reflect-and-evolve.session_signals.py`. One seeded before a field
   existed keeps the old behaviour: empty `model` and `toolset` on a store that used tools is
@@ -121,6 +124,12 @@ Read this before proposing anything, and again when the evidence is ambiguous. E
   `git status --short`, `git for-each-ref --sort=-committerdate refs/heads | head -10`
 - The gate baseline, run now, so a later red is yours or is not: `bazelisk test //:test-fast`,
   `bazelisk test //:lint --test_tag_filters=manual`
+- The same gate as the session under review actually ran it, whenever that session executed a script
+  this repository also ships: a helper under `~/.agents/skills/` or `~/.grok/` is a boot-time
+  materialization of a `templates/common/` seed, the tree is what this run reviews, and the two
+  disagree routinely and silently. `wc -l <booted> <seed>`, or `cmp -s <booted> <seed>`, and name
+  which copy the session invoked. A copy far from the tree prints no evidence about the tree: re-run
+  that gate from the tree's own path and report which copy answered.
 
 ### Limits binding on every read
 
@@ -159,7 +168,7 @@ The top row is a candidate, not a verdict.
   `~/.grok/config.toml` and the fleet queue before writing prose about it.
 - A high `regenerationCount` with few tool calls means the answer missed the ask: the fix is a scope or definition rule in the body
   that owns that task, not a new global rule.
-- A high `compactionCount`, or a `ctx%` at the top of the range the store really holds, is an output-budget failure: some page told a session to read without a cap. Put the cap on that page. The range to read against is the one the suite pins, not a count off a live store: `tests/bats/fixtures/reflect-and-evolve-skill/` is the store `tests/bats/reflect-and-evolve-skill.bats` sweeps, and its rows print `ctx%` from 0% to 72%, with `01a1aaaa` at 72% pinned cell-for-cell as the top of that column. Anything your own run prints over `~/.grok/sessions/` is a snapshot of a store that keeps growing between two runs, so quote it as a snapshot or leave the number out.
+- A high `compactionCount`, or a `ctx%` at the top of the range the store really holds (take that range from the `ctx%` column the sweeper's own `--json` rows print, never from memory), is an output-budget failure: some page told a session to read without a cap. Put the cap on that page. The range to read against is the one the suite pins, not a count off a live store: `tests/bats/fixtures/reflect-and-evolve-skill/` is the store `tests/bats/reflect-and-evolve-skill.bats` sweeps, and its rows print `ctx%` from 0% to 72%, with `01a1aaaa` at 72% pinned cell-for-cell as the top of that column. Anything your own run prints over `~/.grok/sessions/` is a snapshot of a store that keeps growing between two runs, so quote it as a snapshot or leave the number out.
 
 ### Ruling a pattern in
 
@@ -174,8 +183,37 @@ A proposal is made only when all five lines exist; a missing line is a follow-up
 
 - Evidence: one sentence, the `sid8` rows behind it, and the path of every file read to get it, written to
   `/tmp/reflect-and-evolve/findings.md` before any edit.
-- Cost removed: the future session cost in the units the table reports (calls, turns, failures, compactions), and what the next
-  session stops doing.
+- Cost removed: the future session cost in the units the table reports (calls, turns, failures, compactions) plus the
+  measured fan-out width, and what the next session stops doing. That width is admissible on the sweeper's own one-line
+  reading, so name the line that prints it:
+  `note: fan-out children: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][,
+  +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]`, where
+  `peak <p>` is the widest fan-out this machine ever ran and `<slots>` is the
+  `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check` prints. Read it beside the fleet's stream
+  count, the second bound the same CLI prints in its `-> the width` phase from the `# fleet-width:` line: a wave wider
+  than that count pays streams the boxes refuse, so a recommendation about width names both figures or names neither.
+  The mix names at most six lanes
+  and the fold entry carries the session count the rest hold, so a reader can tell whether the lanes hidden from it
+  matter; `<total>` counts only the sessions the sweep could judge, so a skipped directory or an aged-out session
+  cannot understate the dispatch rate; and the widening tail marks a sweep that folded in the children the store filed
+  under their worktrees, which is the only thing that separates it from a store that always held that many. A peak
+  under the slots is idle
+  capacity, so it enters the report on its own: that line measures the machine, not one session, so the three-row count
+  under Ruling a pattern in does not gate it. Its remedy is one of two, and `/ez-micro-plan`'s checker decides which:
+  cut the work finer until a wave fills every slot, or record the reason that checker asks for - a `narrow: <reason>` on
+  the task or on the wave, or `narrow waves ok:` at plan level. Quote the shape and never a digit out of it: a count you
+  cannot re-print cannot decide a wave.
+
+  - That line folds children only from the store filed under the profile's own worktrees root, so a run whose fleet
+    worked in git worktrees the isolation layer did not create owes the sweep those stores: `--store <path>`,
+    repeatable, taking a store directory path or its bare escaped name under `~/.grok/sessions/`, a value that names no
+    store refused with one `error:` line and a non-zero exit, and a declared store that contributes sessions earning one
+    further line right after the `note: fan-out children:` note - `note: sweep declared <k> store[s] adding <s> session[s] - the peak
+    above folds them`. Passing them is what turns `peak <p> of <slots>` from a narrow reading into a measurement, the
+    ceiling it is read against being the `[subagents] max_concurrent` figure `bazelisk run //scripts:subagent-check`
+    prints. A sweep that folded nothing and printed no widening tail is a reason to go look for the worktrees before
+    concluding the run under-fanned: a peak you cannot explain is not a finding about the run, and no figure belongs in
+    the report that a command does not print.
 - One seam: the one file and section where the rule is read, proven the only home by `grep -rn '<the new phrase>' ~/.grok/AGENTS.md
   AGENTS.md .grok/rules/ skills/ templates/common/` (your phrase in place of the placeholder); where two pages must carry it, one is the source and the other points at it.
 - A way to tell it fired: a Bats assertion, a gate command, or a greppable marker a later session leaves behind. Name it now:
@@ -192,6 +230,39 @@ A proposal is made only when all five lines exist; a missing line is a follow-up
   `skills/<name>/scripts/` (stdlib only). No new dependency, gate, or platform.
 - Ship the `~/.agents/skills/<name>/SKILL.md` and `.grok/skills/<name>/SKILL.md` pair together, edit a stack-owned page under
   `templates/common/` and re-materialize it, and let docs and tests move with the behaviour.
+
+### Prove the seeded bytes are the booted bytes
+
+`A way to tell it fired` buys a green gate over the tracked seed, and a green gate over a seed says nothing about the bytes a
+workspace boots. A `coder_script` body whose guard is absent-only -- `[ ! -f ]` with no marker probe -- lays its payload
+exactly once, so a rule can land on `main`, pass `//:test-fast`, and never reach one running session. How many bodies sit
+behind that guard is not a figure this page carries and not one any command prints: `tests/bats/seed-reseed.bats` refuses the
+shape outright, so the count you are allowed to rely on is zero and the gate is what says so. No line count belongs here
+either: run `wc -l templates/common/<seed> <booted>` over the pair the sub-claim
+below names and quote both numbers off that command. The drift this step exists for was exactly such a pair -- a booted copy
+sitting beside a seed of some other length, on a path the runbook then tells the reader to execute -- and only those two
+counts print it. No change is live, and no report may call it live, on a gate pass alone. Answer every
+sub-claim below off a command you ran, over at least the surfaces this change edited; a drift you cannot fix is reported as
+drift, never rounded up to a pass.
+
+- Name both copies before anything compares them: the tracked seed under `templates/common/`, and the path the boot writes it
+  to -- `~/.grok/AGENTS.md` for the rulebook, `~/.coder/skills/<name>/SKILL.md` and its `~/.agents/skills/<name>/` twin for a
+  body, `~/.coder/skills/<name>/references/checklist.md` for a reference page,
+  `~/.coder/skills/<name>/scripts/<helper>` for a program. Reach the workspace this run can reach: this session's own home
+  when the edit was made inside one, or a named container through `bazelisk run //scripts:refresh-configs -- --container <name>`
+  on the stack host. No reachable workspace is itself a finding, and it is not a pass.
+- Run the byte comparison rather than trusting the memory of an edit:
+  `diff -u templates/common/<seed> ~/.coder/skills/<name>/references/checklist.md > /tmp/reflect-and-evolve/seed-drift.diff 2>&1`,
+  with `cmp -s` as the yes-or-no form when only the verdict is wanted, and both copies counted -- `wc -l <seed> <booted>` --
+  because the drift that reads fine is the short one, and a truncated paste keeps every heading a structure test looks for.
+- Read the guard that owns the write, in the body that lays that copy down:
+  `grep -nE '\[ ! -[fe] ' templates/common/<body>.sh.tftpl` beside the `cat >` line it protects. A stack marker on the booted
+  copy (`grep -m1 managed-by: evo-t1-coder-stack <booted>`) means the boot owes it a rewrite, so re-materialize --
+  `bazelisk run //scripts:update-configs -- workspace`, or the workspace restart -- and re-run the comparison after it,
+  because the claim is the diff and not the restart. An `absent-only` guard means no boot takes the seed and no restart fixes
+  it: leave the booted copy alone (hand-editing it is what Reads and seeds you may not touch forbids), and put the pair of
+  paths, the line counts, and the guard's `path:line` into the report under Follow-ups deferred, named as drift, with the
+  body that needs the fix.
 
 ## What not to do
 

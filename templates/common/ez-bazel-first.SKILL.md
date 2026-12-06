@@ -252,7 +252,18 @@ line; do not improvise a credential helper.
 
 ### Assign the work
 
-Census first with one read-only child, then at most four writers in a single turn.
+Census first with one read-only child, then dispatch in a single turn the ready set the
+/ez-micro-plan checker returns -- `python3 <skill dir>/scripts/plan_check.py <plan> --ready`
+-- capped by the smaller of `[subagents] max_concurrent` and `sampling_limit` in
+`~/.grok/config.toml` -- the seat ceiling, the `slot ceiling = <n>` that
+`bazelisk run //scripts:subagent-check` prints on its `-> the ceiling` phase, rather than a
+remembered number -- and spreading over every Spark box only as far as the fleet's own
+stream total reaches: the reachable Spark box count times the recipe's per-box `PARALLEL`,
+which that check prints on its `-> the width` verdict and carries as `fleet_width_derived`
+under `--json`, with the render's `# fleet-width:` comment the record that figure is weighed
+against rather than the source of it. A wave that
+comes back narrower than the free slots is a split too coarse to dispatch: split it again
+before you send anything.
 
 Hotspots stay with you:
 
@@ -301,3 +312,31 @@ it ships no file of its own.
 10. **Auth rediscovery.** One probe, read the verdict, and stop. Budget five calls total.
 11. **Long first builds.** Start them with `block_until_ms` 0 and poll; a blocking wait
     burns the turn.
+12. **A gate that guards nothing.** A new asserting test passing on an intact tree proves
+    the tree is intact and says nothing about the test. Prove it fails first: copy the file
+    it guards, mutate what the rule is about (strip the token, flip the value, drop the row),
+    run that one test, and read its `FAIL:` line before you restore from the copy. A gate
+    that stays green through the mutation guards nothing, and it costs more than no gate at
+    all, because it retires the question it was written to keep open.
+13. **Editing a suite while its target runs.** A Bazel test target's runfiles entries for a
+    test directory are symlinks into the checkout, so a save that lands mid-run changes the
+    bytes the target is already reading and can flip its verdict; a bogus
+    `setup_file failed` on a file that then runs green is that race, not a defect. Take the
+    Bazel verdict after the last edit, and read a tally from a direct run while the file is
+    still moving.
+14. **A walk that finds nothing where the target runs.** Runfiles delivers payload *files*
+    as symlinks into the checkout, and a symlink is `-type l`, not `-type f`, until `find -L`
+    is asked to follow it -- so `find <dir> -type f` over a payload tree can return nothing
+    at all while the same tree holds dozens of files, and a suite built on that walk passes
+    by measuring an empty universe. Measured on this repo's own bats target:
+    `find <runfiles>/templates/common -type f` prints 0 and `find -L` prints 74, one flag
+    apart. Ask for `-L`, print the count the walk saw, and set any floor from the number the
+    *target* printed, never from a count taken by hand on the checkout.
+15. **A prose edit billed to the body that inlines it.** A seeded payload's bytes ride
+    inside the `coder_script` that inlines it, so one added sentence crosses a byte
+    budget nobody opened. Bill it:
+    `awk -f scripts/lib/startup_size.awk templates/workspace/main.tf` (a twin's own
+    `main.tf`, never a `.tftpl`): `//tests:bats_startup_script_size_test` holds every
+    body to 122880 of the kernel's 131072. Move rationale into
+    `docs/coder-templates.md#the-one-argument-ceiling`, shorten what stays, re-measure
+    before you commit.

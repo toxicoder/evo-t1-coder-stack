@@ -49,10 +49,20 @@ fi
 # a waiter that outlasts it fails loudly rather than riding out the test timeout.
 NPM_CI_LOCK_WAIT="${NPM_CI_LOCK_WAIT:-900}"
 
-# Is the site's own toolchain already in place? Both binaries are checked: a
-# tree with next alone is a site that has never run the unit suite.
+# Are the binaries this arm execs already in place? Each arm names the .bin
+# entries its npm script runs, because asking about a fixed pair misses the one
+# the arm needs: `typecheck` execs tsc, which a next-plus-vitest tree does not
+# carry, and the gate then dies on `tsc: not found` instead of installing. -s
+# besides -x because an interrupted install leaves a zero-byte executable that
+# exits 0, so an empty file is not an installed binary. An arm that execs
+# nothing from .bin (serve, nav) names nothing and needs the tree alone.
 deps_present() {
-  [[ -x node_modules/.bin/next && -x node_modules/.bin/vitest ]]
+  local bin
+  [[ -d node_modules ]] || return 1
+  for bin in "$@"; do
+    [[ -x node_modules/.bin/${bin} && -s node_modules/.bin/${bin} ]] || return 1
+  done
+  return 0
 }
 
 # Install the site's deps if they are missing, one installer at a time.
@@ -68,7 +78,7 @@ deps_present() {
 # install one step, and the waiter re-reads the gate inside it, so a cold
 # checkout installs once and everyone else reads a finished tree.
 ensure_deps() {
-  if deps_present; then
+  if deps_present "$@"; then
     return 0
   fi
   if ! command -v flock >/dev/null 2>&1; then
@@ -83,7 +93,7 @@ ensure_deps() {
       echo "error: another npm run has held docs-site/.npm-ci.lock for ${NPM_CI_LOCK_WAIT}s" >&2
       exit 1
     fi
-    if deps_present; then
+    if deps_present "$@"; then
       exit 0
     fi
     echo "→ docs-site: installing npm deps (node_modules missing)"
@@ -139,28 +149,30 @@ case "$SUBCMD" in
     exec $CMD ci --legacy-peer-deps "$@"
     ;;
   dev)
-    ensure_deps
+    ensure_deps next
     # --hostname localhost is load-bearing; see the serve arm of docs/manage-docs.sh.
     exec $CMD run dev -- --hostname localhost "$@"
     ;;
   build)
-    ensure_deps
+    ensure_deps next
     exec $CMD run build "$@"
     ;;
   build-latest)
-    ensure_deps
+    ensure_deps next
     exec $CMD run build:latest "$@"
     ;;
   serve)
+    # serve_static.mjs runs on node builtins, so no .bin binary is its own.
     ensure_deps
     exec $CMD run serve -- "$@"
     ;;
   typecheck)
-    ensure_deps
+    # `next typegen && tsc --noEmit`: both binaries are execed.
+    ensure_deps next tsc
     exec $CMD run typecheck "$@"
     ;;
   unit)
-    ensure_deps
+    ensure_deps vitest
     exec $CMD run unit "$@"
     ;;
   unit_coverage)
@@ -173,14 +185,16 @@ case "$SUBCMD" in
       echo "      //docs-site:unit_coverage' from one" >&2
       exit 1
     }
-    ensure_deps
+    ensure_deps vitest
     exec $CMD run unit:coverage "$@"
     ;;
   verify)
-    ensure_deps
+    # verify_site.mjs is TypeScript: `tsx scripts/verify_site.mjs`.
+    ensure_deps tsx
     exec $CMD run verify "$@"
     ;;
   nav)
+    # nav:generate is python3 on the stdlib, so no .bin binary is its own.
     ensure_deps
     exec $CMD run nav:generate "$@"
     ;;

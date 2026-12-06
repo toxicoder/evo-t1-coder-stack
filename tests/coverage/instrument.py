@@ -46,6 +46,13 @@ SKIP_DIRS = {"node_modules", "out", ".next", "__pycache__", ".turbo"}
 
 MARKER = "printf '%s\\t%s\\n' '{rel}' '{name}' >>\"${{EVO_COV_LEDGER:-/dev/null}}\";"
 
+# Written at the mirror's root: the absolute path of the checkout this mirror was
+# built from. The mirror's production .sh copies are larger than the shipping ones,
+# so a gate that measures the file the stack ships has to be able to find the
+# shipping tree from inside the mirror rather than from a second name a caller has
+# to remember to export. tests/bats/test_helper.bash reads it under the same name.
+SOURCE_SENTINEL = ".evo-cov-source-root"
+
 
 def production_shell_files(root: str) -> set[str]:
     """Repo-relative paths of every production .sh file."""
@@ -173,6 +180,12 @@ def main(argv: list[str] | None = None) -> int:
         dst = os.path.join(out, name)
         if not os.path.lexists(dst):
             os.symlink(os.path.join(root, name), dst)
+
+    # The mirror says which checkout it came from, so a gate that has to grade the
+    # shipping bytes can find them from inside the mirror instead of relying on a
+    # caller to export a second name.
+    with open(os.path.join(out, SOURCE_SENTINEL), "w", encoding="utf-8") as handle:
+        handle.write(f"{root}\n")
 
     print(f"instrumented {len(prods)} shell files into {out}")
     return 0

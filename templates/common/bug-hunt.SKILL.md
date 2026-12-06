@@ -129,22 +129,39 @@ Without two known states, map instead:
 - who calls the failing path
 - what the tests around it assert
 
-Delegate that sweep to one read-only child per disjoint area on `agent-explore`, the lane for pure
-mapping, and take back `path:line` evidence -- a child that quotes no line did not read the file.
+Delegate that sweep to one read-only child per disjoint area, dispatched with `subagent_type:
+"explorer"` -- a value from the seven seeded definitions, never a role left to the prompt text --
+on `agent-explore`, the lane for pure mapping, and take back `path:line` evidence -- a child that
+quotes no line did not read the file.
 
 ## Step 3 -- hypotheses, one child each (1 call per hypothesis)
 
 ### One child per candidate cause
 
 Write every candidate cause you can defend in one sentence and rank them by how cheaply each
-is falsified. Then spawn one child per hypothesis, each with:
+is falsified. Then spawn one child per hypothesis, each dispatched with `subagent_type:
+"explorer"` -- a value from the seven seeded definitions, never a role left to the prompt text --
+and each with:
 
 - the repro command
 - the narrowed file set
 - one question: does this cause survive the evidence, yes or no, and what did you run to decide?
 
-The lane rule: at or above three independent children goes on `agent-swarm`, which spreads them
-across every Spark box; below three, run them on `agent` in one turn.
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
+
+Fill the wave to the `slot ceiling = <n>` figure `bazelisk run //scripts:subagent-check` prints
+-- that print rather than a figure the session carries over -- and spread it over every Spark box
+only as far as the fleet's own stream total reaches, the figure that same check prints on its
+`-> the width` verdict and carries as `fleet_width_derived` under `--json`, with the render's
+`# fleet-width:` comment the record that figure is weighed against rather than the source of it;
+a wave narrower than either ceiling is reported with its width and the reason it came in short,
+never shipped silently as a full one.
+
+The lane rule, one number for the whole tree: any wave of two or more independent children rides
+`agent-swarm`, which spreads them across every Spark box; only a single child runs on `agent`, and
+you launch even that one in one turn.
 
 ### Re-run what the lane claims
 
@@ -177,8 +194,10 @@ evidence.
 Commit the test and the fix as the unit a reviewer reads as one step, and answer each
 acceptance line from Step 0 with the command you ran and its result.
 
-A fix spanning more than a few files is `/ez-micro-plan` territory, checked by `/skeptical-review`,
-whose reviewer re-runs your `done:` command rather than believing it.
+A fix spanning two or more files is `/ez-micro-plan` territory, one file per task across
+every free slot the session has - priced by the two ceilings Step 3 names rather than restated
+here - checked by `/skeptical-review`, whose reviewer re-runs your `done:` command rather than
+believing it.
 
 When you cannot fix it, report the localisation instead:
 

@@ -47,8 +47,8 @@
 # counts all of it, the fan-out note closing a run that matched no rows at all, the spawn count
 # read off the whole tool set rather than the print-capped one, the screen_row ASCII fold reached
 # directly on a row still carrying one, the reseed command the stale-payload note prints being one
-# that lands inside a workspace, and the coder_script block that hands this family
-# its own seed body, the note that names the store directory every run read, the fan-out note's
+# that lands inside a workspace, and the two coder_script blocks that hand this family
+# its two seed bodies, the note that names the store directory every run read, the fan-out note's
 # lane being the same bytes as that session's --json model, the sid column unable to open with one
 # of the report's own prefixes, the spawn verb matched on the uncut tool name, a dangling
 # signals.json link named as the link it is, the store-directory comment claiming only the refusal
@@ -90,15 +90,20 @@
 #
 # Usage: bazelisk test //tests:bats_reflect_and_evolve_skill_test   (from any cwd)
 # Safety: reads templates/common/reflect-and-evolve.SKILL.md, its checklist page and its
-#         sweeper, the .grok/ link, the reflect seed body that lays the two helpers down, the two
-#         main.tf twins that render it, the fixture session tree under tests/bats/fixtures/, and
-#         the docs page;
+#         sweeper, the .grok/ link, the two reflect seed bodies that lay those three down -
+#         reflect-seed.sh.tftpl, the runbook body, which opens with boot_begin "reflection
+#         runbook", and reflect-sweeper-seed.sh.tftpl, the sweeper body, which opens with
+#         boot_begin "reflection sweeper" - the
+#         two main.tf twins that render them, the fixture session tree under tests/bats/fixtures/,
+#         and the docs page;
 #         runs the two ranking commands the checklist's triage bullet documents, lifted out of
 #         the page and repointed at the fixture rows under BATS_TEST_TMPDIR, so no test reads a
 #         fixed /tmp path or a real store;
 #         writes only per-test scratch under BATS_TEST_TMPDIR, into which setup copies the
 #         fixture tree with its links resolved so every sweep reads a store-shaped directory
-#         rather than Bazel's symlinked runfiles. Never touches a real ~/.grok
+#         rather than Bazel's symlinked runfiles. The seed-body claims
+#         render one body apiece and run it with HOME pointed at a scratch home under
+#         BATS_TEST_TMPDIR, so no boot ever reaches a real ~/.coder or ~/.agents tree. Never touches a real ~/.grok
 #         session store, and never runs the sweeper without --home pointing at one of these.
 
 bats_require_minimum_version 1.5.0
@@ -111,7 +116,8 @@ SKILL=""
 SKILL_LINK=""
 CHECKLIST=""
 SWEEPER=""
-SEED=""
+REFLECT_SEED=""
+REFLECT_SWEEP_SEED=""
 FIXTURE=""
 DOC_PAGE=""
 
@@ -157,10 +163,16 @@ setup() {
   SKILL_LINK="${REPO_ROOT}/.grok/skills/reflect-and-evolve/SKILL.md"
   CHECKLIST="${REPO_ROOT}/templates/common/reflect-and-evolve.checklist.md"
   SWEEPER="${REPO_ROOT}/templates/common/reflect-and-evolve.session_signals.py"
-  # The reflection family's own seed body is what lays the two helpers down under the skill's
-  # home, which is the path the body's References section sends a reader to. Both main.tf twins
-  # render it through coder_script.reflect_and_evolve.
-  SEED="${REPO_ROOT}/templates/common/reflect-seed.sh.tftpl"
+  # The reflection family's two seed bodies are what lay the three payloads down under the
+  # skill's home, which is the path the body's References section sends a reader to. Both main.tf
+  # twins render both: the runbook and its checklist through coder_script.reflect_and_evolve,
+  # the sweeper through coder_script.reflect_and_evolve_sweeper, because the agent execs each
+  # body as one argument and this family is the widest set in the stack.
+  # The authoring trio and the repo-tier runbook pair stay in stack-skills.sh.tftpl and lay down
+  # nothing here, so every seed claim reads one of these two bodies - never both, and never the
+  # one it is not about.
+  REFLECT_SEED="${REPO_ROOT}/templates/common/reflect-seed.sh.tftpl"
+  REFLECT_SWEEP_SEED="${REPO_ROOT}/templates/common/reflect-sweeper-seed.sh.tftpl"
   # The fixture is this suite's own tree, so it is reached from the suite directory rather
   # than by re-spelling the suite path. It is copied with its links resolved into the per-test
   # tmpdir first: Bazel materializes runfiles as a symlink per file, and the sweeper refuses a
@@ -460,11 +472,11 @@ REVERSALS = {
     # zero-ok summary, on the same quiet streams, and at the same exit 0 as a store with nothing in
     # it, so nothing a caller reads could tell the two apart.
     "silent-store-refusal": [(
-        '    except OSError as exc:\n'
-        '        report.fail_run("cannot read %s: %s" % (store, exc))\n'
-        '        return Sweep([], False, 0)',
-        '    except OSError:\n'
-        '        return Sweep([], False, 0)',
+        '        except OSError as exc:\n'
+        '            report.fail_run("cannot read %s: %s" % (store, exc))\n'
+        '            return Sweep([], False, 0)',
+        '        except OSError:\n'
+        '            return Sweep([], False, 0)',
     )],
 }
 
@@ -2071,10 +2083,11 @@ RFE_TRUNC_CHECK
 
 @test "reflect_and_evolve_skill: every file the skill ships is pure ASCII with no carriage return" {
   local file checked=0
-  # The shipped set is the three templates/common/ payloads the stack seed renders: the body,
-  # its checklist page, and its sweeper. Runfiles hand these over as symlinks into the source
-  # tree, so the file test reads the bytes that actually ship, and the count is checked or an
-  # empty set would satisfy the loop.
+  # The shipped set is the three templates/common/ payloads the family's two seed bodies render:
+  # the runbook body, reflect-seed.sh.tftpl, renders the body and its checklist page, and the
+  # sweeper body, reflect-sweeper-seed.sh.tftpl, renders the sweeper. Runfiles hand these over as
+  # symlinks into the source tree, so the file test reads the bytes that actually ship, and the
+  # count is checked or an empty set would satisfy the loop.
   for file in "${SKILL}" "${CHECKLIST}" "${SWEEPER}"; do
     [[ -f "${file}" ]] || continue
     assert_ascii "${file}" || return 1
@@ -2086,86 +2099,117 @@ RFE_TRUNC_CHECK
   }
   # Each helper ships into the skill's own home, which is the path the body's References
   # section sends a reader to: a payload that stopped being seeded leaves that path missing
-  # while the body still reads fine.
-  local home
-  for home in \
-    '.coder/skills/reflect-and-evolve/references/checklist.md' \
-    '.coder/skills/reflect-and-evolve/scripts/session_signals.py'; do
-    grep -qF -- "\$HOME/${home}" "${SEED}" || {
-      echo "reflect-seed.sh.tftpl never lays down \$HOME/${home}" >&2
+  # while the body still reads fine. Each of the two bodies is the only writer of the paths it
+  # lays, since the family left stack-skills.sh.tftpl for two coder_script blocks of its own:
+  # the runbook body lays the runbook and its checklist, the sweeper body lays the sweeper.
+  local pair
+  for pair in \
+    "${REFLECT_SEED}|.coder/skills/reflect-and-evolve/SKILL.md" \
+    "${REFLECT_SEED}|.coder/skills/reflect-and-evolve/references/checklist.md" \
+    "${REFLECT_SWEEP_SEED}|.coder/skills/reflect-and-evolve/scripts/session_signals.py"; do
+    grep -qF -- "\$HOME/${pair#*|}" "${pair%%|*}" || {
+      echo "$(basename "${pair%%|*}") never lays down \$HOME/${pair#*|}" >&2
       return 1
     }
   done
 }
 
-@test "reflect_and_evolve_skill: both main.tf twins render the family's own seed body" {
-  # The three payloads this suite guards travel through coder_script.reflect_and_evolve, a body
-  # of their own because coder_agent.startup_script and every coder_script.script is one execve
-  # with one argument ceiling, and this family is the widest set in the stack. A twin that lost
-  # the block, the body name, or one map key leaves that payload unseeded on every workspace made
-  # from it while the body itself still reads fine.
-  [[ -f "${SEED}" ]] || {
-    echo "missing ${SEED}: nothing lays the runbook, its checklist or its sweeper down" >&2
+@test "reflect_and_evolve_skill: both main.tf twins render the family's two seed bodies" {
+  # The three payloads this suite guards travel through two coder_script blocks of the family's
+  # own -- coder_script.reflect_and_evolve for the runbook body and
+  # coder_script.reflect_and_evolve_sweeper for the sweeper body -- because
+  # coder_agent.startup_script and every coder_script.script is one execve with one argument
+  # ceiling, and these three payloads together compose past it. A twin that lost a block, a body
+  # name, or one map key leaves that payload unseeded on every workspace made from it while the
+  # body itself still reads fine.
+  [[ -f "${REFLECT_SEED}" ]] || {
+    echo "missing ${REFLECT_SEED}: nothing lays the runbook or its checklist down" >&2
     return 1
   }
-  local twin block pair key uses
-  for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
-    block="$(main_block "${twin}/main.tf" coder_script reflect_and_evolve)"
-    [[ -n "${block}" ]] || {
-      echo "${twin}/main.tf has no coder_script reflect_and_evolve block" >&2
-      return 1
-    }
-    grep -qE 'display_name[[:space:]]+=[[:space:]]+"Seed the reflection runbook"' <<<"${block}" || {
-      echo "${twin}/main.tf does not name the block 'Seed the reflection runbook'" >&2
-      return 1
-    }
-    grep -qE 'script[[:space:]]+=[[:space:]]+templatefile\("\$\{path\.module\}/reflect-seed\.sh\.tftpl"' \
-      <<<"${block}" || {
-      echo "${twin}/main.tf renders no reflect-seed.sh.tftpl as its script" >&2
-      cat <<<"${block}" >&2
-      return 1
-    }
-    # Each key has to arrive chomped and bound to the payload its own name says it does: a key
-    # that lost its chomp lands a trailing newline inside the here-doc, and a key aimed at the
-    # wrong file seeds the checklist where the sweeper belongs.
-    for pair in \
-      'boot_log_lib=boot-log.lib.sh' \
-      'reflect_and_evolve_skill=reflect-and-evolve.SKILL.md' \
-      'reflect_and_evolve_checklist=reflect-and-evolve.checklist.md' \
-      'reflect_and_evolve_session_signals=reflect-and-evolve.session_signals.py'; do
-      grep -qE "^[[:space:]]*${pair%%=*}[[:space:]]+=" <<<"${block}" || {
-        echo "${twin}/main.tf never passes ${pair%%=*} to the block" >&2
+  [[ -f "${REFLECT_SWEEP_SEED}" ]] || {
+    echo "missing ${REFLECT_SWEEP_SEED}: nothing lays the sweeper down" >&2
+    return 1
+  }
+  local spec twin resource body_name body_path display rest block pair key uses
+  # One row per block: the resource name, the body it renders, the name it displays, and the map
+  # keys that body reads - the runbook body takes the runbook and its checklist, the sweeper body
+  # takes the sweeper, and no key is passed to both.
+  for spec in \
+    'reflect_and_evolve|reflect-seed.sh.tftpl|Seed the reflection runbook|boot_log_lib=boot-log.lib.sh reflect_and_evolve_skill=reflect-and-evolve.SKILL.md reflect_and_evolve_checklist=reflect-and-evolve.checklist.md' \
+    'reflect_and_evolve_sweeper|reflect-sweeper-seed.sh.tftpl|Seed the reflection session sweeper|boot_log_lib=boot-log.lib.sh reflect_and_evolve_session_signals=reflect-and-evolve.session_signals.py'; do
+    resource="${spec%%|*}"
+    rest="${spec#*|}"
+    body_name="${rest%%|*}"
+    rest="${rest#*|}"
+    display="${rest%%|*}"
+    for twin in "${REPO_ROOT}/templates/workspace" "${REPO_ROOT}/templates/devcontainer"; do
+      block="$(main_block "${twin}/main.tf" coder_script "${resource}")"
+      [[ -n "${block}" ]] || {
+        echo "${twin}/main.tf has no coder_script ${resource} block" >&2
         return 1
       }
-      grep -qF -- 'chomp(file("${path.module}/'"${pair#*=}"'"))' <<<"${block}" || {
-        echo "${twin}/main.tf does not chomp ${pair#*=} into the block as ${pair%%=*}" >&2
+      grep -qE "display_name[[:space:]]+=[[:space:]]+\"${display}\"" <<<"${block}" || {
+        echo "${twin}/main.tf does not name the ${resource} block '${display}'" >&2
+        return 1
+      }
+      grep -qE 'script[[:space:]]+=[[:space:]]+templatefile\("\$\{path\.module\}/'"${body_name}"'"' \
+        <<<"${block}" || {
+        echo "${twin}/main.tf renders no ${body_name} as the ${resource} block's script" >&2
+        cat <<<"${block}" >&2
+        return 1
+      }
+      # Each key has to arrive chomped and bound to the payload its own name says it does: a key
+      # that lost its chomp lands a trailing newline inside the here-doc, and a key aimed at the
+      # wrong file seeds the checklist where the sweeper belongs.
+      for pair in ${rest#*|}; do
+        grep -qE "^[[:space:]]*${pair%%=*}[[:space:]]+=" <<<"${block}" || {
+          echo "${twin}/main.tf never passes ${pair%%=*} to the ${resource} block" >&2
+          return 1
+        }
+        grep -qF -- 'chomp(file("${path.module}/'"${pair#*=}"'"))' <<<"${block}" || {
+          echo "${twin}/main.tf does not chomp ${pair#*=} into the ${resource} block as ${pair%%=*}" >&2
+          return 1
+        }
+      done
+      # One block, and one feed of each of its family keys: a second copy is two bodies competing
+      # to write one seeded file. The closing quote in the needle is what keeps the runbook row
+      # from counting the sweeper's block, whose resource name only extends it.
+      [[ "$(grep -cF -- "coder_script\" \"${resource}\"" "${twin}/main.tf")" -eq 1 ]] || {
+        echo "${twin}/main.tf declares coder_script ${resource} other than once" >&2
+        return 1
+      }
+      for pair in ${rest#*|}; do
+        key="${pair%%=*}"
+        # boot_log_lib is the shared logger every body in the twin reads, so its many mentions
+        # here are the other resources' and say nothing about this family.
+        [[ "${key}" == "boot_log_lib" ]] && continue
+        [[ "$(grep -cF -- "${key}" "${twin}/main.tf")" -eq 1 ]] || {
+          echo "${twin}/main.tf mentions ${key} outside the block, so the seed drifted back into" \
+            "another resource" >&2
+          return 1
+        }
+      done
+    done
+    # The two sides of the seam have to agree on the key names: a key main.tf feeds and the body
+    # ignores, or one the body reads that nobody passes, is a hole where a payload used to land.
+    # Each key is counted in the one body its own block renders, so the sweeper's key is never
+    # asked of the runbook body and the other way round.
+    case "${body_name}" in
+      reflect-seed.sh.tftpl) body_path="${REFLECT_SEED}" ;;
+      reflect-sweeper-seed.sh.tftpl) body_path="${REFLECT_SWEEP_SEED}" ;;
+      *)
+        echo "no seed body path is pinned for ${body_name}" >&2
+        return 1
+        ;;
+    esac
+    for pair in ${rest#*|}; do
+      key="${pair%%=*}"
+      uses="$(grep -oF -- '${'"${key}"'}' "${body_path}" | wc -l | tr -d ' ')"
+      [[ "${uses}" == "1" ]] || {
+        echo "${body_name} interpolates \${${key}} ${uses} times, expected exactly once" >&2
         return 1
       }
     done
-    # One block, and one feed of each of the three family keys: a second copy is two bodies
-    # competing to write one seeded file.
-    [[ "$(grep -cF -- 'coder_script" "reflect_and_evolve"' "${twin}/main.tf")" -eq 1 ]] || {
-      echo "${twin}/main.tf declares coder_script reflect_and_evolve other than once" >&2
-      return 1
-    }
-    for key in reflect_and_evolve_skill reflect_and_evolve_checklist \
-      reflect_and_evolve_session_signals; do
-      [[ "$(grep -cF -- "${key}" "${twin}/main.tf")" -eq 1 ]] || {
-        echo "${twin}/main.tf mentions ${key} outside the block, so the seed drifted back into" \
-          "another resource" >&2
-        return 1
-      }
-    done
-  done
-  # The two sides of the seam have to agree on the key names: a key main.tf feeds and the body
-  # ignores, or one the body reads that nobody passes, is a hole where a payload used to land.
-  for key in boot_log_lib reflect_and_evolve_skill reflect_and_evolve_checklist \
-    reflect_and_evolve_session_signals; do
-    uses="$(grep -oF -- '${'"${key}"'}' "${SEED}" | wc -l | tr -d ' ')"
-    [[ "${uses}" == "1" ]] || {
-      echo "reflect-seed.sh.tftpl interpolates \${${key}} ${uses} times, expected exactly once" >&2
-      return 1
-    }
   done
 }
 
@@ -2193,7 +2237,9 @@ RFE_TRUNC_CHECK
 @test "reflect_and_evolve_skill: the sweeper never reads or prints a transcript sitting beside its two files" {
   local tree session canary rc scratch
   # The whole reason the sweeper is the sanctioned way into the store is that it opens two
-  # files per session and nothing else. A session tree is cheap to build, so the probe builds
+  # files per session, plus the home's own config.toml for the slot ceiling the dispatch-width
+  # note prices its peak against, and nothing else. A session tree is cheap to build, so the
+  # probe builds
   # its own under BATS_TEST_TMPDIR and plants a sentinel in the three files the contract names
   # as off-limits: if any code path starts opening them, or prints a path or a line from them,
   # this is the claim that goes red.
@@ -2271,9 +2317,13 @@ if rc != 0:
 # Only paths inside the probe tree are this claim's business: loading the module opens the
 # sweeper's own file, and the interpreter opens whatever its bootstrap needs.
 under = sorted({p.rsplit("/", 1)[-1] for p in opened if p.startswith(home)})
-if under != ["signals.json", "summary.json"]:
-    raise SystemExit("the sweep opened %r under the store, expected the two sanctioned files"
-                     % (under,))
+# Two files per session, and one file for the run: the home's own config.toml is where the
+# dispatch-width note reads its slot ceiling, so it joins the set as a home-level read, never as
+# a session file. Anything else under here -- a transcript, a session document no row needed --
+# is the leak this claim exists for, so the set stays an equality rather than a subset test.
+if under != ["config.toml", "signals.json", "summary.json"]:
+    raise SystemExit("the sweep opened %r under the store, expected the two session files and"
+                     " the home's config.toml" % (under,))
 RFE_OPEN_CHECK
 }
 
@@ -2322,6 +2372,185 @@ RFE_OPEN_CHECK
   }
 }
 
+# reflect_seed_targets <body> - print the home-relative paths that one seed body writes, one
+# per line, each tab-suffixed with the main.tf map key whose payload belongs there: four from
+# the runbook body (the runbook and its checklist) and two from the sweeper body (the sweeper).
+# The ~/.agents paths are the cp twins of the ~/.coder paths, so they are derived from them
+# rather than spelled a second time: a path that moved in one home and not the other is the
+# drift this contract exists to catch, and a list spelled twice hides it. The two repo-tier
+# copies under reflect-and-evolve-repo/ are deliberately absent: coder_script "stack_skills"
+# lays those from stack-skills.sh.tftpl, and reflect-and-evolve-repo-skill.bats holds them.
+reflect_seed_targets() {
+  local body="${1:-}" pair rel key
+  local -a pairs=()
+  case "$(basename "${body}")" in
+    reflect-seed.sh.tftpl)
+      # The runbook body: the runbook and its working checklist.
+      pairs=(
+        ".coder/skills/reflect-and-evolve/SKILL.md|reflect_and_evolve_skill"
+        ".coder/skills/reflect-and-evolve/references/checklist.md|reflect_and_evolve_checklist"
+      )
+      ;;
+    reflect-sweeper-seed.sh.tftpl)
+      # The sweeper body: the one python program, under scripts/ in both homes.
+      pairs=(
+        ".coder/skills/reflect-and-evolve/scripts/session_signals.py|reflect_and_evolve_session_signals"
+      )
+      ;;
+    *)
+      echo "no payload map is pinned for ${body:-<no body>}" >&2
+      return 1
+      ;;
+  esac
+  for pair in "${pairs[@]}"; do
+    rel="${pair%%|*}"
+    key="${pair##*|}"
+    printf '%s\t%s\n' "${rel}" "${key}"
+    printf '%s\t%s\n' ".agents${rel#.coder}" "${key}"
+  done
+}
+
+# render_reflect_body <body> <dest> - render one seed body the way its own coder_script does:
+# the shipped boot logger spliced in by the shared helper, and one inert token per map key. The
+# keys come from reflect_seed_targets for that one body - the three the reflect_and_evolve block
+# passes and the two the reflect_and_evolve_sweeper block passes - so a rename on either side of
+# the seam fails the render instead of seeding a payload-shaped hole.
+render_reflect_body() {
+  local body="${1:-}" dest="${2:-}" key
+  local -a pairs=()
+  local targets
+  targets="$(reflect_seed_targets "${body}")" || return 1
+  while IFS=$'\t' read -r _ key; do
+    [[ -n "${key}" ]] || continue
+    pairs+=("${key}=reflect-payload-${key}")
+  done <<<"${targets}"
+  bats_render_tftpl "${body}" "${dest}" "${pairs[@]}"
+}
+
+# count_log <log-text> <prefix> - how many lines of the boot log start with <prefix>.
+count_log() {
+  printf '%s\n' "${1}" | grep -c "^${2}" || true
+}
+
+@test "reflect_and_evolve_skill: each seed body guards its writes with one definition each" {
+  local spec body rest fn l_pos m_pos n want phase
+  # Two definitions per body, not one copy of the guard per write: the contract is one place, and
+  # a guard re-typed per write is how this body and scripts/lib/config_seed.sh came to
+  # disagree about who owns a copy. The runbook body lays two payloads into the two homes and the
+  # sweeper body one, so the runbook body carries two guarded coder writes and two guarded cp
+  # twins and the sweeper body one of each. Each body also names itself in its own tally, which
+  # is the only thing that tells a reader of a boot log which half of the family ran.
+  for spec in \
+    "${REFLECT_SEED}|2|reflection runbook" \
+    "${REFLECT_SWEEP_SEED}|1|reflection sweeper"; do
+    body="${spec%%|*}"
+    rest="${spec#*|}"
+    want="${rest%%|*}"
+    phase="${rest##*|}"
+    [[ -f "${body}" ]] || {
+      echo "missing ${body}" >&2
+      return 1
+    }
+    grep -qE "^boot_begin \"${phase}\" 2$" "${body}" || {
+      echo "$(basename "${body}") carries no boot_begin \"${phase}\" 2 opening line" >&2
+      return 1
+    }
+    n="$(grep -cE '^seed_coder "\$HOME/\.coder/skills/' "${body}" || true)"
+    [[ "${n}" == "${want}" ]] || {
+      echo "$(basename "${body}") makes ${n} guarded coder writes, expected ${want}" >&2
+      return 1
+    }
+    n="$(grep -cE '^seed_twin "\$HOME/\.coder/skills/' "${body}" || true)"
+    [[ "${n}" == "${want}" ]] || {
+      echo "$(basename "${body}") makes ${n} guarded twin copies, expected ${want}" >&2
+      return 1
+    }
+    n="$(grep -c "grep -qs 'managed-by: evo-t1-coder-stack'" "${body}" || true)"
+    [[ "${n}" == "2" ]] || {
+      echo "$(basename "${body}") carries the marker test ${n} times, expected twice - once per" \
+        "definition" >&2
+      return 1
+    }
+    # The link refusal has to sit ahead of the marker test in both: grep reads through a
+    # link, so a marker-only guard lets the boot replace whatever a person aimed the path at.
+    for fn in seed_coder seed_twin; do
+      l_pos="$(awk -v f="${fn}" 'index($0, f "() {") == 1 { on = 1 }
+               on && index($0, "[ -L ") { print NR; exit }' "${body}")"
+      m_pos="$(awk -v f="${fn}" 'index($0, f "() {") == 1 { on = 1 }
+               on && index($0, "grep -qs ") { print NR; exit }' "${body}")"
+      [[ -n "${l_pos}" && -n "${m_pos}" ]] || {
+        echo "${fn} in $(basename "${body}") carries no link refusal (${l_pos:-none}) or no" \
+          "marker test (${m_pos:-none})" >&2
+        return 1
+      }
+      ((l_pos < m_pos)) || {
+        echo "${fn} in $(basename "${body}") asks the marker at ${m_pos} before refusing a link" \
+          "at ${l_pos}" >&2
+        return 1
+      }
+    done
+  done
+}
+
+@test "reflect_and_evolve_skill: each seed body leaves a marker-free copy alone in both homes" {
+  # The operator's half of the contract in scripts/lib/config_seed.sh -- the function that
+  # answers the states, seed_target_owner(), and the one that stages and compares,
+  # seed_container_seed(). A copy that
+  # carries no stack marker is not the stack's to rewrite, and this family's paths sit under
+  # two skill homes a person may well have edited by hand. One home per body, so neither body
+  # can borrow the other's writes to make its own tally look right.
+  local body rendered home rel key log n want stem phase
+  for spec in \
+    "${REFLECT_SEED}|reflection runbook" \
+    "${REFLECT_SWEEP_SEED}|reflection sweeper"; do
+    body="${spec%%|*}"
+    phase="${spec##*|}"
+    stem="$(basename "${body}" .sh.tftpl)"
+    rendered="${BATS_TEST_TMPDIR}/${stem}.operator.sh"
+    render_reflect_body "${body}" "${rendered}" || {
+      echo "$(basename "${body}") did not render from the keys its own block passes" >&2
+      return 1
+    }
+    home="${BATS_TEST_TMPDIR}/${stem}-operator-home"
+    want="$(reflect_seed_targets "${body}" | wc -l | tr -d ' ')"
+    while IFS=$'\t' read -r rel key; do
+      mkdir -p "${home}/$(dirname "${rel}")"
+      printf 'the operator rewrote this copy\n' >"${home}/${rel}"
+    done < <(reflect_seed_targets "${body}")
+    # Captured, not discarded: the body closes with an exit 0 of its own, so the log is the
+    # only place a run that wrote over the operator's own would show up.
+    log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+      echo "$(basename "${body}") failed a home of operator copies: ${log}" >&2
+      return 1
+    }
+    while IFS=$'\t' read -r rel key; do
+      grep -qF -- 'the operator rewrote this copy' "${home}/${rel}" || {
+        echo "${rel} was overwritten although it carries no stack marker" >&2
+        return 1
+      }
+    done < <(reflect_seed_targets "${body}")
+    n="$(count_log "${log}" 'note: ')"
+    [[ "${n}" == "${want}" ]] || {
+      echo "$(basename "${body}") named ${n} copies left alone, expected all ${want}: ${log}" >&2
+      return 1
+    }
+    n="$(count_log "${log}" 'ok: ')"
+    [[ "${n}" == "0" ]] || {
+      echo "$(basename "${body}") wrote ${n} files into a home of operator copies" >&2
+      return 1
+    }
+    n="$(count_log "${log}" 'warning: ')"
+    [[ "${n}" == "0" ]] || {
+      echo "a home of intact operator copies produced ${n} warnings: ${log}" >&2
+      return 1
+    }
+    printf '%s\n' "${log}" | grep -qE "^summary: 0 ok, 0 warnings, 0 failed \(\\+[0-9]+s, ${phase}\)$" || {
+      echo "$(basename "${body}") did not close on the zero tally naming itself '${phase}': ${log}" >&2
+      return 1
+    }
+  done
+}
+
 @test "reflect_and_evolve_skill: a deeply nested signals.json is one warning and the run survives" {
   # json.loads raises RecursionError on a document nested thousands deep, and that is a
   # RuntimeError, not the ValueError the unparsable-file handler already catches for a truncated
@@ -2368,6 +2597,344 @@ RFE_DEEP_FIXTURE
   last="$(tail -n 1 "${BATS_TEST_TMPDIR}/deep-run/out")"
   [[ "${last}" == "summary: 1 ok, 1 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 1 ok, 1 warnings, 0 failed (of 2 session directories considered store-wide)'" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: each seed body replaces a marker-carrying stale copy in both homes" {
+  # The half the bare [ ! -f ] guard could never do, and the measured reason this family
+  # changed: the sweeper the runbook at reflect-and-evolve.SKILL.md:62 execs booted at 483
+  # lines against a 931-line seed, so a reflection ran a stale program and its silence read
+  # as an absence of evidence. A marker says the copy is the stack's, so the boot owes it
+  # the payload the twin feeds now - in the managed copy and in its cp twin, in each of the
+  # two bodies that owns its own paths.
+  local spec body rendered home rel key log n want stem phase payload
+  for spec in \
+    "${REFLECT_SEED}|reflection runbook" \
+    "${REFLECT_SWEEP_SEED}|reflection sweeper"; do
+    body="${spec%%|*}"
+    phase="${spec##*|}"
+    stem="$(basename "${body}" .sh.tftpl)"
+    rendered="${BATS_TEST_TMPDIR}/${stem}-stale.sh"
+    render_reflect_body "${body}" "${rendered}" || {
+      echo "$(basename "${body}") did not render from the keys its own block passes" >&2
+      return 1
+    }
+    home="${BATS_TEST_TMPDIR}/${stem}-stale-home"
+    want="$(reflect_seed_targets "${body}" | wc -l | tr -d ' ')"
+    while IFS=$'\t' read -r rel key; do
+      mkdir -p "${home}/$(dirname "${rel}")"
+      printf 'managed-by: evo-t1-coder-stack\nthis copy predates the rule\n' >"${home}/${rel}"
+    done < <(reflect_seed_targets "${body}")
+    log="$(HOME="${home}" sh "${rendered}" 2>&1)" || {
+      echo "$(basename "${body}") failed a home of stale stack copies: ${log}" >&2
+      return 1
+    }
+    while IFS=$'\t' read -r rel key; do
+      payload="reflect-payload-${key}"
+      [[ "$(<"${home}/${rel}")" == "${payload}" ]] || {
+        echo "${rel} still holds '$(<"${home}/${rel}")', expected the current payload ${payload}" >&2
+        return 1
+      }
+    done < <(reflect_seed_targets "${body}")
+    n="$(count_log "${log}" 'ok: ')"
+    [[ "${n}" == "${want}" ]] || {
+      echo "$(basename "${body}") rewrote and narrated ${n} of the ${want} stale paths: ${log}" >&2
+      return 1
+    }
+    n="$(count_log "${log}" 'warning: ')"
+    [[ "${n}" == "0" ]] || {
+      echo "the refresh ran with ${n} warnings: ${log}" >&2
+      return 1
+    }
+    printf '%s\n' "${log}" | grep -qE "^summary: ${want} ok, 0 warnings, 0 failed \(\\+[0-9]+s, ${phase}\)$" || {
+      echo "$(basename "${body}") did not close on the ${want} writes it made, named '${phase}': ${log}" >&2
+      return 1
+    }
+  done
+}
+
+# The checklist's seed-to-boot step, and the reason it exists: a body that lays a payload
+# absent-only keeps the first boot's copy forever, so a rule can pass the gate over its seed and
+# reach no workspace at all. These two claims read that step off the page rather than trusting
+# that a green gate means a live rule.
+
+# seed_boot_step <file> - print the body of the seed-to-boot step, the lines between its own
+# ### heading and the next heading of either level. Scoped to that slice on purpose: the
+# sub-claims are about what the step tells the reader to run, and the same words in some other
+# section of the page would answer nothing.
+seed_boot_step() {
+  section "${1}" "## Change quality bar" | awk '
+    $0 == "### Prove the seeded bytes are the booted bytes" { on = 1; next }
+    on && /^(##|###) / { exit }
+    on { print }'
+}
+
+# seed_boot_gaps <file> - print one line per sub-claim the step fails to answer, and nothing
+# when it answers all of them. Each needle is a phrase the step has to carry verbatim, because
+# the step is only load-bearing if it names the comparison, the boot-side path, the refusal of a
+# bare gate pass, and the report-the-drift rule.
+seed_boot_gaps() {
+  local step pair needle why
+  step="$(seed_boot_step "${1}")"
+  if [[ -z "${step}" ]]; then
+    echo "no '### Prove the seeded bytes are the booted bytes' step inside ## Change quality bar"
+    return 0
+  fi
+  for pair in \
+    'diff -u|the seed-to-booted byte comparison' \
+    'cmp -s|the yes-or-no form of that comparison' \
+    'wc -l|the line count of both copies, which is how a truncated boot copy shows' \
+    '~/.coder/skills/<name>/references/checklist.md|a materialized boot path to diff against' \
+    'on a gate pass alone|the refusal of a gate pass as proof the change is live' \
+    'never rounded up to a pass|the rule that an unfixable drift is reported as drift' \
+    'absent-only|the guard shape that can never take the seed'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+}
+
+@test "reflect_and_evolve_skill: the checklist step makes a run diff its seed against the booted copy" {
+  local first last here gaps
+  # One step, in place, not a new section: it sits after the carrier step and before What not to
+  # do, so the procedure still runs its five quality lines and closes on the run report.
+  first="$(heading_line "${CHECKLIST}" "### The cheapest carrier")"
+  here="$(heading_line "${CHECKLIST}" "### Prove the seeded bytes are the booted bytes")"
+  last="$(heading_line "${CHECKLIST}" "## What not to do")"
+  [[ -n "${first}" && -n "${here}" && -n "${last}" ]] || {
+    echo "missing a heading of the quality bar: cheapest carrier=${first:-none} seed-to-boot=${here:-none} what not to do=${last:-none}" >&2
+    return 1
+  }
+  ((here > first && here < last)) || {
+    echo "the seed-to-boot step is out of place at line ${here}: expected between ${first} and ${last}" >&2
+    return 1
+  }
+  [[ "$(grep -c '^### Prove the seeded bytes are the booted bytes$' "${CHECKLIST}")" == "1" ]] || {
+    echo "the seed-to-boot heading is not exactly one step: $(grep -c '^### Prove the seeded bytes are the booted bytes$' "${CHECKLIST}") copies" >&2
+    return 1
+  }
+  gaps="$(seed_boot_gaps "${CHECKLIST}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the seed-to-boot step does not answer every sub-claim above" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: dropping the comparison line or the gate-pass line turns that claim red" {
+  # The perturbation probe for the claim above: the needles are read off the lines that carry
+  # them, so deleting the diff line, the gate-pass sentence, or the step's own heading has to
+  # reopen exactly the gap it answers. A probe that stayed green would mean the positive claim
+  # matched prose sitting anywhere in the page.
+  local probe gaps
+  probe="${BATS_TEST_TMPDIR}/checklist-no-diff.md"
+  sed '/diff -u/d' "${CHECKLIST}" >"${probe}"
+  gaps="$(seed_boot_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'the seed-to-booted byte comparison' || {
+    echo "deleting the diff -u line left the comparison claim green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  probe="${BATS_TEST_TMPDIR}/checklist-no-gatepass.md"
+  sed '/on a gate pass alone/d' "${CHECKLIST}" >"${probe}"
+  gaps="$(seed_boot_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'the refusal of a gate pass' || {
+    echo "deleting the gate-pass sentence left that refusal green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  probe="${BATS_TEST_TMPDIR}/checklist-no-step.md"
+  sed '/^### Prove the seeded bytes are the booted bytes$/d' "${CHECKLIST}" >"${probe}"
+  gaps="$(seed_boot_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- "no '### Prove the seeded bytes are the booted bytes' step" || {
+    echo "deleting the step heading left the whole step green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+}
+
+# report_shape_section <file> - print the step-5 body, from just under its heading to the next
+# heading of either level. That is where the runbook lists the lines the run report has to carry,
+# so every saturation claim is graded against that slice alone: the same words sitting in some
+# other section of the page would answer nothing.
+report_shape_section() {
+  subsection "${1}" "### 5. Validate and Summarize"
+}
+
+# report_shape_gaps <file> - print one line per sub-claim the report shape fails to answer, and
+# nothing when it answers all of them. Each needle is a phrase the required-lines list has to
+# carry verbatim: a run is only forced to state what fraction of its fleet it used if the page
+# names the note it quotes, the three figures that note prints, the rule that an omitted figure
+# makes the report incomplete, the refusal of a peak with no denominator, and the command that
+# prints that denominator. No needle is a digit and no needle is a lane count - the seed points at
+# the sweeper's note and at scripts/subagent-check.sh's CLI for every number, so a needle that
+# quoted a figure would pin a number this suite cannot derive. The last two claims sit outside
+# that slice on purpose: the digit scan is the seed's own no-hand-typed-figure rule over the
+# section, and the change-table row is what makes an under-fanned run a category a run can file.
+report_shape_gaps() {
+  local file="${1}" step pair needle why digits
+  step="$(report_shape_section "${file}")"
+  if [[ -z "${step}" ]]; then
+    echo "no '### 5. Validate and Summarize' section in ${file}"
+    return 0
+  fi
+  for pair in \
+    'quoted from the sweeper|the sweeper note named as the only source of the figures' \
+    'sessions called spawn_subagent|the dispatch count over the sessions the sweep judged' \
+    '<alias>=<count>|the lane mix the children rode' \
+    'peak <p> of <slots> slots|the peak carried with the denominator it was measured against' \
+    'is an incomplete report|the rule that a summary without the figures is not a report' \
+    'no denominator beside it|the refusal of a peak that names no slot ceiling' \
+    '//scripts:subagent-check|the command named as the source of the ceiling' \
+    'no width, box count, or stream count|the refusal of a figure typed in by hand' \
+    'admissible finding|the under-fanned run admitted as a finding the report has to carry'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+  # A literal count of slots, boxes, streams, children, or waves in the report shape is a figure
+  # no command printed: the note and the CLI answer those, so the seed carries placeholders only.
+  digits="$(grep -nE '[0-9]+[[:space:]]+(slots?|boxes?|streams?|children|waves?)|(slots?|boxes?|streams?|children|waves?)[[:space:]]+[0-9]+' <<<"${step}" || true)"
+  [[ -z "${digits}" ]] || echo "a figure typed into the report shape instead of quoted: ${digits}"
+  grep -qE '^\| Under-fanned run \|' "${file}" ||
+    echo "missing the change-table row that makes an under-fanned run a filing category"
+}
+
+@test "reflect_and_evolve_skill: the step-5 report shape has to quote the run's fleet saturation" {
+  local gaps
+  # The measured failure this claim exists for: a fleet run finishes, reports success, and never
+  # says how much of its fan-out ceiling it used, so an under-fanned run reads as a healthy one.
+  # The sweeper already prints the figures beside its ranked table, so the body's job is only to
+  # make the run carry them.
+  gaps="$(report_shape_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the step-5 report shape does not require every figure the sweeper's fan-out note prints" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_skill: dropping a saturation line or typing a figure reopens that gap" {
+  # The perturbation probe for the claim above: each needle is read off the line that carries it,
+  # so deleting that line has to reopen exactly the gap it answers, and a hand-typed count has to
+  # reopen only the no-hand-figure rule. A probe that stayed green would mean the claim matched
+  # prose sitting anywhere in the page rather than in the report shape.
+  local probe gaps i=0
+  for needle in \
+    'quoted from the sweeper' \
+    'sessions called spawn_subagent' \
+    '<alias>=<count>' \
+    'peak <p> of <slots> slots' \
+    'is an incomplete report' \
+    'no denominator beside it' \
+    '//scripts:subagent-check' \
+    'no width, box count, or stream count' \
+    'admissible finding'; do
+    probe="${BATS_TEST_TMPDIR}/skill-no-figure-$((i += 1)).md"
+    grep -vF -- "${needle}" "${SKILL}" >"${probe}"
+    gaps="$(report_shape_gaps "${probe}")"
+    printf '%s\n' "${gaps}" | grep -qF -- "${needle}" || {
+      echo "deleting the line carrying '${needle}' left that claim green; gaps: ${gaps:-none}" >&2
+      return 1
+    }
+  done
+  probe="${BATS_TEST_TMPDIR}/skill-no-underfanned-row.md"
+  grep -vF -- '| Under-fanned run |' "${SKILL}" >"${probe}"
+  gaps="$(report_shape_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'the change-table row' || {
+    echo "deleting the Under-fanned run row left it green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  probe="${BATS_TEST_TMPDIR}/skill-typed-width.md"
+  awk '/^  - Fleet saturation/ {
+         print
+         print "    The run filled 15 slots across 3 boxes and held 5 streams at once."
+         next
+       }
+       { print }' "${SKILL}" >"${probe}"
+  gaps="$(report_shape_gaps "${probe}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'typed into the report shape' || {
+    echo "typing a slot, box, and stream count into the report shape left that rule green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  [[ "$(printf '%s\n' "${gaps}" | wc -l)" -eq 1 ]] || {
+    echo "the injected figures reopened more than the typed-figure gap: ${gaps}" >&2
+    return 1
+  }
+}
+
+# The saturation claim in the run report. A fleet run that never says what fraction of its
+# lanes it used reads as a healthy run, which is how an under-fanned session stays invisible
+# to the person who reads the report. These two claims read the requirement off the step that
+# defines the report shape rather than trusting that the sentence exists somewhere.
+
+# saturation_bullet <file> - print the Fleet saturation bullet of the step-5 summary list,
+# sliced from the list it belongs to. Scoped on purpose: the same words in another step of the
+# procedure would answer nothing, and the claim is only load-bearing inside the report shape.
+saturation_bullet() {
+  subsection "${1}" "### 5. Validate and Summarize" | awk '
+    /^  - Fleet saturation/ { on = 1 }
+    on && /^  - / && !/Fleet saturation/ { exit }
+    on { print }'
+}
+
+# saturation_gaps <file> - print one line per sub-claim the bullet fails to answer, and nothing
+# when it answers all of them. Every needle is a phrase the bullet has to carry verbatim,
+# because the requirement is only real if it names each figure, its source, and the omission
+# that makes a report incomplete. The last seven needles cover the three store shapes the
+# sweeper actually hands back, measured against this box: a store holding more aliases than the
+# note names prints a collapsed tail rather than a full mix, so the bullet has to say the tail IS
+# the mix; the note resolves its own denominator off the profile, so the bullet has to pin which
+# ceiling the peak is priced against and how the agent attributes it, keeping the narrower
+# per-box figure the same CLI prints for a pinned writer set out of that denominator; and a store
+# with nothing readable in it, or a --store the sweeper refused, prints no `note: fan-out
+# children:` line, the bare `note: fan-out:` line still printing, so the bullet has to say what to
+# quote and what to mark unmeasured rather than let an agent invent a number or drop the line.
+saturation_gaps() {
+  local bullet pair needle why before after
+  bullet="$(saturation_bullet "${1}")"
+  if [[ -z "${bullet}" ]]; then
+    echo "no '  - Fleet saturation' bullet inside the step-5 summary list"
+    return 0
+  fi
+  before="$(grep -n 'Fleet saturation, on its own line' <<<"${bullet}" | head -1 | cut -d: -f1)"
+  after="$(awk '/^  - Changes made \(with file paths\)/ { print NR; exit }' \
+    <<<"$(subsection "${1}" "### 5. Validate and Summarize")")"
+  if [[ -z "${before}" || -z "${after}" || "${before}" -ge "${after}" ]]; then
+    echo "the bullet does not sit inside the summary list above Changes made: bullet=${before:-none} changes=${after:-none}"
+  fi
+  for pair in \
+    'note: fan-out children:|the sweeper note it quotes, and quotes from nothing else' \
+    'sessions called spawn_subagent|the dispatch count' \
+    '<alias>=<count>|the lane mix, busiest first' \
+    'peak <p> of <slots> slots|the widest instant carrying its denominator' \
+    '//scripts:subagent-check|the CLI the ceiling is cross-checked against' \
+    'incomplete report|the omission that leaves the report incomplete' \
+    'no denominator beside it|the bare child count that cannot say how much of the fleet ran' \
+    'Type no width, box count, or stream count|the refusal of a figure no command printed' \
+    'as that note prints it|the rule that each figure is transcribed as the note prints it' \
+    '+N more (M sessions)|the collapsed tail a store richer than the note alias cap prints' \
+    'figure that same note prints, and nothing else|the one ceiling the peak is priced against' \
+    'note: slot ceiling = <n>, read off <key>|the ceiling line quoted off the slot-ceiling CLI' \
+    'the fallback disclosure the sweeper prints|the shipped-default denominator told on itself' \
+    'keep it out of the peak|the narrower per-box width held out of the peak denominator' \
+    'in place of that note|what to quote when the sweep printed no width note' \
+    'mark saturation unmeasured|the absent-note run answered unmeasured instead of guessed'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${bullet}" || echo "missing ${why}: ${needle}"
+  done
+}
+
+@test "reflect_and_evolve_skill: the run report quotes its fleet saturation" {
+  local gaps copies
+  copies="$(grep -c '^  - Fleet saturation' "${SKILL}")"
+  [[ "${copies}" == "1" ]] || {
+    echo "the saturation requirement is not exactly one bullet of the report: ${copies} copies" >&2
+    return 1
+  }
+  gaps="$(saturation_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the saturation bullet does not answer every sub-claim above" >&2
     return 1
   }
 }
@@ -2696,6 +3263,88 @@ RFE_UNESCAPE_CHECK
   }
 }
 
+@test "reflect_and_evolve_skill: dropping a figure, its source, or its denominator turns that claim red" {
+  # The perturbation probe: each figure is lifted out of its own line rather than the line
+  # being deleted, because the seed carries several figures on one wrapped line and a whole-line
+  # cut would reopen two gaps at once. Removing one phrase has to reopen exactly its own gap.
+  local copy gaps
+  for needle in \
+    'peak <p> of <slots> slots' \
+    '//scripts:subagent-check' \
+    'Type no width, box count, or stream count' \
+    '<alias>=<count>'; do
+    copy="${BATS_TEST_TMPDIR}/skill-$(tr -dc a-z0-9 </dev/urandom | head -c 6).md"
+    cp "${SKILL}" "${copy}"
+    sed -i "s|${needle}||" "${copy}"
+    grep -qF -- "${needle}" "${copy}" && {
+      echo "the probe did not remove '${needle}'" >&2
+      return 1
+    }
+    gaps="$(saturation_gaps "${copy}")"
+    [[ -n "${gaps}" ]] || {
+      echo "removing '${needle}' reopened nothing" >&2
+      return 1
+    }
+    [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+      echo "removing '${needle}' reopened more than its own gap:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+    grep -qF -- "${needle}" <<<"${gaps}" || {
+      echo "removing '${needle}' did not name its own gap; got:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+  done
+}
+
+@test "reflect_and_evolve_skill: each store shape the sweeper can hand back is a load-bearing clause" {
+  # The perturbation probe for the three store shapes the sweeper actually returns, measured
+  # against a real store, a store holding nothing readable, and a refused --store: a lane mix the
+  # note truncates, a peak that could be priced against either ceiling, and a sweep whose store
+  # held nothing readable, so it carries no `note: fan-out children:` line while the bare
+  # `note: fan-out:` line still prints. Each phrase is lifted out of its own line, so deleting it
+  # has to reopen exactly the gap it answers and no other, and the untouched seed has to answer
+  # every one of them. Same probe shape as the figure checks above.
+  local copy gaps
+  for needle in \
+    'as that note prints it' \
+    '+N more (M sessions)' \
+    'figure that same note prints, and nothing else' \
+    'note: slot ceiling = <n>, read off <key>' \
+    'the fallback disclosure the sweeper prints' \
+    'keep it out of the peak' \
+    'in place of that note' \
+    'mark saturation unmeasured'; do
+    copy="${BATS_TEST_TMPDIR}/skill-store-shape-$(tr -dc a-z0-9 </dev/urandom | head -c 6).md"
+    cp "${SKILL}" "${copy}"
+    sed -i "s|${needle}||" "${copy}"
+    grep -qF -- "${needle}" "${copy}" && {
+      echo "the probe did not remove '${needle}'" >&2
+      return 1
+    }
+    gaps="$(saturation_gaps "${copy}")"
+    [[ -n "${gaps}" ]] || {
+      echo "removing '${needle}' reopened nothing" >&2
+      return 1
+    }
+    [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+      echo "removing '${needle}' reopened more than its own gap:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+    grep -qF -- "${needle}" <<<"${gaps}" || {
+      echo "removing '${needle}' did not name its own store-shape gap; got:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+  done
+  [[ -z "$(saturation_gaps "${SKILL}")" ]] || {
+    echo "the seed as written does not answer every store-shape sub-claim" >&2
+    return 1
+  }
+}
+
 @test "reflect_and_evolve_skill: a FIFO where a signals.json belongs is one error line, not a hung run" {
   local tree good bad linked rc last scratch
   # open() on a FIFO blocks until a writer arrives, and a store entry is free to be one: a
@@ -2770,6 +3419,76 @@ RFE_UNESCAPE_CHECK
   last="$(tail -n 1 "${scratch}/run/out")"
   [[ "${last}" == "summary: 1 ok, 0 warnings, 2 failed (of 3 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 2 failed (of 3 session directories considered store-wide)'" >&2
+    return 1
+  }
+}
+
+# spawner_tail_gaps <file> - print one line per sub-claim the step-1 reading of the sweeper's
+# zero-spawner tail fails to answer, and nothing when it answers all of them. The sweeper prints
+# that tail (`session_signals.py`, fan_out_note) when every session it judged is a recorded child,
+# and the store keeps no child-to-parent link, so a worktree-hosted parent reads as nobody having
+# dispatched. Each needle is a phrase the clause has to carry verbatim and each sits on one line of
+# its own, so a probe can delete it: the tail quoted, the remedy the tail itself names, the
+# worktree-hosted parent that explains the zero, the right reading, and the counter-literal - the
+# wrong reading the clause has to refuse out loud. A page that only transcribed the tail answers
+# none of them.
+spawner_tail_gaps() {
+  local file="${1}" step pair needle why
+  step="$(subsection "${file}" "#### Collect the real signal first")"
+  if [[ -z "${step}" ]]; then
+    echo "no '#### Collect the real signal first' section in ${file}"
+    return 0
+  fi
+  for pair in \
+    'no spawner in this sweep|the tail the sweeper prints, quoted verbatim' \
+    'name the dispatching store with --store|the remedy that tail carries' \
+    'worktree-hosted parent|the parent whose children sit in the worktree store' \
+    'never read the spawner|the reading that says the sweep missed the spawner' \
+    'not a run that fanned out to nobody|the counter-literal refusing an un-dispatched run' \
+    'reporting the run unfanned|the report the zero must not be allowed to produce'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+}
+
+# checker_provenance_gaps <file> - print one line per sub-claim the step-5 report shape fails to
+# answer about which copy of the plan checker answered. Both reflection pages run their fleet's
+# width gate out of a checker this repository also ships, so a run that quotes a verdict without
+# naming the file that printed it can certify rules the copy it drove never enforced. The counter-
+# literal is the booted path: naming it as the copy to drive is the failure, so the page has to
+# carry the tree path and must never carry the booted one.
+checker_provenance_gaps() {
+  local file="${1}" step pair needle why
+  step="$(report_shape_section "${file}")"
+  if [[ -z "${step}" ]]; then
+    echo "no '### 5. Validate and Summarize' section in ${file}"
+    return 0
+  fi
+  for pair in \
+    'note: checker <path> (<n> lines)|the provenance line the report has to quote' \
+    '~/.agents/skills/|the booted copy named as the suspect' \
+    'templates/common/ez-micro-plan.plan_check.py|the tree copy the run has to drive instead' \
+    'certifies a gate it never ran|the refusal of a report that names no checker'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${step}" || echo "missing ${why}: ${needle}"
+  done
+  if grep -qF -- 'skills/ez-micro-plan' <<<"${step}"; then
+    echo "names the booted checker as the one to drive: skills/ez-micro-plan"
+  fi
+}
+
+@test "reflect_and_evolve_skill: the zero-spawner tail is read as an unread store, not an unfanned run" {
+  # The measured failure: a sweep of a worktree-hosted fleet printed zero spawners because the
+  # parent sits in another store, and the reflection read that as a run that never fanned out. The
+  # sweeper already says so in its own tail (fan_out_note's spawner_outside clause); the body's job
+  # is to tell the run what that line means and to send it back with --store.
+  local gaps
+  gaps="$(spawner_tail_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "step 1 does not read the sweeper's zero-spawner tail as a store it never looked at" >&2
     return 1
   }
 }
@@ -3556,6 +4275,32 @@ RFE_ZERO_STORE
   }
 }
 
+@test "reflect_and_evolve_skill: deleting a line of the zero-spawner clause reopens its own gap" {
+  # The perturbation probe for the claim above: each needle is read off the line that carries it, so
+  # deleting that line has to reopen the gap it answers. A probe that stayed green would mean the
+  # claim matched prose sitting anywhere in the page rather than in the clause.
+  local probe gaps i=0
+  for needle in \
+    'no spawner in this sweep' \
+    'name the dispatching store with --store' \
+    'worktree-hosted parent' \
+    'never read the spawner' \
+    'not a run that fanned out to nobody' \
+    'reporting the run unfanned'; do
+    probe="${BATS_TEST_TMPDIR}/skill-no-spawner-$((i += 1)).md"
+    grep -vF -- "${needle}" "${SKILL}" >"${probe}"
+    gaps="$(spawner_tail_gaps "${probe}")"
+    printf '%s\n' "${gaps}" | grep -qF -- "${needle}" || {
+      echo "deleting the line carrying '${needle}' left that claim green; gaps: ${gaps:-none}" >&2
+      return 1
+    }
+  done
+  [[ -z "$(spawner_tail_gaps "${SKILL}")" ]] || {
+    echo "the seed as written does not answer every zero-spawner sub-claim" >&2
+    return 1
+  }
+}
+
 @test "reflect_and_evolve_skill: a hostile spawn tool name still prints the note inertly" {
   local tree scratch rc last notes
   # Both fields behind the note are store text: a session can carry a tool name or a lane holding
@@ -3592,9 +4337,18 @@ RFE_HOSTILE_STORE
   }
   assert_ascii "${scratch}/run/out"
   assert_ascii "${scratch}/run/err"
-  notes="$(grep -c '^note: fan-out' "${scratch}/run/err")"
+  # Two notes, each counted under its own prefix: a bare 'note: fan-out' matches both the
+  # table-closing count and the dispatch-width line, which would let a hostile store flood one of
+  # them while the count still read one.
+  notes="$(grep -c '^note: fan-out:' "${scratch}/run/err")"
   [[ "${notes}" -eq 1 ]] || {
-    echo "the hostile store produced ${notes} fan-out note lines, expected the one:" >&2
+    echo "the hostile store produced ${notes} table-closing fan-out note lines, expected the one:" >&2
+    grep -n '^note:' "${scratch}/run/err" >&2
+    return 1
+  }
+  notes="$(grep -c '^note: fan-out children:' "${scratch}/run/err")"
+  [[ "${notes}" -eq 1 ]] || {
+    echo "the hostile store produced ${notes} dispatch-width note lines, expected the one:" >&2
     grep -n '^note:' "${scratch}/run/err" >&2
     return 1
   }
@@ -3622,6 +4376,56 @@ RFE_HOSTILE_STORE
     echo "the closing line is '${last}', expected 'summary: 1 ok, 0 warnings, 0 failed (of 1 session directories considered store-wide)'" >&2
     return 1
   }
+}
+
+@test "reflect_and_evolve_skill: both step-5 report shapes name the checker that answered" {
+  # A fleet run decides its wave widths from plan_check.py, and the copy under ~/.agents/skills is
+  # whatever this workspace booted with: it enforces only the rules that existed at boot. The tree's
+  # copy is the gate under test, so neither page may let a run certify a gate it never ran.
+  local repo_skill="${REPO_ROOT}/templates/common/reflect-and-evolve-repo.SKILL.md" file gaps
+  [[ -f "${repo_skill}" ]] || {
+    echo "missing the repo-tier page: ${repo_skill}" >&2
+    return 1
+  }
+  for file in "${SKILL}" "${repo_skill}"; do
+    gaps="$(checker_provenance_gaps "${file}")"
+    [[ -z "${gaps}" ]] || {
+      printf '%s\n' "${gaps}" >&2
+      echo "the step-5 report shape of ${file} does not force the run to name its checker" >&2
+      return 1
+    }
+  done
+}
+
+@test "reflect_and_evolve_skill: dropping a provenance line or naming the booted copy reopens that gap" {
+  # The perturbation probe plus the counter-literal: every provenance needle sits on a line whose
+  # deletion reopens its own gap, and the booted checker path is convicted wherever either page
+  # names it as the copy to drive.
+  local repo_skill="${REPO_ROOT}/templates/common/reflect-and-evolve-repo.SKILL.md"
+  local probe gaps file i=0
+  for file in "${SKILL}" "${repo_skill}"; do
+    for needle in \
+      'note: checker <path> (<n> lines)' \
+      '~/.agents/skills/|the booted copy' \
+      'templates/common/ez-micro-plan.plan_check.py' \
+      'certifies a gate it never ran'; do
+      probe="${BATS_TEST_TMPDIR}/skill-no-checker-$((i += 1)).md"
+      grep -vF -- "${needle%%|*}" "${file}" >"${probe}"
+      gaps="$(checker_provenance_gaps "${probe}")"
+      printf '%s\n' "${gaps}" | grep -qF -- "${needle%%|*}" || {
+        echo "deleting the line carrying '${needle%%|*}' left that claim green; gaps: ${gaps:-none}" >&2
+        return 1
+      }
+    done
+    probe="${BATS_TEST_TMPDIR}/skill-booted-checker-$((i += 1)).md"
+    sed 's|templates/common/ez-micro-plan.plan_check.py|~/.agents/skills/ez-micro-plan/scripts/plan_check.py|' \
+      "${file}" >"${probe}"
+    gaps="$(checker_provenance_gaps "${probe}")"
+    printf '%s\n' "${gaps}" | grep -qF -- 'skills/ez-micro-plan' || {
+      echo "pointing the run at the booted checker left it green; gaps: ${gaps:-none}" >&2
+      return 1
+    }
+  done
 }
 
 @test "reflect_and_evolve_skill: the lane list folds at the five busiest" {
@@ -3665,8 +4469,16 @@ RFE_LANES_STORE
     grep -n '^note: ' "${scratch}/run/out" >&2
     return 1
   }
-  [[ "$(grep -c '^note: fan-out' "${scratch}/run/out")" -eq 1 ]] || {
-    echo "the fold printed more than one note line:" >&2
+  # Each of the two fleet notes exactly once, counted under its own prefix: the bare prefix
+  # 'note: fan-out' matches the table-closing count and the dispatch-width line alike, so one
+  # count of it could never say the fold printed its one line.
+  [[ "$(grep -c '^note: fan-out:' "${scratch}/run/out")" -eq 1 ]] || {
+    echo "the fold printed more than one table-closing note line:" >&2
+    grep -n '^note:' "${scratch}/run/out" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: fan-out children:' "${scratch}/run/out")" -eq 1 ]] || {
+    echo "the fold printed more than one dispatch-width note line:" >&2
     grep -n '^note:' "${scratch}/run/out" >&2
     return 1
   }
@@ -5715,9 +6527,12 @@ with open("/dev/null", "w", encoding="utf-8") as sink:
 if rc != 0:
     raise SystemExit("the in-process sweep exited %d" % rc)
 under = sorted({p.rsplit("/", 1)[-1] for p in opened if p.startswith(home)})
-if under != ["signals.json", "summary.json"]:
+# The same three as the privacy probe: the two session documents, plus the home's config.toml the
+# dispatch-width note reads its ceiling off. A planted trace file is exactly what must not join
+# that set, so the equality stays.
+if under != ["config.toml", "signals.json", "summary.json"]:
     raise SystemExit("the sweep opened %r under a store holding a spawn-bearing trace, expected"
-                     " the two sanctioned files" % (under,))
+                     " the two session files and the home's config.toml" % (under,))
 RFE_TRACE_OPEN
 }
 

@@ -10,6 +10,18 @@ description: "Delegate big multi-file work to the Grok Build CLI (`grok`, also o
 
 # Grok Build delegation
 
+## Which instrument
+
+Many independent slices belong in-session with `spawn_subagent` -- one writer per
+file, each child naming a `subagent_type` so it lands on its pinned lane, the
+split coming from `/ez-micro-plan`. This skill's headless process holds one
+lane, so fill the session's free slots -- the ceiling `bazelisk run
+//scripts:subagent-check` prints -- before reaching for a second process. A
+depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only
+when it ships no file of its own -- that rule binds the in-session child, not
+this skill's headless `grok -p` run, which is a separate CLI process rather
+than a `spawn_subagent` child.
+
 ## Small ask -- handle it yourself
 
 Single-file or short-readable work (read a file, tweak one file, run one
@@ -27,6 +39,16 @@ headless instead of driving the edits yourself, via your shell tool
 (`execute`, or `run_terminal_command` in the CLI):
 
     execute: grok -p "<the task brief, with its acceptance criteria>" --cwd <repo> --permission-mode acceptEdits --max-turns <budget>
+
+Run no more `grok -p` processes at once than the session's free slots -- the figure
+`bazelisk run //scripts:subagent-check` prints as `max_concurrent` -- and name the
+`subagent_type` each child needs. Take the smaller of that seat ceiling and the fleet's
+own stream total, the `-> the width` verdict that same check prints: each process here is a
+whole CLI session opening its own model streams on the Spark boxes through LiteLLM, and a
+stream past what those boxes answer is refused rather than queued.
+That fill is standing, not a first-launch rule: when one process exits, run the
+review pass rule 3 requires, then start the next queued task into the slot it left
+in that same turn, so no slot sits idle while work is still queued.
 
 Rules:
 

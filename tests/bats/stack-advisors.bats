@@ -39,6 +39,21 @@ ADVISORS=(documenter performance-optimizer debugger migrator)
 # The one role definition the family adds to the six fleet roles.
 DEFINITION="documenter"
 
+# The runbook pages the same coder_script "stack_advisors" body seeds beside the four
+# advisor runbooks. They reach a workspace that has no Bazel in it exactly the way the
+# four do, so the tier rule below reads them too. The floor is this family's own page
+# count: fewer than that and the scan is reading less than it claims.
+RUNBOOKS=(ez-code-index)
+
+# The helper program that same body lays under the code-index runbook's scripts/ dir.
+# It lands in the same skill homes, and the text it prints is what a session reads, so
+# a `bazelisk run //scripts:...` living in it teaches a non-Bazel workspace the same
+# impossible command a runbook would. Its payload name is the body's write line mapped
+# as <skill-dir>.<basename>, which is this directory's convention for a helper.
+RUNBOOK_HELPERS=(ez-code-index.code_index.py)
+
+TIER_PAGE_FLOOR=$((${#ADVISORS[@]} + ${#RUNBOOKS[@]} + ${#RUNBOOK_HELPERS[@]}))
+
 # The whole *.AGENT.md set the directory has to hold: the six fleet roles, which
 # tests/bats/fleet-agents.bats opens in full, plus this family's seventh. Only the
 # directory-level set is claimed here, never the six definitions' contents.
@@ -546,6 +561,202 @@ render_advisors() {
         "$(skill_path "${name}")" "${hits}" >&2
       return 1; }
   done
+}
+
+# @function advisors_body_pages
+# Print one path per page the coder_script "stack_advisors" body seeds into a skill home,
+# as templates/common/<skill-dir>.<basename>, sorted and deduped: the four advisor
+# runbooks, the code-index runbook, and the code-index helper program the body writes
+# into that skill's scripts/ dir. The list is read out of the body's own
+# `cat >"$HOME/.coder/skills/<dir>/<basename>"` lines rather than kept by hand, because
+# the claim the tier scan makes is about what that body seeds: a page added there joins
+# the scan with no edit here, and a page renamed away is the count case below refusing
+# the drop instead of the scan silently opening one less file. The one mapping, the
+# payload name this directory uses for a helper, is what lets a runbook and its program
+# be derived by the same read.
+# Globals:
+#   COMMON
+# Arguments:
+#   None
+# Outputs:
+#   One payload path per seeded page, on stdout
+# Returns:
+#   0 always, so a body that lays no page is the count case's finding, not a here-string
+#   that reads one empty name
+advisors_body_pages() {
+  local rel dir base
+  grep -oE 'cat >"\$HOME/\.coder/skills/[^"]+"' \
+    "${COMMON}/stack-advisors.sh.tftpl" |
+    sed -E 's#^cat >"\$HOME/\.coder/skills/##; s#"$##' |
+    LC_ALL=C sort -u |
+    while IFS= read -r rel; do
+      dir="${rel%%/*}"
+      base="${rel##*/}"
+      printf '%s\n' "${COMMON}/${dir}.${base}"
+    done
+}
+
+# @function tier_illegal_lines
+# Print one "<file>:<line>: <text>" line per line of one payload that states a Bazel
+# target as a command to run. This is the tier rule tests/bats/ez-skill-authoring.bats
+# applies to the skill family, lifted out of the advisor loop so one scan covers every
+# page the seeding body lays, the code-index runbook included: that page is written into
+# the same skill homes, and a `bazelisk run //scripts:...` sitting in it teaches a session
+# in a non-Bazel project to run a command that cannot exist there.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to scan
+# Outputs:
+#   One offence line per hit, on stdout; a missing payload is a FAIL line on stderr
+# Returns:
+#   0 when the scan ran, 1 when there was no payload to read -- an absent page has to
+#   read as a broken scan, never as a clean one
+tier_illegal_lines() {
+  local file="${1}"
+  [[ -f "${file}" ]] || {
+    printf 'FAIL: the tier scan has no page to read at %s\n' "${file}" >&2
+    return 1
+  }
+  grep -nE 'bazelisk (test|run) //' "${file}" | sed "s|^|${file}:|" || true
+}
+
+# @function tier_planted_finding
+# Prove the tier scan still bites on one page rather than merely reporting it clean. Copy
+# the page to scratch, require the copy reads clean before anything is added, append
+# <plant> as the copy's own sentence, and require the scan prints that sentence with the
+# copy's path and its line. The page in the tree is only ever read, and a copy that
+# refused something before the plant is a failure rather than a head start, because then
+# the finding belongs to the payload and not to this probe.
+# Globals:
+#   BATS_TEST_TMPDIR
+# Arguments:
+#   $1 - the page to copy into scratch
+#   $2 - the illegal form to plant as the copy's own prose
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the copy was clean before the plant and convicted by path and line after it,
+#   1 otherwise
+tier_planted_finding() {
+  local file="${1}" plant="${2}" scratch probe hits last comment=""
+  [[ -f "${file}" ]] || {
+    printf 'FAIL: the planted tier probe has no page to copy at %s\n' "${file}" >&2
+    return 1
+  }
+  # The copy keeps the page's own extension, so a helper program is probed as the program
+  # it is and a runbook as the prose it is.
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/tier.XXXXXX")"
+  probe="${scratch}/planted-tier.${file##*.}"
+  cp "${file}" "${probe}"
+  # A page with no final newline would weld the plant onto its own last sentence and move
+  # the finding off the line this function has to name.
+  [[ -z "$(tail -c 1 "${probe}")" ]] || printf '\n' >>"${probe}"
+
+  hits="$(tier_illegal_lines "${probe}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: %s was refused before anything was planted, so the finding is the page and not the plant: %s\n' \
+      "${file}" "${hits}" >&2
+    return 1
+  }
+
+  # A blank line and a neutral sentence stand between the page and the plant, so the plant
+  # never inherits an exemption from the page's own last line. A .py page takes the plant as
+  # a comment and has to still compile afterwards, so the finding is one line the scan read
+  # and not a syntax error this probe wrote into the copy.
+  [[ "${file}" == *.py ]] && comment="# "
+  printf '\n%sGate it by running %s and reading its verdict.\n' "${comment}" "${plant}" >>"${probe}"
+  if [[ "${file}" == *.py ]]; then
+    python3 -m py_compile "${probe}" >/dev/null 2>&1 || {
+      printf 'FAIL: the planted copy %s no longer compiles, so the tier finding would be this probe breaking the helper rather than the scan reading a line of it\n' "${probe}" >&2
+      return 1
+    }
+  fi
+  last="$(wc -l <"${probe}")"
+  last="${last//[[:space:]]/}"
+  hits="$(tier_illegal_lines "${probe}")"
+  [[ "${hits}" == "${probe}:${last}:"*"${plant}"* ]] || {
+    printf 'FAIL: the tier scan did not convict the planted %s at %s:%s; it printed: %s\n' \
+      "${plant}" "${probe}" "${last}" "${hits}" >&2
+    return 1
+  }
+}
+
+@test "advisor skills: the tier scan reads every page the seeding body lays" {
+  # Non-vacuity. The case below is only as wide as the list it walks, and a list kept by
+  # hand goes stale the day a page is renamed: the scan opens one fewer file and still
+  # prints a pass, which is how the code-index runbook sat unconvicted while four
+  # runbooks were read every run. So this case pins the list against both the body that
+  # seeds it and the family it is documented to hold.
+  local pages count path stem missing
+  pages="$(advisors_body_pages)"
+  count="$(printf '%s\n' "${pages}" | grep -c . || true)"
+  [ "${count}" -ge "${TIER_PAGE_FLOOR}" ] || {
+    printf 'FAIL: the seeding body lays %s skill pages, fewer than the %s this family holds, so the tier scan is reading less than it claims:\n%s\n' \
+      "${count}" "${TIER_PAGE_FLOOR}" "${pages}" >&2
+    return 1; }
+
+  for stem in "${ADVISORS[@]}" "${RUNBOOKS[@]}"; do
+    printf '%s\n' "${pages}" | grep -qx -- "$(skill_path "${stem}")" || {
+      printf 'FAIL: the seeding body lays no page for %s, so the tier scan cannot see %s.SKILL.md any more; the body is %s\n' \
+        "${stem}" "${stem}" "${COMMON}/stack-advisors.sh.tftpl" >&2
+      return 1; }
+  done
+
+  # The helper program too: a body that stopped writing it into the skill home would
+  # otherwise take that page out of the scan without a word.
+  for helper in "${RUNBOOK_HELPERS[@]}"; do
+    printf '%s\n' "${pages}" | grep -qx -- "${COMMON}/${helper}" || {
+      printf 'FAIL: the seeding body lays no page for %s, so the tier scan cannot see that helper any more; the body is %s\n' \
+        "${helper}" "${COMMON}/stack-advisors.sh.tftpl" >&2
+      return 1; }
+  done
+
+  # A page the body names but the tree does not hold is a scan reading nothing, so every
+  # derived path has to be a page with bytes in it.
+  missing=""
+  while IFS= read -r path; do
+    [[ -s "${path}" ]] || missing="${missing}${path}"$'\n'
+  done <<<"${pages}"
+  [ -z "${missing}" ] || {
+    printf 'FAIL: the seeding body lays these pages but they are absent or empty, so the tier scan would read nothing from them:\n%s' \
+      "${missing}" >&2
+    return 1; }
+}
+
+@test "advisor skills: no page the seeding body lays hands the reader this repository's targets as its gate" {
+  # The widened tier rule: the four advisor runbooks and every runbook page the same body
+  # seeds, in one scan. A page added to the body joins this case on its own; the case
+  # above is what stops the joining from being silently skipped.
+  local path hits scanned=0
+  while IFS= read -r path; do
+    hits="$(tier_illegal_lines "${path}")" || return 1
+    [ -z "${hits}" ] || {
+      printf 'FAIL: %s states a bazel target as a command to run; the family is seeded into every workspace, so it has to tell the reader how to discover the repository gate:\n%s\n' \
+        "${path}" "${hits}" >&2
+      return 1; }
+    scanned=$((scanned + 1))
+  done <<<"$(advisors_body_pages)"
+  [ "${scanned}" -ge "${TIER_PAGE_FLOOR}" ] || {
+    printf 'FAIL: the tier scan read %s pages, fewer than the %s the seeding body lays\n' \
+      "${scanned}" "${TIER_PAGE_FLOOR}" >&2
+    return 1; }
+}
+
+@test "advisor skills: the tier scan convicts a planted target on every page it claims" {
+  # The gate that cannot fail is the defect this case guards: the tier rule claimed the
+  # family and walked four files, so the illegal form lived in the runbook page the same
+  # body seeds until a sibling deleted it by hand. Planting it in a scratch copy of each
+  # page is what makes "the scan reads this page" a fact rather than an intention.
+  local path planted=0
+  while IFS= read -r path; do
+    tier_planted_finding "${path}" 'bazelisk run //scripts:subagent-check' || return 1
+    planted=$((planted + 1))
+  done <<<"$(advisors_body_pages)"
+  [ "${planted}" -ge "${TIER_PAGE_FLOOR}" ] || {
+    printf 'FAIL: the planted-conviction probe ran on %s pages, fewer than the %s the scan claims\n' \
+      "${planted}" "${TIER_PAGE_FLOOR}" >&2
+    return 1; }
 }
 
 # ---------------------------------------------------------------------------

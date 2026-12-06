@@ -82,9 +82,70 @@ unset JSON_MODE
 ROOT_DIR="$(resolve_checkout "${SELF_DIR}")" || exit 5
 cd "${ROOT_DIR}"
 
+# The per-box stream figure is asked of the recipe rather than ranged here:
+# scripts/lib/spark_recipe.sh is the one reader of the keys="PARALLEL=<n> ..." line
+# below, and scripts/subagent-check.sh and scripts/spark-verify.sh source the same file,
+# so a recipe change moves every verdict with it. The three globals that reader uses are
+# set before the source, because the lib defines none of its own: SPARK_RECIPE lets a run
+# reach the recipe under another path, REPO_ROOT_RESOLVED is where this checkout's own
+# recipe sits, and DEFAULT_PARALLEL answers only a run that cannot reach that recipe at
+# all -- the same figure its three sibling CLIs answer with, never a verdict of its own.
+REPO_ROOT_RESOLVED="${ROOT_DIR}"
+SPARK_RECIPE="${SPARK_RECIPE:-${REPO_ROOT_RESOLVED}/scripts/spark-configure.sh}"
+DEFAULT_PARALLEL=5
+SPARK_RECIPE_LIB=""
+for recipe_lib_candidate in \
+  "${REPO_ROOT_RESOLVED}/scripts/lib/spark_recipe.sh" \
+  "${SELF_DIR}/lib/spark_recipe.sh"; do
+  if [ -f "${recipe_lib_candidate}" ]; then
+    SPARK_RECIPE_LIB="${recipe_lib_candidate}"
+    break
+  fi
+done
+if [ -z "${SPARK_RECIPE_LIB}" ]; then
+  printf 'error: spark-configure cannot run without its helpers: no scripts/lib/spark_recipe.sh above\n' >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "${SPARK_RECIPE_LIB}"
+
+# The DEFAULT_PARALLEL set above is the last resort and nothing more: it is a copy of
+# the PARALLEL= in this script's own keys= line further down, and it speaks only for a
+# run that cannot read that recipe at all. Everywhere else the figure is the recipe's
+# own, filled in below, so a retune that forgets this copy cannot leave a verdict here
+# pricing a fleet against a per-box ceiling no box was ever given. The two are pinned
+# to each other by tests/bats/spark-configure.bats, which reads the keys= line through
+# the same recipe_parallel the verdicts use and convicts a copy a bump left behind.
+#
+# @function derive_default_parallel
+# Overwrite the last-resort per-box figure with the PARALLEL the recipe actually
+# states, so the literal above is only ever what an unreadable recipe answers with.
+# The recipe is asked through recipe_parallel with the fallback pinned to 0 -- a figure
+# no keys= line can carry -- which is how this tells "the recipe states 3" apart from
+# "there was no recipe to read": the second answer leaves the literal alone instead of
+# mistaking an unreadable recipe for a box that serves no streams at all.
+# Globals:
+#   DEFAULT_PARALLEL, SPARK_RECIPE, REPO_ROOT_RESOLVED, recipe_parallel
+# Arguments:
+#   None
+# Outputs:
+#   Sets DEFAULT_PARALLEL when the recipe states a figure; prints nothing
+# Returns:
+#   0, always
+derive_default_parallel() {
+  local probe="" saved="${DEFAULT_PARALLEL}"
+  DEFAULT_PARALLEL=0
+  probe="$(recipe_parallel)"
+  DEFAULT_PARALLEL="${saved}"
+  [[ ${probe} =~ ^[1-9][0-9]*$ ]] || return 0
+  DEFAULT_PARALLEL="${probe}"
+}
+derive_default_parallel
+
 # The twelve settings this script owns. The defaults are the recipe's own and stay as
-# shipped: PARALLEL 5 is the recipe default (4 is the escape hatch for a box ALSO
-# running other GPU work), TENSORFOLD_MEMORY_RESERVE_GIB 2 is already the floor
+# shipped in the keys= line below - the one copy recipe_parallel in
+# scripts/lib/spark_recipe.sh reads (a PARALLEL of 4 is the escape hatch for a box
+# ALSO running other GPU work), TENSORFOLD_MEMORY_RESERVE_GIB 2 is already the floor
 # (raising it shrinks the KV pool instead of the reserve), and KV_DTYPE int8 halves KV
 # memory against bf16 but is the recipe default and does change outputs against full
 # precision — keep it. PORT is also the port the two HTTP probes below dial, so a host
@@ -394,6 +455,41 @@ report_get() {
   esac
 }
 
+# @function parallel_drift_note
+# Compare the PARALLEL one live box runs with the figure the recipe states for that box,
+# and say so when the two disagree. The ceiling is asked of the recipe, not ranged here:
+# the case this replaces carried '' | NOTSET | [1-5], which restated the shipped default
+# as a range and so reported a box legitimately retuned above it as though it were still
+# sitting at that default. recipe_parallel in scripts/lib/spark_recipe.sh is the one home
+# of the figure. Three states stay quiet: a box that states no PARALLEL at all runs
+# start.sh's own default, so there is nothing to compare; and a recipe no run can reach
+# answers DEFAULT_PARALLEL, which is what this run assumed rather than what the fleet
+# agreed to, told apart here by asking recipe_parallel with the fallback set to a figure
+# no recipe line can carry. Anything else that is not at or below the recipe's own figure
+# earns the note, including a value that is not a number at all.
+# Globals:
+#   DEFAULT_PARALLEL, recipe_parallel
+# Arguments:
+#   $1 - the PARALLEL the live container runs with, as the report states it
+# Outputs:
+#   The note via log when that figure is not the recipe's own
+# Returns:
+#   0, always
+parallel_drift_note() {
+  local live="${1:-}" probe="" saved="${DEFAULT_PARALLEL:-}"
+  case "${live}" in
+    '' | NOTSET) return 0 ;;
+  esac
+  DEFAULT_PARALLEL=0
+  probe="$(recipe_parallel)"
+  DEFAULT_PARALLEL="${saved}"
+  [ "${probe}" != "0" ] || return 0
+  if [[ ${live} =~ ^[1-9][0-9]*$ ]] && [ "${live}" -le "${probe}" ]; then
+    return 0
+  fi
+  log "  note: PARALLEL=${live} is above the recipe default the keys= line above states - the escape hatch the recipe documents for a box ALSO running other GPU work is 4, and nothing above the recipe default is supported (see docs/v061.md)"
+}
+
 log "spark-configure: fleet config check for ${#hosts[@]} host(s) — read-only; add --apply to write"
 if [ -n "${apply}" ]; then
   log "note: --apply is set, so sparks/<host>.env and the per-host .env on the Spark may be rewritten (no key this script writes holds a secret: the api_key for the model group lives in LiteLLM's environment, not on a Spark)"
@@ -674,12 +770,7 @@ EOF2
   fi
 
   parallel_now="$(live_value PARALLEL "${report}")"
-  case "${parallel_now}" in
-    '' | NOTSET | [1-5]) ;;
-    *)
-      log "  note: PARALLEL=${parallel_now} is above the recipe default of 5 — the escape hatch the recipe documents for a box ALSO running other GPU work is 4, and nothing above 5 is supported (see docs/v061.md)"
-      ;;
-  esac
+  parallel_drift_note "${parallel_now}"
   kv_now="$(live_value KV_DTYPE "${report}")"
   case "${kv_now}" in
     int4 | bf16)
@@ -698,8 +789,10 @@ EOF2
       "# Generated by bazelisk run //scripts:spark-configure -- --apply — NOT a fork of the recipe." \
       "# Every key below is optional (start.sh sources this after scripts/config.sh, so" \
       '# an omitted key is not "unset"), and the three Sparks must agree on all of them.' \
-      "# PARALLEL 5 is the recipe default; 4 is the escape hatch for a box ALSO running" \
-      "# other GPU work. TENSORFOLD_MEMORY_RESERVE_GIB 2 is already the floor." \
+      "# PARALLEL's recipe default is the keys= line scripts/spark-configure.sh ships," \
+      "# which recipe_parallel in scripts/lib/spark_recipe.sh reads; 4 is the escape" \
+      "# hatch for a box ALSO running other GPU work." \
+      "# TENSORFOLD_MEMORY_RESERVE_GIB 2 is already the floor." \
       "# KV_DTYPE int8 halves KV memory against bf16, is the recipe default, and does" \
       "# change outputs against full precision — which is why no box runs bf16."
     for entry in $keys; do

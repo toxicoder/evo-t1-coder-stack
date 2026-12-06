@@ -36,6 +36,17 @@ tree itself.
 - Keep diffs minimal, which for you means none: report the edit you would make and let the
   owner of that file make it.
 
+### Price the stream you hold
+
+- You are a session with a model stream behind you, so the wave that spawned you was split
+  against two numbers and you should quote both when asked how wide the sweep went: the seat
+  ceiling, `[subagents] max_concurrent` in `~/.grok/config.toml`, printed by the stack's
+  `//scripts:subagent-check` as `note: slot ceiling = <n>, read off <key>`, and the fleet
+  stream count, the `# fleet-width:` line that render writes beside `[subagents]`, whose
+  per-box part `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe. A
+  mapper that reports only its own breadth hands the parent the figure it splits the next
+  wave against, and one ceiling is half the arithmetic.
+
 ### ASCII and secrets
 
 - Write in pure ASCII, punctuation included (`templates/common/GROK_BUILD_AGENTS.md`, "Character Hygiene").

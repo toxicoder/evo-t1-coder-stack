@@ -1,4 +1,5 @@
 #!/bin/bash
+# managed-by: evo-t1-coder-stack
 export PATH="$HOME/.grok/bin:$PATH"
 # The project root, not $PWD: the editor opens on the clone's root, and a
 # terminal opened in a subfolder must still rejoin that same session and agent

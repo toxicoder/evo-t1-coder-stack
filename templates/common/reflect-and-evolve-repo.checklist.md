@@ -31,8 +31,8 @@ For the agent system that wraps it, use `skills/reflect-and-evolve/references/ch
         [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
 
   Defaults: `--home` is `$GROK_HOME` else `~/.grok`, `--repo` the cwd, `--limit` 20, `--since` 90.
-  That path is the canonical source this page ships with; `coder_script "reflect_and_evolve"`,
-  rendered from `templates/common/reflect-seed.sh.tftpl`, lays the managed copy of the same program
+  That path is the canonical source this page ships with; `coder_script "reflect_and_evolve_sweeper"`,
+  rendered from `templates/common/reflect-sweeper-seed.sh.tftpl`, lays the managed copy of the same program
   at `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py`
   for a session that is reading it out of its home instead of out of a clone. It is one program
   shared with `/reflect-and-evolve`, never a second copy under this skill's own name. That home is
@@ -41,6 +41,26 @@ For the agent system that wraps it, use `skills/reflect-and-evolve/references/ch
   It is a warning about the program, not a refusal, so the run still closes 0; the checkout's own
   copy above prints no such line.
   It reads the store's summary documents and prints counts and titles; nothing in this page authorizes reading a transcript.
+- Two fan-out notes print beside that table, each under its own prefix, and neither line's figures
+  belong to the other. The bare `note: fan-out:` line closes every run, an empty store included,
+  and reads `note: fan-out: <n> of <m> sessions read spawned a subagent`, with an optional
+  `; lanes: <alias> x<count>[, ...]` tail naming at most five lanes and an optional
+  `; <k> more lanes folded` tail; at zero it keeps only its count clause and prints no `lanes:`
+  tail. The dispatch-width line is `note: fan-out children:` and prints only when the store holds
+  fan-out evidence at all: `note: fan-out children: <n> of <total> sessions called spawn_subagent;
+  child sessions on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots>
+  slots[; sweep widened with <w> worktree child session[s]]`; silence from that one means no run
+  here ever dispatched. Take the fan-out share off the bare line and the wave width off the
+  children line, and quote each shape rather than copying a digit out of it.
+- Price the peak on both ceilings, because the two figures bound different things. The
+  `<slots>` figure the children line carries is that session's own seat allowance, read off
+  `[subagents] max_concurrent` (`sampling_limit` follows it when unset), and the CLI cross-check
+  prints it as `note: slot ceiling = <n>, read off <key>` under
+  `bazelisk run //scripts:subagent-check`. The fleet's stream total is a separate figure: the
+  `fleet:` count a plan declares, which is the per-box `PARALLEL` product the Spark boxes cap,
+  and a tree admitted past it is refused rather than queued. Report the seat figure for how much
+  of one parent's allowance the run filled and the fleet-width figure for how much of the boxes
+  it could have filled; a report naming only one leaves the other finding unanswerable.
 
 ### The gate baseline, the operator CLIs, and the Bazel graph
 

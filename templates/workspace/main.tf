@@ -593,8 +593,11 @@ resource "coder_agent" "main" {
       # opts into the swarm lane without the form's option-membership rule. The
       # width is one number for both lanes rather than derived from the lane: only
       # the unpinned lane spreads a fan-out over several boxes, so the width is the
-      # variable's own shipped 15 (3 Spark boxes x PARALLEL 5 = 15;
-      # scripts/spark-configure.sh) on every lane: agent-swarm is ungated below, a
+      # variable's own default: the PARALLEL= key that scripts/spark-configure.sh
+      # writes, read back by recipe_parallel in scripts/lib/spark_recipe.sh, times the
+      # agent-swarm-spark- deployments in litellm/config.yaml; that product is what
+      # bazelisk run //scripts:subagent-check prints. It holds on every lane:
+      # agent-swarm is ungated below, a
       # pinned-default session can still name it on any spawn, and sizing the session
       # at one box's PARALLEL would cap a swarm the user had only to ask for. An
       # explicit --var wins, which is how an operator who pins every lane narrows the
@@ -722,8 +725,8 @@ resource "coder_agent" "main" {
     # volume this stack manages, and a workspace that later clones a repo
     # carrying project-scoped instruction or skill files is discovered with
     # no change here. The files themselves are written by startup.sh.tftpl
-    # on every boot, but only while absent, so a hand-edited copy survives
-    # restarts.
+    # on every boot: seeded when absent and refreshed while the copy still carries
+    # the stack marker, so a hand-edited copy that dropped it survives restarts.
     },
     # Only present when DinD is on: a DOCKER_HOST that pointed at a daemon that
     # does not exist would make every docker command in the workspace fail with
@@ -897,14 +900,14 @@ resource "coder_script" "stack_skills" {
   })
 }
 
-# The reflection runbook, its working checklist and its session sweeper, in a body of
-# their own for the reason every other wide family has one: each coder_script.script is a
-# separate execve with its own single-argument ceiling, and this family -- one runbook, one
-# checklist, one python helper that reads every session on the box -- is what pushed the
-# shared seed body past every other one. The family moved out rather than the bound
-# moving. No composed size is copied in here, because these payloads change with any edit
-# to the runbook: scripts/lib/startup_size.awk against this main.tf is what bills a body
-# against the files it inlines, and tests/bats/startup-script-size.bats holds the bound.
+# The reflection runbook and its working checklist, in a body of their own for the reason
+# every other wide family has one: each coder_script.script is a separate execve with its
+# own single-argument ceiling, and this family -- one runbook, one checklist, and the
+# python sweeper that rides its own body below -- is what pushed the shared seed body past
+# every other one. The family moved out rather than the bound moving. No composed size is
+# copied in here, because these payloads change with any edit to the runbook:
+# scripts/lib/startup_size.awk against this main.tf is what bills a body against the files
+# it inlines, and tests/bats/startup-script-size.bats holds the bound.
 # docs/coder-templates.md#the-one-argument-ceiling.
 resource "coder_script" "reflect_and_evolve" {
   count        = data.coder_workspace.me.start_count
@@ -916,9 +919,36 @@ resource "coder_script" "reflect_and_evolve" {
   # Inlined here, not through a local: the size readers credit a body by the
   # path.module names inside its own block.
   script = templatefile("${path.module}/reflect-seed.sh.tftpl", {
+    boot_log_lib                 = chomp(file("${path.module}/boot-log.lib.sh"))
+    reflect_and_evolve_skill     = chomp(file("${path.module}/reflect-and-evolve.SKILL.md"))
+    reflect_and_evolve_checklist = chomp(file("${path.module}/reflect-and-evolve.checklist.md"))
+  })
+}
+
+# The family's session sweeper rides a body of its own for the reason the planner's
+# readiness checker and the rulebook each ride one: the agent execs each body as one
+# argument, Linux caps one argument at 131072 bytes, and this tree's gate holds every
+# exec'd body to 122880. The sweeper is one python program that reads every session on the
+# box, and it is wide enough that the three payloads together compose past that bound, so a
+# second resource is what buys the family a second ceiling rather than a trim of the helper.
+# It seeds only the sweeper, under scripts/ in both homes, and proves that one payload in
+# both of them; the runbook and its checklist stay in the body above, and neither body waits
+# on the other because coder_script bodies are not ordered against each other. Same
+# ownership rule and the same two homes. No figure is copied here on purpose: those payloads
+# change with any edit to the helper, so scripts/lib/startup_size.awk against this twin's own
+# main.tf is what bills a body against the files it inlines, and
+# //tests:bats_startup_script_size_test holds the bound.
+resource "coder_script" "reflect_and_evolve_sweeper" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the reflection session sweeper"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/reflect-sweeper-seed.sh.tftpl", {
     boot_log_lib                       = chomp(file("${path.module}/boot-log.lib.sh"))
-    reflect_and_evolve_skill           = chomp(file("${path.module}/reflect-and-evolve.SKILL.md"))
-    reflect_and_evolve_checklist       = chomp(file("${path.module}/reflect-and-evolve.checklist.md"))
     reflect_and_evolve_session_signals = chomp(file("${path.module}/reflect-and-evolve.session_signals.py"))
   })
 }
@@ -947,7 +977,7 @@ resource "coder_script" "terminal_launchers" {
 # The repository-refactoring commands, in a body of their own for the same reason the
 # authoring trio has one: every coder_script.script is a separate execve with its own
 # single-argument ceiling, and this family carries python helpers beside its SKILL.md
-# rather than shipping a single file each. Same absent-only contract, same two homes.
+# rather than shipping a single file each. Same ownership rule - seed when absent, refresh on marker drift, spare a marker-free copy - and the same two homes.
 resource "coder_script" "stack_repo_skills" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
@@ -965,15 +995,65 @@ resource "coder_script" "stack_repo_skills" {
     ez_strong_types_skill            = chomp(file("${path.module}/ez-strong-types.SKILL.md"))
     ez_strong_types_type_baseline    = chomp(file("${path.module}/ez-strong-types.type_baseline.py"))
     ez_trunk_based_repo_skill        = chomp(file("${path.module}/ez-trunk-based-repo.SKILL.md"))
-    ez_micro_plan_skill              = chomp(file("${path.module}/ez-micro-plan.SKILL.md"))
-    ez_micro_plan_plan_check         = chomp(file("${path.module}/ez-micro-plan.plan_check.py"))
     stack_repo_commands_skill        = chomp(file("${path.module}/stack-repo-commands.SKILL.md"))
   })
 }
 
-# /trunk-refactor seeds in a body of its own for one reason: the five payloads above
-# compose past the single-argument ceiling the agent execs a body under, and a second
-# resource is what buys a second ceiling. Same absent-only contract, same two homes.
+# The /ez-micro-plan planner seeds in a body of its own for one reason: the agent execs
+# each body as one argument, Linux caps one argument at 131072 bytes, and this tree's gate
+# holds every exec'd body to 122880 -- the same budget startup.sh.tftpl is weighed against
+# above. The planner's two payloads (ez-micro-plan.SKILL.md and
+# ez-micro-plan.plan_check.py) are heavy enough that folding them into the shared
+# repository-skills body above carries that body past the bound, so a second resource is
+# what buys a second ceiling. No figure is copied here on purpose: those two payloads
+# change with any edit to the skill or the checker, which makes a hand-kept number stale
+# the moment it is written. scripts/lib/startup_size.awk, run against this twin's own
+# main.tf, bills each exec'd body against the files it inlines;
+# //tests:bats_startup_script_size_test holds the bound and prints no figure on a green
+# run, so it is not where a figure comes from. Same ownership rule - seed when absent, refresh on marker drift, spare a marker-free copy - and the same two homes.
+resource "coder_script" "ez_micro_plan_command" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the dispatch planner"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/ez-micro-plan-seed.sh.tftpl", {
+    boot_log_lib        = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_micro_plan_skill = chomp(file("${path.module}/ez-micro-plan.SKILL.md"))
+  })
+}
+
+# The planner's readiness checker rides a body of its own for the reason the planner
+# itself, and the rulebook above, each ride one: the agent execs each body as one
+# argument, Linux caps one argument at 131072 bytes, and this tree's gate holds every
+# exec'd body to 122880. The checker is on its own larger than the room the body above
+# has left once the planner skill and the interpolated library are billed, so it buys a
+# second ceiling the way coder_script "agents_seed" did rather than by trimming content
+# out of the skill. It seeds only the checker, under scripts/ in both homes; the skill
+# stays where it is and neither body waits on the other. Same ownership rule - seed when
+# absent, refresh on marker drift, spare a marker-free copy - and the same two homes.
+resource "coder_script" "ez_micro_plan_check" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the dispatch readiness checker"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/ez-micro-plan-check-seed.sh.tftpl", {
+    boot_log_lib             = chomp(file("${path.module}/boot-log.lib.sh"))
+    ez_micro_plan_plan_check = chomp(file("${path.module}/ez-micro-plan.plan_check.py"))
+  })
+}
+
+# /trunk-refactor seeds in a body of its own for one reason: the two payloads above
+# (ez-micro-plan.SKILL.md and ez-micro-plan.plan_check.py) compose past the single-argument
+# ceiling the agent execs a body under, and a second resource is what buys a second ceiling.
+# Same ownership rule - seed when absent, refresh on marker drift, spare a marker-free copy - and the same two homes.
 resource "coder_script" "trunk_refactor_command" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
@@ -992,8 +1072,8 @@ resource "coder_script" "trunk_refactor_command" {
 # The fleet suite: the six agent definitions, the three persona overlays and the four
 # parent-side skills, in a body of their own for the same reason every other family has one
 # -- each coder_script.script is a separate execve with its own single-argument ceiling.
-# The contract splits by home, and the split is deliberate: a skill a person has edited is
-# theirs and stays absent-only, while an agent definition or a persona the stack owns is
+# The contract splits by what the copy carries, and the split is deliberate: a copy a person
+# has edited carries no marker and is left alone, while one the stack owns is
 # rewritten on every start for as long as it carries the marker, the way ~/.grok/AGENTS.md
 # is. A stale role definition is worth refreshing for, because it silently changes how every
 # child in every workspace behaves.
@@ -1028,7 +1108,7 @@ resource "coder_script" "stack_fleet" {
 # reason every family has one: each coder_script.script is a separate execve with its own
 # single-argument ceiling, and these six payloads together would push the fleet body past
 # it. The documenter role definition rides with the skill that dispatches it, so a start
-# either has both or has neither. Same absent-only contract, same two homes.
+# either has both or has neither. Same ownership rule - seed when absent, refresh on marker drift, spare a marker-free copy - and the same two homes.
 resource "coder_script" "stack_advisors" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
@@ -1073,7 +1153,7 @@ resource "coder_script" "tz_setup" {
 }
 
 # The guard family under ~/.grok/hooks/, seeded by its own body for the same ceiling
-# reason. Unlike every family above this one is marker-aware rather than absent-only: a
+# reason. Marker-aware like every other seed family, and with the sharpest stake: a
 # hook decides what a session may run and what it may write, so a copy that drifted from
 # the seed is a silent behaviour change and gets the current text on every start. The
 # scripts are written executable, because the runner starts them directly out of the

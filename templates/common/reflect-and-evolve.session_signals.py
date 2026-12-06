@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# managed-by: evo-t1-coder-stack
 # managed-by: evo-t1-coder-stack -- stack-seeded helper, stdlib only. The marker is what lets
 # `seed-dev-env` tell a stack copy from an operator's own and overwrite a drifted one.
 # Canonical source: templates/common/reflect-and-evolve.session_signals.py in evo-t1-coder-stack;
@@ -36,7 +37,8 @@ reported path through the reversible one, so both streams stay control-free and 
 table line passes 120 characters.
 
 Usage:
-    session_signals.py [--home DIR] [--repo PATH] [--limit N] [--since DAYS] [--json]
+    session_signals.py [--home DIR] [--repo PATH] [--limit N] [--since DAYS]
+                       [--store DIR] [--json]
 
 Exit codes: 0 a run that read the store clean (or found no store), 1 a run that reported a
 refused row, 2 usage error.
@@ -68,6 +70,51 @@ TOOLSET_MAX = 32
 MODEL_MAX = 40
 SUMMARY_NAME = "summary.json"
 SIGNALS_NAME = "signals.json"
+# How the store spells one repository's directory: under `sessions/`, with every slash of
+# the cwd escaped. A worktree-isolated child is filed the same way under its worktree path
+# instead, which is why the sweep reads more than one directory (see worktree_child_stores).
+SESSIONS_DIR_NAME = "sessions"
+ESCAPED_SEP = "%2F"
+WORKTREES_SEGMENT = "worktrees"
+
+# The fan-out facts the store really keeps. No key anywhere in signals.json counts a
+# spawn, a child or a subagent (measured over the live store), so the honest statement is
+# which sessions dispatched, which lanes the child sessions in the same store ran on, and
+# how many of those children the store dates as live at one instant -- never how many
+# children one dispatch asked for, because `toolsUsed` is already de-duplicated.
+SPAWN_TOOL = "spawn_subagent"
+CHILD_KINDS = ("subagent", "subagent_resume")
+# The mix stays capped so one line stays one screen, and the cut carries the number of
+# sessions the suppressed aliases hold: a hidden lane holding a third of the children is
+# not the finding a hidden lane holding two is, and only the count tells them apart.
+LANE_MAX = 6
+# The two timestamps one session may carry. `last_active_at` is the one this program reads
+# everywhere else; `created_at` is read on the chance the store dates the open end too, and
+# a child carrying only the first is a window closed at both ends.
+CREATED_KEY = "created_at"
+ACTIVE_KEY = "last_active_at"
+# Where this machine says how wide one session's fan-out may run. The pair is the one
+# scripts/subagent-check.sh's `session_width` prices and ez-micro-plan.plan_check.py's
+# `resolve_session_slots` answers, read the same way: hand-parsed lines, no TOML library,
+# because the question is two numbers inside one table. SLOTS_DEFAULT is the last resort
+# for a profile that never rendered, so the fan-out line always answers a denominator, and
+# the run names the owner's path beside the figure it fell back to the way
+# scripts/seed-dev-env.sh prints templates/workspace/coder.tf beside its own
+# DEFAULT_TEMPLATE_WIDTH. That template owns the figure -- it is the create-form default of
+# grok_subagent_max_concurrent -- and tests/bats/fleet-agents.bats holds this constant
+# against the template's own text and against ez-micro-plan.plan_check.py's shipped
+# fallback, so a retune that moves one file and not this one is a failing test rather than
+# a number that goes on agreeing with an old one.
+GROK_CONFIG_NAME = "config.toml"
+# The file that owns the figure SLOTS_DEFAULT stands in for, named beside every fallback.
+SLOTS_OWNER = "templates/workspace/coder.tf"
+SUBAGENT_SLOT_KEYS = ("max_concurrent", "sampling_limit")
+SLOTS_DEFAULT = 15
+SUBAGENT_TABLE_RE = re.compile(r"^\[\s*subagents\s*\]\s*(?:#.*)?$")
+SUBAGENT_SLOT_LINE_RE = re.compile(
+    r'^\s*"?(%s)"?\s*=\s*([0-9]+)\s*(?:#.*)?$' % "|".join(SUBAGENT_SLOT_KEYS)
+)
+
 # One session document is a few hundred bytes, so anything past this is a planted file rather
 # than a session: the read is bounded by the cap and a larger file is reported the way an
 # unreadable one already is.
@@ -92,7 +139,6 @@ MAX_PRINTED_LANES = 5
 # server:spawn_subagent counting. No other name is admitted without the roster behind it. No
 # session count belongs in this comment: the store grows under any number copied out of it, and
 # the `note: fan-out:` line is the record of what the store said when you asked.
-SPAWN_TOOL = "spawn_subagent"
 # The separator a qualified tool name is split on before the whole-segment test. `_` is both
 # this separator and a character of the verb itself, so the split has to come first: testing the
 # verb against word edges alone would refuse the very namespaced form this match exists for.
@@ -792,7 +838,145 @@ def clean_title(raw: str) -> str:
 
 def sessions_dir(home: str, repo: str) -> str:
     """The store path for one repository: every slash in the cwd becomes %2F."""
-    return os.path.join(home, "sessions", repo.replace("/", "%2F"))
+    return os.path.join(home, SESSIONS_DIR_NAME, repo.replace("/", ESCAPED_SEP))
+
+
+def is_worktree_root(candidate: str, repo_base: str) -> bool:
+    """Does the worktree directory `candidate` belong to the repository `repo_base`?
+
+    A worktree is filed under a directory named for the workspace that owns it, so the
+    repository's name sits at the end of the segment -- alone, or behind a separator. A
+    name merely glued onto a longer one is a different repository's worktree.
+    """
+    if candidate == repo_base:
+        return True
+    if not candidate.endswith(repo_base):
+        return False
+    return candidate[len(candidate) - len(repo_base) - 1] in "-_"
+
+
+def worktree_child_stores(home: str, repo: str, main_store: str) -> List[str]:
+    """Sibling store directories holding children that ran in a worktree of their own.
+
+    A worktree-isolated child runs with its cwd under the profile's worktrees root rather
+    than the repository's, so the store files its records under that escaped path and a
+    sweep of the repository's own directory never meets it -- the fleet this stack tells a
+    parent to build would be the fleet this instrument under-counts. The names come out of
+    the listing and are never rebuilt by hand: the store's own spelling of an escaped path
+    is the only spelling that matches, and a guessed one is how a sibling gets missed.
+
+    `main_store` is excluded, because sweeping a worktree's own cwd must not read the same
+    session directory twice and call the duplicate a wider wave.
+    """
+    root = os.path.join(home, SESSIONS_DIR_NAME)
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    base = os.path.basename(os.path.normpath(repo))
+    if not base:
+        return []
+    stores: List[str] = []
+    for name in names:
+        candidate = os.path.join(root, name)
+        if candidate == main_store:
+            continue
+        parts = name.split(ESCAPED_SEP)
+        if WORKTREES_SEGMENT not in parts:
+            continue
+        at = len(parts) - 1 - parts[::-1].index(WORKTREES_SEGMENT)
+        # .../<worktrees>/<worktree root>/<at least one segment of the child's cwd>
+        if len(parts) < at + 2 or not is_worktree_root(parts[at + 1], base):
+            continue
+        stores.append(candidate)
+    return stores
+
+
+def store_label(store: str) -> str:
+    """The name one store is known by: its own directory name.
+
+    A skipped entry is reported by the first eight characters of its id, and every escaped
+    path under /tmp shares its first eight, so the entry alone cannot say which of three
+    declared stores it came from. The store's directory name is the escaped cwd, which
+    does, and it stays short enough for the line cap a full path would break.
+    """
+    return os.path.basename(os.path.normpath(store))
+
+
+def has_session_directory(store: str) -> bool:
+    """Does the directory `store` hold at least one directory the sweep could read?
+
+    The pair `collect` reads decides it: a non-hidden subdirectory carrying a
+    `summary.json` or a `signals.json`. A directory with none of those never held a
+    session, so calling it a store would let the sweep read an empty tree and report a
+    widening that has no sessions behind it.
+    """
+    try:
+        names = os.listdir(store)
+    except OSError:
+        return False
+    for name in names:
+        session = os.path.join(store, name)
+        if name.startswith(".") or not os.path.isdir(session):
+            continue
+        if os.path.isfile(os.path.join(session, SUMMARY_NAME)):
+            return True
+        if os.path.isfile(os.path.join(session, SIGNALS_NAME)):
+            return True
+    return False
+
+
+def resolve_declared_stores(
+    home: str,
+    repo: str,
+    values: Sequence[str],
+    report: Report,
+) -> List[str]:
+    """Turn each `--store` value into a session store, or refuse the run.
+
+    `worktree_child_stores` finds children only under the profile's own worktrees root, so
+    a fleet run in a scratch `git worktree add` somewhere else -- the contributor flow this
+    repository documents files its worktrees under /tmp -- is filed where no segment rule
+    can point, and the operator has to say where it is. A value is read the way the store
+    spells a directory: an existing directory is itself, anything else is a name under
+    `sessions/`, which is the spelling a bare escaped cwd already has.
+
+    Every comparison is made on one normalized spelling of the path, so a trailing
+    separator or a redundant segment names the store the operator meant: the repository's
+    own directory is recognized -- and dropped -- under any spelling, and two spellings of
+    one store collapse to one entry rather than billing the same sessions twice.
+
+    Three refusals keep a declaration the sweep cannot fold in from narrowing the run: an
+    empty value, which would otherwise name the whole `sessions/` root; a value that lands
+    on no directory; and a directory that holds no session directory at all, which is any
+    directory rather than a store. Each goes through `report.fail`, so the run exits 2 and
+    prints no table. The flag exists because an invisible fleet under-prices the wave that
+    ran, and a declared path quietly dropped reproduces that miss inside a run that printed
+    no warning.
+    """
+    root = os.path.join(home, SESSIONS_DIR_NAME)
+    own_store = os.path.abspath(os.path.normpath(sessions_dir(home, repo)))
+    resolved: List[str] = []
+    for value in values:
+        if not value.strip():
+            report.fail("--store %s names no session store under %s" % (value, root))
+            continue
+        given = os.path.normpath(value)
+        candidate = os.path.abspath(
+            given if os.path.isdir(given) else os.path.join(root, given))
+        if not os.path.isdir(candidate):
+            report.fail("--store %s names no session store under %s" % (value, root))
+            continue
+        # The repository's own store is already first in the sweep, and reading it twice
+        # would bill its sessions to the operator for declaring it.
+        if candidate == own_store or candidate in resolved:
+            continue
+        if not has_session_directory(candidate):
+            report.fail("--store %s holds no session directory under %s"
+                        % (value, candidate))
+            continue
+        resolved.append(candidate)
+    return resolved
 
 
 def first_linked_component(path: str) -> Optional[str]:
@@ -847,16 +1031,30 @@ def seeded_copy_warning(this_file: str) -> Optional[str]:
     reached through a link is named as plainly as an ordinary one. The warning is a warning and not
     a failure -- it says this copy may sit behind the tracked source, not that a row could not be
     read -- and it names both files so the reader can go compare them.
+
+    The home has to be named by the environment and resolve to an absolute path before any of
+    this is worth saying. `expanduser` answers `/` for an empty `HOME` and a literal `~` for a
+    uid the image's passwd file does not list, and either answer would have this CLI accuse a
+    directory the seed never wrote: with a relative home the verdict would turn on the cwd the
+    process happened to start in. No supportable home is no warning, which is the same honesty
+    the rest of the run keeps about what it cannot see.
     """
+    if not os.environ.get("HOME"):
+        return None
     profile_home = os.path.expanduser("~")
-    if not profile_home:
+    if not os.path.isabs(profile_home):
         return None
     given = os.path.abspath(this_file)
     candidates = [given, os.path.realpath(given)]
     for parts in SEEDED_SKILL_SUBDIRS:
         root = os.path.join(profile_home, *parts)
+        # The candidate is tested both as given and as it resolves, so the root has to be
+        # offered the same two ways: a skills home reached through a link is still the
+        # seeded home, and the reader has to be told either way.
+        roots = (root, os.path.realpath(root))
         for candidate in candidates:
-            if candidate == root or candidate.startswith(root + os.sep):
+            if any(candidate == root or candidate.startswith(root + os.sep)
+                   for root in roots):
                 return (
                     "this run is a seeded copy at %s: the seed lays that file only when absent,"
                     " so it keeps the rules of the boot that wrote it and can sit behind the"
@@ -924,6 +1122,246 @@ def sort_key(row: Row) -> Tuple[int, int, float, str]:
     return (-row.score, 0, -row.last_active.timestamp(), row.sid)
 
 
+def sweep_stores(home: str, repo: str) -> List[str]:
+    """The stores one sweep reads: the repository's own directory, then its worktree children.
+
+    A worktree-isolated child is filed under its own escaped cwd, so the repository's own
+    directory alone under-counts the fleet. `worktree_child_stores` finds the sibling
+    directories and excludes the repository's own path, which this puts first so the ranking,
+    the lane mix and the peak all read the same population.
+    """
+    own_store = sessions_dir(home, repo)
+    stores = [own_store] + worktree_child_stores(home, repo, own_store)
+    return stores
+
+
+def sweep_exit_code(report: Report) -> int:
+    """The status a swept run owes its caller: 1 for a reported failure, 0 for a clean run."""
+    # A run that refused a row did not succeed, whatever it printed: every caller of this
+    # sweeper -- a Bats test, a shell && chain, the coder_script boot path -- reads the status
+    # and nothing else, so exiting 0 made a store this program could not read look like a store
+    # with nothing wrong in it. A store this program could not open at all is the same kind of run,
+    # so the run-level refusals count it as failed even though they stay out of the store's own
+    # `failed` field above. 1 is the reported-failure status and stays clear of the 2
+    # argparse answers for a usage error; a run that read the store, or found no store, is 0.
+    return 1 if (report.failed or report.run_failed) else 0
+
+
+class Prose(NamedTuple):
+    """One run's collected prose, text alone, for the reader that ignores the screened flag."""
+
+    lines: List[str]
+
+
+def fan_out_printed(report: Prose) -> bool:
+    """Whether this run has already printed the dispatch-width fan-out note.
+
+    The denominator fallback prices the `peak <p> of <slots> slots` figure, and only the
+    children note prints it, so the gate asks for that note by its whole prefix. The bare
+    `note: fan-out:` prefix is the closing share note, which every run prints whether or not
+    the store holds any fan-out evidence; matching it here would make the fallback follow
+    every run and disclose on a sweep that never printed the figure it prices.
+    """
+    printed_fan_out = any(line.startswith("note: fan-out children:") for line in report.lines)
+    return printed_fan_out
+
+
+def store_skip_lines(
+    report: Report, name: str, store: str, missing: Sequence[str]
+) -> None:
+    """The skip line one directory earns in a sweep that read more than one store.
+
+    A widened sweep opens stores the operator never pointed at, so the line names the one the
+    directory came from; the single-store case prints the shorter line, whose store the run
+    already named beside its rows. The id goes through `short_id` before the slice, so the
+    field carries neither a control byte nor a non-ASCII character.
+    """
+    name = short_id(name)
+    if len(missing) > 1:
+        report.warn(
+            "%s has no readable %s or %s, skipped (store %s)"
+            % (name[:8], SUMMARY_NAME, SIGNALS_NAME, store_label(store))
+        )
+    elif missing[0] == SIGNALS_NAME:
+        report.warn(
+            "%s has no readable %s, skipped (store %s)"
+            % (name[:8], SIGNALS_NAME, store_label(store))
+        )
+    else:
+        report.warn(
+            "%s has no readable %s, skipped (store %s)"
+            % (name[:8], SUMMARY_NAME, store_label(store))
+        )
+
+
+
+def as_str_list(doc: Dict[str, JsonValue], key: str) -> List[str]:
+    """Read one list of strings, dropping anything in it that is not a string.
+
+    `toolsUsed` is the de-duplicated list of tool names one session called, and it is the
+    only trace a fan-out leaves on disk: it says that a session dispatched, never how many
+    children it dispatched. A store that wrote the field as a bare string is unreadable
+    rather than hostile, so it reads as no list.
+    """
+    value = doc.get(key)
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def read_subagent_widths(path: str) -> Dict[str, int]:
+    """The two `[subagents]` width keys the profile carries, first value per key.
+
+    Parsed by hand the way scripts/subagent-check.sh reads the same block: this program
+    ships stdlib only and the question is two numbers inside one table, not a document
+    that needs a TOML library. A key spelled any way that is not a whole positive number
+    -- quoted, empty, negative, or 0 -- never enters the result, because none of those is
+    a width a spawn could queue behind.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return {}
+    widths: Dict[str, int] = {}
+    in_table = False
+    for line in lines:
+        if SUBAGENT_TABLE_RE.match(line):
+            in_table = True
+        elif line.lstrip().startswith("["):
+            in_table = False
+        elif in_table:
+            match = SUBAGENT_SLOT_LINE_RE.match(line)
+            if match is None:
+                continue
+            key = match.group(1)
+            value = int(match.group(2))
+            if value > 0 and key not in widths:
+                widths[key] = value
+    return widths
+
+
+def subagent_slots(config_path: str, fallbacks: Optional[List[str]] = None) -> int:
+    """How many children one session may have in flight on this machine.
+
+    A profile carrying both keys is answered the SMALLER, as `session_width` in
+    scripts/subagent-check.sh and `resolve_session_slots` in ez-micro-plan.plan_check.py
+    both do: a spawn queues behind the lower cap, so a peak priced against the first key
+    the reader happened to meet would call a wave that fit one cap wide while the other sat
+    at half of it. Where neither key reads, the shipped default stands, so the line always
+    carries a denominator -- and a `fallbacks` list handed in is told whose figure that
+    is, because a fallback a reader cannot trace to its owner reads as a measurement.
+    """
+    widths = read_subagent_widths(config_path)
+    caps = [widths[key] for key in SUBAGENT_SLOT_KEYS if key in widths]
+    if not caps:
+        if fallbacks is not None:
+            fallbacks.append(
+                "no [subagents] width key at %s - the denominator is this file's own %d,"
+                " the create-form default of grok_subagent_max_concurrent in %s, which"
+                " bazelisk run //scripts:subagent-check prices"
+                % (config_path, SLOTS_DEFAULT, SLOTS_OWNER)
+            )
+        return SLOTS_DEFAULT
+    return min(caps)
+
+
+def child_window(
+    summary: Dict[str, JsonValue],
+) -> Optional[Tuple[datetime, datetime]]:
+    """The span one child session was live, or None when the store dates nothing.
+
+    The store keeps one timestamp per session, so a child carrying only `last_active_at`
+    is a window closed at both ends and overlaps another child only when the two were
+    recorded in the same second -- which is what a wave dispatched in one breath looks
+    like. A child with no usable timestamp is left out of the sweep rather than guessed a
+    span, because an invented span would price the whole fan-out on one session's absence.
+    """
+    stamps: List[datetime] = []
+    for key in (CREATED_KEY, ACTIVE_KEY):
+        moment = parse_time(as_str(summary, key))
+        if moment is not None:
+            stamps.append(moment)
+    if not stamps:
+        return None
+    return (min(stamps), max(stamps))
+
+
+def peak_children(windows: Sequence[Tuple[datetime, datetime]]) -> int:
+    """The most child sessions live at one instant, swept over their intervals.
+
+    Ends are swept after starts at the same instant, so two children that merely touch at
+    one timestamp count together: the store's timestamps are second-granular, and children
+    that handed off exactly are not children that never met.
+    """
+    events: List[Tuple[datetime, int]] = []
+    for start, end in windows:
+        events.append((start, 1))
+        events.append((end, -1))
+    events.sort(key=lambda event: (event[0], -event[1]))
+    live = 0
+    peak = 0
+    for _, delta in events:
+        live += delta
+        if live > peak:
+            peak = live
+    return peak
+
+
+def fan_out_note(
+    seen: int,
+    spawned: int,
+    lanes: Dict[str, int],
+    peak: int,
+    slots: int,
+    widened: int = 0,
+    spawner_outside: bool = False,
+) -> str:
+    """One `fan-out children:` line: who dispatched, which lanes children rode, the widest
+    instant.
+
+    The prefix is its own on purpose. `fanout_note` closes the table with the sweep-wide answer
+    and keeps the bare `fan-out:` prefix the trunk shipped, and this line answers the different
+    question of how wide the dispatching ran, so a reader and a test can name either one without
+    a substring that matches both.
+
+    The mix is ranked busiest lane first, and its counts sum to the child sessions the
+    sweep kept, so no separate child total is printed to disagree with it. A store of
+    thousands of sessions can name a dozen aliases, so the mix is capped at LANE_MAX, and
+    the cut says how many sessions the suppressed aliases carry -- whether the hidden lane
+    matters is a question only that number answers. The peak is priced against the width
+    this machine declared, so a run that filled every slot reads differently from one that
+    never passed two. When the sweep folded in the children the store filed under their
+    worktrees, the line says how many it gained, so a widened sweep is never mistaken for
+    a store that always held that many. A zero that means "the session that dispatched is
+    not one the sweep read" is said in its own clause rather than left beside a zero that
+    means nobody dispatched: the store keeps no link from a child back to its spawner, so
+    only the caller, which knows what else it read, can tell the two apart.
+    """
+    ranked = sorted(lanes.items(), key=lambda item: (-item[1], item[0]))
+    shown = ["%s=%d" % (name, count) for name, count in ranked[:LANE_MAX]]
+    if not shown:
+        shown = ["none"]
+    elif len(ranked) > LANE_MAX:
+        hidden = sum(count for _, count in ranked[LANE_MAX:])
+        shown.append("+%d more (%d sessions)" % (len(ranked) - LANE_MAX, hidden))
+    line = (
+        "fan-out children: %d of %d sessions called %s; child sessions on lanes: %s; "
+        "peak %d of %d slots"
+        % (spawned, seen, SPAWN_TOOL, ", ".join(shown), peak, slots)
+    )
+    if widened:
+        line += "; sweep widened with %d worktree child session%s" % (
+            widened,
+            "" if widened == 1 else "s",
+        )
+    if spawner_outside:
+        # Tail-only, so the three figures the seeds quote stay byte-identical.
+        line += ("; no spawner in this sweep - every session here is a recorded"
+                 " child, so name the dispatching store with --store")
+    return line
+
+
 class Sweep(NamedTuple):
     """One store read: the rows to rank, and three facts about the store itself.
 
@@ -952,10 +1390,25 @@ class Sweep(NamedTuple):
 
 
 def collect(
-    store: str, repo: str, since: Optional[timedelta], now: datetime, report: Report
+    stores: Sequence[str],
+    repo: str,
+    since: Optional[timedelta],
+    now: datetime,
+    report: Report,
+    slots: int,
+    declared: Sequence[str] = (),
 ) -> Sweep:
-    """Read every session directory under store; count each skip into the report."""
-    try:
+    """Read every session directory under each store; count each skip into the report.
+
+    The stores arrive with the repository's own directory first, then the sibling
+    directories the worktree-isolated children were filed under, then the ones the operator
+    declared. Every one of them feeds the same ranking, the same lane mix and the same
+    peak, and a session past the first store is what the note has to declare as the widened
+    sweep. `declared` is the subset named by `--store`, which the sweep can read but could
+    not have found on its own, so the line about it has to say what it added.
+    """
+    entries: List[Tuple[str, str]] = []
+    for store in stores:
         # lstat every component of the store path before listdir follows any of them. The refusal
         # below closes the symlink route and nothing wider: this directory sits on the per-owner
         # volume every one of this owner's workspaces mounts, so a sibling can point sessions, or
@@ -978,19 +1431,40 @@ def collect(
                     % (store, linked)
                 )
             return Sweep([], False, 0)
-        names = sorted(os.listdir(store))
-    except FileNotFoundError:
-        report.note("no sessions for %s" % repo)
-        return Sweep([], False, 0)
-    except OSError as exc:
-        report.fail_run("cannot read %s: %s" % (store, exc))
-        return Sweep([], False, 0)
+        try:
+            names = sorted(os.listdir(store))
+        except NotADirectoryError as exc:
+            # A path that exists and is not a directory is one this run reached, so it bills
+            # the store's own failure count; a store it could not reach at all is a refusal
+            # about the run, which is what the closing clause counts.
+            report.fail("cannot read %s: %s" % (store, exc))
+            return Sweep([], False, 0)
+        except FileNotFoundError:
+            # Only the repository's own directory is worth a line when it is absent: a
+            # discovered sibling or a declared directory may legitimately not exist, and the
+            # note below already covers a sweep that found no session anywhere.
+            if store == stores[0]:
+                report.note("no sessions for %s" % repo)
+            continue
+        except OSError as exc:
+            report.fail_run("cannot read %s: %s" % (store, exc))
+            return Sweep([], False, 0)
+        entries.extend((store, name) for name in names)
+    widened_stores = frozenset(stores[1:])
+    declared_stores = frozenset(declared)
 
     rows: List[Row] = []
+    met = 0
+    judged = 0
+    widened = 0
+    declared_added = 0
+    spawned = 0
+    lanes: Dict[str, int] = {}
+    windows: List[Tuple[datetime, datetime]] = []
     seen = 0
     dropped = 0
     attributed = False
-    for name in names:
+    for store, name in entries:
         session = os.path.join(store, name)
         if name.startswith("."):
             continue
@@ -1015,6 +1489,7 @@ def collect(
         if not stat.S_ISDIR(entry.st_mode):
             continue
         seen += 1
+        met += 1
         try:
             summary = load_json_object(os.path.join(session, SUMMARY_NAME))
             signals = load_json_object(os.path.join(session, SIGNALS_NAME))
@@ -1022,20 +1497,31 @@ def collect(
             report.fail("%s could not be read: %s" % (short_id(name), exc))
             continue
         if summary is None and signals is None:
-            report.warn(
-                "%s has no readable %s or %s, skipped"
-                % (short_id(name), SUMMARY_NAME, SIGNALS_NAME)
-            )
+            # A widened sweep reads more than one store, so its lines name the one the
+            # directory came from; a single-store run already named its store up front.
+            if len(stores) > 1:
+                store_skip_lines(report, name, store, (SUMMARY_NAME, SIGNALS_NAME))
+            else:
+                report.warn(
+                    "%s has no readable %s or %s, skipped"
+                    % (short_id(name), SUMMARY_NAME, SIGNALS_NAME)
+                )
             continue
         if summary is None:
-            report.warn(
-                "%s has no readable %s, skipped" % (short_id(name), SUMMARY_NAME)
-            )
+            if len(stores) > 1:
+                store_skip_lines(report, name, store, (SUMMARY_NAME,))
+            else:
+                report.warn(
+                    "%s has no readable %s, skipped" % (short_id(name), SUMMARY_NAME)
+                )
             continue
         if signals is None:
-            report.warn(
-                "%s has no readable %s, skipped" % (short_id(name), SIGNALS_NAME)
-            )
+            if len(stores) > 1:
+                store_skip_lines(report, name, store, (SIGNALS_NAME,))
+            else:
+                report.warn(
+                    "%s has no readable %s, skipped" % (short_id(name), SIGNALS_NAME)
+                )
             continue
         row = row_for(name, summary, signals, now)
         # Read before the window below, so a --since that hides the only attributed session
@@ -1055,9 +1541,72 @@ def collect(
             dropped += 1
             continue
         rows.append(row)
+        # The denominator is exactly the set the table and the summary line speak for: a
+        # directory the sweep skipped, or a session past the window, is in neither.
+        judged += 1
+        if store in widened_stores:
+            widened += 1
+        if store in declared_stores:
+            declared_added += 1
+        if SPAWN_TOOL in as_str_list(signals, "toolsUsed"):
+            spawned += 1
+        elif spawn_count(as_str_list(signals, "toolsUsed")):
+            # The set test above admits the verb only whole, so the qualified spelling the
+            # store writes as often -- mcp__<server>__spawn_subagent -- needs the segment
+            # test below it, or a namespaced dispatch reads as a session that ran alone.
+            spawned += 1
+        if as_str(summary, "session_kind") in CHILD_KINDS:
+            lane = (
+                as_str(signals, "primaryModelId")
+                or as_str(summary, "current_model_id")
+                or "unknown"
+            )
+            lanes[lane] = lanes.get(lane, 0) + 1
+            window = child_window(summary)
+            if window is not None:
+                windows.append(window)
 
-    if seen == 0:
-        report.note("no sessions for %s" % repo)
+    if met == 0:
+        # An absent store and an empty one look the same here, so the line names the two
+        # flags that composed the path: a `--home` that is the OS home rather than the Grok
+        # profile aims the whole sweep at a directory that never held a session.
+        report.note(
+            "no sessions for %s; --home is the Grok profile home holding sessions/ "
+            "(default ~/.grok), --repo is the checkout whose store that is" % repo
+        )
+    elif spawned or lanes:
+        # No line at all when the store holds no fan-out evidence: a sweep of sessions
+        # that never dispatched has nothing to claim, and silence is the claim.
+        #
+        # A zero is two different findings here, and the store cannot tell them apart: it
+        # links a child to nothing (`session_kind` is the only lineage it keeps), so a
+        # spawner filed in another store -- the shape of every worktree-isolated fleet --
+        # is simply absent and counts as nobody having dispatched. When every session the
+        # sweep judged is a recorded child, no candidate spawner was even read, and that
+        # is what the clause says; it never claims a spawner it cannot reprint.
+        report.note(
+            fan_out_note(
+                judged,
+                spawned,
+                lanes,
+                peak_children(windows),
+                slots,
+                widened,
+                spawner_outside=not spawned and sum(lanes.values()) == judged,
+            )
+        )
+    if declared_added:
+        # Only a line for a store that actually contributed: a declared directory that
+        # held nothing is a mistake to be noticed, not a widening to be claimed.
+        report.note(
+            "sweep declared %d store%s adding %d session%s - the peak above folds them"
+            % (
+                len(declared_stores),
+                "" if len(declared_stores) == 1 else "s",
+                declared_added,
+                "" if declared_added == 1 else "s",
+            )
+        )
     # Stable on purpose: the names arrive sorted, so a tie that reaches the id leg keeps
     # the sessions in that order rather than in whatever order the directory came back in.
     rows.sort(key=sort_key)
@@ -1115,8 +1664,13 @@ def run(
     out: TextIO,
     err: TextIO,
     now: datetime,
+    declared: Optional[Sequence[str]] = None,
 ) -> int:
-    """Sweep one repository's store and print the table or the JSON lines."""
+    """Sweep one repository's store and print the table or the JSON lines.
+
+    `declared` carries the `--store` values as given: stores outside the profile's
+    worktrees root, which the sweep can only fold in once the operator points at them.
+    """
     report = Report(out if not as_json else err)
     # Which file is answering has to be as checkable as which store it read. The seed lays this
     # helper into both skill homes absent-only, so the copy a workspace booted with is the copy it
@@ -1130,7 +1684,16 @@ def run(
     if seeded is not None:
         report.warn_run(seeded)
     since = timedelta(days=since_days) if since_days >= 0 else None
-    store = sessions_dir(home, repo)
+    width_fallback: List[str] = []
+    slots = subagent_slots(os.path.join(home, GROK_CONFIG_NAME), width_fallback)
+    failed_before_declared = report.failed
+    declared_stores = (
+        resolve_declared_stores(home, repo, declared, report) if declared else []
+    )
+    # A declared path the sweep cannot fold in fails the run without sweeping: a table
+    # that priced the fleet by the sessions this flag failed to locate is the miss the flag
+    # was added for, so it must cost the run rather than quietly narrow it.
+    refused = report.failed > failed_before_declared
     # Which store this run swept has to be checkable from the run itself. --repo is a path a
     # person types, a create-form default, or a checkout that moved, and the key is that path
     # with every slash spelled %2F, so the rows of a neighbouring repository read exactly like
@@ -1140,9 +1703,28 @@ def run(
     # look at: screen blanks a control byte to a space, which would print a directory that does
     # not exist, while screen_path folds it reversibly, so the reader's unescape returns the name
     # the rows really came from.
+    store = sessions_dir(home, repo)
     report.note_screened("reading store %s" % screen_path(store))
-    swept = collect(store, repo, since, now, report)
-    rows, attributed = swept.rows, swept.attributed
+    stores = sweep_stores(home, repo)
+    swept = (
+        Sweep([], False, 0)
+        if refused
+        else collect(
+            stores + declared_stores, repo, since, now, report, slots, declared_stores
+        )
+    )
+    rows = (
+        # a refused run swept no store, so the table has no rows to rank
+        []
+        if refused
+        else swept.rows
+    )
+    attributed = swept.attributed
+    # A denominator no profile declared is only worth tracing to its owner on a run that
+    # prints one, so the fallback line follows the fan-out note whose figure it prices.
+    printed_fan_out = fan_out_printed(Prose([text for text, _ in report.lines]))
+    if width_fallback and printed_fan_out:
+        report.note(width_fallback[0])
     kept = rows[:limit]
     report.ok = len(kept)
 
@@ -1249,14 +1831,11 @@ def run(
         " store-wide%s)\n"
         % (report.ok, report.warnings, report.failed, swept.read, run_clause)
     )
-    # A run that refused a row did not succeed, whatever it printed: every caller of this
-    # sweeper -- a Bats test, a shell && chain, the coder_script boot path -- reads the status
-    # and nothing else, so exiting 0 made a store this program could not read look like a store
-    # with nothing wrong in it. A store this program could not open at all is the same kind of run,
-    # so the run-level refusals count it as failed even though they stay out of the store's own
-    # `failed` field above. 1 is the reported-failure status and stays clear of the 2
-    # argparse answers for a usage error; a run that read the store, or found no store, is 0.
-    return 1 if (report.failed or report.run_failed) else 0
+    # A declared path the sweep could not fold in is the operator's usage error and outranks
+    # the refusals this run reported about the store; the swept status answers everything else.
+    if report.failed or report.run_failed:
+        return 2 if refused else sweep_exit_code(report)
+    return 2 if refused else 0
 
 
 def main(argv: Sequence[str]) -> int:
@@ -1290,6 +1869,13 @@ def main(argv: Sequence[str]) -> int:
         "--json",
         action="store_true",
         help="print one JSON object per session, with the summary on stderr",
+    )
+    parser.add_argument(
+        "--store",
+        action="append",
+        default=None,
+        help="fold one more session store into the sweep, named as a directory or as a "
+        "name under sessions/, for children a scratch worktree filed out of reach",
     )
     args = parser.parse_args(list(argv))
 
@@ -1336,6 +1922,7 @@ def main(argv: Sequence[str]) -> int:
         sys.stdout,
         sys.stderr,
         datetime.now(timezone.utc),
+        args.store,
     )
 
 

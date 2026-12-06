@@ -35,7 +35,9 @@
 #      all three boxes as well as against the one id litellm/config.yaml declares.
 #   2. GET :8888/health must be green and must show requests_running capacity for
 #      ${parallel_want} streams — the "streams": {..., "max": N} object plus the
-#      "requests_running" count.
+#      "requests_running" count. That figure is read off the recipe this fleet's own
+#      setup writes (scripts/lib/spark_recipe.sh, recipe_parallel), so a box retuned
+#      there moves this check with it; --parallel <n> outranks the recipe for one run.
 #   3. With a recipe clone on the box, its own four probes, in this order:
 #        scripts/toolcheck.py
 #        scripts/needle.py --length 195000   the window proof: a 195k needle only fits a
@@ -60,8 +62,9 @@
 #      streams.max, the CONTEXT window, the image tag and the KV dtype are collected for
 #      every box that answered and compared with each other. Any key that comes back
 #      with two different values is a FAIL (exit 1). A mixed fleet — two boxes on
-#      tensorfold/decode-native:0.6.1-cu130 and one on another tag, or PARALLEL 5 beside
-#      PARALLEL 4 — is exactly what this exists to catch: the three boxes sit behind one
+#      tensorfold/decode-native:0.6.1-cu130 and one on another tag, or one box on the
+#      recipe's PARALLEL beside a box on another value -- is exactly what this exists to
+#      catch: the three boxes sit behind one
 #      `agent` model group whose session pins ride on top of `least-busy` and
 #      have no `order:` tier, so a differently-configured box is not shunned:
 #      its pinned workspaces keep riding on it and new sessions still land on
@@ -108,10 +111,76 @@ unset JSON_MODE
 ROOT_DIR="$(resolve_checkout "${SELF_DIR}")" || exit 5
 cd "${ROOT_DIR}"
 
+# The per-box stream figure is read off the recipe that sets it instead of being
+# restated here: scripts/lib/spark_recipe.sh is the one reader of that recipe's
+# keys="PARALLEL=<n> ..." line, and scripts/subagent-check.sh sources the same file,
+# so a recipe change moves both verdicts rather than one. The three globals the reader
+# uses are set before the source, because the lib defines none of its own: SPARK_RECIPE
+# lets a run reach the recipe under another path, REPO_ROOT_RESOLVED is where this
+# checkout's own recipe sits, and DEFAULT_PARALLEL answers only a run that cannot reach
+# that recipe at all.
+REPO_ROOT_RESOLVED="${ROOT_DIR}"
+SPARK_RECIPE="${SPARK_RECIPE:-${REPO_ROOT_RESOLVED}/scripts/spark-configure.sh}"
+DEFAULT_PARALLEL=5
+SPARK_RECIPE_LIB=""
+for recipe_lib_candidate in \
+  "${REPO_ROOT_RESOLVED}/scripts/lib/spark_recipe.sh" \
+  "${SELF_DIR}/lib/spark_recipe.sh"; do
+  if [ -f "${recipe_lib_candidate}" ]; then
+    SPARK_RECIPE_LIB="${recipe_lib_candidate}"
+    break
+  fi
+done
+if [ -z "${SPARK_RECIPE_LIB}" ]; then
+  printf 'error: spark-verify cannot run without its helpers: no scripts/lib/spark_recipe.sh above\n' >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "${SPARK_RECIPE_LIB}"
+
+# The DEFAULT_PARALLEL set above is the last resort and nothing more: it is a copy of
+# the PARALLEL= in the keys= line scripts/spark-configure.sh writes with --apply, and it
+# speaks only for a run that cannot read that recipe at all. Everywhere else the figure
+# is the recipe's own, filled in below, so a retune that forgets this copy cannot leave
+# resolve_parallel_want comparing every live box against a per-box ceiling no box was
+# ever given. The two are pinned to each other by tests/bats/spark-verify.bats, which
+# reads that keys= line through the same recipe_parallel the verdict uses and convicts a
+# copy a bump left behind.
+#
+# @function derive_default_parallel
+# Overwrite the last-resort per-box figure with the PARALLEL the recipe actually
+# states, so the literal above is only ever what an unreadable recipe answers with. The
+# recipe is asked through recipe_parallel with the fallback pinned to 0 -- a figure no
+# keys= line can carry -- which is how this tells "the recipe states 3" apart from
+# "there was no recipe to read": the second answer leaves the literal alone instead of
+# mistaking an unreadable recipe for a box that serves no streams at all.
+# Globals:
+#   DEFAULT_PARALLEL, SPARK_RECIPE, REPO_ROOT_RESOLVED, recipe_parallel
+# Arguments:
+#   None
+# Outputs:
+#   Sets DEFAULT_PARALLEL when the recipe states a figure; prints nothing
+# Returns:
+#   0, always
+derive_default_parallel() {
+  local probe="" saved="${DEFAULT_PARALLEL}"
+  DEFAULT_PARALLEL=0
+  probe="$(recipe_parallel)"
+  DEFAULT_PARALLEL="${saved}"
+  [[ ${probe} =~ ^[1-9][0-9]*$ ]] || return 0
+  DEFAULT_PARALLEL="${probe}"
+}
+derive_default_parallel
+
 # The fleet's contract, as facts to CHECK. Nothing here is ever written anywhere: use
 # bazelisk run //scripts:spark-configure -- --apply to change what a box actually runs with.
 model_id="Qwen3.8-Flash-Next"
-parallel_want=5
+# The streams figure is no literal here: it is filled below from the recipe
+# (recipe_parallel) unless --parallel outranks that, and DEFAULT_PARALLEL above is what
+# answers a run that cannot reach the recipe. Writing it down again would park a second
+# copy of the number beside the one the recipe actually pushes onto a box.
+parallel_want=""
+parallel_from_flag=""
 context_want=262144
 container="qwen38-flash-next-tf"
 recipe_dir='${HOME}/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold'
@@ -203,7 +272,10 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h | --help)
-      sed -n '2,86p' "$0"
+      # Bounded by the sentence, not a line number: the tests assert this help ends on
+      # "one of its peers.", and a line count silently cuts that sentence off whenever a
+      # comment above it grows or shrinks.
+      sed -n '2,/it disagrees with one of its peers\.$/p' "$0"
       exit 0
       ;;
     -*)
@@ -215,6 +287,40 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+# @function resolve_parallel_want
+# Set the streams figure every probe on this run compares a box against, and name which
+# of its three sources answered. The --parallel flag outranks everything; the normal
+# answer is the keys="PARALLEL=<n> ..." line scripts/spark-configure.sh writes, read
+# through recipe_parallel; and DEFAULT_PARALLEL speaks only for a run that could not
+# reach that recipe at all. Naming the source is the point: a fallback that prints like
+# a fact turns a verify that checked the fleet's contract into one that assumed it.
+# Globals:
+#   parallel_want, parallel_from_flag, SPARK_RECIPE, DEFAULT_PARALLEL
+# Arguments:
+#   None
+# Outputs:
+#   Sets the two globals; logs the source it chose.
+# Returns:
+#   0, always
+resolve_parallel_want() {
+  if [ -n "${parallel_want}" ]; then
+    if ! [[ ${parallel_want} =~ ^[1-9][0-9]*$ ]]; then
+      die "--parallel wants a whole number of streams, got '${parallel_want}'"
+    fi
+    parallel_from_flag="the --parallel flag"
+    return 0
+  fi
+  if [ -r "${SPARK_RECIPE}" ]; then
+    parallel_want="$(recipe_parallel)"
+    parallel_from_flag="the recipe at ${SPARK_RECIPE}"
+  else
+    parallel_want="${DEFAULT_PARALLEL}"
+    parallel_from_flag="the fallback, because no recipe was reachable at ${SPARK_RECIPE}"
+  fi
+}
+resolve_parallel_want
+log "  streams: each box is compared against ${parallel_want} streams, read off ${parallel_from_flag}"
 
 if [ "${#hosts[@]}" -eq 0 ]; then
   if [ -n "${SPARK_HOSTS:-}" ]; then
@@ -515,7 +621,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   [ -n "${ssh_note}" ] || ssh_note="no ssh session — probed over the LAN only"
 
   # ── the four checks, in the order the header comment lists them ──────────────
-  # 1 and 2: the exact served id, then a green /health with room for five streams.
+  # 1 and 2: the exact served id, then a green /health with room for the recipe's PARALLEL.
   # The served id, taken out of the body and compared as a whole string: "exactly the
   # id" means the id and nothing around it, which a substring search cannot express
   # (one body may list several ids, and a prefix of the right one would pass there).
@@ -701,8 +807,9 @@ done
 # Compare each of the drift keys across every host that was measured, and fail when one
 # of them comes back with more than one value. Comparing what was MEASURED is what
 # makes this a fleet check instead of three host checks: two boxes on
-# tensorfold/decode-native:0.6.1-cu130 beside one on anything else, or PARALLEL 5
-# beside PARALLEL 4, is the drift this script exists to catch. A host that never
+# tensorfold/decode-native:0.6.1-cu130 beside one on anything else, or one box on the
+# recipe's PARALLEL beside a box on another value, is the drift this script exists to
+# catch. A host that never
 # answered contributes nothing here — see the header comment.
 drift=""
 for key in ${drift_keys}; do

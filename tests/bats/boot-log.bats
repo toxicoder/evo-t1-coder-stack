@@ -798,22 +798,28 @@ boot_wiring_assert() {
   # Coder caps each workspace agent's logs at 1048576 bytes and drops the newest lines
   # past it (coderd max_logs_length; codersdk/agentsdk/logs.go maxBytesQueued), and every
   # boot body on that agent draws from the same budget. The acceptance rule is about 40
-  # narrated lines per body; the busiest shipped body (the devcontainer startup twin)
-  # makes 48 verb calls, two fewer than the timezone stage cost it before that stage
-  # became coder_script "tz_setup", so the cap is that plus a small allowance for the
-  # stage a later change legitimately adds. The fifteen shipped bodies make 323 verb
-  # calls between them today. The fleet total is the tripwire on the aggregate: at a
-  # pessimistic 120 bytes a line it stays a small fraction of the ceiling, and it exists
-  # so the sum cannot drift upward while every member looks fine on its own.
+  # narrated lines per body; the busiest shipped body, the devcontainer startup twin,
+  # measures 52 verb call sites and its workspace twin 50, and both gained two when the
+  # reseed contract gave the guard they share a boot_warn and a boot_note, so the cap is
+  # that measured 52 plus a small allowance for the stage a later change legitimately
+  # adds -- the way the timezone stage later became coder_script "tz_setup" and now
+  # carries its own 5 call sites. The twenty bodies boot_body_list returns make 392 verb
+  # calls between them today: the fifteen both twins hand the library to out of
+  # templates/common, counted once, plus the two the workspace twin owns and the three the
+  # devcontainer twin owns. The fleet total is the tripwire on the aggregate: at a
+  # pessimistic 120 bytes a line those 392 calls are 47040 bytes, about a twentieth of the
+  # ceiling, and the 450 the cap allows -- the measured sum plus two calls for every body,
+  # rounded up -- stays a small fraction of it. It exists so the sum cannot drift upward
+  # while every member looks fine on its own.
   #
   # What this cannot see: it counts call SITES, so a verb reached from a loop prints once
   # per iteration and bills for one (stack-advisors' writable() warns once per refused
   # path this way). That blind spot is closed at the other end -- the suites that execute a
-  # body read its own summary line back (tests/bats/stack-advisors.bats:234 demands
+  # body read its own summary line back (tests/bats/stack-advisors.bats:240 demands
   # "summary: N ok, 0 warnings, 0 failed" from a real run), so a loop that suddenly emits
   # hundreds of lines shows up there as a count nobody expected.
   local bodies="${BATS_TEST_TMPDIR}/budget" f calls total=0
-  local per_body=50 fleet_total=400
+  local per_body=54 fleet_total=450
   boot_body_list >"${bodies}"
   while IFS= read -r f; do
     calls="$(grep -cE '^[[:space:]]*(boot_begin|boot_stage|boot_phase|boot_ok|boot_warn|boot_note|boot_err|boot_summary)([[:space:]]|$)' "${f}")"

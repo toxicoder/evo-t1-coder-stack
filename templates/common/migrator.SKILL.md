@@ -42,15 +42,20 @@ shape comes from `.env.example` or the CLI that prints it.
 
 ## Phase 1 -- pin: where the version actually lives (read-only, `agent-explore`, 2 to 5 calls)
 
-A version is rarely one number in one file. Send one read-only child per disjoint area on
-`agent-explore`, the lane for pure mapping, and take back `path:line` for every place the old string
-appears:
+A version is rarely one number in one file. Send one read-only child per disjoint area,
+dispatched with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
+role left to the prompt text -- on `agent-explore`, the lane for pure mapping, and take back
+`path:line` for every place the old string appears:
 
 - manifest
 - lockfile
 - base image tag
 - the test that asserts it
 - the doc that quotes it
+
+Naming that value is the difference: the pin is matched on it alone, so a child this skill asks
+for by role name alone is a `general-purpose` child on the `general-purpose` key's pin, whatever
+lane you meant it to ride.
 
 ### Where the pin lives here
 
@@ -103,9 +108,19 @@ Write the rollback as a command.
 ## Phase 4 -- migrate: one writer per disjoint file set (`agent-swarm`)
 
 Fan out only after the conflict gate: the exact file set known, one writer per file, no overlapping
-globs, no new shared symbols. At or above three independent writers the wave goes on `agent-swarm`,
-which spreads it over every Spark box; below three, run them on `agent` in one turn. Each writer
-gets its owns list, a must-not-touch list, the old and new version strings, a literal done command.
+globs, no new shared symbols. Any wave of two or more independent writers rides `agent-swarm`,
+which spreads it over every Spark box up to the `cost:` figure `plan_check.py --ready` prints --
+that figure prices the boxes, not the seats, so the wave itself is `min(slots, ready tasks)`
+wide: `ready tasks` is the ready set that same run returns and `slots` is the ceiling capping
+it, `[subagents] max_concurrent` in `~/.grok/config.toml`, printed by the stack's
+`//scripts:subagent-check` check; only a single writer runs on `agent`, in one turn. Quote both
+figures to whoever asks how wide the wave is -- the seat ceiling above, and the fleet width the
+same check derives, the `# fleet-width:` line the render writes beside `[subagents]` in the
+profile, whose per-box part `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the
+recipe -- because a wave priced on one of them is priced against the wrong wall: the seats cap how
+many children this session holds and the streams cap what the boxes can answer at once. Each
+writer gets its owns list, a must-not-touch list, the old and new version strings, a literal done
+command.
 
 ### What each writer gets, and what stays with you
 

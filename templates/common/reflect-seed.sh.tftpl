@@ -1,6 +1,10 @@
 #!/bin/sh
-# tftpl: coder_script body; the three /reflect-and-evolve payloads are interpolated from
-# the map main.tf passes, each into a quoted here-doc. Rationale: docs/coder-templates.md.
+# tftpl: coder_script body; the two /reflect-and-evolve payloads this body owns are
+# interpolated from the map main.tf passes, each into a quoted here-doc. The family's
+# session sweeper rides reflect-sweeper-seed.sh.tftpl instead, with a body and an argument
+# ceiling of its own: that one python file is wide enough that all three payloads together
+# compose past the bound this tree's gate holds every exec'd body to. Rationale:
+# docs/coder-templates.md.
 set -u
 
 ${boot_log_lib}
@@ -18,140 +22,99 @@ link_free() {
   done
 }
 
+# One guard, two definitions, every use. A guard spelled out at each write is one place per
+# write where the contract can drift apart, which is how the config seeds and these bodies
+# came to disagree. The contract is seed_target_owner() and seed_container_seed() in
+# scripts/lib/config_seed.sh, and tests/bats/seed-reseed.bats refuses a home write that
+# misses it: a path that is absent gets this boot's bytes; a copy carrying the stack marker
+# is stack-owned and gets them again whenever they drift, which is the only way a rule
+# landed after a workspace's first boot ever reaches that home; and a marker-free copy
+# belongs to the operator and stays untouched. An absent-only test freezes every copy at
+# whatever the first boot wrote, so it is the refusal, not a weaker default.
+#
+# The -L test runs ahead of the marker test on purpose: grep reads through a link, so a
+# marker-only guard let the boot replace whatever a person aimed one of these paths at.
+# Neither definition spells a dollar-brace: templatefile interpolates that form, so every
+# shell expansion in this body is a bare $name and each dirname is the external one.
+seed_coder() {
+  seed_path="$1"
+  seed_label="$2"
+  if [ -L "$seed_path" ]; then
+    boot_err "refusing to write: $seed_path is a symlink"
+  elif [ -f "$seed_path" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$seed_path"; then
+    boot_note "$seed_label left alone, the coder copy is the operator's own"
+  else
+    mkdir -p "$(dirname "$seed_path")" 2>/dev/null
+    cat >"$seed_path"
+    # -f is load-bearing beside -s: a directory left at a managed path has a non-zero size,
+    # so a bare -s would let the boot claim a payload it never wrote.
+    if [ -f "$seed_path" ] && [ -s "$seed_path" ]; then
+      boot_ok "$seed_label written into the coder skills home"
+    else
+      boot_warn "$seed_label did not land in the coder skills home"
+    fi
+  fi
+}
+
+# The twin stays a cp -- a second here-doc would be a second copy of the same bytes -- and
+# is read back with cmp rather than trusted, because cp keeps its stderr to itself and a
+# twin that never landed would otherwise be silent. The marker on the twin is what is asked
+# about, so an operator's own agents copy stays theirs even when the coder copy refreshed.
+seed_twin() {
+  seed_src="$1"
+  seed_dst="$2"
+  seed_label="$3"
+  if [ -L "$seed_dst" ] || [ -L "$seed_src" ]; then
+    boot_err "refusing to copy: $seed_dst or the coder copy behind it is a symlink"
+  elif [ -f "$seed_dst" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$seed_dst"; then
+    boot_note "$seed_label twin left alone, the agents copy is the operator's own"
+  else
+    mkdir -p "$(dirname "$seed_dst")" 2>/dev/null
+    cp "$seed_src" "$seed_dst" 2>/dev/null
+    if [ -s "$seed_src" ] && cmp -s "$seed_src" "$seed_dst" 2>/dev/null; then
+      boot_ok "$seed_label twin copied into the agents skills home"
+    else
+      boot_warn "$seed_label twin did not land in the agents skills home"
+    fi
+  fi
+}
+
 boot_begin "reflection runbook" 2
 
-boot_stage 1 "the runbook, its checklist and its sweeper into $HOME/.coder/skills"
+boot_stage 1 "the runbook and its working checklist into $HOME/.coder/skills"
 boot_phase "writing each file into the coder skills home"
 
-# A link above the coder paths lands all three payloads outside the home.
-if ! link_free "$HOME/.coder/skills/reflect-and-evolve/scripts" \
-  "$HOME/.coder/skills/reflect-and-evolve/references"; then
+# A link above the coder paths lands both payloads outside the home.
+if ! link_free "$HOME/.coder/skills/reflect-and-evolve/references"; then
   boot_summary
   exit 0
 fi
 
-# A symlink here: -f and -s follow it.
-if [ -L "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
-  boot_err "reflect-and-evolve SKILL.md in the coder skills home is a symlink; nothing is written through it"
-elif [ ! -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] ||
-  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
-  mkdir -p "$HOME/.coder/skills/reflect-and-evolve" 2>/dev/null
-  cat >"$HOME/.coder/skills/reflect-and-evolve/SKILL.md" <<'REFLECT_AND_EVOLVE_SKILL_MD_EOF'
+seed_coder "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
+  "reflect-and-evolve SKILL.md" <<'REFLECT_AND_EVOLVE_SKILL_MD_EOF'
 ${reflect_and_evolve_skill}
 REFLECT_AND_EVOLVE_SKILL_MD_EOF
-  if [ -f "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] &&
-    [ -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
-    boot_ok "reflect-and-evolve SKILL.md written into the coder skills home"
-  else
-    boot_warn "reflect-and-evolve SKILL.md did not land in the coder skills home"
-  fi
-else
-  boot_note "reflect-and-evolve SKILL.md left alone, the coder copy is the operator's own"
-fi
-# A symlink here: -f and -s follow it.
-if [ -L "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
-  boot_err "session_signals.py in the coder skills home is a symlink; nothing is written through it"
-elif [ ! -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
-  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
-  mkdir -p "$HOME/.coder/skills/reflect-and-evolve/scripts" 2>/dev/null
-  cat >"$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" <<'REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF'
-${reflect_and_evolve_session_signals}
-REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF
-  if [ -f "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] &&
-    [ -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
-    boot_ok "session_signals.py written into the coder skills home"
-  else
-    boot_warn "session_signals.py did not land in the coder skills home"
-  fi
-else
-  boot_note "session_signals.py left alone, the coder copy is the operator's own"
-fi
-# A symlink here: -f and -s follow it.
-if [ -L "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
-  boot_err "reflect-and-evolve checklist.md in the coder skills home is a symlink; nothing is written through it"
-elif [ ! -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] ||
-  [ ! -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
-  mkdir -p "$HOME/.coder/skills/reflect-and-evolve/references" 2>/dev/null
-  cat >"$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" <<'REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF'
+
+seed_coder "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
+  "reflect-and-evolve checklist.md" <<'REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF'
 ${reflect_and_evolve_checklist}
 REFLECT_AND_EVOLVE_CHECKLIST_MD_EOF
-  if [ -f "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] &&
-    [ -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
-    boot_ok "reflect-and-evolve checklist.md written into the coder skills home"
-  else
-    boot_warn "reflect-and-evolve checklist.md did not land in the coder skills home"
-  fi
-else
-  boot_note "reflect-and-evolve checklist.md left alone, the coder copy is the operator's own"
-fi
 
 boot_stage 2 "the cp twin into $HOME/.agents/skills"
 boot_phase "copying each managed copy into the agents skills home"
 
 # The same walk on the twin side, ahead of the cp.
-if ! link_free "$HOME/.agents/skills/reflect-and-evolve/scripts" \
-  "$HOME/.agents/skills/reflect-and-evolve/references"; then
+if ! link_free "$HOME/.agents/skills/reflect-and-evolve/references"; then
   boot_summary
   exit 0
 fi
 
-# A symlink at either leaf: cp and cmp follow it.
-if [ -L "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ] ||
-  [ -L "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ]; then
-  boot_err "reflect-and-evolve twin, or the coder copy behind it, is a symlink; nothing is copied through it"
-elif [ ! -f "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ] ||
-  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" ]; then
-  mkdir -p "$HOME/.agents/skills/reflect-and-evolve" 2>/dev/null
-  cp "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
-    "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" 2>/dev/null
-  if [ -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" ] &&
-    cmp -s "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
-      "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" 2>/dev/null; then
-    boot_ok "reflect-and-evolve twin copied into the agents skills home"
-  else
-    boot_warn "reflect-and-evolve twin did not land in the agents skills home"
-  fi
-else
-  boot_note "reflect-and-evolve twin left alone, the agents copy is the operator's own"
-fi
-# A symlink at either leaf: cp and cmp follow it.
-if [ -L "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
-  [ -L "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
-  boot_err "session_signals.py twin, or the coder copy behind it, is a symlink; nothing is copied through it"
-elif [ ! -f "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ] ||
-  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" ]; then
-  mkdir -p "$HOME/.agents/skills/reflect-and-evolve/scripts" 2>/dev/null
-  cp "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
-    "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" 2>/dev/null
-  if [ -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" ] &&
-    cmp -s "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
-      "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" 2>/dev/null; then
-    boot_ok "session_signals.py twin copied into the agents skills home"
-  else
-    boot_warn "session_signals.py twin did not land in the agents skills home"
-  fi
-else
-  boot_note "session_signals.py twin left alone, the agents copy is the operator's own"
-fi
-# A symlink at either leaf: cp and cmp follow it.
-if [ -L "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ] ||
-  [ -L "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ]; then
-  boot_err "reflect-and-evolve checklist.md twin, or the coder copy behind it, is a symlink; nothing is copied through it"
-elif [ ! -f "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ] ||
-  [ ! -s "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" ]; then
-  mkdir -p "$HOME/.agents/skills/reflect-and-evolve/references" 2>/dev/null
-  cp "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
-    "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" 2>/dev/null
-  if [ -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" ] &&
-    cmp -s "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
-      "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" 2>/dev/null; then
-    boot_ok "reflect-and-evolve checklist.md twin copied into the agents skills home"
-  else
-    boot_warn "reflect-and-evolve checklist.md twin did not land in the agents skills home"
-  fi
-else
-  boot_note "reflect-and-evolve checklist.md twin left alone, the agents copy is the operator's own"
-fi
+seed_twin "$HOME/.coder/skills/reflect-and-evolve/SKILL.md" \
+  "$HOME/.agents/skills/reflect-and-evolve/SKILL.md" "reflect-and-evolve"
+
+seed_twin "$HOME/.coder/skills/reflect-and-evolve/references/checklist.md" \
+  "$HOME/.agents/skills/reflect-and-evolve/references/checklist.md" \
+  "reflect-and-evolve checklist.md"
 
 boot_summary
 

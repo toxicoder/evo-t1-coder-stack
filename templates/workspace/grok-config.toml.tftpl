@@ -419,18 +419,20 @@ auto_compact_threshold_percent = 70
 # Which lane a fan-out rides and how wide it goes, both from --var so one workspace
 # can target the whole fleet: the writers default to the unpinned `agent-swarm` lane,
 # and an explicit `--var grok_subagent_max_concurrent=N` still overrides the width.
-# That width is the variable's own shipped 15, the fleet's stream count (3 boxes x
-# PARALLEL 5 = 15, scripts/spark-configure.sh), on every lane rather than 15-swarm /
-# 4-pinned. The reason is a choice the user gets to make at the spawn: the
+# It is the variable's own default, the fleet's total: the PARALLEL= key
+# of scripts/spark-configure.sh, via recipe_parallel in scripts/lib/spark_recipe.sh,
+# times the agent-swarm-spark- deployments in litellm/config.yaml;
+# //scripts:subagent-check prints it. One width, every lane. The reason is a user choice
+# at the spawn: the
 # `agent-swarm` block below is ungated, so a session whose default lane is pinned can
 # still name the swarm lane on any subagent, and a config sized at one box's PARALLEL
 # would cap a swarm that was one argument away. An operator who pins every lane to
-# one box and wants the narrower queue sets the number explicitly; a number past 15
+# one box and wants the narrower queue sets the number explicitly; a number past it
 # deepens LiteLLM's queue rather than buying capacity, because the fleet has no more
 # streams to give. limit_behavior "queue" below holds
 # overflow instead of failing the spawn, and sampling_limit is deliberately unset
 # because it defaults to max_concurrent, which keeps the two caps from drifting.
-# Depth rides the same 15: a depth-2 child holds a stream too, so a parent counts
+# Depth shares that ceiling: a depth-2 child holds a stream too, so a parent counts
 # `1 + spawns` per task in flight; 1 keeps nesting off.
 # The fleet's own ceiling is echoed inside the table rather than folded into the number:
 # grok_swarm_width renders that line and is the width only under a deliberate null, so
@@ -443,21 +445,26 @@ max_concurrent = ${grok_subagent_max_concurrent}
 max_depth = ${grok_subagent_max_depth}
 limit_behavior = "queue"
 
-# Pin every built-in subagent type to the fan-out lane. The three are general-purpose
-# (the type a spawn gets when it names none, and the one every writer in a fan-out
-# runs as), explore, and plan. Naming only the two read-only types is the mistake this
-# block exists to prevent: the writers then inherit the parent's model, which on a
-# pinned Spark lane means the whole write fan-out queues behind one box's streams
-# while the swarm-named readers spread over three.
-#
-# The pins then split by what the type does, each from its own --var so any one rolls back
-# alone: general-purpose stays on the fan-out lane (it is the writer); explore goes to
-# agent-explore, low effort and no pin, the traffic that gains most from spreading; plan
-# stays pinned, because one planner is a conversation that steers every wave after it. The
-# named keys are the project definitions under .grok/agents/ that coder_script.stack_fleet
-# seeds; a key no session selects is inert, and naming them pins the skeptics on
-# agent-review, the one seam that sets how hard the review phase thinks.
+# Each key is one value a spawn can pass as subagent_type: the seven definitions under
+# .grok/agents/ plus the built-ins general-purpose (what a spawn gets when it names
+# none), explore and plan. A key absent here rides the parent's own model, which on a
+# pinned lane queues a whole wave behind one box's streams -- the mistake this block was
+# added to prevent. Each value is the lane that type rides, from its own --var; no fleet
+# figure is typed here, because //scripts:subagent-check weighs the width above against
+# the fleet and docs/litellm-routing.md holds the prose.
 [subagents.models]
+# Placement, read here where the pins are rather than four lines above: the four writer
+# keys (general-purpose, implementer, documenter, tester) ride grok_subagents_lane, whose
+# shipped default is the unpinned `agent-swarm` lane, so a wave of writers is placed over
+# every reachable Spark box. Rolling that --var back to a session-pinned alias costs the
+# wave its spread: a pinned conversation carries one x-litellm-session-id, LiteLLM keeps
+# that conversation on the box it first landed on, and the useful width is that one box's
+# streams -- a wave wider than it deepens the box's queue instead of buying capacity. The
+# fleet's width is the reachable box count times the PARALLEL= key of
+# scripts/spark-configure.sh, derived by recipe_parallel in scripts/lib/spark_recipe.sh,
+# and is never a number typed here: the echo in [subagents] above renders it, and
+# //scripts:subagent-check and the boot advisory both recompute it. The mapper pair and
+# the skeptic pair ride separate --vars, so no single knob moves the whole fleet.
 general-purpose = "${grok_subagents_lane}"
 explore = "${grok_explore_lane}"
 plan = "${grok_plan_lane}"

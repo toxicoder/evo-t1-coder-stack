@@ -11,10 +11,12 @@
 #
 # grok_sweep_config_swaps rides coder_script.agents_seed's body rather than
 # startup.sh.tftpl for two reasons. The startup argument is under a byte gate
-# (//tests:bats_startup_script_size_test) that holds the composed body to 110592 bytes -
-# 12288 of room under the 122880 budget the repo sets itself, which is 8 KiB under the
-# kernel's measured 131072 one-argument ceiling - and the devcontainer twin composes
-# 110242 of that, so it has 350 bytes left and no payload of this size fits there; and
+# (//tests:bats_startup_script_size_test) that holds every exec'd body to the 122880
+# budget that suite and scripts/push-template.sh both carry, 8 KiB under the kernel's
+# measured 131072 one-argument ceiling, and the startup body is the one that runs out
+# first. How much room is left in it is a measurement, not a figure to keep:
+# scripts/lib/startup_size.awk against that twin's own main.tf prints it, and the
+# devcontainer twin, which inlines more than its sibling, is the one to ask; and
 # the seed body is already the place where a stack-owned file under ~/.grok is refreshed
 # against its marker on every start. It argues from that marker rather than from
 # ordering, because a coder_script runs in no promised order with the startup script
@@ -162,7 +164,7 @@ archive_holding() {
   }
   # Column 0 is what lets this gate drive the body the boot ships.
   grep -qF 'grok_sweep_config_swaps() {' "${BODY}"
-  # The startup twins are under a byte gate that has no room left for it; a copy that
+  # The startup twins are under the byte gate the header names; a copy that
   # crept in there would be paid for twice and would fail //:test-fast, not just here.
   for twin in workspace devcontainer; do
     ! grep -q 'grok_sweep_config_swaps' "${REPO_ROOT}/templates/${twin}/startup.sh.tftpl" || {

@@ -26,6 +26,11 @@
 # the body against the contract's pinned frontmatter, H1, ten ordered and non-empty headings,
 # verbatim spans, and exactly seven ordered categories; the link's target; the checklist page
 # and its run-report skeleton; the sweeper command the body itself prints, run off a session
+# tree built at runtime, against the defaults the page and the program both state; the step-5
+# Fleet saturation bullet, probed phrase by phrase so a deleted clause or a hand-typed figure
+# reopens its own gap; the step-5 checker-provenance bullet, probed the same way so a deleted
+# clause or a page that points the run at the booted plan_check.py reopens its own gap; and the
+# docs citation. The sweep's own claims run off a session
 # tree built at runtime, against the defaults the page and the program both state, and the same
 # sweep run off a tree carrying a planted spawn-bearing trace, where it must state the per-call
 # counts as unmeasured and read nothing but its two files, the same sweep rolling the children it
@@ -75,7 +80,10 @@ CHECKLIST_REF='~/.agents/skills/reflect-and-evolve-repo/references/checklist.md'
 SWEEPER_REF='~/.agents/skills/reflect-and-evolve/scripts/session_signals.py'
 CHECKLIST_PATH="templates/common/reflect-and-evolve-repo.checklist.md"
 SWEEPER_PATH="templates/common/reflect-and-evolve.session_signals.py"
-# The stack seed is what lays both helpers down under the skill's home.
+# The stack seed is what lays both helpers down under the skill's home: the
+# reflection runbook rides reflect-seed.sh.tftpl, its sweeper payload rides
+# reflect-sweeper-seed.sh.tftpl, and the repo-tier pages stayed in
+# stack-skills.sh.tftpl, so this suite reads the body that actually carries its payloads.
 SEED_PATH="templates/common/stack-skills.sh.tftpl"
 
 # The ten headings the contract pins, in the order the runbook runs them. A heading that is
@@ -596,9 +604,9 @@ tracked_source_for() {
   # breaks whatever later consumes the bytes, so the count is checked too or an empty tree
   # would satisfy the loop.
   local file checked=0
-  # The shipped set is the two templates/common/ payloads the stack seed renders for this
-  # skill: the body and its checklist page. Runfiles hand them over as symlinks into the
-  # source tree, so the file test reads the bytes that actually ship.
+  # The shipped set is the two templates/common/ payloads the stack seed renders
+  # for this skill: the body and its checklist page. Runfiles hand them over as symlinks
+  # into the source tree, so the file test reads the bytes that actually ship.
   for file in "${SKILL}" "${CHECKLIST}"; do
     [[ -f "${file}" ]] || continue
     assert_ascii "${file}" || return 1
@@ -1018,9 +1026,367 @@ tracked_source_for() {
   }
 }
 
+# The saturation claim in the repo reflection's run report. A repo run that never says what
+# fraction of its fan-out ceiling it used reads as a healthy run, which is how a fleet that
+# dispatched two children where the profile admitted far more stays invisible to whoever reads
+# the report next. These two claims read the requirement off the step that defines the report
+# shape rather than trusting that the sentence exists somewhere on the page.
+
+# saturation_bullet <file> - print the Fleet saturation bullet of the step-5 summary list,
+# sliced from the list it belongs to. Scoped on purpose: the same words in the inventory step
+# would answer nothing, and the claim is only load-bearing inside the report shape.
+saturation_bullet() {
+  subsection "${1}" "### 5. Validate and Summarize" | awk '
+    /^  - Fleet saturation/ { on = 1 }
+    on && /^  - / && !/Fleet saturation/ { exit }
+    on { print }'
+}
+
+# saturation_gaps <file> - print one line per sub-claim the bullet fails to answer, and nothing
+# when it answers all of them. Every needle is a phrase the bullet has to carry verbatim: the
+# requirement is only real if it names each figure, the one note it is quoted from, and the
+# omission that leaves the report incomplete. The last eight needles cover the three store shapes
+# the sweeper actually hands back, each measured against a real run before it was written: a
+# store holding more aliases than the note names prints a collapsed tail rather than a full mix,
+# so the bullet has to say that tail IS the mix; the note resolves its own denominator off the
+# profile, so the bullet has to pin which ceiling the peak is priced against, how it is
+# attributed and cross-checked, and keep the narrower per-box figure the same CLI prints for a
+# session-pinned writer set out of that denominator; and a store with nothing readable in it, or
+# a --store the sweeper refused, prints no `note: fan-out children:` line at all - the bare
+# `note: fan-out:` line closes even such a run - so the bullet has to say what to mark unmeasured
+# and what to quote in its place rather than leave an agent to invent a number or quietly drop the
+# line. No needle is a digit: the seed points at the sweeper's note and at
+# scripts/subagent-check.sh's CLI for every figure, so a needle quoting a number would pin a
+# figure this suite cannot derive.
+#
+# The sweeper prints two fan-out notes and neither line's figures belong to the other, so every
+# needle here carries its own note's whole prefix and each clause sits with the note that prints
+# it. The bare closing note, `note: fan-out: <n> of <m> sessions read spawned a subagent`
+# (fanout_note), prints on every run including the zero one, where it keeps that count clause alone
+# and prints no `lanes:` tail; with fan-out in the store it adds an optional
+# `; lanes: <alias> x<count>` tail and an optional `; <k> more lanes folded` tail. The dispatch-width
+# note, `note: fan-out children:` (fan_out_note), prints only when the store holds fan-out evidence
+# at all, and it is the one this bullet transcribes: `<n> of <total> sessions called
+# spawn_subagent`, the child mix as `<alias>=<count>` busiest first with its optional
+# `+<k> more (<m> sessions)` fold, and `peak <p> of <slots> slots`, beside the optional
+# `; sweep widened with <w> worktree child session[s]` tail. The mix spelling is what tells the two
+# notes apart in a needle: `<alias>=<count>` is the width note's, where the bare line writes
+# `<alias> x<count>`. The two prefixes share only the leading `note: fan-out` - the colon sits
+# before the space in one and after the word `children` in the other - so neither is a substring of
+# the other, and a needle that stopped at the shared head would match both notes and answer
+# nothing. One needle guards the seam between them: the bullet has to say the bare line carries no
+# mix and no peak and is no source for this line, so a report that quotes the share and calls it
+# saturation fails here.
+saturation_gaps() {
+  local bullet pair needle why before after digits flat
+  bullet="$(saturation_bullet "${1}")"
+  if [[ -z "${bullet}" ]]; then
+    echo "no '  - Fleet saturation' bullet inside the step-5 summary list"
+    return 0
+  fi
+  # The bullet is markdown prose that wraps mid-phrase, so every needle is matched against the
+  # bullet refilled onto one line: a claim checked line by line would pass only while the seed
+  # happened to break its lines where this suite expects them.
+  flat="$(tr -s '[:space:]' ' ' <<<"${bullet}")"
+  before="$(grep -n 'Fleet saturation, on its own line' <<<"${bullet}" | head -1 | cut -d: -f1)"
+  after="$(awk '/^  - The changes made/ { print NR; exit }' \
+    <<<"$(subsection "${1}" "### 5. Validate and Summarize")")"
+  if [[ -z "${before}" || -z "${after}" || "${before}" -ge "${after}" ]]; then
+    echo "the bullet does not sit inside the summary list above The changes made: bullet=${before:-none} changes=${after:-none}"
+  fi
+  for pair in \
+    'note: fan-out children:|the dispatch-width note it quotes, and quotes from nothing else' \
+    'sessions called spawn_subagent|the dispatch count over the sessions the sweep judged' \
+    '<alias>=<count>|the child lane mix, busiest first, in the width note spelling' \
+    'peak <p> of <slots> slots|the widest instant carried with its denominator' \
+    'carries no mix and no peak, so it is no source for this line|the closing share note named and held out of the figures this line transcribes' \
+    'incomplete report|the rule that a summary without the figures is not a report' \
+    'no denominator beside it|the bare child count that cannot say how much of the fleet ran' \
+    'Type no width, box count, or stream count|the refusal of a figure typed in by hand' \
+    'admissible finding|the under-fanned repo run admitted as a finding the report has to carry' \
+    'as that note prints it|the rule that each figure is transcribed as the note prints it' \
+    '+N more (M sessions)|the collapsed tail a store richer than the note alias cap prints' \
+    'never name or invent an alias|the alias a truncated note never printed' \
+    'figure that same note prints, and nothing else|the one ceiling the peak is priced against' \
+    '//scripts:subagent-check|the CLI the ceiling is cross-checked against' \
+    'note: slot ceiling = <n>, read off <key>|the ceiling line quoted off the slot-ceiling CLI' \
+    'the fallback disclosure the sweeper prints|the shipped-default denominator told on itself' \
+    'keep it out of the peak|the narrower per-box width held out of the peak denominator' \
+    'in place of that note|what to quote when the dispatch-width note never printed' \
+    'mark saturation unmeasured|the absent-note run answered unmeasured instead of guessed'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${flat}" || echo "missing ${why}: ${needle}"
+  done
+  # A literal count of slots, boxes, streams, children, or waves in the bullet is a figure no
+  # command printed: the note and the CLI answer those, so the seed carries placeholders only.
+  digits="$(grep -oE '[0-9]+[[:space:]]+(slots?|boxes?|streams?|children|waves?)|(slots?|boxes?|streams?|children|waves?)[[:space:]]+[0-9]+' <<<"${flat}" | tr '\n' ' ' || true)"
+  [[ -z "${digits}" ]] || echo "a figure typed into the saturation requirement instead of quoted: ${digits}"
+}
+
+@test "reflect_and_evolve_repo_skill: the repo run report quotes its fleet saturation" {
+  # Silent failure this claim exists for: a repo reflection finishes, reports success, and never
+  # says how much of its fan-out ceiling it used, so an under-fanned run reads as a healthy one
+  # and the next one is planned from a report that hides it. The sweeper already prints the
+  # figures on its `note: fan-out children:` line beside the ranked table - the bare
+  # `note: fan-out:` line that closes every run states only the share - so the body's job is to
+  # make the run carry the width note's figures.
+  local gaps copies
+  copies="$(grep -c '^  - Fleet saturation' "${SKILL}")"
+  [[ "${copies}" == "1" ]] || {
+    echo "the saturation requirement is not exactly one bullet of the report: ${copies} copies" >&2
+    return 1
+  }
+  gaps="$(saturation_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the saturation bullet does not answer every sub-claim above" >&2
+    return 1
+  }
+}
+
+# strip_phrase <file> <phrase> - delete every occurrence of <phrase> from <file>, matching it
+# across the markdown line wraps the prose carries it in, so a probe lifts a phrase out of the
+# seed rather than out of one line of it. A line-based cut here would leave a wrapped phrase in
+# place and report a gap this suite cannot tell apart from a deleted one.
+strip_phrase() {
+  python3 - "${1}" "${2}" <<'PY'
+import re
+import sys
+
+path, phrase = sys.argv[1], sys.argv[2]
+pattern = re.compile(r"\s+".join(re.escape(word) for word in phrase.split()))
+with open(path, encoding="utf-8") as handle:
+    text = handle.read()
+with open(path, "w", encoding="utf-8") as handle:
+    handle.write(pattern.sub(" ", text))
+PY
+}
+
+@test "reflect_and_evolve_repo_skill: each saturation clause the sweeper can be answered by is load-bearing" {
+  # The perturbation probe: each phrase is lifted out of its own line rather than the line being
+  # deleted, because the seed carries several figures on one wrapped line and a whole-line cut
+  # would reopen two gaps at once. Removing one phrase has to reopen exactly its own gap and no
+  # other, and the untouched seed has to answer every one of them. The typed-figure case is the
+  # same probe pointed the other way: a hand-typed count has to reopen only the no-hand-figure
+  # rule, which is what keeps that rule a rule rather than prose.
+  local copy gaps
+  for needle in \
+    'note: fan-out children:' \
+    'sessions called spawn_subagent' \
+    '<alias>=<count>' \
+    'peak <p> of <slots> slots' \
+    'carries no mix and no peak, so it is no source for this line' \
+    'incomplete report' \
+    'no denominator beside it' \
+    'Type no width, box count, or stream count' \
+    'admissible finding' \
+    'as that note prints it' \
+    '+N more (M sessions)' \
+    'never name or invent an alias' \
+    'figure that same note prints, and nothing else' \
+    '//scripts:subagent-check' \
+    'note: slot ceiling = <n>, read off <key>' \
+    'the fallback disclosure the sweeper prints' \
+    'keep it out of the peak' \
+    'in place of that note' \
+    'mark saturation unmeasured'; do
+    copy="${BATS_TEST_TMPDIR}/repo-skill-$(tr -dc a-z0-9 </dev/urandom | head -c 6).md"
+    cp "${SKILL}" "${copy}"
+    strip_phrase "${copy}" "${needle}"
+    if tr -s '[:space:]' ' ' <"${copy}" | grep -qF -- "${needle}"; then
+      echo "the probe did not remove '${needle}'" >&2
+      return 1
+    fi
+    gaps="$(saturation_gaps "${copy}")"
+    [[ -n "${gaps}" ]] || {
+      echo "removing '${needle}' reopened nothing" >&2
+      return 1
+    }
+    [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+      echo "removing '${needle}' reopened more than its own gap:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+    grep -qF -- "${needle}" <<<"${gaps}" || {
+      echo "removing '${needle}' did not name its own gap; got:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+  done
+  copy="${BATS_TEST_TMPDIR}/repo-skill-typed-width.md"
+  awk '/^  - Fleet saturation/ {
+         print
+         print "    The run filled 15 slots across 3 boxes and held 5 streams at once."
+         next
+       }
+       { print }' "${SKILL}" >"${copy}"
+  gaps="$(saturation_gaps "${copy}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'typed into the saturation requirement' || {
+    echo "typing a slot, box, and stream count into the bullet left that rule green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+    echo "the injected figures reopened more than the typed-figure gap: ${gaps}" >&2
+    return 1
+  }
+  [[ -z "$(saturation_gaps "${SKILL}")" ]] || {
+    echo "the seed as written does not answer every saturation sub-claim" >&2
+    return 1
+  }
+}
+
+# checker_bullet <file> - the step-5 bullet that names which copy of the plan checker answered,
+# from its '  - Which checker answered' header to the next bullet of the summary list. Same
+# extraction shape as saturation_bullet: the claim lives in that one bullet, so matching prose
+# sitting anywhere else on the page must not satisfy it.
+checker_bullet() {
+  subsection "${1}" "### 5. Validate and Summarize" | awk '
+    /^  - Which checker answered/ { on = 1 }
+    on && /^  - / && !/Which checker answered/ { exit }
+    on { print }'
+}
+
+# checker_provenance_gaps <file> - print one line per sub-claim the checker bullet fails to
+# answer, and nothing when it answers all of them. A repo reflection decides its wave widths out
+# of plan_check.py, and the copy under the CLI skill home enforces only the rules that existed
+# when that workspace booted, so a report that quotes a verdict without naming the file that
+# printed it can certify rules the copy it drove never enforced. Every needle is a phrase the
+# bullet has to carry verbatim and each sits apart from the others, so strip_phrase can lift one
+# out at a time. The counter-literal is the booted checker's own path: naming it as the copy to
+# drive is the failure this bullet exists to refuse, so the page has to carry the tree path and
+# must never carry that one anywhere inside step 5.
+checker_provenance_gaps() {
+  local bullet sec pair needle why before after flat
+  sec="$(subsection "${1}" "### 5. Validate and Summarize")"
+  bullet="$(checker_bullet "${1}")"
+  if [[ -z "${bullet}" ]]; then
+    echo "no '  - Which checker answered' bullet inside the step-5 summary list"
+    return 0
+  fi
+  # Wrapped markdown prose again, so every needle is matched against the bullet refilled onto one
+  # line: checked line by line it would pass only while the seed happened to break its lines
+  # where this suite expects them.
+  flat="$(tr -s '[:space:]' ' ' <<<"${bullet}")"
+  before="$(grep -n '^  - Which checker answered' <<<"${sec}" | head -1 | cut -d: -f1)"
+  after="$(awk '/^  - The changes made/ { print NR; exit }' <<<"${sec}")"
+  if [[ -z "${before}" || -z "${after}" || "${before}" -ge "${after}" ]]; then
+    echo "the bullet does not sit inside the summary list above The changes made: bullet=${before:-none} changes=${after:-none}"
+  fi
+  for pair in \
+    'note: checker <path> (<n> lines)|the provenance line the report has to quote' \
+    'whenever a wave width came from|the run the requirement fires on' \
+    'A copy under|the copy whose verdict cannot answer for the tree' \
+    '~/.agents/skills/|the booted copy named as the suspect' \
+    'enforces only the|the reason that copy is the suspect' \
+    'drive the tree|the instruction to run the copy this repository ships' \
+    'templates/common/ez-micro-plan.plan_check.py|the tree copy named by path' \
+    'certifies a gate it never ran|the refusal of a report that names no checker'; do
+    needle="${pair%%|*}"
+    why="${pair##*|}"
+    grep -qF -- "${needle}" <<<"${flat}" || echo "missing ${why}: ${needle}"
+  done
+  if grep -qF -- '~/.agents/skills/ez-micro-plan/scripts/plan_check.py' <<<"${sec}"; then
+    echo "names the booted checker as the one to drive: ~/.agents/skills/ez-micro-plan/scripts/plan_check.py"
+  fi
+}
+
+@test "reflect_and_evolve_repo_skill: the repo run report names the checker that answered" {
+  # Silent failure this claim exists for: a repo fleet run takes its wave widths from
+  # plan_check.py, reports the gate green, and never says which copy printed that verdict -- and
+  # the copy under the CLI skill home is whatever this workspace booted with. The page already
+  # carries the bullet; this is the only thing that keeps a truncated paste or a rewrite that
+  # drops the path from reading as a finished runbook.
+  local gaps copies
+  copies="$(grep -c '^  - Which checker answered' "${SKILL}")"
+  [[ "${copies}" == "1" ]] || {
+    echo "the checker-provenance requirement is not exactly one bullet of the report: ${copies} copies" >&2
+    return 1
+  }
+  gaps="$(checker_provenance_gaps "${SKILL}")"
+  [[ -z "${gaps}" ]] || {
+    printf '%s\n' "${gaps}" >&2
+    echo "the checker bullet does not answer every sub-claim above" >&2
+    return 1
+  }
+}
+
+@test "reflect_and_evolve_repo_skill: dropping a provenance clause or naming the booted checker reopens that gap" {
+  # The perturbation probe plus the counter-literal. Each phrase is lifted out of its own line
+  # rather than the line being deleted, because the bullet carries several claims on one wrapped
+  # line and a whole-line cut would reopen more than one gap at once; removing one phrase has to
+  # reopen exactly its own gap and no other. The booted checker is then pointed at two ways --
+  # rewritten over the tree path, and added beside it -- because a page that regresses to naming
+  # only ~/.agents/skills/ez-micro-plan/scripts/plan_check.py is the failure this bullet exists to
+  # refuse, and an untouched seed has to answer every sub-claim.
+  local copy gaps needle
+  for needle in \
+    'note: checker <path> (<n> lines)' \
+    'whenever a wave width came from' \
+    'A copy under' \
+    '~/.agents/skills/' \
+    'enforces only the' \
+    'drive the tree' \
+    'templates/common/ez-micro-plan.plan_check.py' \
+    'certifies a gate it never ran'; do
+    copy="${BATS_TEST_TMPDIR}/repo-skill-$(tr -dc a-z0-9 </dev/urandom | head -c 6).md"
+    cp "${SKILL}" "${copy}"
+    strip_phrase "${copy}" "${needle}"
+    if tr -s '[:space:]' ' ' <"${copy}" | grep -qF -- "${needle}"; then
+      echo "the probe did not remove '${needle}'" >&2
+      return 1
+    fi
+    gaps="$(checker_provenance_gaps "${copy}")"
+    [[ -n "${gaps}" ]] || {
+      echo "removing '${needle}' reopened nothing" >&2
+      return 1
+    }
+    [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+      echo "removing '${needle}' reopened more than its own gap:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+    grep -qF -- "${needle}" <<<"${gaps}" || {
+      echo "removing '${needle}' did not name its own gap; got:" >&2
+      printf '%s\n' "${gaps}" >&2
+      return 1
+    }
+  done
+  copy="${BATS_TEST_TMPDIR}/repo-skill-booted-checker.md"
+  sed 's|templates/common/ez-micro-plan\.plan_check\.py|~/.agents/skills/ez-micro-plan/scripts/plan_check.py|' \
+    "${SKILL}" >"${copy}"
+  gaps="$(checker_provenance_gaps "${copy}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'names the booted checker as the one to drive' || {
+    echo "pointing the run at the booted checker left it green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  copy="${BATS_TEST_TMPDIR}/repo-skill-booted-checker-added.md"
+  awk '/^  - Which checker answered/ {
+         print
+         print "    Run python3 ~/.agents/skills/ez-micro-plan/scripts/plan_check.py <plan> --ready for the verdict."
+         next
+       }
+       { print }' "${SKILL}" >"${copy}"
+  gaps="$(checker_provenance_gaps "${copy}")"
+  printf '%s\n' "${gaps}" | grep -qF -- 'names the booted checker as the one to drive' || {
+    echo "adding the booted checker as the copy to drive left it green; gaps: ${gaps:-none}" >&2
+    return 1
+  }
+  [[ "$(wc -l <<<"${gaps}")" == "1" ]] || {
+    echo "naming the booted checker beside the tree one reopened more than its own gap: ${gaps}" >&2
+    return 1
+  }
+  [[ -z "$(checker_provenance_gaps "${SKILL}")" ]] || {
+    echo "the seed as written does not answer every checker-provenance sub-claim" >&2
+    return 1
+  }
+}
+
 @test "reflect_and_evolve_repo_skill: the sweep states the per-call spawn counts as unmeasured rather than printing zero" {
   local tree session rc out err last want
-  # The reader types the sweep command off this body and closes with one fan-out line, which is a
+  # The reader types the sweep command off this body. The run prints two fan-out notes: the
+  # dispatch-width `note: fan-out children:` line beside the table, and the bare `note: fan-out:`
+  # line that closes the run, and it is that bare line this claim reads -- its share is a
   # per-session flag: the store keeps its tool set de-duplicated, so how many spawn_subagent calls
   # a session made, how many of them named a type, and the count per type are not in either file
   # the sweep opens. A zero on that line would read as a repository whose parents never fan out,
@@ -1040,7 +1406,7 @@ import os
 import sys
 
 session = sys.argv[1]
-# The sanctioned answer first, so the fan-out line has a session to count: this one fanned out.
+# The sanctioned answer first, so both fan-out notes have a session to count: this one fanned out.
 # The width it cannot name is three calls, two of them typing the child.
 path = os.path.join(session, "signals.json")
 with open(path, encoding="utf-8") as handle:
@@ -1089,7 +1455,8 @@ RFE_REPO_TRACE
   }
   grep -qxF -- 'note: fan-out: 1 of 1 sessions read spawned a subagent; lanes: agent-swarm x1' \
     "${out}" || {
-    echo "the fan-out line is not the one-session flag this store supports:" >&2
+    echo "the bare fan-out note is not the one-session flag this store supports (the run prints" \
+      "the dispatch-width note too, under its own prefix):" >&2
     grep -n '^note: fan-out' "${out}" >&2
     return 1
   }
@@ -1227,8 +1594,22 @@ RFE_REPO_CHILD_STORE
     grep -n '^note: child types' "${out}" >&2
     return 1
   }
-  # It sits above the fan-out line, which keeps its own bytes and its place as the run's last word
-  # about the fleet, above the summary, which keeps its own.
+  # Two fan-out notes, one line each, each counted under its own prefix: this store holds fan-out
+  # evidence, so the dispatch-width line prints beside the table as well as the bare line that
+  # closes the run. A bare '^note: fan-out' would match both, so neither count may use it.
+  [[ "$(grep -c '^note: fan-out:' "${out}")" -eq 1 ]] || {
+    echo "the run printed the table-closing fan-out note other than once:" >&2
+    grep -n '^note: fan-out' "${out}" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: fan-out children:' "${out}")" -eq 1 ]] || {
+    echo "a store holding fan-out evidence printed the dispatch-width note other than once:" >&2
+    grep -n '^note: fan-out' "${out}" >&2
+    return 1
+  }
+  # It sits above the bare `note: fan-out:` line, which keeps its own bytes and its place as the
+  # run's last word about the fleet, above the summary, which keeps its own; the dispatch-width
+  # `note: fan-out children:` line prints higher up, beside the ranked table.
   last="$(tail -n 1 "${out}")"
   [[ "${last}" == "summary: 5 ok, 0 warnings, 0 failed (of 5 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 5 ok, 0 warnings, 0 failed" \
@@ -1237,12 +1618,12 @@ RFE_REPO_CHILD_STORE
   }
   prev="$(tail -n 2 "${out}" | head -n 1)"
   [[ "${prev}" == 'note: fan-out: 1 of 5 sessions read spawned a subagent; lanes: agent-swarm x1' ]] || {
-    echo "the line before the summary is '${prev}', expected the fan-out note" >&2
+    echo "the line before the summary is '${prev}', expected the bare fan-out note" >&2
     return 1
   }
   prev="$(tail -n 3 "${out}" | head -n 1)"
   [[ "${prev}" == "${want}" ]] || {
-    echo "the line before the fan-out note is '${prev}', expected the child roll-up" >&2
+    echo "the line before the bare fan-out note is '${prev}', expected the child roll-up" >&2
     return 1
   }
   # Counts, not names: a definition name on either stream would mean the run prints the field it was
@@ -1348,6 +1729,20 @@ RFE_REPO_CHILDZERO_STORE
     grep -n '^note: child types' "${out}" >&2
     return 1
   }
+  # The zero earns the bare note and nothing else: it keeps its count clause alone, with no
+  # `lanes:` tail to rank, and with no fan-out evidence in the store the dispatch-width line stays
+  # silent -- that silence is exactly what step 5 tells the report to mark saturation unmeasured.
+  # Counted per prefix, since '^note: fan-out' matches the two notes alike.
+  [[ "$(grep -c '^note: fan-out:' "${out}")" -eq 1 ]] || {
+    echo "the childless run printed the table-closing fan-out note other than once:" >&2
+    grep -n '^note: fan-out' "${out}" >&2
+    return 1
+  }
+  [[ "$(grep -c '^note: fan-out children:' "${out}")" -eq 0 ]] || {
+    echo "a store holding no fan-out evidence printed the dispatch-width note anyway:" >&2
+    grep -n '^note: fan-out' "${out}" >&2
+    return 1
+  }
   last="$(tail -n 1 "${out}")"
   [[ "${last}" == "summary: 2 ok, 0 warnings, 0 failed (of 2 session directories considered store-wide)" ]] || {
     echo "the closing line is '${last}', expected 'summary: 2 ok, 0 warnings, 0 failed" \
@@ -1356,12 +1751,12 @@ RFE_REPO_CHILDZERO_STORE
   }
   prev="$(tail -n 2 "${out}" | head -n 1)"
   [[ "${prev}" == 'note: fan-out: 0 of 2 sessions read spawned a subagent' ]] || {
-    echo "the line before the summary is '${prev}', expected the zero fan-out note" >&2
+    echo "the line before the summary is '${prev}', expected the zero bare fan-out note" >&2
     return 1
   }
   prev="$(tail -n 3 "${out}" | head -n 1)"
   [[ "${prev}" == "${want}" ]] || {
-    echo "the line before the fan-out note is '${prev}', expected the zero child roll-up" >&2
+    echo "the line before the bare fan-out note is '${prev}', expected the zero child roll-up" >&2
     return 1
   }
   assert_ascii "${out}"

@@ -269,6 +269,7 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
         "lib/config_seed.sh",
         "lib/json_copy_key.py",
+        "lib/spark_recipe.sh",
         "lib/tftpl_strip_gates.awk",
         ":seed_probes",
     ],
@@ -286,6 +287,9 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
         "lib/probes/spark-configure.sh",
         "lib/spark.sh",
+        # The recipe lib this CLI reads the PARALLEL default and the stream count off,
+        # the same lib spark-verify sources.
+        "lib/spark_recipe.sh",
     ],
     "spark-monitor": [
         "lib/common.sh",
@@ -296,6 +300,7 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
         "lib/probes/spark-verify.sh",
         "lib/spark.sh",
+        "lib/spark_recipe.sh",
     ],
     "stack-prs": [
         "lib/common.sh",
@@ -310,6 +315,7 @@ _SCRIPT_LIBS = {
     "subagent-check": [
         "lib/coder_api.sh",
         "lib/common.sh",
+        "lib/spark_recipe.sh",
     ],
     "test-in-image": [
         "lib/common.sh",
@@ -488,6 +494,10 @@ _SCRIPT_PAYLOAD = {
         "//:compose_file",
         "//:githooks",
         "//:templates_payload",
+        # lib/spark_recipe.sh's fleet_stream_count counts the agent-swarm-spark-
+        # deployments in the proxy config to price the `# fleet-width:` echo it
+        # prints, so the seeder reads this group through the lib it sources.
+        "//litellm:config",
     ],
     # The compose file is declared because common.sh is sourced and resolve_checkout
     # probes for that marker by default - the same reason coder-sessions carries it. The
@@ -502,6 +512,10 @@ _SCRIPT_PAYLOAD = {
     ],
     "spark-configure": [
         "//:compose_file",
+        # Reached through lib/spark_recipe.sh, which counts the swarm deployments in
+        # the proxy config. The scan reads every sourced lib, so the group is declared
+        # here even though spark-configure names no litellm path itself.
+        "//litellm:config",
     ],
     "spark-monitor": [
         # The bundle's payload tree, which is the group the gate's token map accepts
@@ -521,6 +535,11 @@ _SCRIPT_PAYLOAD = {
     "spark-verify": [
         "//:compose_file",
         "//docs:content",
+        # Reached the same way as seed-dev-env's: this CLI sources
+        # lib/spark_recipe.sh, and that lib counts the swarm deployments in the
+        # proxy config. The scan reads every sourced lib, so the group is
+        # declared here even though spark-verify names no litellm path itself.
+        "//litellm:config",
     ],
     # The compose file arrives with lib/common.sh, which names it while it looks for the
     # project root. The CLI itself opens no file in this repository: every answer comes
@@ -534,7 +553,12 @@ _SCRIPT_PAYLOAD = {
         "//:templates_payload",
     ],
     "subagent-check": [
+        # fleet_stream_count counts the deployments the pin-lifted swarm alias places
+        # a fan-out over, and it reads them out of the proxy config through
+        # LITELLM_CONFIG. Without this the derivation silently falls back and the CLI
+        # prices a wave against a guessed width.
         "//:compose_file",
+        "//litellm:config",
     ],
     "test-in-image": [
         "//:compose_file",
@@ -599,6 +623,12 @@ _SCRIPT_PAYLOAD_ALLOW = {
     # `searxng` here is a regex over ~/.grok/config.toml, not the payload tree.
     "mcp-check": [
         "//searxng:settings",
+    ],
+    # The CLI opens nothing under templates/. The `templates/workspace/coder.tf` hit is
+    # the remedy prose naming where the two fan-out knobs are declared, so an operator
+    # can check the variable's kind before trusting a flag that binds to it.
+    "subagent-check": [
+        "//:templates_payload",
     ],
     # None of these four CLIs opens a file under skills/. The six strings live in
     # exactly one place in the tree: the destination column of the reflect-pair and

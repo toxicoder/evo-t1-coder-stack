@@ -105,12 +105,32 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    # A floor of zero is not a floor: every percentage clears it, including the run that
+    # measured nothing this gate exists to refuse.
+    if args.min_functions < 1:
+        print(
+            f"error: --min-functions={args.min_functions} is not a floor; the lowest "
+            "floor that can refuse an unmeasured run is 1",
+            file=sys.stderr,
+        )
+        return 1
+
     root = os.path.abspath(args.root)
     files = discover_shell(root)
     if not files:
         print("error: no production shell files discovered", file=sys.stderr)
         return 1
     hits = read_ledger(args.ledger)
+    # The shell harness refuses this case too, but the ledger reaches the verdict here:
+    # a caller that reads it directly has to refuse the same "nothing was measured" run
+    # rather than report 0 of N functions as a floor miss it can round away.
+    if not hits:
+        print(
+            f"error: the ledger {args.ledger} records no function invocation; "
+            "nothing was measured",
+            file=sys.stderr,
+        )
+        return 1
 
     total = covered = 0
     uncovered: list[str] = []

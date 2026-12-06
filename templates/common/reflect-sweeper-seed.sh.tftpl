@@ -1,0 +1,107 @@
+#!/bin/sh
+# tftpl: coder_script body; the /reflect-and-evolve session sweeper is interpolated from the
+# map main.tf passes, into a quoted here-doc so no shell text inside it is expanded. The
+# runbook and its working checklist ride reflect-seed.sh.tftpl; this payload rides here
+# because the agent execs every body as one argument, Linux caps one argument at 131072
+# bytes, and this tree's gate holds every exec'd body to 122880. The sweeper is the widest
+# file in the family, so a second resource is what buys it a second ceiling rather than a
+# trim of the helper. Rationale: docs/coder-templates.md.
+set -u
+
+${boot_log_lib}
+
+# True when no component below $HOME of any argument is a link.
+link_free() {
+  for _lf_d in "$@"; do
+    while [ "$_lf_d" != "$HOME" ]; do
+      [ -L "$_lf_d" ] && {
+        boot_err "$_lf_d is a symlink; nothing is written through it"
+        return 1
+      }
+      _lf_d="$${_lf_d%/*}"
+    done
+  done
+}
+
+# The same two guards reflect-seed.sh.tftpl carries, spelled the same way so the family
+# honours one contract: seed_target_owner() and seed_container_seed() in
+# scripts/lib/config_seed.sh, with tests/bats/seed-reseed.bats refusing a home write that
+# misses it. A path that is absent gets this boot's bytes; a copy carrying the stack marker
+# is stack-owned and gets them again whenever they drift, which is the only way a sweeper
+# fix reaches a workspace that already booted once; a marker-free copy belongs to the
+# operator and stays untouched. The -L test runs ahead of the marker test because grep
+# reads through a link. No definition spells a dollar-brace: templatefile interpolates that
+# form, so every shell expansion here is a bare $name and each dirname is the external one.
+seed_coder() {
+  seed_path="$1"
+  seed_label="$2"
+  if [ -L "$seed_path" ]; then
+    boot_err "refusing to write: $seed_path is a symlink"
+  elif [ -f "$seed_path" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$seed_path"; then
+    boot_note "$seed_label left alone, the coder copy is the operator's own"
+  else
+    mkdir -p "$(dirname "$seed_path")" 2>/dev/null
+    cat >"$seed_path"
+    # -f is load-bearing beside -s: a directory left at a managed path has a non-zero size,
+    # so a bare -s would let the boot claim a payload it never wrote.
+    if [ -f "$seed_path" ] && [ -s "$seed_path" ]; then
+      boot_ok "$seed_label written into the coder skills home"
+    else
+      boot_warn "$seed_label did not land in the coder skills home"
+    fi
+  fi
+}
+
+# The twin stays a cp -- a second here-doc would be a second copy of the same bytes -- and
+# is read back with cmp rather than trusted, because cp keeps its stderr to itself.
+seed_twin() {
+  seed_src="$1"
+  seed_dst="$2"
+  seed_label="$3"
+  if [ -L "$seed_dst" ] || [ -L "$seed_src" ]; then
+    boot_err "refusing to copy: $seed_dst or the coder copy behind it is a symlink"
+  elif [ -f "$seed_dst" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$seed_dst"; then
+    boot_note "$seed_label twin left alone, the agents copy is the operator's own"
+  else
+    mkdir -p "$(dirname "$seed_dst")" 2>/dev/null
+    cp "$seed_src" "$seed_dst" 2>/dev/null
+    if [ -s "$seed_src" ] && cmp -s "$seed_src" "$seed_dst" 2>/dev/null; then
+      boot_ok "$seed_label twin copied into the agents skills home"
+    else
+      boot_warn "$seed_label twin did not land in the agents skills home"
+    fi
+  fi
+}
+
+boot_begin "reflection sweeper" 2
+
+boot_stage 1 "the session sweeper into $HOME/.coder/skills"
+boot_phase "writing each file into the coder skills home"
+
+# A link above the coder path lands the payload outside the home.
+if ! link_free "$HOME/.coder/skills/reflect-and-evolve/scripts"; then
+  boot_summary
+  exit 0
+fi
+
+seed_coder "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
+  "session_signals.py" <<'REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF'
+${reflect_and_evolve_session_signals}
+REFLECT_AND_EVOLVE_SESSION_SIGNALS_PY_EOF
+
+boot_stage 2 "the cp twin into $HOME/.agents/skills"
+boot_phase "copying each managed copy into the agents skills home"
+
+# The same walk on the twin side, ahead of the cp.
+if ! link_free "$HOME/.agents/skills/reflect-and-evolve/scripts"; then
+  boot_summary
+  exit 0
+fi
+
+seed_twin "$HOME/.coder/skills/reflect-and-evolve/scripts/session_signals.py" \
+  "$HOME/.agents/skills/reflect-and-evolve/scripts/session_signals.py" \
+  "session_signals.py"
+
+boot_summary
+
+exit 0

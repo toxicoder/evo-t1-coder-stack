@@ -257,6 +257,52 @@ run_seed() {
   done
 }
 
+@test "canonical bodies: each payload carries the marker the off-boot seeder reads" {
+  # The manifest path stages these four payloads verbatim: scripts/lib/config_seed.sh injects
+  # no marker of its own and skips any target its probe calls "user". A payload that carries
+  # no marker therefore turns the family into a one-shot seed - the first refresh writes
+  # marker-free bytes and every later pass calls the file a person's and leaves it alone for
+  # good. Boot hides this by appending the marker itself, which is why every gate stayed
+  # green while the four sources carried nothing.
+  local name dest
+  for name in ${WORKFLOW_NAMES}; do
+    dest="${COMMON}/${name}.workflow.js"
+    grep -qF 'managed-by: evo-t1-coder-stack' "${dest}" || {
+      printf 'FAIL: %s carries no marker, so a refresh-configs reseed strands it\n' "${name}" >&2
+      return 1; }
+    # Last line, the position the boot's own append produces, and exactly once.
+    [ "$(tail -n 1 "${dest}")" = '// managed-by: evo-t1-coder-stack' ] || {
+      printf 'FAIL: %s does not end with the marker line the boot appends\n' "${name}" >&2
+      return 1; }
+    [ "$(grep -cF 'managed-by: evo-t1-coder-stack' "${dest}")" -eq 1 ] || {
+      printf 'FAIL: %s carries the marker more than once\n' "${name}" >&2
+      return 1; }
+  done
+}
+
+@test "seed: a boot-written copy is byte-identical to the payload it came from" {
+  # Why the payload has to carry the marker rather than lean on the backstop: the append must
+  # be a no-op, so the two seeding paths - boot's cat and the manifest's verbatim stage - land
+  # the same bytes and a later reseed finds nothing to rewrite. A count of two here is the
+  # append firing on a file that already said it was managed.
+  local home="${BATS_TEST_TMPDIR}/identical" name dest
+  new_home "${home}"
+
+  run_seed "${home}"
+  [ "${status}" -eq 0 ] || { printf 'FAIL: the boot failed: %s\n' "${output}" >&2; return 1; }
+  for name in ${WORKFLOW_NAMES}; do
+    dest="${home}/.grok/workflows/${name}.js"
+    cmp -s "${dest}" "${COMMON}/${name}.workflow.js" || {
+      printf 'FAIL: the boot left %s.js differing from its payload\n' "${name}" >&2
+      diff "${dest}" "${COMMON}/${name}.workflow.js" | head -5 >&2
+      return 1; }
+    [ "$(grep -cF 'managed-by: evo-t1-coder-stack' "${dest}")" -eq 1 ] || {
+      printf 'FAIL: %s.js carries the marker twice - the backstop append is not idempotent\n' \
+        "${name}" >&2
+      return 1; }
+  done
+}
+
 @test "seed: nothing outside the managed set is touched and the scratch dir is left clean" {
   local home="${BATS_TEST_TMPDIR}/mine" tmp="${BATS_TEST_TMPDIR}/tmp" kept
   new_home "${home}"

@@ -105,7 +105,33 @@ seed_seed_targets() {
   # a per-repository path is not a home-relative one, so it cannot be a reseed target
   # here. Its six former global-home entries are retired below, so a tree that booted
   # while they were still seeded stops advertising a Bazel gate to a project that has
-  # none.
+  # none. stack-repo-commands, the tier's other skill, stays out the same way:
+  # templates/common/stack-repo-skills.sh.tftpl:197 loops /home/coder/workspace/ and
+  # seeds one copy per repository, so no single home-relative row can name it.
+  #
+  # The two rows this list gained name a target a boot writes into the home that
+  # nothing else repairs: code-server's per-workspace User settings.json, moved into
+  # place at templates/workspace/startup.sh.tftpl:230 out of the same editor-settings
+  # payload the ~/.shared/vscode row above renders, and the context7 cache-proxy config
+  # written at templates/workspace/startup.sh.tftpl:344 out of
+  # templates/common/mcp-cache-proxy.json.
+  #
+  # The three rows after it are the same class: the notes library the twins publish at
+  # templates/workspace/startup.sh.tftpl:166-171 and at the same lines of the
+  # devcontainer twin, out of templates/common/notes-setup.sh, and the two terminal
+  # launchers templates/common/terminal-launchers.sh.tftpl writes at :39 and :47 out of
+  # templates/common/grok-build-terminal.sh and templates/common/vscode-terminal-tmux.sh.
+  # The launchers carry exec: rather than file: because that body chmods +x on them and
+  # refuses a launcher that is not executable: a file: row would land mode 644 and every
+  # terminal tab would then exit 127.
+  #
+  # ~/.grok/notes/exclude is absent from this set on purpose, and it is the one home write
+  # that looks like a gap. notes_ensure_excludes() in templates/common/notes-setup.sh
+  # generates it at boot and points git's core.excludesFile at it, so its bytes are a
+  # per-host answer -- the function refuses to clobber the file when the developer already
+  # set an excludesFile of their own. Staging a checked-in copy would replace that answer
+  # with this repository's, which is the failure the payload's own guard exists to prevent.
+  # Its generator is a row above, so refreshing the library refreshes the rule.
   #
   # The fleet family (seven agent definitions, three persona overlays, four
   # parent-side skills) is listed under the same two contracts the boot body
@@ -118,6 +144,7 @@ seed_seed_targets() {
   printf '%s\n' \
     '~/.tmux.conf	file:templates/common/tmux.conf' \
     '~/.shared/vscode/settings.json	render:templates/workspace/settings.json.tftpl' \
+    '~/.local/share/code-server/User/settings.json	render:templates/workspace/settings.json.tftpl' \
     '~/.grok/AGENTS.md	file:templates/common/GROK_BUILD_AGENTS.md' \
     '~/.coder/AGENTS.md	file:templates/common/coder-agents.md' \
     '~/.agents/INSTRUCTIONS.md	file:templates/common/coder-agents.md' \
@@ -181,6 +208,10 @@ seed_seed_targets() {
     '~/.agents/skills/ez-code-index/SKILL.md	file:templates/common/ez-code-index.SKILL.md' \
     '~/.coder/skills/ez-code-index/scripts/code_index.py	file:templates/common/ez-code-index.code_index.py' \
     '~/.agents/skills/ez-code-index/scripts/code_index.py	file:templates/common/ez-code-index.code_index.py' \
+    '~/.grok/mcp-cache-proxy/config.json	file:templates/common/mcp-cache-proxy.json' \
+    '~/.grok/notes-setup.sh	file:templates/common/notes-setup.sh' \
+    '~/.grok/bin/grok-build-terminal	exec:templates/common/grok-build-terminal.sh' \
+    '~/.grok/bin/vscode-terminal-tmux	exec:templates/common/vscode-terminal-tmux.sh' \
     '~/.grok/hooks/evo-t1-hooks.json	file:templates/common/hooks.evo-t1-hooks.json' \
     '~/.grok/hooks/bin/deny-patterns.txt	file:templates/common/hooks.deny-patterns.txt' \
     '~/.grok/hooks/bin/secret-guard.sh	exec:templates/common/hooks.secret-guard.sh' \
@@ -566,7 +597,7 @@ seed_ensure_mode() {
 # contract: absent gets a fresh seed, marker-carrying gets a reseed when the
 # content drifted, marker-free stays untouched unless force is 1.
 # Globals:
-#   STACK_MARKER_TEXT, STACK_MARKER_JSON
+#   STACK_MARKER_TEXT, STACK_MARKER_JSON, STACK_MARKER_TOML
 # Arguments:
 #   $1 - container name ("" for a host directory tree)
 #   $2 - home root (where home-relative targets live)

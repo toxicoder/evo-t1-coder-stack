@@ -3,14 +3,35 @@
 # main.tf passes, each into a quoted here-doc so no shell text inside one is expanded.
 # Why these seeds ride their own script instead of startup.sh.tftpl: the agent execs
 # every body as one argument; docs/coder-templates.md#the-one-argument-ceiling.
+# The agent-facing runbook no longer rides here: with the trio and the interpolated
+# library billed, the family no longer fit the same bound, so it reads two of its own
+# coder_script bodies, reflect-seed.sh.tftpl for the runbook and its checklist and
+# reflect-sweeper-seed.sh.tftpl for the session sweeper, the way the rulebook escaped
+# into coder_script "agents_seed". Which payload sits in which body is what
+# tests/bats/startup-script-size.bats pins, not any figure copied here.
 set -u
 
 # The library arrives as a map value and Terraform does not re-interpolate one, so its
 # own dollar-brace text lands verbatim; no here-doc and no temp file carries it.
 ${boot_log_lib}
 
-# Absent-only contract: a file that already exists belongs to the user, so a healthy
-# workspace writes nothing and the log says so. That log is what an operator reads.
+# Reseed contract, the one scripts/lib/config_seed.sh states and the one
+# stack-fleet.sh.tftpl already ships for the role definitions: absent gets a fresh
+# seed, a copy carrying the stack marker is stack-owned and gets the current payload
+# again, and a copy whose marker a person deleted is theirs and stays untouched.
+# Absent-only alone could not repair a workspace that booted once before a seed rule
+# landed: the guard saw a file, the boot left the stale stack copy alone, and the rule
+# stayed dead there forever. A link stays the operator's as well, and the -L test runs
+# first because grep reads a marker straight through a planted link. The here-doc
+# rewrite is idempotent, so drift is repaired by writing rather than by the cmp -s that
+# config_seed runs across a container. The test is one function called six times,
+# because this body is a coder_script payload measured against a byte bound. That log
+# is still what an operator reads.
+stack_seed_wanted() {
+  ! [ -L "$1" ] &&
+    { [ ! -f "$1" ] || grep -qs 'managed-by: evo-t1-coder-stack' "$1"; }
+}
+
 # The ~/.coder copy is what the Coder Agents chat reads and the ~/.agents copy
 # what the Grok Build CLI reads; the twin is always a cp of the managed ~/.coder copy,
 # never a second inline body. The ez- names stay clear of the upstream ones they sit
@@ -29,60 +50,62 @@ boot_begin "stack skills" 2
 boot_stage 1 "the four skills and the repo checklist into $HOME/.coder/skills"
 boot_phase "writing each SKILL.md into the coder skills home"
 
-if [ ! -f "$HOME/.coder/skills/ez-learn/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/ez-learn/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-learn" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-learn/SKILL.md" <<'EZ_LEARN_SKILL_MD_EOF'
 ${ez_learn_skill}
 EZ_LEARN_SKILL_MD_EOF
   boot_ok "ez-learn SKILL.md written into the coder skills home"
 else
-  boot_note "ez-learn SKILL.md left alone, the coder copy is the operator's own"
+  boot_note "ez-learn SKILL.md left alone, a link or the operator's own coder copy"
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-skillify/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/ez-skillify/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-skillify" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-skillify/SKILL.md" <<'EZ_SKILLIFY_SKILL_MD_EOF'
 ${ez_skillify_skill}
 EZ_SKILLIFY_SKILL_MD_EOF
   boot_ok "ez-skillify SKILL.md written into the coder skills home"
 else
-  boot_note "ez-skillify SKILL.md left alone, the coder copy is the operator's own"
+  boot_note "ez-skillify SKILL.md left alone, a link or the operator's own coder copy"
 fi
 
-if [ ! -f "$HOME/.coder/skills/ez-create-skill/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/ez-create-skill/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/ez-create-skill" 2>/dev/null
   cat >"$HOME/.coder/skills/ez-create-skill/SKILL.md" <<'EZ_CREATE_SKILL_SKILL_MD_EOF'
 ${ez_create_skill_skill}
 EZ_CREATE_SKILL_SKILL_MD_EOF
   boot_ok "ez-create-skill SKILL.md written into the coder skills home"
 else
-  boot_note "ez-create-skill SKILL.md left alone, the coder copy is the operator's own"
+  boot_note "ez-create-skill SKILL.md left alone, a link or the operator's own coder copy"
 fi
 
-if [ ! -f "$HOME/.coder/skills/reflect-and-evolve-repo/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/reflect-and-evolve-repo/SKILL.md"; then
   mkdir -p "$HOME/.coder/skills/reflect-and-evolve-repo" 2>/dev/null
   cat >"$HOME/.coder/skills/reflect-and-evolve-repo/SKILL.md" <<'REFLECT_AND_EVOLVE_REPO_SKILL_MD_EOF'
 ${reflect_and_evolve_repo_skill}
 REFLECT_AND_EVOLVE_REPO_SKILL_MD_EOF
   boot_ok "reflect-and-evolve-repo SKILL.md written into the coder skills home"
 else
-  boot_note "reflect-and-evolve-repo SKILL.md left alone, the coder copy is the operator's own"
+  boot_note "reflect-and-evolve-repo SKILL.md left alone, a link or the operator's own coder copy"
 fi
 
 # A reflection runbook shells out to a helper rather than carrying the text inline: the
 # body names the ~/.agents path of the helper it needs, so it is seeded beside its
 # SKILL.md (under scripts/ or references/) and needs its twin exactly as much as the body
-# does. This body seeds the one its own runbook names; the sweeper rides with the sibling
-# runbook in reflect-seed.sh.tftpl. Same absent-only contract as every block above.
+# does. This body seeds the one its own runbook names; the sibling runbook rides in
+# reflect-seed.sh.tftpl and that runbook's sweeper in reflect-sweeper-seed.sh.tftpl.
+# Same reseed contract as every block above: stack_seed_wanted() writes a path that is
+# absent or carries the stack marker, and leaves a marker-free copy to its operator.
 
-if [ ! -f "$HOME/.coder/skills/reflect-and-evolve-repo/references/checklist.md" ]; then
+if stack_seed_wanted "$HOME/.coder/skills/reflect-and-evolve-repo/references/checklist.md"; then
   mkdir -p "$HOME/.coder/skills/reflect-and-evolve-repo/references" 2>/dev/null
   cat >"$HOME/.coder/skills/reflect-and-evolve-repo/references/checklist.md" <<'REFLECT_AND_EVOLVE_REPO_CHECKLIST_MD_EOF'
 ${reflect_and_evolve_repo_checklist}
 REFLECT_AND_EVOLVE_REPO_CHECKLIST_MD_EOF
   boot_ok "reflect-and-evolve-repo checklist.md written into the coder skills home"
 else
-  boot_note "reflect-and-evolve-repo checklist.md left alone, the coder copy is the operator's own"
+  boot_note "reflect-and-evolve-repo checklist.md left alone, a link or the operator's own coder copy"
 fi
 
 boot_stage 2 "the cp twin into $HOME/.agents/skills"
@@ -90,7 +113,7 @@ boot_phase "copying each managed copy into the agents skills home"
 # The cp keeps its 2>/dev/null, so each twin is read back from the file rather
 # assumed: a twin that did not land is a warning, not a silence.
 
-if [ ! -f "$HOME/.agents/skills/ez-learn/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/ez-learn/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-learn" 2>/dev/null
   cp "$HOME/.coder/skills/ez-learn/SKILL.md" \
     "$HOME/.agents/skills/ez-learn/SKILL.md" 2>/dev/null
@@ -100,10 +123,10 @@ if [ ! -f "$HOME/.agents/skills/ez-learn/SKILL.md" ]; then
     boot_warn "ez-learn twin did not land in the agents skills home"
   fi
 else
-  boot_note "ez-learn twin left alone, the agents copy is the operator's own"
+  boot_note "ez-learn twin left alone, a link or the operator's own agents copy"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-skillify/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/ez-skillify/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-skillify" 2>/dev/null
   cp "$HOME/.coder/skills/ez-skillify/SKILL.md" \
     "$HOME/.agents/skills/ez-skillify/SKILL.md" 2>/dev/null
@@ -113,10 +136,10 @@ if [ ! -f "$HOME/.agents/skills/ez-skillify/SKILL.md" ]; then
     boot_warn "ez-skillify twin did not land in the agents skills home"
   fi
 else
-  boot_note "ez-skillify twin left alone, the agents copy is the operator's own"
+  boot_note "ez-skillify twin left alone, a link or the operator's own agents copy"
 fi
 
-if [ ! -f "$HOME/.agents/skills/ez-create-skill/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/ez-create-skill/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/ez-create-skill" 2>/dev/null
   cp "$HOME/.coder/skills/ez-create-skill/SKILL.md" \
     "$HOME/.agents/skills/ez-create-skill/SKILL.md" 2>/dev/null
@@ -126,10 +149,10 @@ if [ ! -f "$HOME/.agents/skills/ez-create-skill/SKILL.md" ]; then
     boot_warn "ez-create-skill twin did not land in the agents skills home"
   fi
 else
-  boot_note "ez-create-skill twin left alone, the agents copy is the operator's own"
+  boot_note "ez-create-skill twin left alone, a link or the operator's own agents copy"
 fi
 
-if [ ! -f "$HOME/.agents/skills/reflect-and-evolve-repo/SKILL.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/reflect-and-evolve-repo/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/reflect-and-evolve-repo" 2>/dev/null
   cp "$HOME/.coder/skills/reflect-and-evolve-repo/SKILL.md" \
     "$HOME/.agents/skills/reflect-and-evolve-repo/SKILL.md" 2>/dev/null
@@ -139,10 +162,10 @@ if [ ! -f "$HOME/.agents/skills/reflect-and-evolve-repo/SKILL.md" ]; then
     boot_warn "reflect-and-evolve-repo twin did not land in the agents skills home"
   fi
 else
-  boot_note "reflect-and-evolve-repo twin left alone, the agents copy is the operator's own"
+  boot_note "reflect-and-evolve-repo twin left alone, a link or the operator's own agents copy"
 fi
 
-if [ ! -f "$HOME/.agents/skills/reflect-and-evolve-repo/references/checklist.md" ]; then
+if stack_seed_wanted "$HOME/.agents/skills/reflect-and-evolve-repo/references/checklist.md"; then
   mkdir -p "$HOME/.agents/skills/reflect-and-evolve-repo/references" 2>/dev/null
   cp "$HOME/.coder/skills/reflect-and-evolve-repo/references/checklist.md" \
     "$HOME/.agents/skills/reflect-and-evolve-repo/references/checklist.md" 2>/dev/null
@@ -152,8 +175,31 @@ if [ ! -f "$HOME/.agents/skills/reflect-and-evolve-repo/references/checklist.md"
     boot_warn "reflect-and-evolve-repo checklist.md twin did not land in the agents skills home"
   fi
 else
-  boot_note "reflect-and-evolve-repo checklist.md twin left alone, the agents copy is the operator's own"
+  boot_note "reflect-and-evolve-repo checklist.md twin left alone, a link or the operator's own agents copy"
 fi
+
+# Neither body may wait on the other, so this one proves its own payloads in both homes
+# instead of trusting the writes and copies above. It names every path this body lays down:
+# the authoring trio and the two repo-tier reflection pages it still owns, in both homes.
+# The agent-facing runbook and the sweeper belong to reflect-seed.sh.tftpl and to
+# reflect-sweeper-seed.sh.tftpl, and are never read back here. A payload that is missing, a
+# directory, or a zero-byte file is a seed that failed quietly, which is why the test is -f
+# beside -s: a directory left at a managed path has a non-zero size, so -s alone would pass it.
+for seeded in \
+  .coder/skills/ez-learn/SKILL.md \
+  .coder/skills/ez-skillify/SKILL.md \
+  .coder/skills/ez-create-skill/SKILL.md \
+  .coder/skills/reflect-and-evolve-repo/SKILL.md \
+  .coder/skills/reflect-and-evolve-repo/references/checklist.md \
+  .agents/skills/ez-learn/SKILL.md \
+  .agents/skills/ez-skillify/SKILL.md \
+  .agents/skills/ez-create-skill/SKILL.md \
+  .agents/skills/reflect-and-evolve-repo/SKILL.md \
+  .agents/skills/reflect-and-evolve-repo/references/checklist.md; do
+  { [ -f "$HOME/$seeded" ] && [ -s "$HOME/$seeded" ]; } ||
+    boot_warn "no readable copy of $seeded after the stack skill seed"
+done
+
 
 boot_summary
 

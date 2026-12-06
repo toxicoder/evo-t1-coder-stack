@@ -129,13 +129,16 @@ The rest of the suite the same boot seeds is `templates/common/*.AGENT.md` (seve
 definitions: the fleet's six plus the advisor's `documenter`) and
 `templates/common/*.PERSONA.toml` (three overlays) into `~/.grok/agents/` and
 `~/.grok/personas/`, and `templates/common/*.SKILL.md` into `~/.coder/skills/` with a `cp`
-twin in `~/.agents/skills/`. Twenty-one skill seeds ship that way: eighteen through the six
-seed bodies (the four `stack-*.sh.tftpl` bodies, which lay sixteen between them, plus
-`reflect-seed.sh.tftpl` and `trunk-refactor-seed.sh.tftpl`, one each),
+twin in `~/.agents/skills/`. Twenty-one skill seeds ship that way: eighteen through the seven
+seed bodies (the four `stack-*.sh.tftpl` bodies, which lay fifteen of those between them, plus
+`reflect-seed.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` and
+`ez-micro-plan-seed.sh.tftpl`, one each),
 `grok-build-delegation.SKILL.md` through the `config_seed`
 manifest, and the two repo-tier seeds `ez-bazel-first` and `stack-repo-commands`, which
 `stack-repo-skills.sh.tftpl` lays inside the repository it converts rather than in a home
-tree. Each is written by one body and each absent-only, and eighteen of the twenty-one are
+tree. Each is written by one body and each rides the reseed contract - absent gets this
+boot's bytes, a copy still carrying `managed-by: evo-t1-coder-stack` gets them again, a
+marker-free copy is left alone - and eighteen of the twenty-one are
 named a second time in the `config_seed` manifest beside the bodies that write them -- that
 list is not a second author, it is the same bytes for a host tree or a workspace that missed
 a boot. The per-body list sits
@@ -356,7 +359,8 @@ empty query is not proof that nothing depends on a file) see
     `vscode-terminal-tmux.sh`
   - The twenty-one skill seeds are the `templates/common/*.SKILL.md` files. Eighteen are
     laid by one body into `$HOME/.coder/skills/<name>/SKILL.md` with a `cp` twin in
-    `$HOME/.agents/skills/`, absent-only, and the same eighteen are named again in the
+    `$HOME/.agents/skills/`, each on the reseed contract, and the same eighteen are named
+    again in the
     `config_seed` manifest so a host tree or a missed boot reaches the same bytes; the
     remaining three are `grok-build-delegation` (manifest only) and the two repo-tier
     seeds the next body below lays inside a converted repository:
@@ -370,11 +374,10 @@ empty query is not proof that nothing depends on a file) see
       repository-conversion procedures: `ez-bazel-first.SKILL.md` with its
       `ez-bazel-first.owned_files_check.py` and `ez-bazel-first.glob_budget.py` helpers,
       `stack-repo-commands.SKILL.md`, `ez-strong-types.SKILL.md` with its
-      `ez-strong-types.type_baseline.py` helper, `ez-trunk-based-repo.SKILL.md`, and
-      `ez-micro-plan.SKILL.md` with its `ez-micro-plan.plan_check.py` helper. Each helper
+      `ez-strong-types.type_baseline.py` helper, and `ez-trunk-based-repo.SKILL.md`. Each helper
       sits in a `scripts/` subdir of its own skill directory. The first two of those land
       repo-local, not in a skill home: both are built from `$evo_t1_repo` at
-      `templates/common/stack-repo-skills.sh.tftpl:93` and `:170`, so a reader who greps
+      `templates/common/stack-repo-skills.sh.tftpl:119` and `:197`, so a reader who greps
       only `$HOME/.coder/skills` gets the wrong inventory of this family
     - `stack-fleet.sh.tftpl`, the body that also seeds the six role definitions and the
       three persona overlays -- the fan-out checkpoints: `feature-implementation.SKILL.md`,
@@ -384,14 +387,30 @@ empty query is not proof that nothing depends on a file) see
       `debugger.SKILL.md`, `migrator.SKILL.md`, and `ez-code-index.SKILL.md` with its
       `ez-code-index.code_index.py` helper
     - `reflect-seed.sh.tftpl` (the `coder_script "reflect_and_evolve"` body) -- the
-      reflection runbook on its own, `reflect-and-evolve.SKILL.md`, with two companions
-      under the same skill directory: `session_signals.py` into `scripts/`
-      (`templates/common/reflect-seed.sh.tftpl:33`) and the checklist into `references/`
-      (`:42`)
+      reflection runbook on its own, `reflect-and-evolve.SKILL.md`, with the working
+      checklist into `references/` (`templates/common/reflect-seed.sh.tftpl:60`)
+    - `reflect-sweeper-seed.sh.tftpl` (the `coder_script "reflect_and_evolve_sweeper"`
+      body) -- the family's session sweeper, `session_signals.py` into a `scripts/` subdir
+      of the same skill directory
+      (`templates/common/reflect-sweeper-seed.sh.tftpl:43`), on its own for the
+      one-argument ceiling its header gives: the sweeper is wide enough that all three
+      payloads compose past the bound a single exec'd body holds to
     - `trunk-refactor-seed.sh.tftpl` (the `coder_script "trunk_refactor_command"` body,
       declared by that resource name in `templates/workspace/main.tf`) -- `/trunk-refactor`,
       the repository-conversion procedure, on its own for the one-argument ceiling its
       header gives
+    - `ez-micro-plan-seed.sh.tftpl` (the `coder_script "ez_micro_plan_command"` body,
+      display_name "Seed the dispatch planner") -- `/ez-micro-plan`, the dispatch planner's
+      own `ez-micro-plan.SKILL.md`, from one `chomp(file())` entry of that body's map into a
+      quoted here-doc, marker-aware in both homes. Its `ez-micro-plan.plan_check.py` helper,
+      into a `scripts/` subdir of the same skill directory, rides the sibling
+      `ez-micro-plan-check-seed.sh.tftpl` (the `coder_script "ez_micro_plan_check"` body,
+      display_name "Seed the dispatch readiness checker"), which takes that one
+      `chomp(file())` entry and nothing else. Both left `stack-repo-skills.sh.tftpl` for the
+      usual ceiling reason: the agent execs each `coder_script.script` as one argument, so a
+      second resource buys a second ceiling under the 131072-byte single-argument limit, and
+      those two payloads had pushed the repository-skills body past the 122880-byte budget
+      `//tests:bats_startup_script_size_test` weighs every body against.
     - not a body: `grok-build-delegation.SKILL.md`, which the `config_seed` manifest in
       `scripts/lib/config_seed.sh` writes into both skill homes beside the other config
       seeds
