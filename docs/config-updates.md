@@ -13,6 +13,7 @@ tags: [env, config, update-configs, maintenance]
 - That env comments always refresh from the twin, even when values stay
 - Where the command may run, and where it refuses to
 - The long form of the `.env.sample` comments: GitHub external auth, Grok profile mode, public hosts, the Spark `agent` group
+- The keys that fill the turbo and bench tiers, and the pairing that opts the compaction hop onto the fast box
 - That the vault rewrites the managed keys before a bring-up interpolates them, and
   nothing else in the file
 
@@ -692,6 +693,11 @@ a tier is parked. A dotenv line overrides each one.
   that lane alone.
 - `EVO_T1_FAST_COMPACTION_TARGET` (default `compaction-fast`) is the tier a
   summary under the guard is moved to.
+
+  - `compaction-turbo` names the vLLM box instead of the Arc, and it is an opt-in
+    that has to be set beside the guard - see
+    [Opting the compaction hop onto the fast box](#opting-the-compaction-hop-onto-the-fast-box).
+
 - `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (default `24000`) is the guard, and it
   picks a tier rather than ending the hop.
 
@@ -732,3 +738,128 @@ figures for the Spark lane before it existed, both swept out of the session logs
 `bazelisk test //tests:bats_litellm_config_test`
 pins the config and the compose passthrough, and `docs/troubleshooting.md` names the one log
 line that shows the hop firing.
+
+## Turbo and bench model groups
+
+Two tiers sit beside Spark: one vLLM box that answers far faster than a Spark box can,
+and two llama.cpp boxes that answer with whatever model someone last loaded onto them.
+Five aliases sit over them - `agent-turbo`, `compaction-turbo`, `bench`, `bench-1`,
+`bench-2` - and these are the keys that fill them.
+
+### The keys that fill the tiers
+
+- `TURBO_HOST` and `TURBO_PORT` (default 8000) name the vLLM box - once. Compose
+  builds the LiteLLM endpoint, the health probe, and the dashboard's turbo card from
+  this pair plus the three keys below, so a box that gets a new DHCP name or a static
+  IP is edited in this one place and everything that reads it moves together.
+
+  - Both carry a real shipped default rather than a placeholder, so there is nothing
+    to blank here; change them only when that box is somewhere else.
+
+- `TURBO_OPENAI_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}/v1`) is the
+  OpenAI-compatible endpoint LiteLLM sends to. It is an override, written in the
+  `${VAR:-default}` colon form, so a blanked line means "use the host and the port".
+
+  - A value set there wins outright and the dashboard card does not follow it - name
+    the same box in `TURBO_HEALTH_URL` too.
+  - The path matters on this box: `/models` without `/v1` answers 404, so the URL has
+    to carry the `/v1`.
+
+- `TURBO_API_KEY` (default `local-turbo`) is the bearer token. The box is
+  vLLM-lineage and runs keyless, so any non-empty string is accepted unless it was
+  started with `--api-key`, in which case set the REAL key.
+
+  - Empty is not a working value - LiteLLM v1.102.1 fails every request at client
+    construction (`AuthenticationError`, before the box is reached) and the alias takes
+    its fallback: `agent-turbo` to `agent` then `coder`, `compaction-turbo` to
+    `agent-low` then `coder`.
+  - The placeholder is not a secret and a keyless backend ignores it.
+
+- `TURBO_HEALTH_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}/health`) feeds the
+  dashboard's turbo card; nothing but the card reads it.
+- `EVOX2_1_HOST` and `EVOX2_2_HOST` name the two llama.cpp boxes - once each - and
+  `EVOX2_PORT` (default 8080) is the port both answer on. Compose, the per-box
+  dashboard cards, and `//scripts:bench` all read that trio.
+
+  - Each box loads one model at a time and either one may be down. That is the normal
+    state this tier is built around, not a fault to chase.
+
+- `EVOX2_n_OPENAI_URL` (default `http://${EVOX2_n_HOST}:${EVOX2_PORT}/v1`, the same
+  `${VAR:-default}` colon form) is each box's `/v1` endpoint.
+- `EVOX2_n_API_KEY` (default `local-bench`) is each box's bearer token. `llama-server`
+  runs with no api key, so any non-empty string works.
+
+  - Empty fails the way it does on the turbo box: at client construction, before
+    anything reaches the box.
+
+- `EVOX2_n_HEALTH_URL` (default `http://${EVOX2_n_HOST}:${EVOX2_PORT}/health`) feed the
+  cards and `//scripts:bench`.
+
+`bazelisk run //scripts:bench -- status` probes all three boxes at once, which is the
+fastest way to tell a key that is wrong apart from a box that is simply down.
+
+### What each tier answers like
+
+The two tiers differ in one way an operator has to know before selecting an alias, and
+it is a property of the backend rather than of this config:
+
+- The turbo box **validates** the served model id. Only the exact
+  `/models/Qwen3.8-27B-NVFP4` answers 200 - `Qwen3.8-27B-NVFP4` and the lower-cased
+  form both answer 404 - so that string is spelled out in `litellm/config.yaml` and a
+  rename on the box is a config edit, not a restart. It always emits a `reasoning`
+  field, and takes roughly one stream at a time.
+- Both bench boxes **ignore** the requested model id: `model: "any-name-works"`
+  returns 200 from whichever GGUF is loaded, and the reply's `model` field carries the
+  real id.
+
+  - That is what makes swapping a model a zero-config event here - change
+    `MODEL_FILE`/`CONTEXT` in the box's `llama-server` systemd unit and
+    `systemctl restart llama-server` - and it is why no `bench*` alias may name a
+    model family: a family-named alias could silently answer with a different model.
+
+Measured on 2026-12-06 from this workspace against each box's own `/v1`: 59.8 tok/s on
+turbo, 24.5 on bench box 1, 15.6 on bench box 2, each at a 131072-token window, each
+emitting real tool calls.
+
+[litellm-routing.md](litellm-routing.md) owns the alias table, the picker, and why the
+turbo box never joins a fan-out lane.
+
+### Opting the compaction hop onto the fast box
+
+The hop that [The fast-compaction hop](#the-fast-compaction-hop) documents serves a
+summary from the Arc by default. Pointing it at the vLLM box is two keys, and they are
+set together or not at all:
+
+```sh
+EVO_T1_FAST_COMPACTION_TARGET=compaction-turbo
+EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304
+```
+
+Nothing else moves. `EVO_T1_FAST_COMPACTION` stays on, `_LANES` still names
+`agent-xhigh-fast` and `agent-swarm-fast`, and `_SPARK_TARGET` still catches everything
+over the guard. The shipped default is `compaction-fast` / `24000`; the two lines above
+are the opt-in, and the default stays. Roll back by naming both defaults again.
+
+**The pairing exists to protect one rule: whichever group `_TARGET` names, the limit has
+to leave that group room to answer.**
+
+- The reason is the reason the guard exists at all. Neither LiteLLM nor the backend
+  checks a request against the target's window before the call, so an input past it
+  comes back answered from a clamped reading rather than raising
+  (`litellm/compaction_router.py:259-263`), and a truncated summary is worse than the
+  slow one it replaced.
+- The module caps the guard at the target group's own declared `max_input_tokens` and
+  can only lower it, never raise it (`litellm/compaction_router.py:255-301`,
+  `:413-420`). `compaction-turbo` declares 131072, so a limit above that forks to
+  `_SPARK_TARGET` with one warning line naming both numbers. That cap catches a
+  mistake; the margin below it is the part you choose.
+- What to choose: the room a summary reply needs on top of the history it summarises.
+  Both shipped pairings reserve a quarter of the window for that reply - `24000` of the
+  Arc's 32768 leaves 8768 tokens, `98304` of the turbo's 131072 leaves 32768 - and the
+  effective ceiling is only ever the smaller of the key and the declared window. Raise
+  the key and the reserve is what you give up; push it past the window and the cap
+  catches you with one warning line, which is why the pairing can be safe at a figure a
+  bare fraction-of-window rule would have refused.
+- Set `_TARGET` to a group that declares no window and the guard runs whole on this key
+  alone, with one log line saying so - the same hazard the Arc tier carries, so name a
+  group that declares its window.

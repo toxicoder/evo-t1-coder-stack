@@ -9,6 +9,8 @@ tags: [homepage, kasm, dashboard, operate]
 **What's on this page**
 
 - What each dashboard card shows and which API it reads, the search lane included
+- The turbo and bench cards: what a green badge proves, and why the served-model row
+  outranks the alias name
 - The header tiles: CPU, memory, temperature, disk, interface throughput, clock, search
 - The password gate, the proxy in front of it, and how to rotate the password
 - The payload gate: which dashboard mistakes the build catches before a deploy does
@@ -35,6 +37,42 @@ network - `http://coder:3000`, `http://litellm:4000`, `http://ollama:11434`,
 The header carries boxed tiles for host CPU, memory, CPU temperature, disk and `eth0`
 throughput, beside the clock (date and 24-hour time), local weather (open-meteo,
 keyless) and a search box.
+
+#### The turbo and bench cards
+
+Two inference tiers sit off-stack, so these cards are the only place their health is
+automatic: the vLLM box (`TURBO_HOST` on `TURBO_PORT`) and the two llama.cpp EVO-X2
+bench boxes (`EVOX2_1_HOST` and `EVOX2_2_HOST`, both on `EVOX2_PORT`). Compose DNS
+cannot reach any of them, so each badge polls the box's own `/health` over the LAN
+through a token - `{{HOMEPAGE_VAR_TURBO_HEALTH}}`, `{{HOMEPAGE_VAR_EVOX2_1_HEALTH}}`,
+`{{HOMEPAGE_VAR_EVOX2_2_HEALTH}}` - that compose composes from those host and port keys,
+which is why the keys live in `.env` and no card carries a `192.168.*` literal. The
+cards open the boxes themselves through `{{HOMEPAGE_VAR_TURBO_URL}}` and
+`{{HOMEPAGE_VAR_EVOX2_URL}}`. Move a box and the card follows the key; see
+[config-updates.md](config-updates.md).
+
+A green badge proves one thing: that box answered `/health`. On the turbo card that is
+less than it looks, because the box carries roughly one stream at a time (measured
+2026-12-06), so a second session queueing behind the first while the badge reads up is
+the box working as shipped, not a stalled proxy.
+
+The two bench cards carry a served-model row, and that row is the one to trust. Both
+boxes ignore the model id a request asks for and answer with whatever GGUF is loaded,
+carrying the real id in the reply's `model` field - which is exactly why no `bench`
+alias names a model family (see [litellm-routing.md](litellm-routing.md)). The operator
+swaps a model by changing `MODEL_FILE` in the `llama-server` systemd unit and restarting
+it, so a card read a few minutes after a swap states what the box is actually serving
+while the alias name says nothing about it. Ask the card, not the alias.
+
+Read a bench box in the error state as "someone stopped this box" before reading it as
+"the stack is broken": one model per box at a time, a box may be down, and a box stopped
+for testing between swaps is the ordinary cause. `bazelisk run //scripts:bench -- status`
+asks the same endpoints and names which box answers. And a red bench badge does not mean
+the `bench` alias stopped answering: that group declares two deployments and leaves
+LiteLLM's health filter on, so the filter drops the dead box and keeps serving from the
+live one. `bench-1` and `bench-2` each hold one box and take that filter off, so those
+two aliases keep routing to the box the badge just called down, and the failure surfaces
+in the request instead of on the card.
 
 #### The search box and the SearXNG card
 
