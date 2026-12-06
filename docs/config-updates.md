@@ -846,6 +846,14 @@ Nothing else moves. `EVO_T1_FAST_COMPACTION` stays on, `_LANES` still names
 over the guard. The shipped default is `compaction-fast` / `24000`; the two lines above
 are the opt-in, and the default stays. Roll back by naming both defaults again.
 
+One thing does move, and it is worth knowing before you set it: `compaction-turbo` and
+`agent-turbo` are the same vLLM process, which holds roughly one concurrent stream. The
+two lanes that hop here run their conversation on Spark, so the ordinary cost to the box
+is one short call. What you can get instead is a summary arriving while a conversation
+already occupies `agent-turbo`, and then the two queue behind each other on that single
+stream and the summary comes back slow rather than cheap. Leave the Arc default in place,
+or aim this hop at a Spark group, on a box you keep busy.
+
 **The pairing exists to protect one rule: whichever group `_TARGET` names, the limit has
 to leave that group room to answer.**
 
