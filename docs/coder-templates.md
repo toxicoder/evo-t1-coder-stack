@@ -828,6 +828,12 @@ What a create form shows, in `workspace` order.
    `config.toml` is that workspace's own file in both modes, and switching needs a
    rebuild.
 6. **Grok default model** (`grok_default_model`, dropdown, immutable, default `agent`).
+   The alias that workspace's Grok sessions start on, rendered as `[models] default` in
+   that workspace's `~/.grok/config.toml`. What the dropdown offers is
+   `local.model_choices` in each twin (`templates/workspace/main.tf:79`,
+   `templates/devcontainer/main.tf:330`), and each entry's `description` there is the one
+   that alias's `[model.*]` block in the config twin carries, so the form says about a
+   model what the rendered file says.
 7. **Grok config extras** (`grok_config_extra`, textarea, mutable, default empty).
    Whatever you type is appended verbatim, under a comment header, to that workspace's
    rendered `~/.grok/config.toml`. That file is this workspace's own in either profile
@@ -920,9 +926,16 @@ alias (`templates/workspace/coder.tf:19-22`).
 
 ### Notes on the two dropdowns that take a custom value
 
-- The `grok_default_model` aliases are `agent`, `agent-low`, `agent-medium`,
-  `agent-xhigh`, `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `coder`,
-  `coder-fast` and `chat`, plus a **Custom** entry when the variable names another one.
+- That dropdown's list is `local.model_choices` in each twin, kept apart from the Grok
+  catalog on purpose: the `[model.*]` blocks in
+  `templates/workspace/grok-config.toml.tftpl` decide what a session may name with `-m`
+  or `/model`, and this list decides only which of them a new workspace starts on. A new
+  model tier therefore reaches a workspace in two moves - the `[model.*]` block makes it
+  selectable in every session, and joining `local.model_choices` is what puts it in the
+  form. A value outside that list still gets there through the **Custom** entry described
+  below. The new tier's four selectable entries - `agent-turbo`, `bench`, `bench-1` and
+  `bench-2`, each at the 131072 window those boxes answer with - are in the catalog
+  (`templates/workspace/grok-config.toml.tftpl:346`, `:386`, `:403`, `:421`).
 - The two `-fast` entries are the Spark lane each is named after, unchanged, with one call
   moved: the proxy re-serves that session's conversation summary from the Arc group
   `compaction-fast`, which is the whole difference, because the CLI has no compaction-model
