@@ -550,7 +550,7 @@ resource "coder_agent" "main" {
   # 131072 bytes). Past that the fork dies with "argument list too long" (E2BIG), exit
   # 255, milliseconds in: the agent is up, the home directory is never seeded, and the
   # banner reads "A startup script has failed". Everything inlined below counts against
-  # that one argument - the rulebook, the delegation skill, tmux.conf, the notes seeder, the
+  # that one argument - the rulebook, the delegation skill, the notes seeder, the
   # rendered Grok config and the editor settings - which is why startup.sh.tftpl keeps
   # short comments and docs/coder-templates.md carries the rationale.
   # //tests:bats_startup_script_size_test fails past 122880 bytes; when it goes red, move
@@ -624,14 +624,11 @@ resource "coder_agent" "main" {
     # like every feed below: the here-doc closer sits on its own line, so an
     # un-chomped payload leaves a blank line at the end of the sourced file.
     notes_setup = chomp(file("${path.module}/notes-setup.sh"))
-    # tmux.conf, the two terminal helpers, the Coder Agents skill/instructions,
-    # and the mcp-cache-proxy JSON: one copy under templates/common/, staged
-    # beside this file the same way GROK_BUILD_AGENTS.md is. Every feed here
-    # lands in a quoted here-doc whose closer sits on its own line, so every
-    # feed chomps: the template's own line break is the written file's only
-    # trailing newline, which is what the repo copy - and the config_seed.sh
-    # reseed of ~/.tmux.conf - carries.
-    tmux_conf                   = chomp(file("${path.module}/tmux.conf"))
+    # The Coder Agents skill/instructions and the mcp-cache-proxy JSON: one copy under
+    # templates/common/, staged beside this file the same way GROK_BUILD_AGENTS.md is.
+    # Every feed here lands in a quoted here-doc whose closer sits on its own line, so
+    # every feed chomps: the template's own line break is the written file's only
+    # trailing newline, which is what the repo copy carries.
     grok_build_delegation_skill = chomp(file("${path.module}/grok-build-delegation.SKILL.md"))
     coder_agents                = chomp(file("${path.module}/coder-agents.md"))
     mcp_cache_proxy             = chomp(file("${path.module}/mcp-cache-proxy.json"))
@@ -953,11 +950,16 @@ resource "coder_script" "reflect_and_evolve_sweeper" {
   })
 }
 
-# The two terminal launcher scripts, in a body of their own for the reason the skill
-# seeds have one: every coder_script.script is a separate execve with its own ceiling,
-# and coder_agent.startup_script is the argument that runs out. Nothing at boot runs
-# either script -- the code-server terminal profile is the only consumer -- so this
-# body landing after the startup script is not a race anyone can see.
+# The two terminal launcher scripts and the tmux config they run under, in a body of
+# their own for the reason the skill seeds have one: every coder_script.script is a
+# separate execve with its own ceiling, and coder_agent.startup_script is the argument
+# that runs out. Nothing at boot runs either launcher -- the code-server terminal profile
+# is the only consumer -- so this body landing after the startup script is not a race
+# anyone can see, and the body seeds ~/.tmux.conf as its first stage, so no launcher can
+# exist before the file tmux reads at server start. Every feed here lands in a quoted
+# here-doc whose closer sits on its own line, so every feed chomps: the template's own
+# line break is the written file's only trailing newline, which is what the repo copy -
+# and the config_seed.sh reseed of ~/.tmux.conf - carries.
 resource "coder_script" "terminal_launchers" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
@@ -970,6 +972,7 @@ resource "coder_script" "terminal_launchers" {
   script = templatefile("${path.module}/terminal-launchers.sh.tftpl", {
     boot_log_lib         = chomp(file("${path.module}/boot-log.lib.sh"))
     grok_build_terminal  = chomp(file("${path.module}/grok-build-terminal.sh"))
+    tmux_conf            = chomp(file("${path.module}/tmux.conf"))
     vscode_terminal_tmux = chomp(file("${path.module}/vscode-terminal-tmux.sh"))
   })
 }

@@ -17,12 +17,13 @@
 # Prefix m as the switch that hands the pointer to tmux for a long scroll. That
 # contract lives in the payload's own comments, so this suite pins those words as
 # well as the options.
-# The seed stage in both startup.sh.tftpl
-# twins honours the marker-line ownership contract (a marker-free ~/.tmux.conf
-# is user-owned: leave it alone, print a warning). This suite extracts that seed
+# The seed stage in templates/common/terminal-launchers.sh.tftpl honours the
+# marker-line ownership contract (a marker-free ~/.tmux.conf is user-owned: leave it
+# alone, print a warning), and lands ahead of both launchers that could start the tmux
+# server which reads it. This suite extracts that seed
 # block, runs it against a throwaway HOME, and pins the editor terminal keys both
 # settings.json.tftpl twins must keep. It also pins the byte parity of every
-# payload both main.tf twins feed into a quoted here-doc in the startup script:
+# payload both main.tf twins feed into a quoted here-doc in a boot body:
 # config_seed.sh seeds the same paths from the repo bytes, so a feed that
 # chomps differently gives the same file two writers with different bytes.
 #
@@ -63,6 +64,7 @@ DC_SETTINGS=""
 WS_MAIN=""
 DC_MAIN=""
 COMMON_TMUX=""
+LAUNCHERS=""
 
 setup() {
   REPO_ROOT="$(bats_canonical_repo_root)" || skip "cannot locate the repo root (no docker-compose.yml marker)"
@@ -73,14 +75,16 @@ setup() {
   WS_MAIN="${REPO_ROOT}/templates/workspace/main.tf"
   DC_MAIN="${REPO_ROOT}/templates/devcontainer/main.tf"
   COMMON_TMUX="${REPO_ROOT}/templates/common/tmux.conf"
+  LAUNCHERS="${REPO_ROOT}/templates/common/terminal-launchers.sh.tftpl"
   local f
-  for f in "${WS_STARTUP}" "${DC_STARTUP}" "${WS_SETTINGS}" "${DC_SETTINGS}" "${WS_MAIN}" "${DC_MAIN}" "${COMMON_TMUX}"; do
+  for f in "${WS_STARTUP}" "${DC_STARTUP}" "${WS_SETTINGS}" "${DC_SETTINGS}" "${WS_MAIN}" "${DC_MAIN}" "${COMMON_TMUX}" "${LAUNCHERS}"; do
     [ -f "${f}" ] || skip "template payload missing: ${f}"
   done
 }
 
-# extract_tmux_guard <src> <dest> — copy the tmux ownership if/else/fi from a
-# startup twin (the interpolated ${tmux_conf} heredoc plus the warning branch).
+# extract_tmux_guard <src> <dest> - copy the tmux ownership if/else/fi out of the
+# coder_script body that carries it (the interpolated ${tmux_conf} heredoc plus the
+# warning branch).
 extract_tmux_guard() {
   awk '
     $0 ~ /^if \[ ! -f "\$HOME\/\.tmux\.conf" \] \\/ { start = 1 }
@@ -111,13 +115,19 @@ runnable_tmux_seed() {
   } >"$1"
 }
 
-@test "tmux seed: both startup twins interpolate the common tmux.conf" {
-  local a="${BATS_TEST_TMPDIR}/seed-ws.sh" b="${BATS_TEST_TMPDIR}/seed-dc.sh"
-  extract_tmux_guard "${WS_STARTUP}" "${a}"
-  extract_tmux_guard "${DC_STARTUP}" "${b}"
-  cmp -s "${a}" "${b}"
+@test "tmux seed: the launchers body interpolates the common tmux.conf ahead of both launchers" {
+  local a="${BATS_TEST_TMPDIR}/seed.sh" f seed_line launcher_line
+  extract_tmux_guard "${LAUNCHERS}" "${a}"
   grep -Fq '${tmux_conf}' "${a}"
-  # A drifted twin would seed a different terminal for one hosting mode.
+  # tmux reads this file once, at server start, so the seed has to precede the two
+  # launchers that can start that server. One body with the seed first is what makes
+  # that an ordering; two bodies leave it to whichever starts first.
+  seed_line="$(grep -n "<<'TMUX_CONF_EOF'" "${LAUNCHERS}" | head -1 | cut -d: -f1)"
+  launcher_line="$(grep -n 'cat >"\$HOME/\.grok/bin/' "${LAUNCHERS}" | head -1 | cut -d: -f1)"
+  [ -n "${seed_line}" ] && [ -n "${launcher_line}" ] &&
+    [ "${seed_line}" -lt "${launcher_line}" ] || {
+    echo "the tmux seed does not precede the launchers: ${seed_line:-none} vs ${launcher_line:-none}" >&2
+    return 1; }
   grep -Fc 'set -g mouse off' "${COMMON_TMUX}" | grep -qx 1
   grep -Fc 'set -g set-clipboard on' "${COMMON_TMUX}" | grep -qx 1
   # On, at the value the doctor fix writes: the wrapped form has to reach the
@@ -159,7 +169,7 @@ runnable_tmux_seed() {
   grep -Fc 'bind-key m set -g mouse' "${COMMON_TMUX}" | grep -qx 1
 }
 
-@test "tmux seed: the common payload stays interpolation-clean and twins keep the guard" {
+@test "tmux seed: the common payload stays interpolation-clean and only the body seeds it" {
   local f
   # Terraform interpolates ${ and %{ inside templatefile(). The payload file
   # must carry neither, or the seed text mutates at template build time.
@@ -167,9 +177,14 @@ runnable_tmux_seed() {
   [ "${status}" -ne 0 ] || { echo "live interpolation in templates/common/tmux.conf" >&2; return 1; }
   run grep -F '%{' "${COMMON_TMUX}"
   [ "${status}" -ne 0 ] || { echo "live directive in templates/common/tmux.conf" >&2; return 1; }
+  grep -Fq '${tmux_conf}' "${LAUNCHERS}"
+  assert_contains_file "warning branch" "${LAUNCHERS}" 'carries no evo-t1-coder-stack marker'
+  # One seed, one bill: those bytes either left the startup argument or they did not.
   for f in "${WS_STARTUP}" "${DC_STARTUP}"; do
-    grep -Fq '${tmux_conf}' "${f}"
-    assert_contains_file "warning branch" "${f}" 'carries no evo-t1-coder-stack marker'
+    if grep -Fq 'TMUX_CONF_EOF' "${f}"; then
+      echo "${f} seeds ~/.tmux.conf again, so its execve argument still carries them" >&2
+      return 1
+    fi
   done
 }
 
@@ -181,10 +196,10 @@ runnable_tmux_seed() {
 # here-doc has to land those bytes exactly, so every feed chomps() and the
 # template's own line break supplies the written file's single trailing newline.
 #
-# Most bodies ride the twin's own startup.sh.tftpl. The two terminal launchers
-# do not: they sit in coder_script "terminal_launchers", whose body is the shared
-# templates/common/terminal-launchers.sh.tftpl, because the startup argument is
-# the one execve that runs out of room and nothing at boot executes either script.
+# Most bodies ride the twin's own startup.sh.tftpl. The tmux seed and the two terminal
+# launchers do not: they sit in coder_script "terminal_launchers", whose body is the
+# shared templates/common/terminal-launchers.sh.tftpl, because the startup argument is
+# the one execve that runs out of room and nothing at boot executes either launcher.
 
 # feed_specs - one line per payload that reaches $HOME through a quoted
 # here-doc: <main.tf variable> <payload basename> <here-doc tag> <body>. The body
@@ -192,7 +207,7 @@ runnable_tmux_seed() {
 # coder_script body, which both twins render from one file.
 feed_specs() {
   printf '%s\n' \
-    'tmux_conf tmux.conf TMUX_CONF_EOF twin' \
+    'tmux_conf tmux.conf TMUX_CONF_EOF launchers' \
     'notes_setup notes-setup.sh NOTES_SETUP_EOF twin' \
     'grok_build_terminal grok-build-terminal.sh GROK_BUILD_HELPER launchers' \
     'vscode_terminal_tmux vscode-terminal-tmux.sh TMUX_ATTACH_HELPER launchers' \
@@ -1311,7 +1326,7 @@ launchers_stub() {
 }
 
 # launchers_body <home> -- render the shipped body the way main.tf does and hand back its
-# path; the two payloads go in as markers, since byte parity is the suite's other tests.
+# path; the three payloads go in as markers, since byte parity is the suite's other tests.
 launchers_body() {
   local home="${1:-}" rendered="${BATS_TEST_TMPDIR}/launchers.sh"
   [ -n "${home}" ] || { echo "launchers_body: <home>" >&2; return 1; }
@@ -1322,6 +1337,7 @@ launchers_body() {
     "${REPO_ROOT}/templates/common/terminal-launchers.sh.tftpl" \
     "${rendered}" \
     grok_build_terminal=EVO_GROK_LAUNCHER_MARKER \
+    tmux_conf=EVO_TMUX_CONF_MARKER \
     vscode_terminal_tmux=EVO_TMUX_LAUNCHER_MARKER || return 1
   printf '%s\n' "${rendered}"
 }

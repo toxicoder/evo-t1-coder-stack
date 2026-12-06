@@ -73,16 +73,20 @@ missing one fails the push before the CLI runs.
 
     - The workspace twin watches `$HOME/workspace`; the devcontainer twin passes its
       `$dc_dir`, because those clones sit on the `/srv/coder-devcontainers` bind.
-- `tmux.conf` is the fidelity config the startup script writes. `grok-build-terminal.sh`
-  and `vscode-terminal-tmux.sh` are the two terminal launchers, and they ride
-  `coder_script "terminal_launchers"` with the shared body
+- `tmux.conf`, `grok-build-terminal.sh` and `vscode-terminal-tmux.sh` are the tmux
+  family: the fidelity config and the two terminal launchers that start the server which
+  reads it. All three ride `coder_script "terminal_launchers"` with the shared body
   `templates/common/terminal-launchers.sh.tftpl` rather than the startup argument, which
-  is the one execve that runs out of room: nothing at boot runs either script, the
-  code-server terminal profile is their only consumer. Neither here-doc runs on sight:
+  is the one execve that runs out of room: nothing at boot runs either launcher, the
+  code-server terminal profile is their only consumer. The body seeds the config as its
+  first stage, so no launcher can exist before the file `tmux` reads at server start.
+  Neither launcher here-doc runs on sight:
   the body asks `launcher_wanted` of each path first, so a copy carrying any marker
   spelling is refreshed, a marker-free one is named once and kept exactly as found, and a
   file behind a symlink is refused out loud (see
-  [Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)). Helpers
+  [Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)).
+  The tmux seed asks the narrower question that file shipped with - absent, or carrying
+  the prose marker. Helpers
   use `$folder` (not `$${folder}`) because `file()` contents are not re-interpolated.
 
 #### The skill command seeds and the body that writes them
@@ -404,7 +408,7 @@ itself on a live recreate.
 
 The size that matters is not `startup.sh.tftpl`. `main.tf` composes the body from that
 template plus every `templates/common/` payload it inlines, so any edit to the rulebook,
-the skills, the tmux config, the notes seeder, or the Grok config moves the number.
+the skills, the notes seeder, or the Grok config moves the number.
 
 That is how six commits crept from 104 KB to 130 KB and one documentation commit crossed
 the wall at 135 KB.
@@ -1341,8 +1345,8 @@ cannot write, is one `boot_warn` line, because all the boot bodies share one 1 M
 log. The probe reads its three paths from the environment, which is how
 `tests/bats/workspace-tz.bats` aims it at a scratch tree.
 
-1. Installs `tmux` if it is missing, then seeds `~/.tmux.conf` (only while that file is
-   absent or still carries the `managed-by: evo-t1-coder-stack` marker).
+1. Installs `tmux` if it is missing. The `~/.tmux.conf` seed is not here: step 4 names
+   the body that writes it.
 2. Ensures the **Grok Build CLI** is on PATH. The golden image ships it, so the
    `https://x.ai/cli/install.sh` download runs only where `grok` is missing from PATH -
    the `ubuntu:24.04` image option, or a home volume that never received the CLI.
@@ -1350,11 +1354,11 @@ log. The probe reads its three paths from the environment, which is how
    reader that sources `~/.infisical/agent.env` under `set -a` into `~/.bashrc` - the reader
    is what makes the vault fetch worth doing at all
    (see [The Infisical boot fetch](#the-infisical-boot-fetch)).
-4. The two terminal-profile tmux helpers are written by their own
-   `coder_script "terminal_launchers"` body, which runs after this one returns (see
-   below).
+4. The `~/.tmux.conf` seed and the two terminal-profile tmux helpers are written by their
+   own `coder_script "terminal_launchers"` body, which runs after this one returns (see
+   below). The seed is that body's first stage, ahead of both helpers.
 
-   Nothing at boot executes either script -- the code-server terminal profile is
+   Nothing at boot executes either helper -- the code-server terminal profile is
    the only consumer -- so landing them a step later costs an operator nothing, and each
    body names itself in the start log. The default one gives each visible terminal its
    own pane: it re-joins a folder's session only while nothing is attached to it, and
@@ -1398,8 +1402,9 @@ The order above is not incidental; each line is a constraint the script has to k
 
 #### The tmux seed and the clipboard route
 
-- `~/.tmux.conf` is seeded *before* the two terminal helpers, which their own
-  `coder_script` writes after this body returns. `tmux` reads that file once
+- `~/.tmux.conf` is seeded *before* the two terminal helpers, by the same
+  `coder_script` body, as that body's first stage -- so a helper cannot exist until the
+  config is on disk. `tmux` reads that file once
   at server start and every terminal (plus an SSH client that reattaches) shares that one
   server, so seeding after the first `tmux new-session -A` could run would leave that
   session unconfigured for the whole boot.
@@ -2015,10 +2020,14 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
 #### What may interpolate
 
 - Only the variables `main.tf` passes interpolate. The `workspace` startup script gets
-  eleven: `boot_log_lib`, `grok_config`, `notes_setup`, `tmux_conf`,
+  ten: `boot_log_lib`, `grok_config`, `notes_setup`,
   `grok_build_delegation_skill`, `coder_agents`,
   `mcp_cache_proxy`, `repo_url`, `additional_repos`, `vscode_settings`, `infisical_hook`.
   The `devcontainer` twin adds `dc_dir` and `build_devcontainer`.
+
+  The `tmux_conf` feed is not among them: `main.tf` hands that payload to
+  `coder_script "terminal_launchers"` instead, so its bytes are billed to that body's
+  execve and not to this one.
 
   The payloads of the other families are not among them:
 
