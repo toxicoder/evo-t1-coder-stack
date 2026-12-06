@@ -936,6 +936,17 @@ alias (`templates/workspace/coder.tf:19-22`).
   below. The new tier's four selectable entries - `agent-turbo`, `bench`, `bench-1` and
   `bench-2`, each at the 131072 window those boxes answer with - are in the catalog
   (`templates/workspace/grok-config.toml.tftpl:346`, `:386`, `:403`, `:421`).
+- The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
+  `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `bench`, `bench-1`,
+  `bench-2`, `coder`, `coder-fast`, `chat`. That list is a hand-typed copy of the two
+  local.model_choices blocks above, so tests/bats/docs-alias.bats reads it against both twins
+  in each direction, and an entry that joins or leaves the form without moving this sentence
+  fails there. Keep this bullet free of any other backticked token: the gate reads every
+  backticked word in it as a served entry.
+- Three aliases the proxy declares are deliberately not options on that dropdown, so their
+  absence above is not a gap: `agent-explore` and `agent-review` are parent-selected role
+  lanes no one starts a workspace on, and `compaction-turbo` is the router's compaction
+  target, chosen by `EVO_T1_FAST_COMPACTION_TARGET` rather than by a person.
 - The two `-fast` entries are the Spark lane each is named after, unchanged, with one call
   moved: the proxy re-serves that session's conversation summary from the Arc group
   `compaction-fast`, which is the whole difference, because the CLI has no compaction-model

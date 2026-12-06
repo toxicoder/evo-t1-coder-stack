@@ -298,6 +298,11 @@ _SUITE_PAYLOAD = {
     "docs-alias.bats": [
         "//:entry_docs",
         "//litellm:config",
+        # The suite compares the create-form roster that docs/coder-templates.md
+        # enumerates against local.model_choices, so it reads the page and both
+        # main.tf twins; gate_payload refuses an undeclared read in either direction.
+        "//docs:content",
+        "//:templates_payload",
     ],
     "domain.bats": [
         "//proxy:confs",
