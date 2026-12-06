@@ -333,6 +333,102 @@ stream_tool_calls = true
 max_retries = 1
 inference_idle_timeout_secs = 1800
 
+# --- Turbo vLLM box and EVO-X2 llama.cpp bench boxes ------------------------
+# Measured 2026-12-06: a 131072-token window and native tool_calls on all three.
+# The bench boxes ignore the requested model id and reply with whichever GGUF is
+# loaded, so no alias here names a model family.
+
+[model."agent-turbo"]
+model = "agent-turbo"
+base_url = "${litellm_url}"
+name = "Agent (Turbo vLLM box)"
+description = "Turbo box agent lane; emits reasoning and native tool_calls"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 131072
+max_completion_tokens = 32768
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
+# The turbo box emits a reasoning field at every level and runs at the same
+# speed across them (measured 59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh).
+# `high` stays out, as it does above: this box was never asked that one.
+[[model."agent-turbo".reasoning_efforts]]
+id = "low"
+value = "low"
+label = "Low"
+description = "Fastest responses. Best for simple tasks."
+default = false
+
+[[model."agent-turbo".reasoning_efforts]]
+id = "medium"
+value = "medium"
+label = "Medium"
+description = "Strong quality with a faster turnaround."
+default = false
+
+[[model."agent-turbo".reasoning_efforts]]
+id = "xhigh"
+value = "xhigh"
+label = "Extra High"
+description = "Maximum reasoning for the hardest tasks."
+default = true
+
+[model."bench"]
+model = "bench"
+base_url = "${litellm_url}"
+name = "Bench (EVO-X2 llama.cpp, either box)"
+description = "llama.cpp bench tier; answers with whichever GGUF is loaded"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 131072
+max_completion_tokens = 32768
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+supports_reasoning_effort = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
+[model."bench-1"]
+model = "bench-1"
+base_url = "${litellm_url}"
+name = "Bench box 1 (EVO-X2 llama.cpp)"
+description = "llama.cpp bench tier, box 1; answers with the loaded GGUF"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 131072
+max_completion_tokens = 32768
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+supports_reasoning_effort = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
+[model."bench-2"]
+model = "bench-2"
+base_url = "${litellm_url}"
+name = "Bench box 2 (EVO-X2 llama.cpp)"
+description = "llama.cpp bench tier, box 2; answers with the loaded GGUF"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 131072
+max_completion_tokens = 32768
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+supports_reasoning_effort = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
 # --- Arc 140T (IPEX-LLM Ollama): completion-style fallbacks -----------------
 # Measured against the running stack: these endpoints answer tool requests as
 # plain text with finish_reason "stop" and no tool_calls array, so Grok's
