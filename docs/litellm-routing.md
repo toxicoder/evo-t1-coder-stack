@@ -19,6 +19,9 @@ tags: [litellm, models, routing, spark]
   the container's own healthcheck does not do
 - The two fast-compaction lanes, and the proxy callback that moves one summary call of
   a session onto a cheaper tier
+- The turbo and bench tiers: why the one-stream vLLM box is never a fan-out lane, why
+  `bench` rides unpinned and its two singles do not, and why no bench alias names a
+  model family
 - Reading the routing back, and editing an alias safely
 
 **What this enables**
@@ -74,7 +77,7 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
 
 #### Fallbacks and the cooldown rule
 
-- `fallbacks:` has one entry per alias group in `model_list:` plus one for
+- `fallbacks:` has one entry per alias group in `model_list:` that declares a hop, plus one for
   `compaction-fast`, which hops to `agent-low` because the other Arc aliases are its own
   box. The deployment ids in `litellm/config.yaml` are the roster those entries follow,
   and `bazelisk run //scripts:subagent-check` prints it as the verdict. The pinned lanes
@@ -112,9 +115,10 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
   (`proxy_server.py:4002-4006`). Flipping it off would cost a session-pinned
   conversation its warm box and that box's prompt cache its next prefill, over one
   slow probe.
-- The four Arc deployments - `coder`, `coder-fast`, `chat`, `compaction-fast` - carry
-  `model_info.disable_background_health_check: true`, so the sweep drops them
-  (`proxy_server.py:4116-4118`).
+- The eight single-deployment groups - the four Arc ones (`coder`, `coder-fast`, `chat`,
+  `compaction-fast`) and the four new ones (`agent-turbo`, `compaction-turbo`, `bench-1`,
+  `bench-2`) - carry `model_info.disable_background_health_check: true`, so the sweep
+  drops them (`proxy_server.py:4116-4118`).
 - A group's only deployment can never be pulled out by the health filter anyway - dropping
   it empties the candidate list, which is the `router.py:14177` fail-open - so the mark buys
   no routing, and it is not free: the same cycle cools what it marked
@@ -137,7 +141,7 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
   "status_code", 500)`, so a box answering no HTTP at all arrives pre-labelled retryable, and is
   vetoed at `:223-227` on its `APIConnectionError` text besides.
 - The consequence that is measured, and which stands without the stranding argument: those
-  four no longer appear in the cached `/health` report at all, and four of the 31 probes a
+  eight no longer appear in the cached `/health` report at all, and eight of the 37 probes a
   cycle stop being paid.
 - `health_check_staleness_threshold` has to be named because the shipped default does
   not follow the interval: it is `DEFAULT_HEALTH_CHECK_INTERVAL * 2`, 600 s whatever
@@ -152,7 +156,8 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
   the retry chain's. `request_timeout: 1200` is now the tightest deadline on the chain -
   the CLI's streaming idle allowance (`inference_idle_timeout_secs`) sits at 1800 s - so
   the proxy is the end that gives up first, at a full twenty minutes per attempt.
-- `model_group_retry_policy:` gives the nine agent lanes their own `RetryPolicy`. The
+- `model_group_retry_policy:` gives the nine agent lanes and the five turbo and
+  bench groups their own `RetryPolicy`. The
   reason it exists is narrow enough to be worth its own section below.
 
 ### When a box answers `NoRoom`
@@ -299,6 +304,11 @@ whole group instead of queueing behind one box.
 | `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | kept the same way, and likewise a single Arc deployment (`model_name: coder-fast`), so placement is fixed either way | no (measured) |
 | `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the one deployment the two fast lanes' summary call hops to, and not a client choice - no `[model.*]` block and no `local.model_choices` entry names it | kept the same way, and one Arc deployment named `compaction-fast-arc` in `litellm/config.yaml`, so there is nothing for a pin to decide | no (measured on these weights, as on `coder-fast`) |
 | `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | kept the same way, and one Arc deployment (`model_name: chat`), so the pin decides nothing here either | yes (measured) |
+| `agent-turbo` | `/models/Qwen3.8-27B-NVFP4` - the served id verbatim, because this box validates it | vLLM on the turbo box (`TURBO_OPENAI_URL`, one deployment `model_info.id` `agent-turbo-1` in `litellm/config.yaml`); thinking baked to `xhigh` | kept - no entry in `model_group_affinity_config`, so the global `optional_pre_call_checks: ["session_affinity"]` applies and, with one deployment, decides nothing; that is the shape the box needs, since it holds roughly one stream and joining a multi-deployment group would make `least-busy` prefer it | yes (measured) |
+| `compaction-turbo` | `/models/Qwen3.8-27B-NVFP4`, the same weights as `agent-turbo` with no baked `reasoning_effort`; the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`, not a client choice | the same turbo box (`TURBO_OPENAI_URL`), as its own group; one deployment `model_info.id` `compaction-turbo-1` | kept - absent from that map, and one deployment again leaves the pin nothing to choose | yes (same box and weights as `agent-turbo`) |
+| `bench` | whatever GGUF that box has loaded - the runtime never reads the request id, so `model: openai/evo-x2-bench` is a deliberate placeholder | llama.cpp `llama-server` on both EVO-X2 boxes (`EVOX2_1_OPENAI_URL`, `EVOX2_2_OPENAI_URL`); two deployments, `model_info.id` `bench-llama-1` and `bench-llama-2` | lifted - `bench: []` in `model_group_affinity_config` replaces the affinity flags for this group alone, so `least-busy` places each request on the box with fewer requests in flight; with a box that may be down for a model swap that is what keeps the alias answering | yes (measured) |
+| `bench-1` | whatever GGUF the first box has loaded - same inert request id | llama.cpp on the first EVO-X2 box (`EVOX2_1_OPENAI_URL`); one deployment `model_info.id` `bench-1-llama-1` | kept - no entry in that map, and one deployment on one machine leaves the pin nothing to choose; it is the first hop of `bench`'s chain, so being a fixed address is the job | yes (measured) |
+| `bench-2` | whatever GGUF the second box has loaded - same inert request id | llama.cpp on the second EVO-X2 box (`EVOX2_2_OPENAI_URL`); one deployment `model_info.id` `bench-2-llama-1` | kept the same way, the second hop of `bench`'s chain | yes (measured) |
 
 ### Reading the table
 
@@ -369,12 +379,33 @@ whole group instead of queueing behind one box.
   than the Spark rows' 262144, because a summary is prose and 32768 is the honest
   window of those weights.
 
+#### The turbo and bench rows
+
+- The five rows after the Arc ones are neither Spark nor Arc: `agent-turbo` and
+  `compaction-turbo` are two groups on the one vLLM box, and `bench`, `bench-1` and
+  `bench-2` are the two llama.cpp EVO-X2 boxes - the pair, then each box on its own.
+- Only `bench` carries an entry in `model_group_affinity_config`. The other four are
+  absent from that map exactly as the five pinned Spark lanes are, and in each of those
+  four cases there is one deployment for a pin to choose between, so it decides nothing.
+- The pin column and the probe column are the two that carry weight on these rows, and
+  both follow from the deployment count, not from the box; see
+  [the turbo and bench tiers](#the-turbo-tier-and-the-bench-tier).
+- The `Model` column on the three bench rows says "whatever GGUF that box has loaded"
+  because that is what the runtime reports; see
+  [why no bench alias names a model family](#why-no-bench-alias-names-a-model-family).
+
 #### What the backend has to match
 
 - The Spark boxes serve TensorFold's OpenAI-compatible `/v1` and nothing else: Ollama
   runs on the Arc, so a Spark box never sees the Ollama protocol.
 - `model:` is sent to the backend verbatim, so `Qwen3.8-Flash-Next` has to match the
-  served id byte-for-byte, case and hyphens included.
+  served id byte-for-byte, case and hyphens included. The turbo box is the same way:
+  vLLM validates the id it is asked for, so `agent-turbo` carries
+  `/models/Qwen3.8-27B-NVFP4` exactly.
+- The llama.cpp boxes on the bench tier are the exception: that runtime answers from
+  whichever GGUF is loaded and never reads the requested id, so the `model:` line there
+  is inert by design. See
+  [why no bench alias names a model family](#why-no-bench-alias-names-a-model-family).
 - The `agent` lane deliberately carries the `openai/` provider prefix. `ollama_chat/`
   would route those boxes through the Ollama-specific code path, and `api_base` has to
   include `/v1`.
@@ -391,6 +422,10 @@ whole group instead of queueing behind one box.
 - The model writes the JSON call into the message body, which no agent driver can consume.
 - `qwen2.5:7b` on the same runtime does return a real `tool_calls` array.
 - So the limitation tracks the model, not the runtime.
+- The three new boxes were measured the same way on 2026-12-06 and all three return a
+  real `tool_calls` array, so the two sentences above describe those Arc weights and the
+  Spark lane, not every local backend. The five new deployments carry
+  `supports_function_calling` and `supports_tool_choice`.
 
 ### What agent mode needs
 
@@ -938,10 +973,10 @@ Detection is one sweep plus the interval, not the interval alone: the probe loop
 `health_check_interval` *after* a sweep finishes (`proxy_server.py:4234`) rather than
 firing on a clock.
 
-A sweep is the 27 deployments that did not opt out pushed through
+A sweep is the 29 deployments that did not opt out pushed through
 the `health_check_concurrency: 2` gate - the sweep drops every deployment carrying
 `model_info.disable_background_health_check` (`proxy_server.py:4116-4118`), which is
-four of the 31 - so the wait before a box is re-probed is one full sweep plus 120 s.
+eight of the 37 - so the wait before a box is re-probed is one full sweep plus 120 s.
 
 Recovery needs no operator and no restart.
 
@@ -1005,7 +1040,7 @@ Its `test:` is the JSON-array form invoking the image's own `/app/.venv/bin/pyth
 the image ships no `curl` and no `wget` - at a one-line `urllib` request to
 `http://127.0.0.1:4000/health/liveliness` with `timeout=5`, exiting 0 only on a 200,
 with `interval: 30s`, `timeout: 10s`, `retries: 3`, and `start_period: 60s` to cover the
-boot that imports the config and builds 31 deployments before uvicorn binds.
+boot that imports the config and builds 37 deployments before uvicorn binds.
 
 `/health/liveliness` is the endpoint because it is unprotected and answers `I'm alive!`,
 while `/health` sits behind `user_api_key_auth`
@@ -1024,6 +1059,128 @@ It also buys a `service_healthy` wait that
 nothing here takes: `hermes` keeps `depends_on: litellm: condition: service_started`
 deliberately, because compose waits indefinitely for a healthy condition and a probe that
 stopped passing would hold the host assistant down with the proxy.
+
+## The turbo tier and the bench tier
+
+Two machines the Spark fleet and the Arc do not cover, landed as their own model groups
+rather than as extra deployments of a group that already exists: a vLLM box that answers
+fast and holds roughly one stream at a time, and two EVO-X2 boxes running llama.cpp on
+whatever GGUF each was handed.
+
+### The turbo tier: `agent-turbo` and `compaction-turbo`
+
+- One group each, one deployment each, on `TURBO_OPENAI_URL` (`TURBO_HOST`:`TURBO_PORT`,
+  shipped `192.168.86.83:8000`), at the 131072 window that box was launched with.
+- `agent-turbo` bakes `reasoning_effort: xhigh`; `compaction-turbo` is that box with the
+  line removed, and is the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET` rather than
+  a client choice.
+- Measured 2026-12-06 against the box's own `/v1`: 59.8 tok/s, a real `tool_calls`
+  array, `/health` 200, and roughly one stream of concurrency.
+- The baked level is for parity, not for choice: `reasoning_effort` reaches that box and
+  changes nothing about the answer - 59.8 / 59.8 / 59.6 tok/s at `low` / `medium` /
+  `xhigh`, with a `reasoning` field emitted whatever the request asks for.
+
+#### Why this box never joins a fan-out lane
+
+- `least-busy` counts requests in flight per deployment and places the next request on
+  the smallest counter: the counter is raised before the call
+  (`least_busy.py:120`) and `_least_busy` (`:83`) returns the FIRST deployment sitting at
+  the minimum. That is the whole argument on this page for why a box's concurrency, not
+  just its speed, decides where it may live.
+- A one-stream box inside a multi-deployment group therefore holds the lowest counter in
+  that group almost always, so it is the *preferred* target precisely when it is the one
+  box that cannot take the work. A wave aimed at it lands one request on the box and
+  asks the rest of it to queue behind a single vLLM slot, while the 24-stream Spark
+  boxes in the same group stay reachable and under-offered - the exact shape the
+  swarm lane exists to avoid, arrived at from the other direction.
+- The health filter does not rescue that group either. It removes deployments that are
+  unhealthy, and a box sitting at capacity is healthy: it answers the probe, then sheds
+  or queues the extra request in its own scheduler, because nothing in this config puts
+  an `rpm`, `tpm` or `max_parallel_requests` cap on a deployment for the router to
+  consult.
+- So both turbo groups stay single-deployment and stay out of
+  `model_group_affinity_config`. What a turbo deployment is good at is one conversation
+  that wants the fastest answer in the house, and that conversation wants the pin on
+  that box anyway. `agent-turbo: []` in that map is the edit an operator reaches for
+  first and the one this page refuses: it turns the box into a shareable lane and buys
+  nothing but a refused request per wave.
+
+### The bench tier: `bench`, `bench-1`, `bench-2`
+
+- Two EVO-X2 boxes running `llama-server` on `EVOX2_1_OPENAI_URL` and
+  `EVOX2_2_OPENAI_URL` (shipped `192.168.86.98:8080` and `192.168.86.45:8080`), each
+  serving one GGUF at a 131072 window, with no key in front of it beyond the
+  non-empty `EVOX2_n_API_KEY` the proxy needs to build the deployment.
+- Measured 2026-12-06 against each box's own `/v1`: 24.5 tok/s and 15.6 tok/s, a real
+  `tool_calls` array from both, `/health` 200 from both.
+- `bench` is the pair, over `bench-llama-1` and `bench-llama-2`. `bench-1` and `bench-2`
+  are each half of it - one deployment, one box - and are where `bench` falls back to.
+- One model per box at a time, and either box may be down: these are the two machines a
+  person hands a new GGUF, so treat liveness and the loaded model as things you read
+  rather than remember.
+
+#### Why `bench` lifts the pin and the two singles keep it
+
+- `bench` is two deployments on two machines, which is the swarm lane's shape, so it
+  takes the same key: `bench: []` in `model_group_affinity_config` replaces the affinity
+  flags for that group alone and lets `least-busy` place each request on the box with
+  fewer in flight. On a tier whose boxes are rebooted to change models, the lift is not
+  a throughput nicety - it is what keeps one alias answering while one box is off.
+- `bench-1` and `bench-2` are absent from that map, so each keeps the global
+  `["session_affinity"]` - and with one deployment the pin decides nothing, exactly as
+  it decides nothing on the four Arc rows. Keeping it costs them nothing and keeps each
+  what it is for: the named box a fallback hop lands on. A lifted single would be no
+  more than a second spelling of `bench`.
+- Neither is a writer lane. `UNPINNED_LANES` in `scripts/subagent-check.sh:334` is the
+  roster of fan-out lanes a *writer* may ride, and `bench` stays out of it on purpose:
+  15 to 25 tok/s under a model that changes whenever someone reloads a systemd unit is
+  not where a fleet of writers belongs.
+
+#### Why `bench` is probed and every single is not
+
+- A probe earns its keep only where the filter has somewhere to put the traffic. With
+  two deployments, marking the dead box leaves the live one answering, which is the one
+  case where a background check changes a route - and it is why `bench` carries no
+  `disable_background_health_check` while every single-deployment group here does.
+- A one-deployment group cannot be pulled out of rotation by that filter at all:
+  dropping its only deployment empties the candidate list, which is the
+  `router.py:14177` fail-open. So the probe buys no routing there, and it is not free -
+  the same cycle cools what it marked (`proxy_server.py:4013`), and the cooldown list
+  has no fail-open under this config because the bypass at `router.py:12774` needs a
+  policy this file refuses to set.
+- Which is the difference between a marked pair and a marked single: the pair merely
+  reroutes, the single fails hard for `cooldown_time`, 60 s of "No deployments
+  available" with no user request having failed. `agent-turbo`, `compaction-turbo`,
+  `bench-1` and `bench-2` therefore carry `model_info.disable_background_health_check:
+  true`, the mark the four Arc singletons already carry (`litellm/config.yaml:662-686`).
+- Eight opt-outs out of 37 deployments is also what keeps the sweep off eight real
+  generations per cycle on boxes with no headroom to spare; the same reasoning as the
+  Arc's `health_check_concurrency: 2`.
+
+#### Why no bench alias names a model family
+
+- llama.cpp answers from whichever GGUF is loaded and does not look at the model the
+  request names: `model: "any-name-works"` returns 200 from those boxes, and the reply's
+  own `model` field carries the id of what actually answered. Measured 2026-12-06 on
+  both.
+- The turbo box across the aisle does the opposite, which is the contrast that settles
+  the rule: `Qwen3.8-27B-NVFP4` and `qwen3.8-27b-nvfp4` both answer 404 there and only
+  `/models/Qwen3.8-27B-NVFP4` answers 200, so `agent-turbo` has to name the served id
+  byte-for-byte. The bench boxes will not tell you a wrong id is wrong.
+- So `bench`'s `model:` line reads `openai/evo-x2-bench`, a string no runtime reads, and
+  the alias names the tier and the boxes instead. What those boxes may hold is a
+  `MODEL_FILE` decision in the `llama-server` unit on each - any of
+  `unsloth/Qwen4-35B-A3B-GGUF`, `unsloth/flint-v1.1-GGUF`,
+  `unsloth/Inkling-2-Mini-GGUF`, `unsloth/Qwen3.6-35B-A3B-GGUF` - and it changes when a
+  person changes it, with no proxy edit and no restart.
+- A family-named alias would be a promise the proxy cannot keep: `bench-qwen` answering
+  with Inkling after a swap, with 200 on the wire and nothing in the log to say so. The
+  truth of what a bench box is running comes from the reply's `model` field, from
+  `bazelisk run //scripts:bench -- status`, or from the bench card on
+  [dashboard.md](dashboard.md) - not from the alias.
+- The upside of that same behaviour is why the config may stay silent about it: a model
+  swap on either box is a zero-config event for the proxy, precisely because nothing in
+  `litellm/config.yaml` encodes which GGUF is loaded.
 
 ## Fallback: the Spark lanes to `coder`
 
@@ -1072,6 +1229,27 @@ stopped passing would hold the host assistant down with the proxy.
   - Acyclic: compaction-fast -> agent-low -> coder. It is the one chain here that a user
     never picks: it belongs to the group the callback moves traffic to, not to an alias
     anyone types.
+
+- The two new tiers degrade inside their own hardware first, and that ordering is what
+  each chain says:
+  - `agent-turbo: ["agent", "coder"]` and
+    `compaction-turbo: ["agent-low", "coder"]` - that tier is one box, so when it is
+    down there is no second turbo deployment to try and the hop goes straight to the
+    fleet, on the level the alias bakes: `agent` for the xhigh conversation, `agent-low`
+    for a summary, which is the same hop `compaction-fast` takes.
+  - `bench: ["bench-1", "bench-2"]` - the two singles exist so that this chain has
+    somewhere to go: the pair's own health filter can drop a dead box while the live one
+    answers, and when the group itself is cooled both boxes are still named directly,
+    one per group.
+  - `bench-1` and `bench-2` declare no hop of their own, so neither can reach the other.
+    Asking for box 1 by name and being answered by box 2 is exactly what naming it
+    against.
+  - Those singles also carry `disable_background_health_check`, so a hop that lands on
+    one cannot be stranded by a probe the way the pair can; see
+    [why `bench` is probed and every single is not](#why-bench-is-probed-and-every-single-is-not).
+  - All three chains are acyclic and every target is a declared alias: agent-turbo ->
+    agent -> coder, compaction-turbo -> agent-low -> coder, and bench -> bench-1 or
+    bench-2, both of which stop there.
 
 ### History, caps, and what is deliberately absent
 
@@ -1176,9 +1354,17 @@ docker compose -p evo-t1-dev --env-file dev-stack.env -f docker-compose.yml rest
   workspace ever lists.
 - The editor roster is the third copy of the name. `__evoT1StackModels` in both
   `templates/*/settings.json.tftpl` twins is the alias list Cline and Roo/Kilo are
-  offered, and that seed is copied onto the per-owner `vscode-settings-<owner-id>` volume
-  only while the file is absent - a roster that gains an id never reaches an owner whose
-  `settings.json` already exists, so re-seeding means deleting that volume's file.
+  offered, and it holds the same fourteen `local.model_choices` offers, in the same
+  order: `agent agent-low agent-medium agent-xhigh agent-xhigh-fast agent-swarm
+  agent-swarm-fast agent-turbo bench bench-1 bench-2 coder coder-fast chat`.
+  `agent-explore`, `agent-review` and `compaction-turbo` stay out of it exactly as they
+  stay out of the create form - two exist to be pinned by `[subagents.models]` and the
+  third is the compaction router's target, so none is a workspace's session choice. That
+  pairing is what keeps the two pickers the same width; when only the form moved, a
+  workspace offered fourteen models in Coder and ten in the editor. That seed is copied
+  onto the per-owner `vscode-settings-<owner-id>` volume only while the file is absent -
+  a roster that gains an id never reaches an owner whose `settings.json` already exists,
+  so re-seeding means deleting that volume's file.
 - A routing hook adds two artifacts beyond the alias itself.
   `litellm/compaction_router.py` is a payload file beside the config, bind-mounted
   single-file as `./litellm/compaction_router.py:/app/compaction_router.py:ro` - never a

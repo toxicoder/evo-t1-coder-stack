@@ -33,24 +33,12 @@ if [ -n "$home_owner" ]; then
   $SUDO chown -R "$home_owner" "$HOME/.shared" "$HOME/.grok" 2>/dev/null || true
 fi
 # --- tmux -------------------------------------------------------------------
-boot_stage 1 "tmux and its config"
+boot_stage 1 "tmux"
 if ! command -v tmux >/dev/null 2>&1; then
   boot_phase "installing tmux with apt-get"
   $SUDO apt-get update -y >/dev/null
   $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y tmux >/dev/null
   boot_ok "tmux installed"
-fi
-
-# --- tmux configuration -----------------------------------------------------
-# docs/coder-templates.md#marker-ownership-of-the-seeded-files
-if [ ! -f "$HOME/.tmux.conf" ] \
-   || grep -qs 'managed-by: evo-t1-coder-stack' "$HOME/.tmux.conf"; then
-  cat >"$HOME/.tmux.conf" <<'TMUX_CONF_EOF'
-${tmux_conf}
-TMUX_CONF_EOF
-else
-  echo "WARNING: $HOME/.tmux.conf carries no evo-t1-coder-stack marker -" \
-    "leaving it alone. Remove the marker line to keep your own tmux config." >&2
 fi
 
 # --- Grok Build CLI ----------------------------------------------------------
@@ -304,7 +292,8 @@ GROK_CONFIG_EOF
     boot_note "subagent writers ride $sub_pinned (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box (docs/troubleshooting.md#the-writer-roles-ride-a-session-pinned-lane)"
   fi
 else
-  # Same marker contract as ~/.tmux.conf above; the loss costs this model catalog.
+  # Same marker contract as ~/.tmux.conf, which coder_script.terminal_launchers seeds;
+  # the loss costs this model catalog.
   echo "WARNING: $HOME/.grok/config.toml carries neither stack marker (no" \
     "managed-by comment, no __evoT1Stack key) - this workspace is" \
     "running a config the stack does not manage, so the default MCP lanes and" \

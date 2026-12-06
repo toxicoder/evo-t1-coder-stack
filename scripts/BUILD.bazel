@@ -133,6 +133,13 @@ _SCRIPT_LIBS = {
     "bazel-map": [
         "lib/common.sh",
     ],
+    # Every verdict is one HTTP probe against a box that is already running; the addresses,
+    # the .env reads, and the deployment-block comparison all live in the lib, which reaches
+    # common.sh (and with it the report vocabulary and resolve_checkout) through its own source.
+    "bench": [
+        "lib/bench.sh",
+        "lib/common.sh",
+    ],
     "bootstrap": [
         "lib/bootstrap.sh",
         "lib/common.sh",
@@ -346,6 +353,15 @@ _SCRIPT_PAYLOAD = {
     # The graph reader roots itself with resolve_checkout, which probes for the compose
     # file; it opens no payload of its own.
     "bazel-map": [
+        "//:compose_file",
+    ],
+    # It roots itself with resolve_checkout, which probes for the compose file, and then
+    # reads only the two files that sit beside that marker in the resolved checkout rather
+    # than in runfiles: its .env, and the deployment list LITELLM_CONFIG names (default
+    # litellm/config.yaml, spelled as a `${VAR:-default}` the source scan cannot see). The
+    # CLI cds to the checkout before opening either, so //litellm:config here would ship a
+    # copy nothing reads.
+    "bench": [
         "//:compose_file",
     ],
     "bootstrap": [

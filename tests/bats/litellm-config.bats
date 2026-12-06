@@ -79,6 +79,15 @@
 # the sentence that dropped it has to name where it is kept instead of leaving the next
 # reader to re-derive it by hand.
 #
+# And it pins the new tier: agent-turbo and compaction-turbo share the fast vLLM box,
+# bench carries both EVO-X2 llama.cpp boxes as one group, and bench-1 / bench-2 pin each
+# box alone. None of the five is a box the recipe writes, so none runs through the Spark
+# shape helper above; what they owe instead is read here -- one deployment per solo group
+# each carrying the probe opt-out while bench, at two, never carries it, no admission cap
+# on any of the six entries, both tool flags on the four that were measured answering with
+# a real tool_calls array and neither on the summary lane, the measured 131072 window on
+# every entry, each group's own six-field retry policy, and the three new hops.
+#
 # Usage: bazelisk test //tests:bats_litellm_config_test   (from any cwd)
 # Safety: reads litellm/config.yaml, litellm/compaction_router.py, docker-compose.yml
 # and the two template dirs; writes nothing.
@@ -295,12 +304,13 @@ affinity_config_block() {
   [[ "${ids}" == "${expected}" ]] || { echo "agent-swarm: ids are ${ids}" >&2; return 1; }
 }
 
-# unpinned_lanes - the Spark groups the session pin does not cover, one per line.
-# Both affinity assertions read this list, so a lane that opts out of the pin is
-# named once and cannot be added to the map assertion while the closed-set
+# unpinned_lanes - the groups the session pin does not cover, one per line: the four
+# Spark fan-out lanes, plus `bench`, the one group outside the Spark fleet that asks for
+# the same lift. Both affinity assertions read this list, so a lane that opts out of the
+# pin is named once and cannot be added to the map assertion while the closed-set
 # assertion still believes the map holds only agent-swarm.
 unpinned_lanes() {
-  printf '%s\n' agent-explore agent-review agent-swarm agent-swarm-fast
+  printf '%s\n' agent-explore agent-review agent-swarm agent-swarm-fast bench
 }
 
 @test "swarm: the session pin is lifted for the fan-out lanes and for no other group" {
@@ -311,7 +321,9 @@ unpinned_lanes() {
   # box with the fewest in flight. Both halves matter: a flag name pasted into that
   # list would quietly restore the pin, and a group left out of the map keeps the
   # global pin, which is exactly what the five conversation lanes want -- including
-  # agent-xhigh-fast, the fast twin that asks for no lift.
+  # agent-xhigh-fast, the fast twin that asks for no lift. The four single-deployment
+  # new-tier groups (agent-turbo, compaction-turbo, bench-1, bench-2) stay absent for
+  # a different reason: one deployment leaves a flag list nothing to choose between.
   local block groups group expected
   block="$(affinity_config_block)"
   [ -n "${block}" ] || { echo "router_settings declares no model_group_affinity_config" >&2; return 1; }
@@ -320,7 +332,7 @@ unpinned_lanes() {
     assert_match "${group} opts out with an empty flag list" \
       "^[[:space:]]+${group}:[[:space:]]*\\[\\][[:space:]]*$" "${block}"
   done <<<"$(unpinned_lanes)"
-  groups="$(printf '%s\n' "${block}" | grep -E '^[[:space:]]+[A-Za-z][A-Za-z-]+:' |
+  groups="$(printf '%s\n' "${block}" | grep -E '^[[:space:]]+[A-Za-z][A-Za-z0-9-]+:' |
     sed -e 's/[[:space:]]//g' -e 's/:.*//' | sort -u | paste -sd, -)"
   expected="$(unpinned_lanes | sort | paste -sd, -)"
   assert_eq "the fan-out lanes are the only groups named" "${expected}" "${groups}"
@@ -349,18 +361,37 @@ router_settings_block() {
   # sections below). A fourth mention is some other router key deciding affinity or
   # routing for that lane where no assertion has read it. Comments are stripped by
   # the slicer, so this file's own prose about the lanes cannot satisfy the count.
+  # `bench` joins the loop as the one group outside the Spark fleet that asks for the
+  # lift: two boxes, so least-busy has somewhere to place it. The two solo bench groups
+  # stay out of this loop for the reason the affinity test gives for every
+  # single-deployment group -- a flag list has nothing to choose between when the group
+  # names one deployment -- and the loop below pins them to the one key they do owe.
   local block group hits
   block="$(router_settings_block)"
   [ -n "${block}" ] || { echo "router_settings is missing" >&2; return 1; }
-  for group in agent-explore agent-review agent-swarm-fast; do
+  for group in agent-explore agent-review agent-swarm-fast bench; do
     assert_match "${group} opts out of the pin with an empty flag list" \
       "^[[:space:]]+${group}:[[:space:]]*\\[\\][[:space:]]*$" "${block}"
     # Exactly one such line: a second key for the same group would carry a flag list
     # back, and the closed-set assertion above collapses duplicates with sort -u.
     hits="$(printf '%s\n' "${block}" | grep -Ec "^[[:space:]]+${group}:[[:space:]]*\\[\\][[:space:]]*$" || true)"
     assert_eq "${group} opts out exactly once" "1" "${hits}"
-    hits="$(printf '%s\n' "${block}" | grep -c -- "${group}" || true)"
+    # Anchored on the group's own key rather than a bare substring match: `bench` is
+    # also the stem of the `bench-1:` and `bench-2:` keys this same block carries, and
+    # those are two other groups' keys, not two more mentions of this lane. Unanchored
+    # the count reads 5 where the three lane-scoped keys are 3. The `(- )?` half keeps
+    # the group's own fallbacks entry, which opens with a list dash, inside the three.
+    hits="$(printf '%s\n' "${block}" | grep -Ec "^[[:space:]]+(- )?${group}([:,]|\$)" || true)"
     assert_eq "${group} is named only by its own three lane-scoped keys" "3" "${hits}"
+  done
+  # The two solo bench groups carry the one key a group of one still owes -- their own
+  # model_group_retry_policy entry, whose six fields the tier test below reads -- and no
+  # other. A second mention here would be an affinity entry or a hop for a box that has
+  # no sibling to choose between, which is the decision this section exists to keep
+  # scoped to the lanes that asked for it.
+  for group in bench-1 bench-2; do
+    hits="$(printf '%s\n' "${block}" | grep -Ec "^[[:space:]]+(- )?${group}([:,]|\$)" || true)"
+    assert_eq "${group} is named only by its retry policy key" "1" "${hits}"
   done
 }
 
@@ -788,11 +819,13 @@ retry_policy_block() {
 
 # policy_fields_for <group> — the field lines of one group inside the policy.
 # The group key must be followed by a colon and nothing else, so `agent` cannot
-# match the `agent-low` entry.
+# match the `agent-low` entry. The sibling key that stops the slice admits digits for
+# the same reason: `bench-1:` and `bench-2:` are siblings of `bench`, and a reset
+# pattern that cannot see them would hand `bench` all eighteen field lines.
 policy_fields_for() {
   retry_policy_block | awk -v want="$1" '
     $0 ~ "^[[:space:]]*" want ":[[:space:]]*$" { keep = 1; next }
-    /^[[:space:]]+[A-Za-z][A-Za-z-]*:[[:space:]]*$/ { keep = 0 }
+    /^[[:space:]]+[A-Za-z][A-Za-z0-9-]*:[[:space:]]*$/ { keep = 0 }
     keep { print }
   '
 }
@@ -804,6 +837,44 @@ policy_fields_for() {
 spark_lane_groups() {
   printf '%s\n' agent agent-low agent-medium agent-xhigh agent-swarm \
     agent-explore agent-review agent-xhigh-fast agent-swarm-fast
+}
+
+# new_tier_groups - the five groups outside the Spark fleet, one per line, in the order
+# the config declares them. They are not Spark lanes: no box the recipe
+# scripts/spark-configure.sh writes serves them, so they belong neither in
+# spark_lane_groups nor in the Spark shape helper above. They do each owe their own
+# model_group_retry_policy key, because a group inherits no policy from its siblings.
+new_tier_groups() {
+  printf '%s\n' agent-turbo compaction-turbo bench bench-1 bench-2
+}
+
+# assert_retry_policy_fields <group> -- the six fields one group's policy entry owes,
+# read through policy_fields_for so they come from that group's own map entry. Both
+# loops below call this instead of copying the greps: a Spark lane and a bench box owe
+# the identical six keys, argued from two different failures.
+assert_retry_policy_fields() {
+  local group="$1" fields
+  fields="$(policy_fields_for "${group}")"
+  [ -n "${fields}" ] || {
+    echo "${group} declares no model_group_retry_policy entry" >&2
+    return 1
+  }
+  assert_match "DefaultRetries is set for ${group}" 'DefaultRetries: 2' "${fields}"
+  assert_match "500 is retried for ${group}" 'InternalServerErrorRetries: 2' "${fields}"
+  # Not 2: this is the field a stream that died before its first chunk lands
+  # on, and re-dispatching that to the same session-pinned box is the hang.
+  # See the companion test below.
+  assert_match "a dead stream is not re-dispatched for ${group}" \
+    'ServiceUnavailableErrorRetries: 0' "${fields}"
+  assert_match "400 is not retried for ${group}" 'BadRequestErrorRetries: 0' "${fields}"
+  assert_match "401 is not retried for ${group}" 'AuthenticationErrorRetries: 0' "${fields}"
+  assert_match "content policy is not retried for ${group}" \
+    'ContentPolicyViolationErrorRetries: 0' "${fields}"
+  # 2 matches num_retries: the policy adds a lane that can catch the
+  # status-less APIConnectionError shape, it does not lengthen the chain. Six and not
+  # more, because a group that stopped at one deployment has no sibling to inherit from
+  # either -- see the slice note on policy_fields_for for the bench trio.
+  assert_eq "${group} declares exactly six fields" "6" "$(printf '%s\n' "${fields}" | grep -c ':')"
 }
 
 # litellm_settings_block - everything under that top-level key up to the next one,
@@ -819,24 +890,10 @@ litellm_settings_block() {
 }
 
 @test "retry: every agent lane carries the policy that reaches NoRoom" {
-  local group fields
+  local group
   while read -r group; do
     [[ -n "${group}" ]] || continue
-    fields="$(policy_fields_for "${group}")"
-    assert_match "DefaultRetries is set for ${group}" 'DefaultRetries: 2' "${fields}"
-    assert_match "500 is retried for ${group}" 'InternalServerErrorRetries: 2' "${fields}"
-    # Not 2: this is the field a stream that died before its first chunk lands
-    # on, and re-dispatching that to the same session-pinned box is the hang.
-    # See the companion test below.
-    assert_match "a dead stream is not re-dispatched for ${group}" \
-      'ServiceUnavailableErrorRetries: 0' "${fields}"
-    assert_match "400 is not retried for ${group}" 'BadRequestErrorRetries: 0' "${fields}"
-    assert_match "401 is not retried for ${group}" 'AuthenticationErrorRetries: 0' "${fields}"
-    assert_match "content policy is not retried for ${group}" \
-      'ContentPolicyViolationErrorRetries: 0' "${fields}"
-    # 2 matches num_retries: the policy adds a lane that can catch the
-    # status-less APIConnectionError shape, it does not lengthen the chain.
-    assert_eq "${group} declares exactly six fields" "6" "$(printf '%s\n' "${fields}" | grep -c ':')"
+    assert_retry_policy_fields "${group}" || return 1
   done <<<"$(spark_lane_groups)"
 }
 
@@ -862,14 +919,22 @@ litellm_settings_block() {
   [ "${status}" -ne 0 ]
 }
 
-@test "retry: the policy stays scoped to the Spark lanes" {
+@test "retry: the policy names the lanes that declare it and no Arc alias" {
+  # The roster is read off the two group lists, not typed: a lane that lost its policy
+  # gets today's plain num_retries path, which for `bench` means one attempt at a box
+  # that is routinely down while its GGUF is swapped. The key pattern admits digits
+  # because the two solo bench groups are named `bench-1` and `bench-2` -- a pattern
+  # that could not read them would drop them from this roster silently and still match
+  # the expected list only while neither group declared a policy at all.
   local groups expected
-  groups="$(retry_policy_block | grep -E '^[[:space:]]+[A-Za-z][A-Za-z-]+:[[:space:]]*$' |
+  groups="$(retry_policy_block | grep -E '^[[:space:]]+[A-Za-z][A-Za-z0-9-]+:[[:space:]]*$' |
     sed -e 's/[[:space:]]//g' -e 's/:$//' | sort | paste -sd, -)"
-  expected="$(spark_lane_groups | sort | paste -sd, -)"
-  assert_eq "only the agent groups are named" "${expected}" "${groups}"
-  # coder (Arc) and chat keep today's plain num_retries path, and so does the summary
-  # lane: it is the target the hop moves a call to, not a Spark lane.
+  expected="$( { spark_lane_groups; new_tier_groups; } | sort | paste -sd, -)"
+  assert_eq "only the lanes that declare a policy are named" "${expected}" "${groups}"
+  # coder (Arc) and chat keep today's plain num_retries path, and so does the Arc
+  # summary lane: it is the target the hop moves a call to, not a lane of its own. The
+  # turbo summary lane is not in that company -- it answers on a box apart from the Arc,
+  # so it carries its own policy, which the roster above covers through new_tier_groups.
   run retry_policy_block
   assert_not_match "coder is untouched" '^[[:space:]]+coder:' "${output}"
   assert_not_match "chat is untouched" '^[[:space:]]+chat:' "${output}"
@@ -1052,7 +1117,7 @@ require_compose() {
   # Every key in the two sections above is dead weight without this one:
   # _async_filter_health_check_unhealthy_deployments returns the candidate list
   # untouched unless enable_health_check_routing is true (router.py:14153). A config
-  # that kept the cadence but lost this flag would still probe all 31 deployments,
+  # that kept the cadence but lost this flag would still probe all 37 deployments,
   # still log every dead box, and still route to it -- the failure is invisible
   # because the probes look like they are working.
   local block hits
@@ -1067,7 +1132,7 @@ require_compose() {
   # wide enough to admit 300 s cannot tell this config from the one before it, and
   # the interval is the dial the whole section argues about. Floor 120: the period is
   # one sweep plus the interval, because the loop sleeps health_check_interval AFTER a
-  # sweep finishes (proxy_server.py:4234), and a sweep is the 27 deployments that did
+  # sweep finishes (proxy_server.py:4234), and a sweep is the 29 deployments that did
   # not opt out through the concurrency-2 gate -- below this the fleet spends more on
   # probing than on serving. Ceiling 180: each probe is a real completion
   # (ahealth_check into acompletion with the default 16 health_check_max_tokens) on a
@@ -1178,7 +1243,7 @@ require_compose() {
   # (interval 30 s, timeout 30 s, retries 3) and the timeout can end up LONGER than the
   # interval, so probes stack on a stalled proxy instead of waiting it out. start_period
   # is the one that keeps a boot from reading as an outage: the proxy imports the config,
-  # builds 31 deployments and mounts the two custom callbacks before uvicorn binds.
+  # builds 37 deployments and mounts the two custom callbacks before uvicorn binds.
   local hc interval timeout retries start_period
   require_compose || return 1
   hc="$(litellm_healthcheck_block)"
@@ -1380,4 +1445,164 @@ fallback_chain_acyclic() {
     fallback_chain_acyclic "${key}" "${key}" "${map}" ||
       fail "the fallback chain from ${key} comes back around on itself"
   done <<<"${map}"
+}
+
+# --- the new tier: one fast vLLM box and two EVO-X2 llama.cpp boxes ---------------
+#
+# agent-turbo and compaction-turbo share the vLLM box on :8000; bench carries both
+# EVO-X2 boxes as one group and bench-1 / bench-2 pin each box on its own. None of the
+# five is a box scripts/spark-configure.sh writes, so none runs through
+# assert_spark_group_shape above: that helper's "exactly three" figures are the three
+# Spark boxes, and these six entries sit on three boxes of a different fleet. What they
+# still owe the router is per-deployment honesty, since health marks, cooldowns and the
+# least-busy counters all attribute by model_info.id. Each test below reads one thing
+# that can be wrong on those six entries and silently cost an operator a live box.
+
+@test "tier: bench is the tier's only multi-deployment group" {
+  # The probe split below turns on these counts, so they are pinned on their own: an
+  # entry added to a solo group makes the filter able to empty it, and an entry dropped
+  # from bench leaves a group of one whose only box can still be marked away.
+  local spec group want deps
+  for spec in "agent-turbo 1" "compaction-turbo 1" "bench 2" "bench-1 1" "bench-2 1"; do
+    group="${spec%% *}"
+    want="${spec##* }"
+    deps="$(entries_for "${group}" | grep -Ec "^[[:space:]]*-[[:space:]]+model_name: ${group}$" || true)"
+    assert_eq "${group} declares ${want} deployment line(s)" "${want}" "${deps}"
+  done
+}
+
+@test "tier: the solo new groups opt out of the probe sweep and bench stays in it" {
+  # The derived assertion in the failover section reads the whole file; this one names
+  # the groups, because the direction that bites here is bench's. With two deployments
+  # the filter has somewhere to put the request, so a mark drops the box whose GGUF is
+  # being swapped and keeps the other answering. Opt that group out and the mark still
+  # costs the cooldown (proxy_server.py:4013, time_to_cooldown at :4018) while the box
+  # stays pickable, which is the worst of both. A solo group is the reverse case:
+  # dropping its only candidate is the fail-open (router.py:14177), so its mark buys no
+  # routing at all and the opt-out is what the Arc groups do for the same reason.
+  local spec group want opted
+  for spec in "agent-turbo 1" "compaction-turbo 1" "bench 0" "bench-1 1" "bench-2 1"; do
+    group="${spec%% *}"
+    want="${spec##* }"
+    opted="$(entries_for "${group}" |
+      grep -Ec '^[[:space:]]+disable_background_health_check:[[:space:]]*true$' || true)"
+    assert_eq "${group} carries ${want} opt-out line(s)" "${want}" "${opted}"
+  done
+}
+
+@test "tier: no new entry gains an admission cap" {
+  # The file-wide refusal sits in the routing section above; this one is scoped through
+  # entries_for so a failure names the group that gained the cap. The chain rpm -> tpm
+  # -> max_parallel_requests parks a request behind an in-memory semaphore that
+  # least-busy's hardcoded counter TTL cannot see, and this tier is where one bites
+  # hardest: the vLLM box was measured answering roughly one stream at a time, so a
+  # queue in front of it is invisible to the picker and to the operator alike.
+  local group caps
+  while read -r group; do
+    [[ -n "${group}" ]] || continue
+    caps="$(entries_for "${group}" | grep -E '^[[:space:]]*(rpm|tpm|max_parallel_requests):' || true)"
+    [[ -z "${caps}" ]] || {
+      echo "${group} carries an admission cap: ${caps//$'\n'/ }" >&2
+      return 1
+    }
+  done <<<"$(new_tier_groups)"
+}
+
+@test "tier: the tool-capable entries declare both flags and the summary lane declares neither" {
+  # Measured 2026-12-06 against the live boxes: the vLLM box and both bench boxes return
+  # a real tool_calls array, so these flags report what was seen rather than hope -- they
+  # are what a capability lookup and /v1/model/info answer for an id absent from
+  # LiteLLM's cost map. compaction-turbo is the one exception, and its absence is
+  # load-bearing: the compaction hook strips `tools` and `tool_choice` from the call it
+  # moves and a summary wants plain text, so a flag there would advertise a capability
+  # nobody asks it to use.
+  local spec group want body flags none effort
+  for spec in "agent-turbo 1" "bench 2" "bench-1 1" "bench-2 1"; do
+    group="${spec%% *}"
+    want="${spec##* }"
+    body="$(entries_for "${group}")"
+    [ -n "${body}" ] || { echo "config.yaml declares no ${group} group" >&2; return 1; }
+    flags="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+supports_function_calling: true$' || true)"
+    assert_eq "${group} declares supports_function_calling once per entry" "${want}" "${flags}"
+    flags="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+supports_tool_choice: true$' || true)"
+    assert_eq "${group} declares supports_tool_choice once per entry" "${want}" "${flags}"
+  done
+  none="$(entries_for compaction-turbo |
+    grep -Ec '^[[:space:]]+supports_(function_calling|tool_choice):' || true)"
+  assert_eq "compaction-turbo carries neither tool flag on any entry" "0" "${none}"
+  # The thinking level splits the same way, and nothing else in this suite reads it for
+  # these five: the contract puts reasoning_effort on every agent-turbo entry and on
+  # none of the other four. On the summary lane a baked level is the exact cost the
+  # fast-compaction pair exists to stop paying -- why the Arc summary lane asserts its
+  # own absence above. On a bench group it would be a dial nobody measured: the effort
+  # figure (59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh) was taken on the vLLM box
+  # alone, and the bench boxes are launched with their sampling flags fixed by the unit.
+  for spec in "agent-turbo 1" "compaction-turbo 0" "bench 0" "bench-1 0" "bench-2 0"; do
+    group="${spec%% *}"
+    want="${spec##* }"
+    effort="$(entries_for "${group}" | grep -Ec '^[[:space:]]+reasoning_effort:' || true)"
+    assert_eq "${group} bakes ${want} thinking level(s)" "${want}" "${effort}"
+  done
+  assert_match "agent-turbo bakes the level its Spark twin bakes" \
+    '^[[:space:]]+reasoning_effort: xhigh$' "$(entries_for agent-turbo)"
+}
+
+@test "tier: every new entry declares the measured 131072 window" {
+  # 131072 is what was measured on all three boxes -- the launch contract's -c 131072 on
+  # the bench pair -- and it is the denominator the documented compaction pairing is a
+  # fraction of, so an entry that dropped the key, or carried the Arc's 32768, would
+  # leave EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304 resting on a window nothing declares.
+  # Two counts rather than one grep: a key that drifted to another value still has to
+  # show up in the first, so a drifted window fails instead of reading as merely absent.
+  local spec group want body lines exact
+  for spec in "agent-turbo 1" "compaction-turbo 1" "bench 2" "bench-1 1" "bench-2 1"; do
+    group="${spec%% *}"
+    want="${spec##* }"
+    body="$(entries_for "${group}")"
+    lines="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+max_input_tokens: [0-9]+$' || true)"
+    exact="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+max_input_tokens: 131072$' || true)"
+    assert_eq "${group} declares a window on every entry" "${want}" "${lines}"
+    assert_eq "${group} declares 131072 on every entry" "${want}" "${exact}"
+  done
+}
+
+@test "tier: each new group carries its own six-field retry policy" {
+  # A group inherits no policy from its siblings, so an alias with no entry in the map
+  # gets num_retries alone -- for bench that is one attempt at a box that is routinely
+  # down while its GGUF is swapped and its unit restarted, with no second try inside the
+  # group. Its own loop rather than a fifth line in the Spark one above: those six
+  # fields are argued there from TensorFold's status-less NoRoom refusal, which is a
+  # Spark-box failure, and this tier owes the same keys for its own reason.
+  local group
+  while read -r group; do
+    [[ -n "${group}" ]] || continue
+    assert_retry_policy_fields "${group}" || return 1
+  done <<<"$(new_tier_groups)"
+}
+
+@test "tier: the three new chains name the hops the tier was built with" {
+  # Which alias a caller lands on is the contract, not merely that it lands somewhere, so
+  # the chains are spelled out here the way the baked aliases' hops are above. Both turbo
+  # lanes degrade to the Spark fleet, the only other thing in this file that answers at
+  # conversation speed, and a hop between the two turbo groups would be a hop to the same
+  # box that is already down -- the reason the Arc summary lane refuses its own fleet.
+  # `bench` degrades inside its own tier, because a caller that asked for a bench answer
+  # wants a bench answer and the pair is the point of the group.
+  local spec group chain
+  for spec in 'agent-turbo ["agent", "coder"]' 'compaction-turbo ["agent-low", "coder"]' \
+    'bench ["bench-1", "bench-2"]'; do
+    group="${spec%% *}"
+    chain="${spec#* }"
+    run grep -F -- "- ${group}: ${chain}" "${CONFIG}"
+    [ "${status}" -eq 0 ] || { echo "${group} has no ${chain} fallback" >&2; return 1; }
+  done
+  # And the two bench hops are terminal: a hop out of either would put a third box, from
+  # a fleet the caller did not ask for, inside a chain whose whole point is these two.
+  # coder's own terminal status is pinned with the derived map assertion above.
+  local map
+  map="$(fallbacks_map)"
+  for group in bench-1 bench-2; do
+    assert_not_match "${group} declares no hop of its own" \
+      "^[[:space:]]*-[[:space:]]*${group}:" "${map}"
+  done
 }

@@ -214,6 +214,83 @@
                   - any: true
                     to: "down"
 
+    # The two tiers that sit in front of the Sparks in LiteLLM: `agent-turbo` /
+    # `compaction-turbo` (one vLLM box) and `bench` (two EVO-X2 boxes each running
+    # llama-server). Unconditional like every other card here - a box that is off
+    # renders in Homepage's own error state, and that is the signal, not a bug to hide.
+    # Hosts come from .env through HOMEPAGE_VAR_* because they move with the LAN, and
+    # these boxes are off-stack, so the cards reach them over the LAN address the
+    # token carries, exactly as the three Spark rows above do.
+    - Turbo:
+        icon: mdi-rocket-launch
+        href: "{{HOMEPAGE_VAR_TURBO_URL}}"
+        description: vLLM turbo box - the agent-turbo and compaction-turbo groups, about one stream at a time
+        siteMonitor: "{{HOMEPAGE_VAR_TURBO_HEALTH}}"
+        # vLLM's /health answers 200 with an empty body (measured 2026-12-06: 0 bytes),
+        # so it badges the card and can carry no rows of its own; /v1/models is what
+        # says what the box serves, taken as the token the link rides plus the path.
+        # The served model is fixed by the launch command, so the five-minute interval
+        # the LiteLLM alias count uses is often enough here.
+        widgets:
+          - type: customapi
+            url: "{{HOMEPAGE_VAR_TURBO_URL}}/v1/models"
+            refreshInterval: 300000
+            mappings:
+              - field: data.0.id
+                label: model
+              - field: data
+                label: served
+                format: size
+    # One `bench` group over two boxes, one GGUF per box at a time. The operator swaps a
+    # model by editing MODEL_FILE in the llama-server unit and restarting it, and takes a
+    # box down for testing, so the model row is the line this card exists for and it
+    # polls as often as the liveness rows do. The badge follows the box the token names;
+    # the two bench rows are the per-box read, and a box that is down errors its own row
+    # the way a Spark row does.
+    - Bench llama.cpp:
+        icon: mdi-dumbbell
+        href: "{{HOMEPAGE_VAR_EVOX2_URL}}"
+        description: Two EVO-X2 bench boxes - llama-server serves one GGUF each, swapped by hand
+        siteMonitor: "{{HOMEPAGE_VAR_EVOX2_1_HEALTH}}"
+        widgets:
+          - type: customapi
+            url: "{{HOMEPAGE_VAR_EVOX2_URL}}/v1/models"
+            refreshInterval: 60000
+            # llama.cpp answers {"models":[{"name": ...}]}, not the OpenAI
+            # {"data":[{"id": ...}]} vLLM returns above, so the field paths differ. This
+            # row reads the box the link opens; the two rows below are per-box.
+            mappings:
+              - field: models.0.name
+                label: model
+              - field: models
+                label: served
+                format: size
+          - type: customapi
+            url: "{{HOMEPAGE_VAR_EVOX2_1_HEALTH}}"
+            refreshInterval: 60000
+            # llama-server's /health answers {"status":"ok"} (measured 2026-12-06: 15
+            # bytes), so a box that answers but is not serving shows here rather than
+            # only moving the badge.
+            mappings:
+              - field: status
+                label: bench-1
+                remap:
+                  - value: ok
+                    to: "up"
+                  - any: true
+                    to: "not ok"
+          - type: customapi
+            url: "{{HOMEPAGE_VAR_EVOX2_2_HEALTH}}"
+            refreshInterval: 60000
+            mappings:
+              - field: status
+                label: bench-2
+                remap:
+                  - value: ok
+                    to: "up"
+                  - any: true
+                    to: "not ok"
+
 - Desktops:
     # No widget here: Kasm exposes no unauthenticated JSON endpoint (/health and
     # /api/health both 404), so a widget would only render an error block.

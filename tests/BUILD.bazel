@@ -192,6 +192,11 @@ _SUITE_PAYLOAD = {
     # one file. The clock it stubs and every fixture it writes live under
     # BATS_TEST_TMPDIR, which is why this owes no stub and no fixture group.
     "bats-runner.bats": [],
+    # The suite authors every config it compares against, but one case `sed -i`s the
+    # deployment list in place, and that line's path is the token the gate bills.
+    "bench.bats": [
+        "//litellm:config",
+    ],
     "boot-log.bats": [
         # The library itself, plus both main.tf twins: the wiring tests derive the list of
         # narrating bodies out of the two coder_script maps rather than a hard-coded one,
@@ -290,7 +295,15 @@ _SUITE_PAYLOAD = {
         # checked rather than skipped.
         "//docs:content",
     ],
-    "docs-alias.bats": [],
+    "docs-alias.bats": [
+        "//:entry_docs",
+        "//litellm:config",
+        # The suite compares the create-form roster that docs/coder-templates.md
+        # enumerates against local.model_choices, so it reads the page and both
+        # main.tf twins; gate_payload refuses an undeclared read in either direction.
+        "//docs:content",
+        "//:templates_payload",
+    ],
     "domain.bats": [
         "//proxy:confs",
     ],

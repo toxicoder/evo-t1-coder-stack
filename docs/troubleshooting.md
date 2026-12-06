@@ -1801,7 +1801,7 @@ bazelisk run //scripts:subagent-check
 
   The same rule judges the mapper and skeptic families now, each against its own `--var`
   (`grok_explore_lane`, `grok_review_lane`) and through the one body the writers answer to
-  (`pinned_family_finding`, `scripts/subagent-check.sh:1521`): a family with every key
+  (`pinned_family_finding`, `scripts/subagent-check.sh:1528`): a family with every key
   present and every alias naming a session-pinned alias is drift the render cannot write,
   so it is an `error:` on a profile the stack marker claims once the width sits past one
   box's streams, and a `warning:` in a file no marker claims or a width inside them. The
@@ -2251,11 +2251,12 @@ warning: max_concurrent = <n> is below the fleet width <fleet>
 note: a rendered width below fleet-width is a value that outlived its template - on the stack host: coder start <workspace> --parameter grok_subagent_max_concurrent=<fleet> starts it wide once, and coder update <workspace> --parameter ... or the Variables tab keeps it there; if the number is the template version's own default, //scripts:push-template re-pushes it without one, since that script passes no fan-out width of its own. Re-run this check after the restart - the number moving is the proof.
 ```
 
+  <!-- Editor note: nameless cites that give only a line number into scripts/subagent-check.sh and name no function are outside the cite gate in tests/bats/subagent-check.bats, which harvests only (`<fn>`, `...:<N>`) pairs - re-derive each with grep -n after any insert above it. -->
   The note prints two orders because the check cannot tell, from inside the container,
   which template version holds the number: every version's values live in the Coder
   database on the host and none of them answers the agent token. Read its
   `coder start ... --parameter ...` and "Variables tab" half as the CLI's own wording
-  (`scripts/subagent-check.sh:1480`), not as this page's advice - the width is a
+  (`scripts/subagent-check.sh:1487`), not as this page's advice - the width is a
   `variable` block, so that half binds to nothing. The order that moves the number is the
   one the first half names: `bazelisk run //scripts:push-template`, or a raw
   `coder templates push --var grok_subagent_max_concurrent=<n>`, and then a build of that
@@ -2283,7 +2284,7 @@ note: a fleet-width comment that outlived the fleet comes from the template, not
 warning: the '# fleet-width:' this render wrote is stale: it says <declared> but the fleet's own width is <derived> (swarm deployments x PARALLEL) - max_concurrent = <n> is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry
 ```
 
-  `stale_fleet_width_finding` (`scripts/subagent-check.sh:1226`) is the one body both
+  `stale_fleet_width_finding` (`scripts/subagent-check.sh:1233`) is the one body both
   channels call, so the sweep and a single run cannot grade one stale render two ways, and
   it grades the two directions apart. The over-claiming comment is graded the way every
   other render-owned key is graded: an `error:` counted in the summary, and a run that
@@ -2300,7 +2301,7 @@ warning: the '# fleet-width:' this render wrote is stale: it says <declared> but
   the workspace needs a build on that template version before its profile says so. A count
   that cannot be read is not a disagreement: with no second opinion the render's own line
   stands and this claim is not made, and the run says which figure it could not get.
-  `fleet_width_is_derivable` (`scripts/subagent-check.sh:1185`) is the guard that abstains,
+  `fleet_width_is_derivable` (`scripts/subagent-check.sh:1192`) is the guard that abstains,
   and it abstains on two states: a `--parallel` the operator typed, which is a figure the
   fleet was never asked to agree to, and a per-box count that came from the fallback default
   because no recipe was reachable, which is an assumption rather than a measurement. Neither
@@ -2342,7 +2343,7 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   it can use: 'max_concurrent' = <raw> - only a positive integer admits a subagent, ...
   so the width-vs-fleet comparison is refused here rather than silently skipped (the
   fleet width it would have been judged against is <fleet>)`, from `unusable_cap_finding`
-  (`scripts/subagent-check.sh:1275`). It used to be one warning that returned before the
+  (`scripts/subagent-check.sh:1282`). It used to be one warning that returned before the
   comparison, which is how a session that could spawn nothing closed a run clean.
   - `[subagents] enabled` off voids the width verdict rather than narrowing it, so the ok
   that certifies a wide session with nothing able to spawn is never printed:
@@ -2351,7 +2352,7 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   gets while the key is off - both twins render enabled = true above the fleet-width echo,
   so a restart re-materializes the line and only a hand edit leaves it otherwise`, graded
   the same render-owned way (a `warning:` in a file no marker claims), from
-  `subagents_off_finding` (`scripts/subagent-check.sh:1301`). The two phases after it say
+  `subagents_off_finding` (`scripts/subagent-check.sh:1308`). The two phases after it say
   what they are no longer judging: `-> the lanes` prints `no writer rides any lane and the
   aliases the block pins place nothing`, and `-> the depth` prints `max_depth and
   limit_behavior judge nothing - there is no child to bound`. `-> the ceiling` says nothing
@@ -2378,9 +2379,9 @@ note: the '# fleet-width:' line says 15 and the deployments on this host would m
   `### A fleet run fans out narrower than its slots -> the checker refuses it and the
   sweeper measures the peak`. `--all` prints none of these lines - its own contract is one
   `-> <workspace> (<container>)` line and exactly one verdict per workspace container
-  (`sweep_workspaces`, `scripts/subagent-check.sh:2411`).
+  (`sweep_workspaces`, `scripts/subagent-check.sh:2418`).
 
-  - `-> the profile` (`check_profile`, `scripts/subagent-check.sh:1031`) asks only whether
+  - `-> the profile` (`check_profile`, `scripts/subagent-check.sh:1038`) asks only whether
     there is a file to judge and whether the render still owns it, and it is the only
     phase that can end the run: with nothing to read the run closes at the summary and
     the other four never print. Its four answers, in the check's own words:
@@ -2392,14 +2393,14 @@ ok: stack-managed (the startup render still owns this file)
 error: <path> carries neither stack marker
 ```
 
-    in that order `scripts/subagent-check.sh:1035`, `:1043`, `:1048`, `:1051`. The unreadable
+    in that order `scripts/subagent-check.sh:1042`, `:1050`, `:1055`, `:1058`. The unreadable
     file is said once here on purpose: every reader below swallows its EACCES and answers
     "absent", which would otherwise print a restart order for a file a restart cannot
     reach.
 
-  - `-> the width` (`check_width`, `scripts/subagent-check.sh:1346`) is the phase that
+  - `-> the width` (`check_width`, `scripts/subagent-check.sh:1353`) is the phase that
     prices the session, and it prices it on one number rather than two: `session_width`
-    (`scripts/subagent-check.sh:1074`) returns the smaller of `max_concurrent` and
+    (`scripts/subagent-check.sh:1081`) returns the smaller of `max_concurrent` and
     `sampling_limit` together with the key that number came from, so the verdict is about
     the cap a spawn really queues behind rather than about whichever key a hand edit left
     largest. Its verdicts are the ones this entry quotes above.
@@ -2413,15 +2414,15 @@ error: <path> carries neither stack marker
     of the same owner, and a worktree copy alike, and a wave that finished before the
     window reads as idle. A narrow count is a `warning:`, never a failure.
 
-  - `-> the lanes` is one phase line (`check_lanes`, `scripts/subagent-check.sh:1587`)
+  - `-> the lanes` is one phase line (`check_lanes`, `scripts/subagent-check.sh:1594`)
     with three readers under it, each answering for its own set of the ten routed types,
     so one phase line can carry the writers' verdict and then a finding for a family the
     writers say nothing about. `check_family_lanes`
-    (`scripts/subagent-check.sh:1738`) judges the mappers (`explore`, `explorer`) and the
+    (`scripts/subagent-check.sh:1745`) judges the mappers (`explore`, `explorer`) and the
     skeptics (`reviewer`, `security-auditor`), each against its own `--var`, and prints
     nothing when a family already rides pin-lifted aliases; the planners (`plan`,
     `architect`) are not judged at all, because `--var grok_plan_lane` pins that family to
-    the parent's alias on purpose. `check_pins` (`scripts/subagent-check.sh:1778`) is the
+    the parent's alias on purpose. `check_pins` (`scripts/subagent-check.sh:1785`) is the
     key half: a routed type the block never names rides the parent's own model, which is
     an error for the writer and skeptic families and a warning for the mapper and planner
     families - the two whose members ride the parent on some profiles by design - and
@@ -2432,20 +2433,20 @@ error: [subagents.models] never pins <role> - an unkeyed type rides the parent's
 note: --var grok_review_lane=<alias> pins <family roles>
 ```
 
-    the finding at `scripts/subagent-check.sh:1801` and its `warning:` twin at `:1803`,
-    the note at `:1776` with the alias read and at `:1778` without it; the writers' own
+    the finding at `scripts/subagent-check.sh:1808` and its `warning:` twin at `:1810`,
+    the note at `:1783` with the alias read and at `:1785` without it; the writers' own
     pair, `every writer role rides it: <roles>` and the `--var grok_subagents_lane`
-    remedy, are at `:1620` and `:1621`.
+    remedy, are at `:1627` and `:1628`.
 
-  - `-> the depth` (`check_depth`, `scripts/subagent-check.sh:1891`) reads the two keys
+  - `-> the depth` (`check_depth`, `scripts/subagent-check.sh:1898`) reads the two keys
     the width path never consults - whether a child may spawn at all, and whether an
     over-wide wave is held or refused - so a profile that reads as healthy on the width
     can still be one where no child can run a mapper of its own. An absent key is a
     finding here rather than a pass, graded by who owns the file, because the render
     writes both lines; a readable ceiling comes back as its own note, `max_depth = <n> (a
-    depth-2 child holds a fleet stream too)` (`scripts/subagent-check.sh:1939`).
+    depth-2 child holds a fleet stream too)` (`scripts/subagent-check.sh:1946`).
 
-  - `-> the ceiling` (`check_ceiling`, `scripts/subagent-check.sh:1993`) answers this
+  - `-> the ceiling` (`check_ceiling`, `scripts/subagent-check.sh:2000`) answers this
     machine's half of the width question and judges nothing: every line it prints is a
     `note:`, so no summary counter moves and the findings stay with the four phases above.
     The number is the one `session_width` returns - the smaller of `max_concurrent` and
@@ -2508,7 +2509,7 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
   exit            0 with nothing failed, 1 with a failure (or a warning under --strict),
                   2 on a usage error such as an unknown flag, a non-numeric --parallel,
                   or --all paired with --config
-  --json keys     the seventeen keys finish prints (scripts/subagent-check.sh:469), in
+  --json keys     the seventeen keys finish prints (scripts/subagent-check.sh:476), in
                   the order the object prints them:
                   config, marker, max_concurrent, sampling_limit, fleet_width,
                   fleet_width_derived, writers_lane, writers_roles, pinned,
@@ -2547,7 +2548,7 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
                   verdict is ok, warning, or error; ok, warnings, and failed are the same
                   three counts the summary line closes with
                   --all --json prints one flat object per workspace instead, the nine
-                  keys sweep_workspaces prints (scripts/subagent-check.sh:2423), in the
+                  keys sweep_workspaces prints (scripts/subagent-check.sh:2430), in the
                   order the row prints them: workspace, owner, container,
                   running, max_concurrent, fleet_width, fleet_width_derived, verdict,
                   remedy. workspace, owner and container name the row the daemon listed,
@@ -2560,7 +2561,7 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
                   ok, warning, or error, and is the very word the width phase graded that
                   row's finding with, so a sweep row and a single run of the same profile
                   cannot read differently; remedy is the coder update command the row
-                  assembles (scripts/subagent-check.sh:2079, :2262) and it is printed as the
+                  assembles (scripts/subagent-check.sh:2086, :2269) and it is printed as the
                   CLI writes it, so it carries --parameter - a flag that binds to a
                   coder_parameter field and reaches neither grok_subagents_lane nor
                   grok_subagent_max_concurrent, both of which are variable blocks
@@ -2628,7 +2629,7 @@ coder start <workspace>                 # that start re-renders config.toml from
   one box's streams cannot be reached on it: `writers ride <alias> (session-pinned: one
   box's PARALLEL <n> is the useful width) - max_concurrent = <n> cannot be reached: every
   writer key names a session-pinned alias, so the writer set queues behind the one box that
-  session id resolves to` (`pinned_family_finding`, `scripts/subagent-check.sh:1521`). The
+  session id resolves to` (`pinned_family_finding`, `scripts/subagent-check.sh:1528`). The
   same writer set in a file no marker claims stays the `warning:` it was, and so does any
   width inside one box's streams - the file's owner and the number together pick the line.
   So the question is what all four writer roles name under `[subagents.models]`, not what
@@ -2641,7 +2642,7 @@ coder start <workspace>                 # that start re-renders config.toml from
   `max_concurrent = <n> is above the fleet width <fleet> - past the fleet's streams the
   extra spawns queue in LiteLLM` - a `warning:` of its own, counted in the summary and
   printed as a warning row by the sweep, an `error:` under `--strict`
-  (`over_fleet_finding`, `scripts/subagent-check.sh:1116`). It used to be a note counted
+  (`over_fleet_finding`, `scripts/subagent-check.sh:1123`). It used to be a note counted
   among the ok rows, which is how a workspace wider than every stream the fleet held came
   to close a sweep clean.
   - The fleet still has to hold the wave: past its streams
@@ -2668,7 +2669,7 @@ bazelisk run //scripts:subagent-check -- --all
   Enumeration is one `docker ps -a` on that label, cut into four
   tab-separated columns - workspace, owner, container, state - and a row is judged only when
   it is exactly those four columns, the workspace, container and state each say something,
-  and no one of the four runs past 255 characters (`scripts/subagent-check.sh:924-926`). A
+  and no one of the four runs past 255 characters (`scripts/subagent-check.sh:931-933`). A
   field that long is no Coder name, and a container whose state nobody read is neither the
   running one nor the stopped one, so exec-ing into it would print a verdict built on
   nothing.
@@ -2686,7 +2687,7 @@ bazelisk run //scripts:subagent-check -- --all
 
   Reading one profile needs no
   docker-facing library either: `--config` never loads `scripts/lib/coder_api.sh`, which the
-  `--all` branch sources for itself (`scripts/subagent-check.sh:1127-1131`) to get `stack_timeout`
+  `--all` branch sources for itself (`scripts/subagent-check.sh:1134-1138`) to get `stack_timeout`
   and `DOCKER_BIN`.
 
 ```text
@@ -2705,14 +2706,14 @@ summary: 1 ok, 1 warnings, 0 failed
   it. Nothing is printed for the row itself - no `->` phase line, no exec, no verdict,
   nothing counted in the summary - but the sweep counts what the daemon named and what it
   judged out of that same one `docker ps` answer, and prints the difference when there is
-  one (`scripts/subagent-check.sh:1020-1021`):
+  one (`scripts/subagent-check.sh:1027-1028`):
 
 ```text
 note: 1 of the 3 rows this daemon listed were not judged - a DinD sidecar row is expected among them, and anything else is a row that was not four usable columns
 ```
 
   and, when the daemon named rows and not one of them was usable
-  (`scripts/subagent-check.sh:927-929`):
+  (`scripts/subagent-check.sh:934-936`):
 
 ```text
 note: the daemon listed 2 row(s), none of which was a workspace this sweep could judge
@@ -2757,7 +2758,7 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
   - What clears a
   width that has sat stale for weeks is the push every other offender takes. The sweep
   prints `coder update <owner>/<workspace> --parameter grok_subagent_max_concurrent=<n>`
-  because that is the string it assembles (`scripts/subagent-check.sh:2079`), and you
+  because that is the string it assembles (`scripts/subagent-check.sh:2086`), and you
   compose the `<n>` yourself - the width you want that workspace to boot with, the
   variable's own shipped `15` unless you shrank the fleet on purpose, and neither that
   number nor the `# fleet-width:` beside it is readable through a stopped container. But
@@ -2790,7 +2791,7 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
     - Some of those are docker refusing
     the exec (`126`), and `127` is as likely to be the in-container `sh` not finding `cat`
     as it is docker - the read is `docker exec -- <container> sh -c 'cat "${HOME:-/home/coder}/.grok/config.toml" 2>/dev/null' sh`
-    (`scripts/subagent-check.sh:781-782`), so a container whose image has no `cat` answers
+    (`scripts/subagent-check.sh:788-789`), so a container whose image has no `cat` answers
     through this same branch. What stays out of it is 1 and 2, which are `cat`'s own answer
     rather than the exec's.
     - The `--` before the container name is load-bearing: that name is
@@ -2813,7 +2814,7 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
 
   For a profile carrying `max_concurrent = 99999999999999999999`
   under `# fleet-width: 15` the sweep prints this, and `--config` on the same bytes prints
-  the identical line (`scripts/subagent-check.sh:827-828` in the sweep, `:601-602` in the
+  the identical line (`scripts/subagent-check.sh:834-835` in the sweep, `:608-609` in the
   single-profile check):
 
 ```text
@@ -2873,7 +2874,7 @@ warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a
     wrapped by `stack_timeout`, which calls `timeout(1)` unconditionally
     (`scripts/lib/coder_api.sh:63-66`), so a host missing that one binary failed every call
     with `command not found` and the sweep blamed the daemon for what was a missing coreutils
-    (`scripts/subagent-check.sh:704-705`);
+    (`scripts/subagent-check.sh:711-712`);
   - with a `PROBE_TIMEOUT` carrying anything but digits - a word, a decimal, a leading
     space: `error: PROBE_TIMEOUT='<value>' is not a whole number of seconds`. That cap bounds every
     docker call through `timeout(1)`, which refuses to start on a non-numeric one, so the
@@ -2888,7 +2889,7 @@ warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a
     clears the arm above and `timeout(1)` reads it as no limit at all, the opposite of a cap,
     so the sweep dies before any docker call: exit 1, nothing on stdout, no
     `== subagent width sweep ==` heading, because the guard runs ahead of the section
-    (`scripts/subagent-check.sh:1132-1133`);
+    (`scripts/subagent-check.sh:1139-1140`);
   - a host carrying no workspace containers is not a fault:
     `note: no workspace containers on this daemon - nothing to sweep`, closing with
     `summary: 0 ok, 0 warnings, 0 failed`, exit 0.

@@ -1,14 +1,18 @@
 #!/bin/sh
-# tftpl: coder_script body; the two terminal payloads are interpolated from the map
+# tftpl: coder_script body; the three payloads it seeds are interpolated from the map
 # main.tf passes, each into a quoted here-doc so no shell text inside one is expanded.
-# Why these two ride their own body instead of startup.sh.tftpl: the agent execs every
+# Why these three ride their own body instead of startup.sh.tftpl: the agent execs every
 # body as ONE argument and the startup argument is the one that runs out of room;
 # docs/coder-templates.md#the-one-argument-ceiling. Nothing at boot executes either
-# script -- the code-server terminal profile in settings.json is the only consumer --
-# so landing them a moment after the startup script costs an operator nothing. What that
-# freedom does not buy is the directory: the start scripts fan out concurrently, so this
-# body cannot count on the startup script having made ~/.grok writable by now, and asks
-# for it itself with boot_ensure_dir.
+# launcher -- the code-server terminal profile in settings.json is the only consumer --
+# so landing them a moment after the startup script costs an operator nothing. The tmux
+# seed moved with them for that same ceiling and holds stage 1: tmux reads ~/.tmux.conf
+# once, when its server starts, and a launcher that cannot exist until the seed has been
+# written is what makes that ordering a property of this body rather than an assumption
+# about the order two bodies happen to start in. What that freedom does not buy is the
+# directory: the start scripts fan out concurrently, so this body cannot count on the
+# startup script having made ~/.grok writable by now, and asks for it itself with
+# boot_ensure_dir.
 set -u
 
 # The library arrives as a map value, and Terraform does not re-interpolate one, so the
@@ -17,7 +21,7 @@ set -u
 # real one anywhere in this file, comments included.
 ${boot_log_lib}
 
-boot_begin "terminal launchers" 2
+boot_begin "terminal launchers" 3
 
 # launcher_landed <name> - the only consumer of either file is the code-server terminal
 # profile in settings.json, which execs "$HOME/.grok/bin/<name>" as the tab's process. A
@@ -40,9 +44,10 @@ launcher_landed() {
 # marker-free file is the operator's own, said once and left exactly as found. All three
 # spellings are probed, not just the prose one: a payload this repo manages may carry the
 # comment, the JSON key or the TOML key, and a copy managed under any of them drifts. Both
-# writes below ask this one predicate rather than each carrying its own guard, and each
-# source is a here-doc, so a marker-carrying copy that drifted is refreshed by the rewrite
-# itself -- there is no second copy of these bytes on disk inside one execve'd argument to
+# launcher writes below ask this one predicate rather than each carrying its own guard,
+# and each source is a here-doc, so a marker-carrying copy that drifted is refreshed by
+# the rewrite itself -- there is no second copy of these bytes on disk inside one
+# execve'd argument to
 # cmp against, which is why the refresh is an unconditional rewrite of a stack-owned file.
 launcher_wanted() {
   if [ -L "$1" ] || [ -L "$(dirname "$1")" ]; then
@@ -61,7 +66,21 @@ launcher_wanted() {
   return 0
 }
 
-boot_stage 1 "the grok terminal launcher"
+# launcher_wanted below probes all three marker spellings; this seed is written only
+# while the file is absent or carries the prose marker, the contract it shipped with.
+# docs/coder-templates.md#marker-ownership-of-the-seeded-files
+boot_stage 1 "the tmux configuration seed"
+if [ ! -f "$HOME/.tmux.conf" ] \
+   || grep -qs 'managed-by: evo-t1-coder-stack' "$HOME/.tmux.conf"; then
+  cat >"$HOME/.tmux.conf" <<'TMUX_CONF_EOF'
+${tmux_conf}
+TMUX_CONF_EOF
+else
+  echo "WARNING: $HOME/.tmux.conf carries no evo-t1-coder-stack marker -" \
+    "leaving it alone. Remove the marker line to keep your own tmux config." >&2
+fi
+
+boot_stage 2 "the grok terminal launcher"
 boot_ensure_dir "$HOME/.grok/bin"
 boot_phase "ensuring $HOME/.grok/bin/grok-build-terminal"
 if launcher_wanted "$HOME/.grok/bin/grok-build-terminal"; then
@@ -72,7 +91,7 @@ GROK_BUILD_HELPER
 fi
 launcher_landed grok-build-terminal
 
-boot_stage 2 "the tmux attach launcher"
+boot_stage 3 "the tmux attach launcher"
 boot_phase "ensuring $HOME/.grok/bin/vscode-terminal-tmux"
 if launcher_wanted "$HOME/.grok/bin/vscode-terminal-tmux"; then
   cat >"$HOME/.grok/bin/vscode-terminal-tmux" <<'TMUX_ATTACH_HELPER'

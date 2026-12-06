@@ -375,7 +375,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      # The proxy imports the config, builds 31 deployments and loads the
+      # The proxy imports the config, builds 37 deployments and loads the
       # Prometheus callback plus the compaction router's handler before uvicorn
       # binds; 60 s of failures are not counted.
       start_period: 60s
@@ -413,6 +413,32 @@ services:
       SPARK_1_API_KEY: ${SPARK_1_API_KEY:-local-spark}
       SPARK_2_API_KEY: ${SPARK_2_API_KEY:-local-spark}
       SPARK_3_API_KEY: ${SPARK_3_API_KEY:-local-spark}
+      # The two tiers beside Spark, each spelled once in .env as one host plus its one
+      # port and composed here from that pair like the three pairs above are -- but the
+      # fallback is not the same, and deliberately so. The Spark trio falls back through
+      # STACK_LAN_HOST to localhost, because some Spark box is always meant to be
+      # reachable; these fall back to an empty host, so a box you do not run stays blank
+      # (compose renders http://:8080/v1, a URL that reaches nothing) rather than being
+      # pointed at the stack host, where it would look alive and answer 404 for a machine
+      # you never had. TURBO_* is the vLLM box the agent-turbo and compaction-turbo groups
+      # route to, EVOX2_n_* the two llama.cpp boxes behind bench, bench-1 and bench-2.
+      # litellm/config.yaml reads every key here through os.environ/, so a key missing from
+      # this block is a deployment the proxy cannot build. The full-URL keys win outright
+      # when set, and the /health the dashboard probes is composed with the homepage tokens
+      # below, so a full-URL override has to name the same machine in both or the router and
+      # the card disagree about which box is which.
+      TURBO_OPENAI_URL: ${TURBO_OPENAI_URL:-http://${TURBO_HOST:-}:${TURBO_PORT:-8000}/v1}
+      EVOX2_1_OPENAI_URL: ${EVOX2_1_OPENAI_URL:-http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}/v1}
+      EVOX2_2_OPENAI_URL: ${EVOX2_2_OPENAI_URL:-http://${EVOX2_2_HOST:-}:${EVOX2_PORT:-8080}/v1}
+      # NOT optional and not secrets, for the same reason as the three above: LiteLLM
+      # v1.102.1 refuses to build the upstream client when a deployment's api_key is
+      # empty, so the alias takes its fallback before the box is reached. Both tiers run
+      # keyless on the LAN (vLLM without --api-key, llama-server with no key at all), so
+      # the placeholder each of these keys carries is a string the box ignores; set the
+      # real value only if a box was started with one.
+      TURBO_API_KEY: ${TURBO_API_KEY:-local-turbo}
+      EVOX2_1_API_KEY: ${EVOX2_1_API_KEY:-local-bench}
+      EVOX2_2_API_KEY: ${EVOX2_2_API_KEY:-local-bench}
       # The fast-compaction hop (litellm/compaction_router.py, registered under
       # litellm_settings.callbacks). On by default: the opt-in is a session picking
       # agent-xhigh-fast or agent-swarm-fast, and these five knobs are the tuning and the
@@ -662,6 +688,26 @@ services:
       HOMEPAGE_VAR_SPARK1_HEALTH: ${SPARK1_HEALTH_URL:-http://${SPARK1_HOST:-${STACK_LAN_HOST:-localhost}}:${SPARK_HTTP_PORT:-8888}/health}
       HOMEPAGE_VAR_SPARK2_HEALTH: ${SPARK2_HEALTH_URL:-http://${SPARK2_HOST:-${STACK_LAN_HOST:-localhost}}:${SPARK_HTTP_PORT:-8888}/health}
       HOMEPAGE_VAR_SPARK3_HEALTH: ${SPARK3_HEALTH_URL:-http://${SPARK3_HOST:-${STACK_LAN_HOST:-localhost}}:${SPARK_HTTP_PORT:-8888}/health}
+      # The two tiers beside Spark. Both are off-stack, so compose DNS cannot name them
+      # and each token carries the LAN address the box answers on, composed from the one
+      # host key plus its port that the LiteLLM deployments above read, which is what
+      # keeps a card and its router pointed at one machine and keeps a 192.168.* literal
+      # out of services.yaml. All five take an override key of their own -- TURBO_URL and
+      # EVOX2_URL for the two card links, TURBO_HEALTH_URL and the pair of EVOX2_n_HEALTH_URL
+      # for the three badges -- so a box served over https behind a proxy can be linked and
+      # probed there while the host and port keys above still name the machine the aliases
+      # route to. The two _URL tokens are the BOX ROOT and nothing more: each card appends
+      # /v1/models itself for its served-model row, so an override for one carries that
+      # root and no path. TURBO_OPENAI_URL already carries /v1, and reusing it here would
+      # ask the box for /v1/models/v1/models. Each _HEALTH token is a full health URL, used
+      # as the card's badge target.
+      HOMEPAGE_VAR_TURBO_URL: ${TURBO_URL:-http://${TURBO_HOST:-}:${TURBO_PORT:-8000}}
+      HOMEPAGE_VAR_TURBO_HEALTH: ${TURBO_HEALTH_URL:-http://${TURBO_HOST:-}:${TURBO_PORT:-8000}/health}
+      # The bench card links to and badges box 1; its two per-box rows read both health
+      # tokens, so a box someone took down for testing errors its own row.
+      HOMEPAGE_VAR_EVOX2_URL: ${EVOX2_URL:-http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}}
+      HOMEPAGE_VAR_EVOX2_1_HEALTH: ${EVOX2_1_HEALTH_URL:-http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}/health}
+      HOMEPAGE_VAR_EVOX2_2_HEALTH: ${EVOX2_2_HEALTH_URL:-http://${EVOX2_2_HOST:-}:${EVOX2_PORT:-8080}/health}
       # The secrets manager card, filled whether or not the bundle is running:
       # an off bundle shows a dead card, which is the honest state, rather than a
       # card the dashboard cannot even link to. STACK_INFISICAL_URL is the public

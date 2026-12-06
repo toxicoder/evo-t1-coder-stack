@@ -682,17 +682,49 @@ while the managed block is intact.
 
 #### The alias set and the reasoning levels
 
-- The twelve aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
-  `agent-explore`, `agent-review`, `agent-xhigh-fast`, `agent-swarm-fast`, `coder`,
-  `coder-fast`, `chat`) are defined with `base_url` set to `litellm_url` and
+- The sixteen aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
+  `agent-explore`, `agent-review`, `agent-xhigh-fast`, `agent-swarm-fast`, `agent-turbo`,
+  `bench`, `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`) are defined with
+  `base_url` set to `litellm_url` and
   `env_key = "LITELLM_API_KEY"`. The key is injected as an environment variable, so
   it never appears in a file.
 
   `agent` carries three `[[model."agent".reasoning_efforts]]` tables (`xhigh` is
-  the default). The `agent-low` / `agent-medium` / `agent-xhigh` / `agent-swarm` /
+  the default), and `agent-turbo` carries the same three below it. The
+  `agent-low` / `agent-medium` / `agent-xhigh` / `agent-swarm` /
   `agent-explore` / `agent-review` / `agent-xhigh-fast` / `agent-swarm-fast` aliases
   set `supports_reasoning_effort = false` because LiteLLM bakes the level for
   callers that have no reasoning-effort field.
+
+#### The turbo and the bench entries
+
+- Four more `[model.*]` blocks join the twelve above, for the two machines outside the
+  Spark fleet: `agent-turbo` on the vLLM turbo box, and `bench`, `bench-1`, `bench-2` on
+  the pair of EVO-X2 boxes running llama.cpp
+  (`templates/workspace/grok-config.toml.tftpl:346`, `:386`, `:403`, `:421`). Each is a
+  selectable session model like any other key - nameable with `-m` and `/model` - and
+  each carries `context_window = 131072`, the window those boxes were launched with,
+  where every Spark entry sits at 262144 and every Arc one at 32768.
+- `agent-turbo` is the only entry outside `agent` that advertises levels: three
+  `[[model."agent-turbo".reasoning_efforts]]` tables (`low` / `medium` / `xhigh`,
+  `xhigh` the default). The picker is offering a choice that does not change the answer:
+  that box runs at the same speed at every level and emits its `reasoning` field whatever
+  the request asks (measured 2026-12-06), so the level there is not a throughput switch.
+  The figures sit in
+  [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
+- The three bench entries set `supports_reasoning_effort = false`, and those three
+  groups carry no baked `reasoning_effort` in `litellm/config.yaml` either, so the
+  effort control changes nothing on them. That is worth stating plainly, because
+  `[models] default_reasoning_effort = "xhigh"` is rendered into the profile whichever
+  model a session runs on, and a reader who takes that line as what the session gets
+  will believe a bench session is thinking hard when nothing asked it to.
+- `compaction-turbo` is absent from the catalog on purpose. It is the group the
+  fast-compaction hop can move a summary to, chosen by `EVO_T1_FAST_COMPACTION_TARGET`
+  on the proxy side, and the CLI has no compaction-model key of its own - the same shape
+  as `compaction-fast`, which no `[model.*]` block names either. What the two tiers are
+  for, why a bench alias names boxes rather than a model family, and why neither tier
+  joins a fan-out lane are in
+  [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
 
 #### The reader lane and the skeptic lane
 

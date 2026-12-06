@@ -52,6 +52,64 @@ fake_root() {
   printf '%s' "${root}"
 }
 
+# chat_roster - print the CHAT_MODEL_ROSTER rows scripts/coder-agents.sh declares,
+# one per line as "alias<TAB>context_limit<TAB>display_name", in file order.
+#
+# The expectation is read out of the file under test rather than typed here. The
+# dry-run once kept a hand-typed mirror of this list and drifted from --apply
+# (six aliases planned, ten written) while the suite counted its own copy of that
+# list and stayed green, so a count written in this file is exactly the thing that
+# failed. Derived from the roster instead, an alias that joins it is asserted the
+# moment it lands and a plan line for an alias the roster does not declare is a
+# failure. The display column is the row's ${MODEL_*_DISPLAY} reference resolved
+# against the same file's definitions - the picker text --apply puts in the create
+# body - and a row that names a variable the script never defines is an error here
+# rather than a plan line that silently prints an empty name.
+chat_roster() {
+  awk '
+    /^MODEL_[A-Z0-9_]+_DISPLAY="/ {
+      key = $0
+      sub(/=".*$/, "", key)
+      value = $0
+      sub(/^[^"]*"/, "", value)
+      sub(/"$/, "", value)
+      display[key] = value
+      next
+    }
+    /^CHAT_MODEL_ROSTER=\($/ { in_roster = 1; next }
+    in_roster == 1 {
+      if ($0 ~ /^\)$/) { in_roster = 0; next }
+      row = $0
+      sub(/^[[:space:]]*"/, "", row)
+      sub(/"$/, "", row)
+      columns = split(row, col, "|")
+      if (columns < 3) {
+        printf "chat_roster: roster row carries no display column: %s\n", row > "/dev/stderr"
+        bad = 1
+        next
+      }
+      name = col[3]
+      if (name ~ /^\$\{.*\}$/) {
+        sub(/^\$\{/, "", name)
+        sub(/\}$/, "", name)
+        if (!(name in display)) {
+          printf "chat_roster: row %s names %s, which the script never defines\n", col[1], name > "/dev/stderr"
+          bad = 1
+          next
+        }
+        name = display[name]
+      }
+      if (name == "") {
+        printf "chat_roster: row %s has no display name, so its picker row would carry none\n", col[1] > "/dev/stderr"
+        bad = 1
+        next
+      }
+      printf "%s\t%s\t%s\n", col[1], col[2], name
+    }
+    END { if (bad) exit 1 }
+  ' "${REPO_ROOT}/scripts/coder-agents.sh"
+}
+
 # psql_token_variant — swap the copied psql stub for the fixture that answers the
 # api_keys INSERT with its `returning id` value, so the run reaches the API phase.
 psql_token_variant() {
@@ -118,18 +176,108 @@ logs_absent() {
   running_stack
   run --separate-stderr bash "${root}/scripts/coder-agents.sh" --dry-run
   [ "${status}" -eq 0 ]
-  [ "${#lines[@]}" -eq 12 ]
+  # The plan's chat model rows are the roster and nothing else. The row count is
+  # taken from the script (chat_roster), not written here: a typed count is how
+  # this test passed over a dry-run that showed six aliases while --apply wrote
+  # ten. One plan line per roster row, and no plan line for an alias the roster
+  # does not declare.
+  chat_roster >"${BATS_TEST_TMPDIR}/roster"
+  local rows=0 line alias ctx display prefix suffix matched
+  while IFS=$'\t' read -r alias ctx display; do
+    rows=$((rows + 1))
+    prefix="  ensure chat model config ${alias} (context_limit ${ctx}"
+    suffix="; display_name \"${display}\")"
+    matched=0
+    for line in "${lines[@]}"; do
+      if [[ "${line}" == "${prefix}"*"${suffix}" ]]; then
+        matched=$((matched + 1))
+      fi
+    done
+    if [ "${matched}" -ne 1 ]; then
+      printf 'roster row %s: %d plan line(s) match [%s*%s]\n' \
+        "${alias}" "${matched}" "${prefix}" "${suffix}" >&2
+      return 1
+    fi
+  done <"${BATS_TEST_TMPDIR}/roster"
+  [ "${rows}" -gt 0 ]
+  [ "$(printf '%s\n' "${lines[@]}" | grep -c '^  ensure chat model config ')" -eq "${rows}" ]
   [[ ${lines[0]} == *"probing the Coder API"* ]]
   [ "${lines[1]}" = "dry run (no changes; apply with: bazelisk run //scripts:coder-agents -- --apply):" ]
   [[ ${output} == *"ensure chat model config agent-low"* ]]
   [[ ${output} == *"ensure chat model config agent-medium"* ]]
   [[ ${output} == *"ensure chat model config agent-xhigh"* ]]
-  [[ ${output} == *"ensure chat model config agent-swarm (context_limit 262144; registered for the picker only, no auxiliary lane is pinned to it)"* ]]
+  # The plan line carries the note and then the display name --apply sends, in
+  # that order, so an operator reads the picker text before approving the write.
+  [[ ${output} == *"ensure chat model config agent-swarm (context_limit 262144; registered for the picker only, no auxiliary lane is pinned to it; display_name \"agent-swarm (Spark, spread across all boxes)\")"* ]]
   [[ ${output} == *"pin model overrides general+explore -> agent"* ]]
   [[ ${output} == *"treat only the aliases with a healthy deployment as registerable"* ]]
   # The probes may read; nothing may be written: no token minted, no API call.
   [ "$(stub_log_count psql)" -eq 0 ]
   [ "$(stub_log_count coder)" -eq 0 ]
+}
+
+@test "coder-agents: the two new tiers are picker rows with their own window and name" {
+  root="$(fake_root)"
+  running_stack
+  run --separate-stderr bash "${root}/scripts/coder-agents.sh" --dry-run
+  [ "${status}" -eq 0 ]
+  # The four rows the turbo box and the two EVO-X2 boxes shipped with: the pool
+  # plus each box named one by one. Each must be IN the roster (this is what a
+  # deleted row fails, by name), each must carry 131072 - the window all three
+  # boxes actually answer with, not the Spark 262144 or the Arc 32768 - and each
+  # must reach the plan with its own picker text. The plan line itself is checked
+  # for every row by the test above; this one pins that these four exist at all.
+  chat_roster >"${BATS_TEST_TMPDIR}/roster"
+  local want alias ctx display found
+  for want in agent-turbo bench bench-1 bench-2; do
+    found=0
+    while IFS=$'\t' read -r alias ctx display; do
+      [ "${alias}" = "${want}" ] || continue
+      found=1
+      if [ "${ctx}" != "131072" ]; then
+        printf 'roster row %s carries context_limit %s, not the 131072 these boxes serve\n' \
+          "${want}" "${ctx}" >&2
+        return 1
+      fi
+      if [ -z "${display}" ]; then
+        printf 'roster row %s has an empty display name, so the picker row has no name\n' "${want}" >&2
+        return 1
+      fi
+      [[ ${output} == *"ensure chat model config ${want} (context_limit 131072"* ]]
+      [[ ${output} == *"ensure chat model config ${want}"*"${display}"* ]]
+    done <"${BATS_TEST_TMPDIR}/roster"
+    if [ "${found}" -ne 1 ]; then
+      printf 'CHAT_MODEL_ROSTER carries no %s row, so --dry-run plans no picker entry for it\n' "${want}" >&2
+      return 1
+    fi
+  done
+  # compaction-turbo is deliberately NOT a row here. It is the target an operator
+  # aims EVO_T1_FAST_COMPACTION_TARGET at (litellm/compaction_router.py serves
+  # it), a summarisation call the CLI makes - never a chat a person opens in the
+  # dropdown. This is not an omission to complete later: a row for it would
+  # register a model config nobody selects.
+  [[ ${output} != *"compaction-turbo"* ]]
+}
+
+@test "coder-agents: a roster row with a stray separator is refused before any plan prints" {
+  root="$(fake_root)"
+  running_stack
+  # Both paths split a row on the pipe, so a seventh column would slide every
+  # later field into its neighbour's place: the plan would print a failure message
+  # where the note belongs and --apply would die on an empty one. The script
+  # weighs the separator count once, up front. The edit lands on the throwaway
+  # copy fake_root built, never on the checkout.
+  sed -i '/^  "bench-1|/ s/"$/|stray"/' "${root}/scripts/coder-agents.sh"
+  if ! grep -qF -- '|stray"' "${root}/scripts/coder-agents.sh"; then
+    printf 'the scratch edit did not land: CHAT_MODEL_ROSTER carries no row starting "bench-1|\n' >&2
+    return 1
+  fi
+  run --separate-stderr bash "${root}/scripts/coder-agents.sh" --dry-run
+  [ "${status}" -eq 1 ]
+  # shellcheck disable=SC2154 # $stderr is set by `run --separate-stderr`
+  [[ ${stderr} == "error: CHAT_MODEL_ROSTER row 'bench-1|"* ]]
+  [[ ${stderr} == *"carries more than the six documented columns"* ]]
+  [[ ${output} != *"ensure chat model config"* ]]
 }
 
 @test "coder-agents: an unknown flag is a usage error, not a skip" {
@@ -532,6 +680,104 @@ provider_json() {
   done <"${STUB_LOG}/curl-in.log"
   [ "${pins}" -eq 4 ]
   logs_absent "${swarm_uuid}" "${STUB_LOG}/curl-in.log"
+}
+
+# The four picker-only rows are registered the same way agent-swarm is: the plan
+# promises them, so the create body has to carry what the plan line showed. The
+# window and the picker text both come from chat_roster, so this asserts what
+# scripts/coder-agents.sh declares rather than what this file remembers.
+@test "coder-agents: each new picker row is created with the roster's window and name" {
+  root="$(fake_root)"
+  running_stack
+  psql_token_variant
+  provider_json "${BATS_TEST_TMPDIR}/providers.json"
+  export STUB_CURL_OUT="${BATS_TEST_TMPDIR}/providers.json"
+  export STUB_CURL_LOG_BODY=1
+  # Every alias live, so the health gate lets all ten rows through. Nothing reads
+  # back after the create, so the run still stops at the pins.
+  export CODER_AGENTS_LIVE_ALIASES='agent agent-low agent-medium agent-xhigh agent-swarm agent-turbo bench bench-1 bench-2 chat'
+  run --separate-stderr bash "${root}/scripts/coder-agents.sh"
+  [ "${status}" -eq 1 ]
+  [[ ${stderr} == *"no chat model config could be registered or found"* ]]
+  [ -f "${STUB_LOG}/curl-in.log" ]
+  chat_roster >"${BATS_TEST_TMPDIR}/roster"
+  local url body alias ctx display want seen seen_list=" "
+  while IFS=$'\t' read -r alias ctx display; do
+    case "${alias}" in
+      agent-turbo | bench | bench-1 | bench-2) ;;
+      *) continue ;;
+    esac
+    seen_list+="${alias} "
+    seen=0
+    while IFS=$'\t' read -r url body; do
+      case "${body}" in
+        *'"model":"'"${alias}"'",'*)
+          seen=1
+          # Only `agent` may take the default, and the row must POST the window
+          # and the picker text the plan line showed the operator.
+          for want in \
+            "\"display_name\":\"${display}\"" \
+            "\"context_limit\":${ctx}" '"is_default":false'; do
+            if ! printf '%s' "${body}" | grep -qF -- "${want}"; then
+              printf '%s create body lacks %s: %s\n' "${alias}" "${want}" "${body}" >&2
+              return 1
+            fi
+          done
+          ;;
+      esac
+    done <"${STUB_LOG}/curl-in.log"
+    if [ "${seen}" -ne 1 ]; then
+      printf 'no create POST for %s\n' "${alias}" >&2
+      return 1
+    fi
+  done <"${BATS_TEST_TMPDIR}/roster"
+  # The roster drives this loop, so a row that left it would take its POST with
+  # it and leave nothing to check: name the four, or their absence passes.
+  for want in agent-turbo bench bench-1 bench-2; do
+    case "${seen_list}" in
+      *" ${want} "*) ;;
+      *)
+        printf 'CHAT_MODEL_ROSTER carries no %s row, so --apply registers no picker entry for it\n' "${want}" >&2
+        return 1
+        ;;
+    esac
+  done
+  # compaction-turbo stays out of CHAT_MODEL_ROSTER on purpose: it is what
+  # EVO_T1_FAST_COMPACTION_TARGET aims the LiteLLM compaction router at, a
+  # summarisation call the CLI makes, not a chat anybody selects in the dropdown.
+  # A POST for it would mean somebody "completed" the roster.
+  logs_absent 'compaction-turbo' "${STUB_LOG}/curl-in.log"
+}
+
+@test "coder-agents: a run that reads every id global never aborts on an unset one" {
+  root="$(fake_root)"
+  running_stack
+  psql_token_variant
+  provider_json "${BATS_TEST_TMPDIR}/providers.json"
+  # All ten rows already exist, so each roster row writes its id global and the
+  # pin sweep runs: dead_config_ids and stack_config_ids each name the six id
+  # globals by hand, and under set -euo pipefail one of them left unset by the
+  # roster loop aborts the run with "unbound variable" instead of reporting a
+  # lane. agent is the unhealthy one, so that sweep actually reads them all.
+  local agent_uuid="11111111-1111-4111-8111-111111111111"
+  local chat_uuid="22222222-2222-4222-8222-222222222222"
+  printf '%s' '{"configs":[{"id":"'"${agent_uuid}"'","model":"agent","enabled":true,"is_default":true,"context_limit":262144},{"id":"'"${chat_uuid}"'","model":"chat","enabled":true,"is_default":false,"context_limit":32768}]}' \
+    >"${BATS_TEST_TMPDIR}/configs.json"
+  write_map "${BATS_TEST_TMPDIR}/map" \
+    '/api/v2/ai/providers' "${BATS_TEST_TMPDIR}/providers.json" \
+    '/api/experimental/chats/model-configs' "${BATS_TEST_TMPDIR}/configs.json" \
+    'model-override/general' "{\"model_config_id\":\"${agent_uuid}\"}" \
+    'model-override/' '{"model_config_id":""}' \
+    'system-prompt' '{"system_prompt":"grok-build-delegation skill, then review its diff"}'
+  export STUB_CURL_OUT_MAP="${BATS_TEST_TMPDIR}/map"
+  export CODER_AGENTS_LIVE_ALIASES='agent-low agent-medium agent-xhigh agent-swarm chat'
+  run --separate-stderr bash "${root}/scripts/coder-agents.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"lane general: was pinned to a model config whose alias LiteLLM reports unhealthy"* ]]
+  # The abort this pins has a distinctive shape; a lane left unpinned is a
+  # different failure and the assertions above already cover it.
+  [[ ${stderr} != *"unbound variable"* ]]
+  [[ ${output} != *"unbound variable"* ]]
 }
 
 @test "coder-agents: a model-config POST names the provider uuid, not the first uuid in the reply" {

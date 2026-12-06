@@ -412,6 +412,40 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 
   See [litellm-routing.md](litellm-routing.md#the-swarm-lane-agent-swarm).
 
+### The turbo and the bench aliases
+
+- Five more aliases sit behind the same door, on the two machines neither the Spark
+  fleet nor the Arc covers: **`agent-turbo`** and **`compaction-turbo`** on the vLLM
+  turbo box, and **`bench`**, **`bench-1`**, **`bench-2`** on the pair of EVO-X2 boxes
+  running llama.cpp. The `litellm` row declares all five
+  (`hermes/config.yaml:102-106`), so each is as pickable as a Spark alias:
+  `/model agent-turbo` inside a session,
+  `bazelisk run //scripts:hermes-shell -- -m bench-1` from the host,
+  `hermes config set model.default bench` to keep it. What each routes to, and what
+  each was measured doing, is
+  [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
+- Two facts decide which of the five a session should sit on, and both are about the
+  box rather than the weights:
+
+  - A bench box loads one GGUF at a time, gets that file swapped for whatever someone
+    is testing, and is sometimes simply switched off. So `bench` - the pair - is the
+    alias that keeps answering while one box is down, and what comes back is whatever
+    the live box loaded, never a model the alias promises. Read the box instead of
+    remembering it: `bazelisk run //scripts:bench -- status` prints which boxes are up
+    and what each one serves right now.
+  - The turbo box takes roughly one stream at a time (measured 2026-12-06 against that
+    box's own `/v1`). It is one deep conversation, not a lane: a fan-out still belongs
+    on the pinless Spark aliases above, which the least-busy picker spreads over three
+    boxes.
+
+- `compaction-turbo` is declared where `compaction-fast` is not, and the difference is
+  exactly the reason that one was hidden: these weights answer a real `tool_calls`
+  array, so nothing about them makes a session that drives itself with them wrong. It
+  exists as the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET` - the group the two
+  `-fast` lanes can hand their summary to - and `agent` stays the default for a
+  session. That key is in
+  [config-updates.md](config-updates.md#opting-the-compaction-hop-onto-the-fast-box).
+
 ### The key and the fallbacks
 
 - The key is `LITELLM_MASTER_KEY`, substituted from the environment into the seeded
@@ -534,8 +568,8 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
   when the file is absent.
 
   A box that ran an earlier seed therefore has no `litellm` row at all -
-  `--provider litellm` names a row its config does not have, the eleven catalogue
-  aliases are undeclared there, and with no row carrying `discover_models: false` the
+  `--provider litellm` names a row its config does not have, every alias that row
+  declares is undeclared there, and with no row carrying `discover_models: false` the
   picker adopts `compaction-fast` off the proxy.
 
   Check it with `bazelisk run //scripts:hermes-doctor -- diff`, which names the file

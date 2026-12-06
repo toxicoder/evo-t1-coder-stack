@@ -119,6 +119,36 @@ locals {
       name        = "Agent swarm (all DGX Sparks, fast compaction)"
       description = "Spark agent lane; every request on the least-busy Spark, summary call on the fast Arc lane"
     },
+    # The turbo vLLM box and the two EVO-X2 llama.cpp bench boxes: a third tier
+    # beside Spark and Arc, measured at a 131072-token window with native
+    # tool_calls on all three. Names and descriptions are the ones the
+    # [model.*] blocks in grok-config.toml.tftpl carry, so the dropdown row and
+    # the Grok catalog row say the same thing. The bench entries name no model
+    # family on purpose: those boxes reply with whichever GGUF is loaded.
+    # compaction-turbo stays out of this list exactly as it stays out of
+    # CHAT_MODEL_ROSTER in scripts/coder-agents.sh: it is a summarisation target
+    # the LiteLLM compaction router serves for EVO_T1_FAST_COMPACTION_TARGET, so
+    # a workspace never starts a session on it.
+    {
+      value       = "agent-turbo"
+      name        = "Agent (Turbo vLLM box)"
+      description = "Turbo box agent lane; emits reasoning and native tool_calls"
+    },
+    {
+      value       = "bench"
+      name        = "Bench (EVO-X2 llama.cpp, either box)"
+      description = "llama.cpp bench tier; answers with whichever GGUF is loaded"
+    },
+    {
+      value       = "bench-1"
+      name        = "Bench box 1 (EVO-X2 llama.cpp)"
+      description = "llama.cpp bench tier, box 1; answers with the loaded GGUF"
+    },
+    {
+      value       = "bench-2"
+      name        = "Bench box 2 (EVO-X2 llama.cpp)"
+      description = "llama.cpp bench tier, box 2; answers with the loaded GGUF"
+    },
     {
       value       = "coder"
       name        = "coder (Arc iGPU)"
@@ -315,7 +345,7 @@ data "coder_parameter" "grok_profile_mode" {
 data "coder_parameter" "grok_default_model" {
   name         = "grok_default_model"
   display_name = "Grok default model"
-  description  = "The model alias new Grok Build sessions in this workspace start on. Written into the rendered ~/.grok/config.toml as [models] default. Only the Spark vLLM aliases return a real tool_calls array on this runtime; the Arc aliases answer tool calls as plain text, so they suit chat and summarisation."
+  description  = "The model alias new Grok Build sessions in this workspace start on. Written into the rendered ~/.grok/config.toml as [models] default. The Spark vLLM, turbo vLLM, and EVO-X2 llama.cpp aliases all return a real tool_calls array on their own runtime (measured per box); the Arc aliases answer tool calls as plain text, so they suit chat and summarisation."
   type         = "string"
   form_type    = "dropdown"
   # Fixed at create time for the same reason as the profile mode: the file that
@@ -550,7 +580,7 @@ resource "coder_agent" "main" {
   # 131072 bytes). Past that the fork dies with "argument list too long" (E2BIG), exit
   # 255, milliseconds in: the agent is up, the home directory is never seeded, and the
   # banner reads "A startup script has failed". Everything inlined below counts against
-  # that one argument - the rulebook, the delegation skill, tmux.conf, the notes seeder, the
+  # that one argument - the rulebook, the delegation skill, the notes seeder, the
   # rendered Grok config and the editor settings - which is why startup.sh.tftpl keeps
   # short comments and docs/coder-templates.md carries the rationale.
   # //tests:bats_startup_script_size_test fails past 122880 bytes; when it goes red, move
@@ -624,14 +654,11 @@ resource "coder_agent" "main" {
     # like every feed below: the here-doc closer sits on its own line, so an
     # un-chomped payload leaves a blank line at the end of the sourced file.
     notes_setup = chomp(file("${path.module}/notes-setup.sh"))
-    # tmux.conf, the two terminal helpers, the Coder Agents skill/instructions,
-    # and the mcp-cache-proxy JSON: one copy under templates/common/, staged
-    # beside this file the same way GROK_BUILD_AGENTS.md is. Every feed here
-    # lands in a quoted here-doc whose closer sits on its own line, so every
-    # feed chomps: the template's own line break is the written file's only
-    # trailing newline, which is what the repo copy - and the config_seed.sh
-    # reseed of ~/.tmux.conf - carries.
-    tmux_conf                   = chomp(file("${path.module}/tmux.conf"))
+    # The Coder Agents skill/instructions and the mcp-cache-proxy JSON: one copy under
+    # templates/common/, staged beside this file the same way GROK_BUILD_AGENTS.md is.
+    # Every feed here lands in a quoted here-doc whose closer sits on its own line, so
+    # every feed chomps: the template's own line break is the written file's only
+    # trailing newline, which is what the repo copy carries.
     grok_build_delegation_skill = chomp(file("${path.module}/grok-build-delegation.SKILL.md"))
     coder_agents                = chomp(file("${path.module}/coder-agents.md"))
     mcp_cache_proxy             = chomp(file("${path.module}/mcp-cache-proxy.json"))
@@ -953,11 +980,16 @@ resource "coder_script" "reflect_and_evolve_sweeper" {
   })
 }
 
-# The two terminal launcher scripts, in a body of their own for the reason the skill
-# seeds have one: every coder_script.script is a separate execve with its own ceiling,
-# and coder_agent.startup_script is the argument that runs out. Nothing at boot runs
-# either script -- the code-server terminal profile is the only consumer -- so this
-# body landing after the startup script is not a race anyone can see.
+# The two terminal launcher scripts and the tmux config they run under, in a body of
+# their own for the reason the skill seeds have one: every coder_script.script is a
+# separate execve with its own ceiling, and coder_agent.startup_script is the argument
+# that runs out. Nothing at boot runs either launcher -- the code-server terminal profile
+# is the only consumer -- so this body landing after the startup script is not a race
+# anyone can see, and the body seeds ~/.tmux.conf as its first stage, so no launcher can
+# exist before the file tmux reads at server start. Every feed here lands in a quoted
+# here-doc whose closer sits on its own line, so every feed chomps: the template's own
+# line break is the written file's only trailing newline, which is what the repo copy -
+# and the config_seed.sh reseed of ~/.tmux.conf - carries.
 resource "coder_script" "terminal_launchers" {
   count        = data.coder_workspace.me.start_count
   agent_id     = coder_agent.main.id
@@ -970,6 +1002,7 @@ resource "coder_script" "terminal_launchers" {
   script = templatefile("${path.module}/terminal-launchers.sh.tftpl", {
     boot_log_lib         = chomp(file("${path.module}/boot-log.lib.sh"))
     grok_build_terminal  = chomp(file("${path.module}/grok-build-terminal.sh"))
+    tmux_conf            = chomp(file("${path.module}/tmux.conf"))
     vscode_terminal_tmux = chomp(file("${path.module}/vscode-terminal-tmux.sh"))
   })
 }

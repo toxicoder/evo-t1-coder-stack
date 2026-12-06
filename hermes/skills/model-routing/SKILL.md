@@ -40,6 +40,11 @@ behind that one base URL — never bypass it.
 | `coder-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | cheap and quick, same limit |
 | `chat` | Arc, `qwen2.5:7b` | real `tool_calls` | agent work while the Sparks are down |
 | `compaction-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | not this session: the group the two fast lanes hand their summary to |
+| `agent-turbo` | turbo box, vLLM `/v1` (1 deployment), effort baked to `xhigh` | real `tool_calls` | one conversation that wants the fast box: roughly 60 tok/s, roughly one stream |
+| `compaction-turbo` | same turbo box, own group, no baked effort | real `tool_calls` | not this session: the opt-in group the two fast lanes can hand their summary to |
+| `bench` | the two bench boxes, llama.cpp `/v1` (2 deployments) | real `tool_calls` | trying a GGUF: whichever model each box has loaded right now |
+| `bench-1` | bench box 1 only, llama.cpp `/v1` (1 deployment) | real `tool_calls` | the same, naming that box |
+| `bench-2` | bench box 2 only, llama.cpp `/v1` (1 deployment) | real `tool_calls` | the same, naming the other box |
 
 Notes that matter:
 
@@ -148,6 +153,55 @@ Notes that matter:
   bakes its own level before Arc (`agent-explore` -> `agent-low` -> `coder`,
   `agent-review` -> `agent-xhigh` -> `coder`), so a fleet that dispatched a reader at `low`
   gets a `low` answer back.
+
+### The turbo box and the two bench boxes
+
+- `agent-turbo` is one vLLM box, not a fleet. It answers at roughly 60 tok/s -- faster
+  than any Spark -- it always emits a `reasoning` field, and it holds roughly one
+  stream, so it is a box for one conversation at a time.
+
+  A fan-out still goes to `agent-swarm`: a second request to this box queues behind the
+  first rather than spreading. And there is no other level of it to reach for -- the box
+  takes `reasoning_effort` and answers the same length at the same speed (measured
+  59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`), so `agent-turbo` with `xhigh`
+  baked is the only turbo row there is.
+- `compaction-turbo` is that same box kept as a summariser, with no baked effort. It is
+  the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`: set that to `compaction-turbo`
+  and the two `*-fast` lanes hand their one summary call to the turbo box instead of the
+  Arc, paired with `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304`. The shipped default stays
+  `24000`. Both of those lanes run their conversation on Spark, so the ordinary cost to
+  this box is one short call; what to watch for is a conversation already on
+  `agent-turbo` when a summary arrives, because the box holds roughly one stream and the
+  two then queue behind each other, making the summary slow rather than cheap. The rule is the guard's: the router forks at the smaller of that key and the
+  declared window of whichever group `_TARGET` names, so what a limit has to leave is room
+  for the summary reply - `98304` of 131072 leaves 32768 for it, and `24000` of the Arc's
+  32768 leaves 8768.
+- The two bench boxes are llama.cpp, and they ignore the model id you send: one GGUF per
+  box is loaded at a time, that model answers whatever you ask for, and the reply's
+  `model` field carries its real name. A swap is therefore zero-config here -- and it is
+  why no alias above names a model family: the alias cannot tell you what you are
+  talking to.
+
+  `bazelisk run //scripts:bench -- status`, or the homepage card, is what answers that
+  question. Both are host lines -- this image has no bazelisk -- so print it there and
+  hand it over. A box may also simply be down, so read one of those before you trust an
+  answer's speed.
+- Reach for `bench` unless you need a particular box: it is the group with both
+  deployments, so the health filter drops the dead box and keeps the live one.
+  `bench-1` and `bench-2` pin one box each and declare no hop, which makes them the
+  names for "this box", not a way to stay up.
+
+  Neither is a fleet lane. At 15-25 tok/s with a model that changes under it, a bench
+  box is for trying a GGUF, and a writer wave belongs on `agent-swarm`.
+- Their degradation hops:
+
+  - `agent-turbo` -> `agent` -> `coder`
+  - `compaction-turbo` -> `agent-low` -> `coder`
+  - `bench` -> `bench-1` -> `bench-2`
+
+  So a turbo request the box cannot answer is answered by the Spark fleet at the level
+  `agent` bakes, and a bench request that fails walks the two boxes and stops:
+  `bench-1`, `bench-2` and `coder` declare no hop of their own.
 
 ### Context caps
 

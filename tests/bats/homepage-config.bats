@@ -18,7 +18,9 @@
 # dashboard needs. The observability lane is pinned the same way: five cards, one per
 # bundle service, each badge pointed at that service's own health endpoint. The secrets
 # bundle card is pinned too: one card under Host, its link a compose token, its badge the
-# container's own root path over compose DNS.
+# container's own root path over compose DNS. The two inference cards are pinned the same
+# way: two cards in the Models row, their links and badges tokens, the five compose keys
+# behind them, and an operator override key in front of each of those five.
 #
 # Usage: bazelisk test //tests:bats_homepage_config_test   (from any cwd)
 # Safety: reads homepage/config/*.yaml, docker-compose.yml and the checker; writes only
@@ -328,4 +330,111 @@ PY
   assert_match "browser link rides the token" 'href: "{{HOMEPAGE_VAR_INFISICAL_URL}}"' "${services}"
   assert_match "badge is the container root" "siteMonitor: http://infisical:8080/" "${services}"
   assert_match "compose declares the link" 'HOMEPAGE_VAR_INFISICAL_URL: \$\{STACK_INFISICAL_URL' "${compose}"
+}
+
+# inference_cards - one `group|title|href|siteMonitor` line per inference card, read
+# through YAML for the reason the observability helper above gives: a card that drifted
+# into another group must not answer for this lane's coverage.
+inference_cards() {
+  python3 - "${CONFIG_DIR}/services.yaml" <<'PY'
+import sys
+
+import yaml
+
+wanted = {"Turbo", "Bench llama.cpp"}
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    document = yaml.safe_load(handle) or []
+for entry in document:
+    for name, cards in (entry or {}).items():
+        for card in cards or []:
+            for title, fields in (card or {}).items():
+                if title in wanted:
+                    body = fields or {}
+                    print(f"{name}|{title}|{body.get('href', '')}|{body.get('siteMonitor', '')}")
+PY
+}
+
+# The two new inference tiers are one seam across two files: the five HOMEPAGE_VAR_* keys
+# compose fills and the two cards that read them. Pinned the way the search,
+# observability and secrets lanes are, because a rename on either side leaves a card
+# rendering the literal token, and because the served-model row is the line an operator
+# reads after swapping a GGUF by hand on a bench box.
+@test "the inference cards sit in the Models row on the five compose tokens" {
+  local cards hrefs monitors services compose
+  cards="$(inference_cards)"
+  assert_eq "one card per new tier" "2" "$(printf '%s\n' "${cards}" | grep -c .)"
+  assert_eq "both cards join the Models band" "2" "$(printf '%s\n' "${cards}" | grep -c '^Models[|]')"
+  hrefs="$(printf '%s\n' "${cards}" | cut -d'|' -f3)"
+  monitors="$(printf '%s\n' "${cards}" | cut -d'|' -f4)"
+  assert_eq "every href rides a HOMEPAGE_VAR token" "2" "$(printf '%s\n' "${hrefs}" | grep -c '^[{][{]HOMEPAGE_VAR_')"
+  assert_eq "every badge rides a HOMEPAGE_VAR token" "2" "$(printf '%s\n' "${monitors}" | grep -c '^[{][{]HOMEPAGE_VAR_')"
+  # The boxes are off-stack, so compose DNS cannot name them and both URL spaces ride the
+  # LAN address the token carries - which is what makes a baked literal the bug to catch.
+  assert_not_match "no inference card bakes an address" 'https?://(localhost|127\.|192\.168\.|10\.|172\.)' "${cards}"
+  services="$(cat "${CONFIG_DIR}/services.yaml")"
+  # Each model row hangs off the token the card links with, so the pair moves together.
+  assert_match "turbo model row reads /v1/models" 'url: "{{HOMEPAGE_VAR_TURBO_URL}}/v1/models"' "${services}"
+  assert_match "bench model row reads /v1/models" 'url: "{{HOMEPAGE_VAR_EVOX2_URL}}/v1/models"' "${services}"
+  assert_match "bench box 1 liveness row" 'url: "{{HOMEPAGE_VAR_EVOX2_1_HEALTH}}"' "${services}"
+  assert_match "bench box 2 liveness row" 'url: "{{HOMEPAGE_VAR_EVOX2_2_HEALTH}}"' "${services}"
+  compose="$(grep -E '^[[:space:]]+HOMEPAGE_VAR_(TURBO|EVOX2)[A-Z0-9_]*:' "${REPO_ROOT}/docker-compose.yml" || true)"
+  assert_eq "compose declares all five tokens" "5" "$(printf '%s\n' "${compose}" | grep -c .)"
+}
+
+# inference_token_contracts - one space-separated `token key composed-default` row per
+# inference token. Each of the five has to read an operator key of its own, not merely be
+# composed: both tiers are off-stack and plain http by default, so a box someone serves
+# over https behind a proxy keeps a card whose link and served-model row name an address
+# nobody can reach. The three _HEALTH keys always had an override; the two card-link keys
+# had none, which left the router retargetable and the card not. The default is pinned
+# beside the key because an override that quietly moved the default is a second bug the
+# dashboard cannot show, and because a _URL default that grew a path would make the card
+# ask for /v1/models/v1/models.
+inference_token_contracts() {
+  printf '%s\n' \
+    'HOMEPAGE_VAR_TURBO_URL TURBO_URL http://${TURBO_HOST:-}:${TURBO_PORT:-8000}' \
+    'HOMEPAGE_VAR_TURBO_HEALTH TURBO_HEALTH_URL http://${TURBO_HOST:-}:${TURBO_PORT:-8000}/health' \
+    'HOMEPAGE_VAR_EVOX2_URL EVOX2_URL http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}' \
+    'HOMEPAGE_VAR_EVOX2_1_HEALTH EVOX2_1_HEALTH_URL http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}/health' \
+    'HOMEPAGE_VAR_EVOX2_2_HEALTH EVOX2_2_HEALTH_URL http://${EVOX2_2_HOST:-}:${EVOX2_PORT:-8080}/health'
+}
+
+# tokens_have_overrides <compose-file> - refuse (return 1, naming the token) unless every
+# inference token reads its named key over exactly the default above.
+tokens_have_overrides() {
+  local file="$1" line token key default want
+  while read -r token key default; do
+    [ -n "${token}" ] || continue
+    line="$(grep -E "^[[:space:]]+${token}:" "${file}" || true)"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [ -n "${line}" ] || {
+      echo "${token} is not declared in ${file}" >&2
+      return 1
+    }
+    want="${token}: "'${'"${key}:-${default}}"
+    [ "${line}" = "${want}" ] || {
+      echo "${token} does not read ${key} over its composed default" >&2
+      echo "  want: ${want}" >&2
+      echo "  have: ${line}" >&2
+      return 1
+    }
+  done < <(inference_token_contracts)
+}
+
+@test "every inference token has an operator override of its own" {
+  tokens_have_overrides "${REPO_ROOT}/docker-compose.yml"
+}
+
+@test "a card-link token composed with no override key is refused" {
+  local root compose
+  root="$(scratch_tree)"
+  compose="${root}/docker-compose.yml"
+  # The exact shape this check exists to catch: the box root written straight into the
+  # token, so the card follows TURBO_HOST and nothing else can move it.
+  sed -i -E 's|^([[:space:]]+HOMEPAGE_VAR_TURBO_URL:).*|\1 http://${TURBO_HOST:-}:${TURBO_PORT:-8000}|' \
+    "${compose}"
+  run tokens_have_overrides "${compose}"
+  assert_eq "the check refuses it" "1" "${status}"
+  assert_match "names the token it refused" "HOMEPAGE_VAR_TURBO_URL" "${output}"
 }
