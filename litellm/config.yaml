@@ -656,6 +656,15 @@ model_list:
   # this group's own max_input_tokens, and the recommended 98304 keeps 32768 tokens of
   # this 131072 window free for the summary reply.
   #
+  # Separate routing state is not a separate box. This group and `agent-turbo` answer
+  # from one vLLM process that measured roughly one concurrent stream, and nothing here
+  # caps it. The two `*-fast` lanes that hop here run on Spark, so the ordinary case
+  # costs the turbo box one short call; what to watch for is a conversation already on
+  # `agent-turbo` when a summary arrives, because then the two queue behind each other
+  # on that one stream and the summary is slow rather than cheap. Pair it with a Spark
+  # group, or leave the shipped `compaction-fast` on the Arc, when the turbo box is
+  # routinely busy.
+  #
   # No `reasoning_effort` line, for the reason `compaction-fast` gives above: a
   # thinking level on a summarizer is the exact cost this lane exists to stop
   # paying. No tool-calling flags either -- the router strips `tools` and

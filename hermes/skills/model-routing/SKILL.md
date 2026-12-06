@@ -169,7 +169,10 @@ Notes that matter:
   the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`: set that to `compaction-turbo`
   and the two `*-fast` lanes hand their one summary call to the turbo box instead of the
   Arc, paired with `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304`. The shipped default stays
-  `24000`. The rule is the guard's: the router forks at the smaller of that key and the
+  `24000`. Both of those lanes run their conversation on Spark, so the ordinary cost to
+  this box is one short call; what to watch for is a conversation already on
+  `agent-turbo` when a summary arrives, because the box holds roughly one stream and the
+  two then queue behind each other, making the summary slow rather than cheap. The rule is the guard's: the router forks at the smaller of that key and the
   declared window of whichever group `_TARGET` names, so what a limit has to leave is room
   for the summary reply - `98304` of 131072 leaves 32768 for it, and `24000` of the Arc's
   32768 leaves 8768.
