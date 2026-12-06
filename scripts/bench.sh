@@ -23,6 +23,13 @@
 # verify reads the deployment blocks for those aliases out of litellm/config.yaml and
 # compares each box against its own: the api_base it is wired to, the window the config
 # claims, and whether a bench box still answers 200 for a model name it does not serve.
+# An api_base naming an unset <PREFIX>_OPENAI_URL is answered with what docker-compose.yml
+# composes for it inside the litellm container -- <PREFIX>_HOST plus the box's port --
+# since .env.example leaves those keys commented out on purpose. Compose carries no host
+# default, so with neither the key nor the host set the box is failed rather than
+# certified: the api_base compose would build has no host in it. And when the value came
+# from this box's own host there is nothing independent to compare, so verify notes that
+# rather than calling the wiring checked.
 #
 # WHY that last check is a warning and why it is here at all: both bench boxes IGNORE the
 # requested model id -- any name answers 200 from whichever GGUF is loaded, and the reply
@@ -224,6 +231,7 @@ bench_cmd_models() {
 #   0
 bench_cmd_verify() {
   local box alias declared_base declared_key declared_url declared_tokens want_got seen_auth
+  local declared_from key_prefix key_box key_host wiring
   local probe_status=""
   if [ ! -f "${CONFIG_FILE}" ]; then
     die "bench: no ${CONFIG_FILE} to compare against (set LITELLM_CONFIG to the deployment list)"
@@ -239,18 +247,68 @@ bench_cmd_verify() {
     fi
     declared_base="$(bench_declared_field "${CONFIG_FILE}" "${alias}" api_base || true)"
     declared_key="${declared_base#os.environ/}"
+    key_prefix=""
+    case "${declared_key}" in
+      *_OPENAI_URL) key_prefix="${declared_key%_OPENAI_URL}" ;;
+    esac
     declared_url="$(bench_env_value "${ENV_FILE}" "${declared_key}")"
+    key_box=""
+    key_host=""
+    declared_from="key"
+    if [ -z "${declared_url}" ]; then
+      # docker-compose.yml gives every <PREFIX>_OPENAI_URL its value inside the litellm
+      # container, as ${KEY:-http://${<PREFIX>_HOST:-}:<port>/v1}, and .env.example leaves
+      # the key commented out on purpose -- an unset key is the shipped state, not a
+      # broken one, and the answer is that same host-plus-port composition. Compose holds
+      # no host default though: an unset _HOST builds http://:<port>/v1, which no proxy
+      # can reach. So the host is read here through bench_env_value rather than taken
+      # from bench_endpoint_url, whose shipped-address snapshot may probe a box but can
+      # never certify one.
+      key_box="$(bench_key_box "${declared_key}" || true)"
+      if [ -z "${key_prefix}" ] || [ -z "${key_box}" ]; then
+        declared_from="nofamily"
+      else
+        key_host="$(bench_env_value "${ENV_FILE}" "${key_prefix}_HOST")"
+        if [ -z "${key_host}" ]; then
+          declared_from="nohost"
+        else
+          declared_url="$(bench_endpoint_url "${ENV_FILE}" "${key_box}" openai || true)"
+          # With the key empty, the only way that composition answers nothing is a host
+          # the address gate refuses -- bench_endpoint_url's own url and port gates both
+          # fall back rather than fail.
+          if [ -n "${declared_url}" ]; then
+            declared_from="composed"
+          else
+            declared_from="badhost"
+          fi
+        fi
+      fi
+    fi
     if [ -z "${declared_base}" ]; then
       fail_item "box ${box}: the '${alias}' deployment declares no api_base, so LiteLLM would post to its default host"
-    elif [ -z "${declared_url}" ]; then
-      fail_item "box ${box}: ${alias} declares api_base ${declared_base}, and nothing sets ${declared_key}, so the deployment cannot be built"
+    elif [ "${declared_from}" = nofamily ]; then
+      fail_item "box ${box}: ${alias} declares api_base ${declared_base}, and nothing sets ${declared_key}, while ${key_prefix:-${declared_key}} has no host family this CLI knows, so this box has no host configured and the deployment cannot be built"
+    elif [ "${declared_from}" = nohost ]; then
+      fail_item "box ${box}: ${alias} declares api_base ${declared_base}, and nothing sets ${declared_key} or ${key_prefix}_HOST, so docker-compose.yml would build the api_base with no host at all and the deployment cannot be built"
+    elif [ "${declared_from}" = badhost ]; then
+      fail_item "box ${box}: ${alias} declares api_base ${declared_base}, and ${key_prefix}_HOST IS set -- to '${key_host}', which is not an address -- so the api_base docker-compose.yml composes points nowhere and the deployment cannot be built"
     else
       want_got="$(printf '%s' "${declared_url}" | sed -E 's|^https?://||; s|/.*$||')"
       seen_auth="$(printf '%s' "${BENCH_BOX_URL}" | sed -E 's|^https?://||; s|/.*$||')"
-      if [ "${want_got}" != "${seen_auth}" ]; then
-        fail_item "box ${box}: ${alias} is wired to ${want_got} through ${declared_key} but this box answers at ${seen_auth} -- one of the two is pointing at the wrong box"
+      if [ "${declared_from}" = composed ] && [ "${key_box}" = "${box}" ]; then
+        # Both sides of the comparison come from this box's own _HOST and port, so there
+        # is nothing independent to disagree -- say it ran nothing rather than call it ok.
+        note "box ${box}: ${alias} sets no ${declared_key}, so the endpoint was composed from this box's own ${key_prefix}_HOST and the port (${want_got}) -- the same two values the probe used, so the wiring is unverified here, not checked; set ${declared_key} and this compares"
       else
-        ok "box ${box}: ${alias} is wired to ${seen_auth} through ${declared_key}"
+        wiring="through ${declared_key}"
+        if [ "${declared_from}" = composed ]; then
+          wiring="through ${key_prefix}_HOST and the port (${declared_key} unset)"
+        fi
+        if [ "${want_got}" != "${seen_auth}" ]; then
+          fail_item "box ${box}: ${alias} is wired to ${want_got} ${wiring} but this box answers at ${seen_auth} -- one of the two is pointing at the wrong box"
+        else
+          ok "box ${box}: ${alias} is wired to ${seen_auth} ${wiring}"
+        fi
       fi
     fi
     declared_tokens="$(bench_declared_field "${CONFIG_FILE}" "${alias}" max_input_tokens || true)"

@@ -449,7 +449,7 @@ YAML
   assert_match "nothing else was compared for that box" '^summary: 0 ok, 0 warnings, 1 failed$' "${output}"
 }
 
-@test "bench: verify fails an api_base that is missing or names an unset key" {
+@test "bench: verify fails an api_base that is missing or names a key no host can answer" {
   local root
   root="$(scratch_checkout)"
   STUB_CURL_STATUS=200
@@ -463,8 +463,97 @@ YAML
     '      api_base: os.environ/EVOX2_9_OPENAI_URL' >"${root}/litellm/config.yaml"
   run_bench "${root}" verify 1
   [ "${status}" -eq 1 ]
-  assert_match "an api_base whose key nobody sets cannot build the deployment" \
-    'nothing sets EVOX2_9_OPENAI_URL, so the deployment cannot be built' "${stderr}"
+  assert_match "an unset key from a family with no host behind it is a real failure" \
+    'nothing sets EVOX2_9_OPENAI_URL, while EVOX2_9 has no host family this CLI knows, so this box has no host configured and the deployment cannot be built' \
+    "${stderr}"
+}
+
+@test "bench: verify composes an unset _OPENAI_URL from _HOST, and says the wiring went unchecked" {
+  local root
+  root="$(scratch_checkout)"
+  # The shipped state, which the suite used to hide: .env.example leaves every
+  # _OPENAI_URL commented out because docker-compose.yml composes it inside the litellm
+  # container from <PREFIX>_HOST and the port (docker-compose.yml:430-432), so an unset
+  # key has to read as the endpoint compose builds, not as an unbuilt deployment.
+  # run_bench already clears the three keys from the environment; blanking them in the
+  # file is what makes them unset rather than merely unexported here.
+  bench_env_file "${root}" 'EVOX2_1_OPENAI_URL=' 'EVOX2_2_OPENAI_URL=' 'TURBO_OPENAI_URL='
+  STUB_CURL_STATUS=200
+  run_bench "${root}" verify
+  [ "${status}" -eq 0 ]
+  assert_match "the probe goes to the composed address" \
+    '^-> probing http://127\.0\.0\.1:18080/v1$' "${output}"
+  assert_match "the composed value is a note, not a certification" \
+    'note: box 1: bench-1 sets no EVOX2_1_OPENAI_URL, so the endpoint was composed from this box'"'"'s own EVOX2_1_HOST and the port \(127\.0\.0\.1:18080\).*the wiring is unverified here, not checked' \
+    "${output}"
+  assert_match "and the turbo box says the same about its own family" \
+    'note: box turbo: agent-turbo sets no TURBO_OPENAI_URL.*TURBO_HOST and the port \(127\.0\.0\.3:18000\).*not checked' \
+    "${output}"
+  assert_not_match "nothing is certified as wired here" 'is wired to ' "${output}"
+  assert_not_match "no box is called unbuilt" 'the deployment cannot be built' "${output}"
+  assert_match "all three boxes pass with the keys unset" '^summary: 6 ok, 0 warnings, 0 failed$' "${output}"
+}
+
+@test "bench: verify fails a box whose _OPENAI_URL and _HOST are both unset, as compose would" {
+  local root
+  root="$(scratch_checkout)"
+  # The shipped snapshot in bench_endpoint_url exists so `status` can still answer out of
+  # a fresh checkout, but compose carries no host default (docker-compose.yml:431 is
+  # ${EVOX2_1_OPENAI_URL:-http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}/v1}), so with
+  # neither key set the container gets http://:8080/v1. verify must refuse that rather
+  # than vouch for an address nobody wrote down.
+  bench_env_file "${root}" 'EVOX2_1_OPENAI_URL=' 'EVOX2_1_HOST='
+  STUB_CURL_STATUS=200
+  run_bench "${root}" verify 1
+  [ "${status}" -eq 1 ]
+  assert_match "both names are called unset, and the compose consequence is stated" \
+    'box 1: bench-1 declares api_base os\.environ/EVOX2_1_OPENAI_URL, and nothing sets EVOX2_1_OPENAI_URL or EVOX2_1_HOST, so docker-compose\.yml would build the api_base with no host at all and the deployment cannot be built' \
+    "${stderr}"
+  assert_not_match "the failure never names the shipped snapshot as the operator's host" '192\.168\.86\.' "${stderr}"
+  assert_not_match "and the snapshot is never certified as the wiring" 'is wired to ' "${stderr}"
+  assert_match "the window and model checks still ran" '^summary: 2 ok, 0 warnings, 1 failed$' "${output}"
+}
+
+@test "bench: verify compares a composed key against that key's own box, so a wrong-box key still shows" {
+  local root
+  root="$(scratch_checkout)"
+  # The same copy-paste drift the set-key case pins, with the shipped .env: bench-1 names
+  # box 2's key and neither key is set. Composing from the box under test would print
+  # box 1's own address and hide the mistake, so the answer comes from EVOX2_2_HOST.
+  cat >"${root}/litellm/config.yaml" <<'YAML'
+model_list:
+  - model_name: bench-1
+    litellm_params:
+      api_base: os.environ/EVOX2_2_OPENAI_URL
+    model_info:
+      id: bench-1-llama-1
+      max_input_tokens: 131072
+YAML
+  bench_env_file "${root}" 'EVOX2_1_OPENAI_URL=' 'EVOX2_2_OPENAI_URL='
+  STUB_CURL_STATUS=200
+  run_bench "${root}" verify 1
+  [ "${status}" -eq 1 ]
+  assert_match "the composed address of the named family is what is compared" \
+    'box 1: bench-1 is wired to 127\.0\.0\.2:18080 through EVOX2_2_HOST and the port \(EVOX2_2_OPENAI_URL unset\) but this box answers at 127\.0\.0\.1:18080' \
+    "${stderr}"
+}
+
+@test "bench: verify says a host that IS set but is not an address, not that it is unset" {
+  local root
+  root="$(scratch_checkout)"
+  # The second fatal shape, and it has to read differently from the first: the operator
+  # did write a host, they pasted a URL into it. Saying "nothing sets EVOX2_1_HOST" here
+  # sends them looking for a missing line instead of the wrong one.
+  bench_env_file "${root}" 'EVOX2_1_OPENAI_URL=' 'EVOX2_1_HOST=http://127.0.0.1:18080/v1'
+  STUB_CURL_STATUS=200
+  run_bench "${root}" verify 1
+  [ "${status}" -eq 1 ]
+  assert_match "the value the operator set is quoted back and called a non-address" \
+    'box 1: bench-1 declares api_base os\.environ/EVOX2_1_OPENAI_URL, and EVOX2_1_HOST IS set -- to '"'"'http://127\.0\.0\.1:18080/v1'"'"', which is not an address -- so the api_base docker-compose\.yml composes points nowhere and the deployment cannot be built' \
+    "${stderr}"
+  assert_not_match "nothing claims the host is unset" 'nothing sets EVOX2_1_HOST' "${stderr}"
+  assert_match "the phase line says so instead of pretending to probe" \
+    '^-> probing no url for this box$' "${output}"
 }
 
 @test "bench: verify notes a window it cannot compare rather than inventing one" {
@@ -659,6 +748,28 @@ YAML
   run lib_call "" bench_box_alias 3
   [ "${status}" -eq 1 ]
   [ "${output}" = "" ]
+}
+
+@test "lib: bench_key_box maps a declared api_base key back to the box that owns it" {
+  run lib_call "" bench_key_box EVOX2_1_OPENAI_URL
+  [ "${status}" -eq 0 ]
+  [ "${output}" = 1 ]
+  run lib_call "" bench_key_box EVOX2_2_OPENAI_URL
+  [ "${status}" -eq 0 ]
+  [ "${output}" = 2 ]
+  run lib_call "" bench_key_box TURBO_OPENAI_URL
+  [ "${status}" -eq 0 ]
+  [ "${output}" = turbo ]
+  # Only the three keys verify can meet as an api_base have a family: anything else,
+  # including a host key or nothing at all, is refused so no argument names a random
+  # environment variable.
+  run lib_call "" bench_key_box EVOX2_1_HOST
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "" ]
+  run lib_call "" bench_key_box EVOX2_9_OPENAI_URL
+  [ "${status}" -eq 1 ]
+  run lib_call "" bench_key_box ''
+  [ "${status}" -eq 1 ]
 }
 
 @test "lib: bench_probe_get takes one capped GET and an unanswered box is empty" {

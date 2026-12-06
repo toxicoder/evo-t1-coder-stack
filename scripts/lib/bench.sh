@@ -208,6 +208,29 @@ bench_box_alias() {
   esac
 }
 
+# @function bench_key_box
+# Print the box a declared api_base key belongs to: the inverse of the prefix
+# bench_endpoint_url puts on _OPENAI_URL for that box, kept whole so no key reaches an
+# arbitrary environment name. verify composes an unset key through this rather than
+# through the box under test, so a copy-paste that wires bench-1 to EVOX2_2_OPENAI_URL
+# still answers with box 2's address and reads as the wrong box.
+# Globals:
+#   None
+# Arguments:
+#   $1 - key name, whole, as an api_base os.environ/<KEY> spells it
+# Outputs:
+#   The box token (1, 2, or turbo) on stdout, or nothing
+# Returns:
+#   0 for a key this CLI knows the family of, 1 for anything else
+bench_key_box() {
+  case "${1:-}" in
+    EVOX2_1_OPENAI_URL) printf '1' ;;
+    EVOX2_2_OPENAI_URL) printf '2' ;;
+    TURBO_OPENAI_URL) printf 'turbo' ;;
+    *) return 1 ;;
+  esac
+}
+
 # ── Probe plumbing ───────────────────────────────────────────────────────────
 
 # @function bench_probe_get
