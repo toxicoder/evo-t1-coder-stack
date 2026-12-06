@@ -38,7 +38,14 @@
 #      turn without callable tools cannot browse or edit — registering them
 #      would only add a silently broken model to the pickers.
 #      `agent-swarm` is the opposite case: tool-capable, so it is registered and
-#      offered in the picker, but never pinned (step 3 says why).
+#      offered in the picker, but never pinned (step 3 says why). The two new
+#      tiers join the same picker list -- `agent-turbo`, `bench`, `bench-1` and
+#      `bench-2`, each at the 131072 window those boxes answer with -- while
+#      `compaction-turbo` is deliberately NOT registered: it is the summarisation
+#      target the LiteLLM compaction router serves for
+#      EVO_T1_FAST_COMPACTION_TARGET, never an agent someone picks.
+#      CHAT_MODEL_ROSTER is the one record of that list: --dry-run prints it and
+#      --apply writes it, so a row added there is on both paths at once.
 #      context_limit is the agent's own compaction budget, so it is pinned to
 #      each alias's serving window (70% default compaction threshold applies).
 #
@@ -278,19 +285,77 @@ MODEL_AGENT_XHIGH_DISPLAY="Coder Agents — tool-calling (Spark, thinking extra 
 # least-busy Spark") has no column to ride in here and lives in the grok-config
 # twins instead.
 MODEL_AGENT_SWARM_DISPLAY="agent-swarm (Spark, spread across all boxes)"
+# Four of the five new aliases are something a person might pick to chat with:
+# the turbo box, the bench pool, and the two bench boxes named one by one.
+# compaction-turbo is deliberately not registered - it only exists as the
+# target of EVO_T1_FAST_COMPACTION_TARGET, a helper call the CLI makes, so a
+# picker row for it would be a chat nobody asks for. The bench rows name no
+# model: a llama.cpp box answers with whatever GGUF is loaded, so a
+# family-named row could advertise a model that is not there today.
+MODEL_AGENT_TURBO_DISPLAY="Coder Agents - tool-calling (Turbo vLLM Qwen3.8-27B-NVFP4)"
+MODEL_BENCH_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp pool, model varies)"
+MODEL_BENCH_1_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp, bench box 1)"
+MODEL_BENCH_2_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp, bench box 2)"
 MODEL_CHAT_DISPLAY="Coder Agents — tool-calling (Arc IPEX-LLM qwen2.5:7b)"
+
+# The one roster of chat model configs. --dry-run walks it to print the plan and
+# --apply walks it to write the rows, so the plan an operator reads is the end
+# state the script writes and an alias that joins here is on both paths at once.
+# Each row is
+#   alias|context_limit|display_name|id variable|failure message[|note]
+# The display name is expanded from the MODEL_*_DISPLAY definitions above, so the
+# picker text keeps its single definition and the row still states what --apply
+# sends in the create body. The id variable is filled for the six aliases the
+# model pins can aim at, because pick_live_config, stack_config_ids and
+# dead_config_ids each resolve an alias through it; a picker-only row leaves it
+# empty and keeps no uuid, so a bench box going dark can never move a pin. The
+# note is what the plan line says about a row beyond its window, and it is the
+# one optional column, so a row without one ends at the failure message rather
+# than trailing a separator an editor cannot count.
+# compaction-turbo stays OUT of this roster deliberately: it is a summarisation
+# target the LiteLLM compaction router serves for EVO_T1_FAST_COMPACTION_TARGET,
+# not an agent a person selects in the Coder dropdown, so a picker row for it
+# would advertise a chat nobody asks for. Do not add it back to complete the list.
+CHAT_MODEL_ROSTER=(
+  "agent|262144|${MODEL_AGENT_DISPLAY}|agent_id|the agent model config could not be created — Agents chats will error until one exists|made the deployment default unless one already carries it or the health gate rules the Spark alias out"
+  "agent-low|262144|${MODEL_AGENT_LOW_DISPLAY}|agent_low_id|the agent-low model config could not be created — re-run after the server is healthy"
+  "agent-medium|262144|${MODEL_AGENT_MEDIUM_DISPLAY}|agent_medium_id|the agent-medium model config could not be created — re-run after the server is healthy"
+  "agent-xhigh|262144|${MODEL_AGENT_XHIGH_DISPLAY}|agent_xhigh_id|the agent-xhigh model config could not be created — re-run after the server is healthy"
+  "agent-swarm|262144|${MODEL_AGENT_SWARM_DISPLAY}|agent_swarm_id|the agent-swarm model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "agent-turbo|131072|${MODEL_AGENT_TURBO_DISPLAY}||the agent-turbo model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "bench|131072|${MODEL_BENCH_DISPLAY}||the bench model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "bench-1|131072|${MODEL_BENCH_1_DISPLAY}||the bench-1 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "bench-2|131072|${MODEL_BENCH_2_DISPLAY}||the bench-2 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "chat|32768|${MODEL_CHAT_DISPLAY}|chat_id|the chat model config could not be created — re-run after the server is healthy|takes the default when the Spark alias is unhealthy and nothing else carries one"
+)
+
+# Both paths below split a row on the pipe, so a row that grew one stray
+# separator would slide every later column into its neighbour's place: the dry
+# run would print a failure message where the note belongs and --apply would die
+# on an empty one. The separator count is weighed here, once, rather than trusted
+# in two loops; no column here carries a pipe, the picker text included, so the
+# count is the column count less one.
+for roster_row in "${CHAT_MODEL_ROSTER[@]}"; do
+  roster_separators="${roster_row//[^|]/}"
+  if [ "${#roster_separators}" -gt 5 ]; then
+    die "CHAT_MODEL_ROSTER row '${roster_row}' carries more than the six documented columns"
+  fi
+done
 
 # ── Dry-run prints the plan and stops before any write (no token minted) ──
 if [ "${MODE}" = "dry-run" ]; then
   log "dry run (no changes; apply with: bazelisk run //scripts:coder-agents -- --apply):"
   log "  ensure AI provider ${PROVIDER_NAME} (type openai-compat, enabled, base_url ${PROVIDER_URL}, api_keys: [LITELLM_MASTER_KEY from .env, or the compose placeholder — hidden])"
   log "  read LiteLLM /health and /v1/model/info, and treat only the aliases with a healthy deployment as registerable (fail open when the proxy will not answer)"
-  log "  ensure chat model config agent (context_limit 262144; made the deployment default unless one already carries it or the health gate rules the Spark alias out)"
-  log "  ensure chat model config agent-low (context_limit 262144)"
-  log "  ensure chat model config agent-medium (context_limit 262144)"
-  log "  ensure chat model config agent-xhigh (context_limit 262144)"
-  log "  ensure chat model config agent-swarm (context_limit 262144; registered for the picker only, no auxiliary lane is pinned to it)"
-  log "  ensure chat model config chat (context_limit 32768; takes the default when the Spark alias is unhealthy and nothing else carries one)"
+  for roster_row in "${CHAT_MODEL_ROSTER[@]}"; do
+    IFS='|' read -r cfg_alias cfg_ctx cfg_display _ _ cfg_note <<<"${roster_row}"
+    plan_line="  ensure chat model config ${cfg_alias} (context_limit ${cfg_ctx}"
+    if [ -n "${cfg_note}" ]; then
+      plan_line+="; ${cfg_note}"
+    fi
+    plan_line+="; display_name \"${cfg_display}\")"
+    log "${plan_line}"
+  done
   log "  pin model overrides general+explore -> agent and compaction+title_generation -> chat, each walked down its preference list to the first alias the health gate left live; a lane the admin pinned elsewhere is left alone"
   log "  ensure deployment system prompt (custom text appended to Coder's default)"
   exit 0
@@ -956,32 +1021,26 @@ if ! printf '%s' "${existing_configs}" | grep -qF '"is_default":true'; then
   fi
 fi
 
-ensure_model_config "agent" "${MODEL_AGENT_DISPLAY}" 262144 "$(default_flag_for agent)" ||
-  die "the agent model config could not be created — Agents chats will error until one exists"
-agent_id="${MODEL_CONFIG_ID}"
-
-ensure_model_config "agent-low" "${MODEL_AGENT_LOW_DISPLAY}" 262144 false ||
-  die "the agent-low model config could not be created — re-run after the server is healthy"
-agent_low_id="${MODEL_CONFIG_ID}"
-
-ensure_model_config "agent-medium" "${MODEL_AGENT_MEDIUM_DISPLAY}" 262144 false ||
-  die "the agent-medium model config could not be created — re-run after the server is healthy"
-agent_medium_id="${MODEL_CONFIG_ID}"
-
-ensure_model_config "agent-xhigh" "${MODEL_AGENT_XHIGH_DISPLAY}" 262144 false ||
-  die "the agent-xhigh model config could not be created — re-run after the server is healthy"
-agent_xhigh_id="${MODEL_CONFIG_ID}"
-
-# Registered so the Agents picker can offer the fan-out lane. No auxiliary lane
-# is pinned to it: the Model pins section says why the control-plane chat gains
-# nothing from the spread.
-ensure_model_config "agent-swarm" "${MODEL_AGENT_SWARM_DISPLAY}" 262144 false ||
-  die "the agent-swarm model config could not be created; re-run after the server is healthy"
-agent_swarm_id="${MODEL_CONFIG_ID}"
-
-ensure_model_config "chat" "${MODEL_CHAT_DISPLAY}" 32768 "$(default_flag_for chat)" ||
-  die "the chat model config could not be created — re-run after the server is healthy"
-chat_id="${MODEL_CONFIG_ID}"
+# Both paths read the one roster: the dry-run plan above prints these rows and
+# this loop writes them, in roster order. default_flag_for is asked per alias, so
+# whichever alias the health gate chose as the deployment default is created with
+# is_default and every other row comes in false. agent-swarm is registered so the
+# Agents picker can offer the fan-out lane, and the Model pins section says why no
+# auxiliary lane is pinned to it. The two new tiers are registered the same way:
+# the turbo box, the llama.cpp pool that keeps whichever bench box is up, and each
+# bench box pinned one by one for when the other is down or the pool keeps landing
+# on the slow one, each at 131072 -- the window every one of those boxes actually
+# answers with -- and the roster leaves their id variable empty, so a box going
+# dark can never move the compaction or title_generation pin.
+for roster_row in "${CHAT_MODEL_ROSTER[@]}"; do
+  IFS='|' read -r cfg_alias cfg_ctx cfg_display cfg_id_var cfg_die _ <<<"${roster_row}"
+  ensure_model_config "${cfg_alias}" "${cfg_display}" "${cfg_ctx}" \
+    "$(default_flag_for "${cfg_alias}")" ||
+    die "${cfg_die}"
+  if [ -n "${cfg_id_var}" ]; then
+    printf -v "${cfg_id_var}" '%s' "${MODEL_CONFIG_ID}"
+  fi
+done
 
 # A chat with no enabled model config to fall back to errors on its very first
 # send, and is_default is only ever written by the create path above. Warn when
@@ -1006,6 +1065,11 @@ ok "chat model configs"
 # threshold. A lane the admin pinned to one of the stack's healthy configs is
 # left alone, and so is a pin aimed at a config this script never created.
 
+# The roster loop writes these six id globals through printf -v, which ShellCheck
+# cannot follow, so it reads every one of them below as never assigned. The
+# suppression is scoped to this function because set -euo pipefail still aborts
+# on an unset id rather than letting a lane be pinned to an empty uuid.
+# shellcheck disable=SC2154
 # @function pick_live_config
 # Walk an alias preference list and set PICK_ALIAS and PICK_ID to the first
 # alias that has both a registered config and a live alias behind it. The two
