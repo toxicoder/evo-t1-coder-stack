@@ -1354,9 +1354,17 @@ docker compose -p evo-t1-dev --env-file dev-stack.env -f docker-compose.yml rest
   workspace ever lists.
 - The editor roster is the third copy of the name. `__evoT1StackModels` in both
   `templates/*/settings.json.tftpl` twins is the alias list Cline and Roo/Kilo are
-  offered, and that seed is copied onto the per-owner `vscode-settings-<owner-id>` volume
-  only while the file is absent - a roster that gains an id never reaches an owner whose
-  `settings.json` already exists, so re-seeding means deleting that volume's file.
+  offered, and it holds the same fourteen `local.model_choices` offers, in the same
+  order: `agent agent-low agent-medium agent-xhigh agent-xhigh-fast agent-swarm
+  agent-swarm-fast agent-turbo bench bench-1 bench-2 coder coder-fast chat`.
+  `agent-explore`, `agent-review` and `compaction-turbo` stay out of it exactly as they
+  stay out of the create form - two exist to be pinned by `[subagents.models]` and the
+  third is the compaction router's target, so none is a workspace's session choice. That
+  pairing is what keeps the two pickers the same width; when only the form moved, a
+  workspace offered fourteen models in Coder and ten in the editor. That seed is copied
+  onto the per-owner `vscode-settings-<owner-id>` volume only while the file is absent -
+  a roster that gains an id never reaches an owner whose `settings.json` already exists,
+  so re-seeding means deleting that volume's file.
 - A routing hook adds two artifacts beyond the alias itself.
   `litellm/compaction_router.py` is a payload file beside the config, bind-mounted
   single-file as `./litellm/compaction_router.py:/app/compaction_router.py:ro` - never a

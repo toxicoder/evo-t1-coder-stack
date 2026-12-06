@@ -125,8 +125,11 @@ lift_python_merge() {
 @test "settings: the model list names every alias the Grok config catalogues" {
   # The editor's model picker reads this array; it has to carry the Spark lane,
   # its three baked-thinking aliases, the unpinned swarm alias and both
-  # fast-compaction twins, alongside the Arc fallbacks, or the extensions offer
-  # aliases the rendered ~/.grok/config.toml does not define.
+  # fast-compaction twins, the turbo and bench tiers, alongside the Arc
+  # fallbacks, or the extensions offer aliases the rendered
+  # ~/.grok/config.toml does not define. It is the same fourteen the workspace
+  # create form offers in local.model_choices; `agent-explore`, `agent-review`
+  # and `compaction-turbo` stay out of both, being parent- or router-selected.
   # `high` stays out of every spelling: Qwen3.8-Flash-Next does not answer it.
   local a b f need unfolded models
   a="${REPO_ROOT}/templates/workspace/settings.json.tftpl"
@@ -134,6 +137,7 @@ lift_python_merge() {
   for need in \
     '"agent"' '"agent-low"' '"agent-medium"' '"agent-xhigh"' '"agent-xhigh-fast"' \
     '"agent-swarm"' '"agent-swarm-fast"' \
+    '"agent-turbo"' '"bench"' '"bench-1"' '"bench-2"' \
     '"coder"' '"coder-fast"' '"chat"'; do
     run grep -F "${need}" "${a}"
     [ "${status}" -eq 0 ] || { echo "missing ${need} in ${a}" >&2; return 1; }
@@ -153,7 +157,7 @@ lift_python_merge() {
   models="$(printf '%s' "${unfolded}" | python3 -c \
     'import json,sys; print(" ".join(json.load(sys.stdin)["__evoT1StackModels"]))')"
   assert_eq "the seed lists every stack alias" \
-    "agent agent-low agent-medium agent-xhigh agent-xhigh-fast agent-swarm agent-swarm-fast coder coder-fast chat" "${models}"
+    "agent agent-low agent-medium agent-xhigh agent-xhigh-fast agent-swarm agent-swarm-fast agent-turbo bench bench-1 bench-2 coder coder-fast chat" "${models}"
   cmp -s "${a}" "${b}"
   # The keys that make the editor open on the folder the script pins: no
   # restored window, no startup editor.
