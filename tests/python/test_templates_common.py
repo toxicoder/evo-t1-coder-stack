@@ -272,6 +272,43 @@ class SessionSignalsTest(unittest.TestCase):
     def sweep(self, **flags: int | datetime | list[str] | None) -> tuple[int, str, str]:
         return call_run(self.module, str(self.home), FIXTURE_REPO, **flags)
 
+    def pin_home(self, value: str) -> None:
+        """Say what `~` means for this test, and put it back afterwards.
+
+        seeded_copy_warning() asks the environment which profile home this run sits in, so a
+        test that names a seeded copy has to supply the answer rather than borrow the
+        machine's: expanduser hands back `/` for an empty HOME and a literal `~` for a uid the
+        image's passwd file does not list, which is how one assertion can be green on a seeded
+        workspace and red on the CI image.
+        """
+        saved_home = os.environ.get("HOME")
+
+        def restore_home() -> None:
+            if saved_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = saved_home
+
+        self.addCleanup(restore_home)
+        os.environ["HOME"] = value
+
+    def pin_profile_home(self) -> str:
+        """Pin HOME to a fresh absolute directory inside this test's own tmp dir."""
+        home = str(pathlib.Path(self._tmp.name) / "profile-home")
+        pathlib.Path(home).mkdir(parents=True, exist_ok=True)
+        self.pin_home(home)
+        return home
+
+    @staticmethod
+    def seeded_copy(home: str, subdir: str = ".coder") -> str:
+        """The path the sweeper seed lays in one skill home, rooted at `home`.
+
+        Spelled the way templates/common/reflect-sweeper-seed.sh.tftpl spells it, because a
+        fixture that names a file no seeder writes would keep passing if the seed moved.
+        """
+        return os.path.join(home, subdir, "skills", "reflect-and-evolve",
+                            "scripts", "session_signals.py")
+
     # -- the table and its ranking -------------------------------------------
 
     def test_the_frictioniest_session_is_ranked_first(self) -> None:
@@ -1814,9 +1851,8 @@ class SessionSignalsTest(unittest.TestCase):
         # confident summary the tracked source prints. Which file answered is therefore a
         # fact about the run, and no session directory produced it, so it must not join the
         # warnings the summary divides by the directories it considered.
-        profile_home = os.path.expanduser("~")
-        seeded = os.path.join(profile_home, ".coder", "skills",
-                              "reflect-and-evolve", PROGRAM)
+        profile_home = self.pin_profile_home()
+        seeded = self.seeded_copy(profile_home, ".coder")
         saved_file = self.module.__file__
         self.addCleanup(setattr, self.module, "__file__", saved_file)
         self.module.__file__ = seeded
@@ -1870,11 +1906,10 @@ class SessionSignalsTest(unittest.TestCase):
         self.add_in(real / FIXTURE_STORE_NAME, "aaaa1111",
                     {"generated_title": "borrowed"}, {"turnCount": 1})
         (self.home / "sessions").symlink_to(real)
-        profile_home = os.path.expanduser("~")
+        profile_home = self.pin_profile_home()
         saved_file = self.module.__file__
         self.addCleanup(setattr, self.module, "__file__", saved_file)
-        self.module.__file__ = os.path.join(profile_home, ".agents", "skills",
-                                            "reflect-and-evolve", PROGRAM)
+        self.module.__file__ = self.seeded_copy(profile_home, ".agents")
         code, out, err = self.sweep()
         self.assertEqual(code, 1, out + err)
         self.assertEqual(["cannot read %s: the store path component %s is a symlink"
@@ -2110,10 +2145,9 @@ class SessionSignalsTest(unittest.TestCase):
         # Both skill homes hold a copy the seed writes only when absent, so the one a
         # workspace booted with keeps whatever rules that boot shipped. Nothing in the store
         # tells the two apart, so the question goes to the file that is executing.
-        profile_home = os.path.expanduser("~")
+        profile_home = self.pin_profile_home()
         for subdir in (".agents", ".coder"):
-            copy = os.path.join(profile_home, subdir, "skills", "reflect-and-evolve",
-                                PROGRAM)
+            copy = self.seeded_copy(profile_home, subdir)
             warning = self.module.seeded_copy_warning(copy)
             self.assertIsNotNone(warning, "%s holds a copy the seed lays absent-only" % subdir)
             self.assertIn("this run is a seeded copy at %s" % copy, str(warning))
@@ -2122,20 +2156,48 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertIsNone(
             self.module.seeded_copy_warning(str(HELPERS / PROGRAM)),
             "the checkout's own copy is the one the warning tells the reader to use")
-        saved_home = os.environ.get("HOME")
+        # An empty HOME is not a home, and expanduser answers `/` for one, so the path this
+        # call hands over is the one the unfixed guard did accuse: only the guard on the
+        # environment can be what refuses it.
+        self.pin_home("")
+        self.assertIsNone(
+            self.module.seeded_copy_warning(self.seeded_copy("/", ".coder")),
+            "with no home to compare against there is no seeded copy to "
+            "accuse, and the run prints no warning it cannot support")
 
-        def restore_home() -> None:
-            if saved_home is None:
-                os.environ.pop("HOME", None)
-            else:
-                os.environ["HOME"] = saved_home
+    def test_a_home_that_does_not_resolve_to_a_directory_is_no_accusation(self) -> None:
+        # expanduser hands a literal `~` to a uid the image's passwd file does not list and
+        # the raw value back for a relative HOME. Anchoring either at the cwd would let the
+        # verdict turn on where the process happened to start, and would have the CLI name a
+        # directory the seed never wrote, so the run keeps silent instead of guessing.
+        self.pin_home("profile-home")
+        self.assertIsNone(
+            self.module.seeded_copy_warning(os.path.join(
+                "profile-home", ".agents", "skills", "reflect-and-evolve",
+                "scripts", "session_signals.py")),
+            "a home that is not an absolute path supports no claim about a seeded copy")
+        self.pin_home("~")
+        self.assertIsNone(
+            self.module.seeded_copy_warning(self.seeded_copy("~", ".agents")),
+            "and neither does the literal the unresolved uid gets back")
 
-        os.environ["HOME"] = ""
-        self.addCleanup(restore_home)
-        seeded = os.path.join("/somewhere", ".coder", "skills", "reflect-and-evolve", PROGRAM)
-        self.assertIsNone(self.module.seeded_copy_warning(seeded),
-                          "with no home to compare against there is no seeded copy to "
-                          "accuse, and the run prints no warning it cannot support")
+    def test_a_seeded_home_reached_through_a_link_is_still_named(self) -> None:
+        # The candidate is tested as given and as it resolves, so the home has to be offered
+        # both ways too: a workspace that mounts or links its skills home elsewhere is still
+        # sitting on the copy the seed lays absent-only, and a warning that goes quiet on the
+        # linked shape is the one this CLI exists to print.
+        real_home = pathlib.Path(self._tmp.name) / "linked-profile-home"
+        real_home.mkdir()
+        outside = pathlib.Path(self._tmp.name) / "per-owner-volume"
+        (outside / ".agents" / "skills" / "reflect-and-evolve" / "scripts").mkdir(parents=True)
+        (real_home / ".agents").symlink_to(outside / ".agents")
+        self.pin_home(str(real_home))
+        copy = str(outside / ".agents" / "skills" / "reflect-and-evolve" / "scripts" /
+                   "session_signals.py")
+        warning = self.module.seeded_copy_warning(copy)
+        self.assertIsNotNone(warning,
+                             "a skills home reached through a link is still the seeded home")
+        self.assertIn(copy, str(warning), "and the line names the copy the reader can go see")
 
     def test_a_window_past_the_ceiling_is_a_usage_error(self) -> None:
         # timedelta(days=) raises OverflowError past this bound, so an out-of-range --since

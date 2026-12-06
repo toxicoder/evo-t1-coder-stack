@@ -1031,16 +1031,30 @@ def seeded_copy_warning(this_file: str) -> Optional[str]:
     reached through a link is named as plainly as an ordinary one. The warning is a warning and not
     a failure -- it says this copy may sit behind the tracked source, not that a row could not be
     read -- and it names both files so the reader can go compare them.
+
+    The home has to be named by the environment and resolve to an absolute path before any of
+    this is worth saying. `expanduser` answers `/` for an empty `HOME` and a literal `~` for a
+    uid the image's passwd file does not list, and either answer would have this CLI accuse a
+    directory the seed never wrote: with a relative home the verdict would turn on the cwd the
+    process happened to start in. No supportable home is no warning, which is the same honesty
+    the rest of the run keeps about what it cannot see.
     """
+    if not os.environ.get("HOME"):
+        return None
     profile_home = os.path.expanduser("~")
-    if not profile_home:
+    if not os.path.isabs(profile_home):
         return None
     given = os.path.abspath(this_file)
     candidates = [given, os.path.realpath(given)]
     for parts in SEEDED_SKILL_SUBDIRS:
         root = os.path.join(profile_home, *parts)
+        # The candidate is tested both as given and as it resolves, so the root has to be
+        # offered the same two ways: a skills home reached through a link is still the
+        # seeded home, and the reader has to be told either way.
+        roots = (root, os.path.realpath(root))
         for candidate in candidates:
-            if candidate == root or candidate.startswith(root + os.sep):
+            if any(candidate == root or candidate.startswith(root + os.sep)
+                   for root in roots):
                 return (
                     "this run is a seeded copy at %s: the seed lays that file only when absent,"
                     " so it keeps the rules of the boot that wrote it and can sit behind the"

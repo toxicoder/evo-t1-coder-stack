@@ -528,7 +528,7 @@ Measured again on 2026-12-06 with the same reader, after the sweeper payload out
 `coder_script.reflect_and_evolve` above carries the runbook and its checklist, and a new
 `coder_script.reflect_and_evolve_sweeper` carries the sweeper alone. Under this reader, on
 this reading, the runbook body composes to 69466 bytes (53414 clear) and the sweeper body to
-106259 (16621 clear), each identical in both twins because both `.tftpl` files and all three
+107190 (15690 clear), each identical in both twins because both `.tftpl` files and all three
 payloads sit in `templates/common/`. Nothing was trimmed to
 buy that: each merged payload is larger than the `origin/main` copy it grew from (the
 sweeper from 69307, the runbook from 21059, the checklist from 18752), so the second
