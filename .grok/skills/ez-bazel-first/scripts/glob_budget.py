@@ -1,0 +1,1 @@
+../../../../templates/common/ez-bazel-first.glob_budget.py

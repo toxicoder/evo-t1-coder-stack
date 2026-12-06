@@ -1,0 +1,1 @@
+../../../templates/common/stack-repo-commands.SKILL.md
