@@ -331,6 +331,13 @@ derive_default_parallel
 # other alias rides the conversation's own pin, and one box's PARALLEL is then
 # the whole width. Names from litellm/config.yaml; docs/litellm-routing.md has
 # the routing arithmetic.
+#
+# Not the same roster as the pin lift, and do not reconcile the two. The source
+# of truth for what LiteLLM serves unpinned is model_group_affinity_config in
+# litellm/config.yaml, where the bench group is pin-lifted, and bench stays out
+# of this list: its boxes are 15-24 tok/s llama.cpp servers serving whichever
+# GGUF someone left loaded, one model at a time and sometimes down - an
+# evaluation lane, not a lane to place a writer fan-out on.
 UNPINNED_LANES="agent-swarm agent-explore agent-review agent-swarm-fast"
 # The writer roles: every key var.grok_subagents_lane drives inside
 # [subagents.models]. Read off the two twins it renders into
