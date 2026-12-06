@@ -593,6 +593,160 @@ model_list:
       # else to go, so a probe-driven cooldown here is a hard failure.
       disable_background_health_check: true
 
+  # ---------------------------------------------------------------------------
+  # The fast vLLM box and the two EVO-X2 llama.cpp boxes. These are a tier of
+  # their own, not more Sparks: none of them is a box the recipe writes, so no
+  # per-box admission figure applies to a deployment below, and
+  # bazelisk run //scripts:subagent-check counts the Spark fleet alone. Measured
+  # 2026-12-06 against the live boxes: turbo 59.8 tok/s on one stream, bench box 1
+  # 24.5 tok/s, bench box 2 15.6 tok/s, every one of them answering /health with
+  # 200 and returning a real tool_calls array.
+  #
+  # The fast vLLM box - one endpoint on :8000, 131072-token window.
+  #
+  # The leading slash in `model:` is not a typo and must not be "cleaned up": this
+  # backend validates the requested id, and only the served id verbatim answers 200.
+  # Measured against the live box, Qwen3.8-27B-NVFP4 and qwen3.8-27b-nvfp4 both
+  # answer 404 while /models/Qwen3.8-27B-NVFP4 answers 200, so the string sent is
+  # that served id -- leading slash included -- after the openai/ provider prefix.
+  # `api_base` already carries /v1, so the box sees /v1/models/<name>, which is the
+  # only form it serves; /models without /v1 is 404 on this box.
+  - model_name: agent-turbo
+    litellm_params:
+      model: openai//models/Qwen3.8-27B-NVFP4
+      api_base: os.environ/TURBO_OPENAI_URL
+      # Must be non-empty for the same reason the Spark keys must be: v1.102.1
+      # refuses the request inside the proxy before it reaches the box when it is
+      # empty. The box itself runs keyless, so the shipped default `local-turbo`
+      # is a placeholder the backend ignores, not a secret.
+      api_key: os.environ/TURBO_API_KEY
+      # Baked, not requested -- and here the bake is a label, not a dial. The box
+      # always emits a `reasoning` field, and asking it harder changes neither
+      # length nor speed: measured 59.8 / 59.8 / 59.6 tok/s at low / medium /
+      # xhigh on the same prompt. It matches what `agent` bakes so the two lanes
+      # are interchangeable to a caller that asked for xhigh.
+      reasoning_effort: xhigh
+    model_info:
+      # One deployment per group, so the id names the box rather than a box index:
+      # health marks, cooldowns and the least-busy counters all attribute by this
+      # id, and a second deployment here would otherwise blend into the aggregate.
+      id: agent-turbo-1
+      # Measured: this box returns a real tool_calls array, so the flags are
+      # declaration, not hope. They are what capability lookups and
+      # /v1/model/info report for an id absent from LiteLLM's cost map.
+      supports_function_calling: true
+      supports_tool_choice: true
+      # The box's measured window. Inert for routing while enable_pre_call_checks
+      # stays off (its default); it records the truth for /model_group/info.
+      max_input_tokens: 131072
+      # The group's only deployment, so the health filter can never use a mark
+      # against it -- dropping the single candidate is the "would leave no
+      # candidate" case that makes it fail open -- while the mark still costs the
+      # cooldown that has no such fail-open. Same reading as the Arc opt-outs
+      # above, and the same reason it matters here: this group hops to `agent`.
+      disable_background_health_check: true
+
+  # The opt-in fast compaction target: the SAME box as `agent-turbo`, without the
+  # baked thinking level, so a summary call shares no routing state with a
+  # conversation on that box. This is the pair to
+  # EVO_T1_FAST_COMPACTION_TARGET=compaction-turbo; the shipped default stays
+  # `compaction-fast` and the Arc keeps answering summaries until an operator opts
+  # in, so the pairing rule for EVO_T1_FAST_COMPACTION_INPUT_LIMIT is stated against
+  # THIS window too, in .env.example: the router forks at the smaller of that key and
+  # this group's own max_input_tokens, and the recommended 98304 keeps 32768 tokens of
+  # this 131072 window free for the summary reply.
+  #
+  # No `reasoning_effort` line, for the reason `compaction-fast` gives above: a
+  # thinking level on a summarizer is the exact cost this lane exists to stop
+  # paying. No tool-calling flags either -- the router strips `tools` and
+  # `tool_choice` from the call it moves and a summary wants the plain text.
+  - model_name: compaction-turbo
+    litellm_params:
+      model: openai//models/Qwen3.8-27B-NVFP4
+      api_base: os.environ/TURBO_OPENAI_URL
+      api_key: os.environ/TURBO_API_KEY
+    model_info:
+      id: compaction-turbo-1
+      # 131072 is this box's measured window, against the Arc's 32768, and it is
+      # the denominator the compaction input limit is a fraction of.
+      max_input_tokens: 131072
+      # Single deployment again; see `agent-turbo` above.
+      disable_background_health_check: true
+
+  # The two EVO-X2 llama.cpp boxes as ONE group, so a bench request goes to
+  # whichever box is up and least loaded. Each box runs llama-server under systemd
+  # with one GGUF at a time (the launch contract in
+  # github.com/toxicoder/proxmox-lxc-evo-x2-models, scripts/launch-llama.sh), so a
+  # model swap is MODEL_FILE plus `systemctl restart llama-server` on the box and
+  # no edit here -- which is exactly why no alias below may name a model family.
+  #
+  # `model:` is a placeholder and that is deliberate: measured against both boxes,
+  # `model: "any-name-works"` answers 200 from whichever GGUF is loaded, and the
+  # reply's own `model` field carries the real served id. A llama.cpp box ignores
+  # the requested id, so an alias that named a family could keep answering with a
+  # different model after a swap and nobody would see the error a vLLM box would
+  # have raised. `evo-x2-bench` names the tier, never the weights.
+  #
+  # No `disable_background_health_check` on either entry, unlike every single-
+  # deployment group in this file: with two deployments the filter has somewhere to
+  # put the request, so a mark here is what drops the dead box and keeps the live
+  # one instead of stranding the group.
+  - model_name: bench
+    litellm_params:
+      model: openai/evo-x2-bench
+      api_base: os.environ/EVOX2_1_OPENAI_URL
+      # Non-empty for the v1.102.1 reason given under `agent-turbo`; llama-server
+      # runs no key, so `local-bench` is an ignored placeholder.
+      api_key: os.environ/EVOX2_1_API_KEY
+    model_info:
+      id: bench-llama-1
+      # Measured on both boxes: llama.cpp with the launch contract's flags returns
+      # a real tool_calls array.
+      supports_function_calling: true
+      supports_tool_choice: true
+      # -c 131072 as launched. Measured window on both boxes.
+      max_input_tokens: 131072
+  - model_name: bench
+    litellm_params:
+      model: openai/evo-x2-bench
+      api_base: os.environ/EVOX2_2_OPENAI_URL
+      api_key: os.environ/EVOX2_2_API_KEY
+    model_info:
+      id: bench-llama-2
+      supports_function_calling: true
+      supports_tool_choice: true
+      max_input_tokens: 131072
+
+  # The same two boxes pinned one-per-group, for the caller that wants a named box
+  # rather than whichever is free -- a repeatable number for one model, or a run
+  # that must not land on the box that was rebooted to swap its GGUF. Which GGUF
+  # each box holds is a property of the box, decided on the box, so these two
+  # aliases carry no model name either.
+  - model_name: bench-1
+    litellm_params:
+      model: openai/evo-x2-bench
+      api_base: os.environ/EVOX2_1_OPENAI_URL
+      api_key: os.environ/EVOX2_1_API_KEY
+    model_info:
+      id: bench-1-llama-1
+      supports_function_calling: true
+      supports_tool_choice: true
+      max_input_tokens: 131072
+      # One deployment: the filter cannot drop this candidate and keep the group
+      # alive, so the mark would cost a cooldown and buy no routing.
+      disable_background_health_check: true
+  - model_name: bench-2
+    litellm_params:
+      model: openai/evo-x2-bench
+      api_base: os.environ/EVOX2_2_OPENAI_URL
+      api_key: os.environ/EVOX2_2_API_KEY
+    model_info:
+      id: bench-2-llama-1
+      supports_function_calling: true
+      supports_tool_choice: true
+      max_input_tokens: 131072
+      disable_background_health_check: true
+
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   # No DB-backed key management, virtual keys, or Admin UI on this box.
@@ -681,8 +835,10 @@ general_settings:
   # proxy_server.py:3999 derives the status as getattr(original_exception,
   # "status_code", 500), so a box answering no HTTP at all arrives pre-labelled
   # retryable (and is vetoed at :223-227 on its APIConnectionError text besides).
-  # The half that is measured is the cheap one, and it holds on its own: 4 of the 31
-  # probes a cycle stop being paid, and those four rows leave the cached /health report.
+  # The half that is measured is the cheap one, and it holds on its own: 8 of the 37
+  # probes a cycle stop being paid, and those eight rows leave the cached /health
+  # report. The four above are the Arc's; the other four are the single-deployment
+  # turbo and bench groups, which opt out on the same reading.
   #
   # Scope, stated honestly: the filter sits on the chat-completion selection path
   # above. The image / audio / embedding / rerank paths select through
@@ -834,7 +990,7 @@ router_settings:
   # setting it also self-arms the affinity callback. The valid flag names are
   # deployment_affinity, responses_api_deployment_check, session_affinity and
   # encrypted_content_affinity; an entry here REPLACES the global flag list for the
-  # group it names instead of adding to it. So the four `[]` entries below mean
+  # group it names instead of adding to it. So the five `[]` entries below mean
   # "no affinity check of any kind for these groups": no session pin resolves, and
   # every request is placed by the least-busy picker above. Every group absent from
   # this map keeps falling back to the global ["session_affinity"], which is why the
@@ -859,6 +1015,17 @@ router_settings:
     # is absent from this map on purpose - it is the pinned conversation lane, so it keeps
     # falling back to the global ["session_affinity"] exactly like agent-xhigh does.
     agent-swarm-fast: []
+    # `bench` is the one group outside the Spark fleet that asks for the lift, and it asks
+    # for what the swarm lane asks for: a fan-out over two boxes should land on both. There
+    # is no warm prefix here to keep -- each box answers with whatever GGUF it has loaded,
+    # at 15-25 tok/s measured 2026-12-06 -- so a pin would spend the group's only
+    # redundancy to buy locality that does not exist. `bench-1` and `bench-2` stay absent
+    # from this map, and so do the two turbo groups: each of those four names a single
+    # deployment, so the flag list cannot change where its request goes, and the global
+    # ["session_affinity"] costs nothing to leave on. Keeping the map to the groups the
+    # lift actually steers is what the closed-set assertion at
+    # tests/bats/litellm-config.bats:326 reads.
+    bench: []
   # No allowed_fails key, and its absence is load-bearing in two directions.
   # Setting one moves exclusion onto the counting branch
   # (should_cooldown_based_on_allowed_fails_policy, reached from
@@ -912,9 +1079,10 @@ router_settings:
   # is the only field that can reach this error, which is why it is set here; do
   # not "clean it up" into a status-coded field.
   #
-  # Scoped to the nine Spark lanes, so coder (Arc) and chat keep the plain
-  # num_retries path. The nine groups are independent: none inherits agent's
-  # entry, so each needs its own six keys. The four unpinned lanes need their own
+  # Scoped to the nine Spark lanes plus the five turbo and bench groups below, so
+  # coder (Arc) and chat keep the plain num_retries path. No group inherits another's
+  # entry here, so each of the fourteen needs its own six keys. The four unpinned
+  # lanes need their own
   # for the same reason the five pinned ones do - their NoRoom refusals arrive
   # status-less too, and an unpinned group relocates better than a pinned one only
   # because the retry lands on whichever box is now least busy, not on a box the pin
@@ -1032,6 +1200,54 @@ router_settings:
       BadRequestErrorRetries: 0
       AuthenticationErrorRetries: 0
       ContentPolicyViolationErrorRetries: 0
+    # The three new tiers carry their own six keys for the reason the fast lanes above do
+    # - a group picks up nothing from its siblings, so leaving these out silently hands
+    # the group the plain num_retries path on the day its box is down. The zeros are the
+    # same zeros doing the same job: a vLLM or llama.cpp stream that dies before its
+    # first chunk arrives as MidStreamFallbackError, which the MRO walk lands on
+    # ServiceUnavailableErrorRetries, and one attempt at request_timeout is already the
+    # bound worth paying on a box that answers at 15-25 tok/s. DefaultRetries stays at 2
+    # so a connection refused outright -- which reaches this map with no status_code from
+    # either runtime, as it does from TensorFold -- still gets its further tries, and on
+    # `bench` a further try is the one thing that can move the request to the other box.
+    # AuthenticationErrorRetries stays 0 because both runtimes are keyless here: a 401
+    # means the box was started with a key this file does not have, which a retry cannot
+    # fix.
+    agent-turbo:
+      DefaultRetries: 2
+      InternalServerErrorRetries: 2
+      ServiceUnavailableErrorRetries: 0
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
+    compaction-turbo:
+      DefaultRetries: 2
+      InternalServerErrorRetries: 2
+      ServiceUnavailableErrorRetries: 0
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
+    bench:
+      DefaultRetries: 2
+      InternalServerErrorRetries: 2
+      ServiceUnavailableErrorRetries: 0
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
+    bench-1:
+      DefaultRetries: 2
+      InternalServerErrorRetries: 2
+      ServiceUnavailableErrorRetries: 0
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
+    bench-2:
+      DefaultRetries: 2
+      InternalServerErrorRetries: 2
+      ServiceUnavailableErrorRetries: 0
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
   fallbacks:
     - agent: ["coder"]
     - agent-low: ["coder"]
@@ -1066,3 +1282,19 @@ router_settings:
     # already down; agent-low is the quickest answer the fleet has, which is what a summary
     # was after here in the first place. Acyclic: compaction-fast -> agent-low -> coder.
     - compaction-fast: ["agent-low", "coder"]
+    # Each turbo lane degrades to the Spark fleet, the only other thing here that answers
+    # at conversation speed. A hop between the two turbo groups is refused for the reason
+    # the block above refuses one inside the Arc: they are the SAME box, so it would be a
+    # hop to whatever is already down. Each chain ends at coder, which declares no hop of
+    # its own. Acyclic: agent-turbo -> agent -> coder, and compaction-turbo -> agent-low ->
+    # coder, the summary lane hopping to the level a summary was after, as compaction-fast
+    # does above.
+    - agent-turbo: ["agent", "coder"]
+    - compaction-turbo: ["agent-low", "coder"]
+    # `bench` degrades inside its own tier rather than to a Spark: a caller that asked for
+    # a bench answer wants a bench answer, not the fleet's, and the two boxes are the
+    # point of the group -- one is routinely down while its GGUF is swapped and the unit
+    # restarted, and the other keeps the alias answering through that window. Both hops
+    # name a single-deployment group that declares no hop of its own, so each chain is two
+    # steps deep and cannot come back around, and no bench alias reaches a Spark lane.
+    - bench: ["bench-1", "bench-2"]
