@@ -168,8 +168,10 @@ bench_openai_url() {
 }
 
 # @function bench_health_url
-# Print the /health URL the dashboard cards probe for one box. It answers with an empty
-# body on both tiers, so its value is the status code, read by bench_probe_status.
+# Print the /health URL the dashboard cards probe for one box. The two tiers answer it
+# differently -- vLLM returns 200 with a zero-byte body, llama.cpp returns 200 with
+# {"status":"ok"} -- so the one thing both agree on is the status code, which is what
+# bench_probe_status reads and the only thing worth reading.
 # Globals:
 #   bench_endpoint_url
 # Arguments:
@@ -230,8 +232,8 @@ bench_probe_get() {
 # Print the HTTP status code one request answers with, or nothing when it never reached
 # an answer. With a model named it POSTs one chat completion for that model to <url>,
 # which is how a caller learns whether a box still ignores the requested model name;
-# without one it is a plain GET. The body goes to /dev/null because both tiers answer
-# /health with none.
+# without one it is a plain GET. The body goes to /dev/null because the two tiers answer
+# it in different shapes and only the status code is common to both.
 # Globals:
 #   None
 # Arguments:

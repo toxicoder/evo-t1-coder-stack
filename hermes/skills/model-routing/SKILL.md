@@ -188,7 +188,7 @@ Notes that matter:
   `bench-1` and `bench-2` pin one box each and declare no hop, which makes them the
   names for "this box", not a way to stay up.
 
-  Neither is a fleet lane. At 15-24 tok/s with a model that changes under it, a bench
+  Neither is a fleet lane. At 15-25 tok/s with a model that changes under it, a bench
   box is for trying a GGUF, and a writer wave belongs on `agent-swarm`.
 - Their degradation hops:
 

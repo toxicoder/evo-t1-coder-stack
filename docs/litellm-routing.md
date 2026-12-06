@@ -1133,7 +1133,7 @@ whatever GGUF each was handed.
   more than a second spelling of `bench`.
 - Neither is a writer lane. `UNPINNED_LANES` in `scripts/subagent-check.sh:334` is the
   roster of fan-out lanes a *writer* may ride, and `bench` stays out of it on purpose:
-  15 to 24 tok/s under a model that changes whenever someone reloads a systemd unit is
+  15 to 25 tok/s under a model that changes whenever someone reloads a systemd unit is
   not where a fleet of writers belongs.
 
 #### Why `bench` is probed and every single is not
