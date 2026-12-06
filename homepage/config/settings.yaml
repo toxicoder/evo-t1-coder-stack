@@ -73,12 +73,15 @@ layout:
     style: row
     columns: 1
     useEqualHeights: false
-  # The three Models cards draw different numbers of stat rows (LiteLLM two,
-  # Ollama three, Agent backend one), so equal heights would pad the shorter
-  # cards with an empty band. They stay top-aligned and size to their own data.
+  # The Models cards draw different numbers of stat rows (LiteLLM two, Ollama
+  # three, Agent backend one, Turbo one, Bench llama.cpp three), so equal heights
+  # would pad the shorter cards with an empty band. They stay top-aligned and size
+  # to their own data. The two inference cards join the band because the row an
+  # operator reads is the same question on all five: which box answers, and with
+  # what model.
   Models:
     style: row
-    columns: 3
+    columns: 5
     useEqualHeights: false
   Desktops: {}
   Host: {}

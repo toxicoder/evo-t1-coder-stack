@@ -18,7 +18,9 @@
 # dashboard needs. The observability lane is pinned the same way: five cards, one per
 # bundle service, each badge pointed at that service's own health endpoint. The secrets
 # bundle card is pinned too: one card under Host, its link a compose token, its badge the
-# container's own root path over compose DNS.
+# container's own root path over compose DNS. The two inference cards are pinned the same
+# way: two cards in the Models row, their links and badges tokens, and the five compose
+# keys behind them.
 #
 # Usage: bazelisk test //tests:bats_homepage_config_test   (from any cwd)
 # Safety: reads homepage/config/*.yaml, docker-compose.yml and the checker; writes only
@@ -328,4 +330,54 @@ PY
   assert_match "browser link rides the token" 'href: "{{HOMEPAGE_VAR_INFISICAL_URL}}"' "${services}"
   assert_match "badge is the container root" "siteMonitor: http://infisical:8080/" "${services}"
   assert_match "compose declares the link" 'HOMEPAGE_VAR_INFISICAL_URL: \$\{STACK_INFISICAL_URL' "${compose}"
+}
+
+# inference_cards - one `group|title|href|siteMonitor` line per inference card, read
+# through YAML for the reason the observability helper above gives: a card that drifted
+# into another group must not answer for this lane's coverage.
+inference_cards() {
+  python3 - "${CONFIG_DIR}/services.yaml" <<'PY'
+import sys
+
+import yaml
+
+wanted = {"Turbo", "Bench llama.cpp"}
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    document = yaml.safe_load(handle) or []
+for entry in document:
+    for name, cards in (entry or {}).items():
+        for card in cards or []:
+            for title, fields in (card or {}).items():
+                if title in wanted:
+                    body = fields or {}
+                    print(f"{name}|{title}|{body.get('href', '')}|{body.get('siteMonitor', '')}")
+PY
+}
+
+# The two new inference tiers are one seam across two files: the five HOMEPAGE_VAR_* keys
+# compose fills and the two cards that read them. Pinned the way the search,
+# observability and secrets lanes are, because a rename on either side leaves a card
+# rendering the literal token, and because the served-model row is the line an operator
+# reads after swapping a GGUF by hand on a bench box.
+@test "the inference cards sit in the Models row on the five compose tokens" {
+  local cards hrefs monitors services compose
+  cards="$(inference_cards)"
+  assert_eq "one card per new tier" "2" "$(printf '%s\n' "${cards}" | grep -c .)"
+  assert_eq "both cards join the Models band" "2" "$(printf '%s\n' "${cards}" | grep -c '^Models[|]')"
+  hrefs="$(printf '%s\n' "${cards}" | cut -d'|' -f3)"
+  monitors="$(printf '%s\n' "${cards}" | cut -d'|' -f4)"
+  assert_eq "every href rides a HOMEPAGE_VAR token" "2" "$(printf '%s\n' "${hrefs}" | grep -c '^[{][{]HOMEPAGE_VAR_')"
+  assert_eq "every badge rides a HOMEPAGE_VAR token" "2" "$(printf '%s\n' "${monitors}" | grep -c '^[{][{]HOMEPAGE_VAR_')"
+  # The boxes are off-stack, so compose DNS cannot name them and both URL spaces ride the
+  # LAN address the token carries - which is what makes a baked literal the bug to catch.
+  assert_not_match "no inference card bakes an address" 'https?://(localhost|127\.|192\.168\.|10\.|172\.)' "${cards}"
+  services="$(cat "${CONFIG_DIR}/services.yaml")"
+  # Each model row hangs off the token the card links with, so the pair moves together.
+  assert_match "turbo model row reads /v1/models" 'url: "{{HOMEPAGE_VAR_TURBO_URL}}/v1/models"' "${services}"
+  assert_match "bench model row reads /v1/models" 'url: "{{HOMEPAGE_VAR_EVOX2_URL}}/v1/models"' "${services}"
+  assert_match "bench box 1 liveness row" 'url: "{{HOMEPAGE_VAR_EVOX2_1_HEALTH}}"' "${services}"
+  assert_match "bench box 2 liveness row" 'url: "{{HOMEPAGE_VAR_EVOX2_2_HEALTH}}"' "${services}"
+  compose="$(grep -E '^[[:space:]]+HOMEPAGE_VAR_(TURBO|EVOX2)[A-Z0-9_]*:' "${REPO_ROOT}/docker-compose.yml" || true)"
+  assert_eq "compose declares all five tokens" "5" "$(printf '%s\n' "${compose}" | grep -c .)"
 }
