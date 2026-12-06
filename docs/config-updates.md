@@ -775,6 +775,9 @@ Five aliases sit over them - `agent-turbo`, `compaction-turbo`, `bench`, `bench-
     `agent-low` then `coder`.
   - The placeholder is not a secret and a keyless backend ignores it.
 
+- `TURBO_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}`) is the box root the
+  dashboard's turbo card links to. It carries no path: the card appends `/v1/models` to
+  it, so an operator who fronts the box with https sets this key alone.
 - `TURBO_HEALTH_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}/health`) feeds the
   dashboard's turbo card; nothing but the card reads it.
 - `EVOX2_1_HOST` and `EVOX2_2_HOST` name the two llama.cpp boxes - once each - and
@@ -792,6 +795,9 @@ Five aliases sit over them - `agent-turbo`, `compaction-turbo`, `bench`, `bench-
   - Empty fails the way it does on the turbo box: at client construction, before
     anything reaches the box.
 
+- `EVOX2_URL` (default `http://${EVOX2_1_HOST}:${EVOX2_PORT}`) is the box root the bench
+  card links to, and it names box 1 alone: the card's widget appends `/v1/models` to it,
+  while box 2's card is health-only and so has no link to retarget.
 - `EVOX2_n_HEALTH_URL` (default `http://${EVOX2_n_HOST}:${EVOX2_PORT}/health`) feed the
   cards and `//scripts:bench`.
 
