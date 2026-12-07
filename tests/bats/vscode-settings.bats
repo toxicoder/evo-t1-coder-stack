@@ -130,7 +130,7 @@ lift_python_merge() {
   # ~/.grok/config.toml does not define. It is the same fourteen the workspace
   # create form offers in local.model_choices; `agent-explore`, `agent-review`
   # and `compaction-turbo` stay out of both, being parent- or router-selected.
-  # `high` stays out of every spelling: Qwen3.8-Flash-Next does not answer it.
+  # `high` stays out of every spelling: TensorFold answers it, but no alias bakes it.
   local a b f need unfolded models
   a="${REPO_ROOT}/templates/workspace/settings.json.tftpl"
   b="${REPO_ROOT}/templates/devcontainer/settings.json.tftpl"
@@ -151,7 +151,7 @@ lift_python_merge() {
     done
   done
   run grep -F '"agent-high"' "${a}"
-  [ "${status}" -ne 0 ] || { echo "agent-high is not a level this runtime answers" >&2; return 1; }
+  [ "${status}" -ne 0 ] || { echo "agent-high is not an alias this runtime bakes" >&2; return 1; }
   # Same array, both copies, in the pinned order.
   unfolded="$(sed 's/\$\${/${/g' "${a}")"
   models="$(printf '%s' "${unfolded}" | python3 -c \
