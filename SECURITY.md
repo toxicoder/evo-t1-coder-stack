@@ -249,10 +249,12 @@ repo can verify.
 
 ## Spark model endpoints
 
-- **Spark endpoints.** `SPARK1_OPENAI_URL` / `SPARK2_OPENAI_URL` point off-box at
-  vLLM servers. vLLM accepts any non-empty bearer token unless it was started with
-  `--api-key`, so an unset `SPARK_n_API_KEY` means the only thing gating that endpoint
-  is LAN reachability. Set the keys to match how the servers were launched.
+- **Spark endpoints.** `SPARK1_OPENAI_URL` / `SPARK2_OPENAI_URL` / `SPARK3_OPENAI_URL`
+  point off-box at TensorFold servers - the `qwen4-tensorfold` systemd user unit on
+  `:8888`, serving `qwen4-35b-a3b-nvfp4`. TensorFold accepts any non-empty bearer token
+  unless it was started with `--api-key`, so an unset `SPARK_n_API_KEY` means the only
+  thing gating that endpoint is LAN reachability. Set the keys to match how the servers
+  were launched.
 
 ## Privileged containers
 

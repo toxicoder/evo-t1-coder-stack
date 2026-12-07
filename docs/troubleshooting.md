@@ -496,7 +496,7 @@ box:
 
 - The 195k needle. `//scripts:spark-verify` runs the recipe's `needle.py --length 195000`
   as the window proof, and a 195k prompt the server has never seen is the largest single
-  eviction on the box. It now skips itself while `/health` reports `requests_running`
+  eviction on the box. It now skips itself while `/health` reports `live.connections`
   above zero, so it does not land on a box that is serving:
 
 ```sh
@@ -1752,15 +1752,15 @@ grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
   (`templates/workspace/grok-config.toml.tftpl:443-444`, devcontainer twin
   `templates/devcontainer/grok-config.toml.tftpl:438-439`).
 
-  `15` over `15` is this entry -
-  the number is right and the placement is not. `15` over `4` is a different fault, where
+  `24` over `24` is this entry -
+  the number is right and the placement is not. `24` over `4` is a different fault, where
   the width itself was set, and
   [the rendered-width entry](#the-rendered-width-is-below-fleet-width)
   is the one that answers it.
 
-  So is the third reading this default creates, `10` over `15`:
+  So is the third reading this default creates, `10` over `24`:
   the ceiling shrunk by an operator's `--var grok_swarm_width`, under a width that kept the
-  variable's own shipped `15`.
+  variable's own shipped `24`.
 
 #### Why a pinned lane caps you at one box's `PARALLEL`
 
@@ -1860,7 +1860,7 @@ grep -m1 'x-litellm-session-id' ~/.grok/config.toml
   `bazelisk run //scripts:seed-dev-env` did, and that path takes the lane from the
   `GROK_SUBAGENTS_LANE` environment variable (`scripts/seed-dev-env.sh`), defaulting to
   `agent-swarm`, the width from `GROK_SUBAGENT_MAX_CONCURRENT`
-  (`scripts/seed-dev-env.sh:193`, the variable's own shipped `15`), and the ceiling from
+  (`scripts/seed-dev-env.sh:193`, the variable's own shipped `24`), and the ceiling from
   `GROK_SWARM_WIDTH` (`scripts/seed-dev-env.sh:185`), so a contributor home carries the same
   two numbers.
 - On the Terraform path, no dotenv key, no CLI flag, and no `//scripts:push-template`
@@ -2191,21 +2191,21 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
   (`templates/workspace/grok-config.toml.tftpl:443-444`, devcontainer twin
   `templates/devcontainer/grok-config.toml.tftpl:438-439`). They stay two lines rather
   than one number because they answer to two variables: `max_concurrent` is the variable's
-  own shipped 15, which an explicit `--var` owns and never moves the ceiling. `15` over `4`
-  is this entry; `15` over `15` is
+  own shipped 24, which an explicit `--var` owns and never moves the ceiling. `24` over `4`
+  is this entry; `24` over `24` is
   [the pinned-lane entry above](#only-the-parallel-streams-of-one-box-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane).
 
 #### Nothing in this repo renders a 4
 
 - Nothing in this repo renders a `4`. Both twins ship the width as the variable's own
-  literal `15`, so the `: var.grok_swarm_width` arm of
+  literal `24`, so the `: var.grok_swarm_width` arm of
   `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width`
   (`templates/workspace/main.tf:609`, `templates/devcontainer/main.tf:631`) answers only a
   caller that passes null on purpose.
 
   The ceiling beside it is that same `grok_swarm_width`,
   on its own line (`templates/workspace/main.tf:614`). Measured:
-  `terraform apply` with the shipped defaults prints `15`, and the same run with
+  `terraform apply` with the shipped defaults prints `24`, and the same run with
   `-var grok_subagent_max_concurrent=4` prints `4`.
 
   So a rendered `4` is a number somebody
@@ -2227,7 +2227,7 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
   `bazelisk run //scripts:push-template` (`scripts/push-template.sh`), which passes no
   fan-out `--var` of its own - its only `grok_*` one is `grok_profile_mode`
   (`scripts/push-template.sh:528`) - so re-pushing through it clears a width somebody
-  pinned by raw push back to the variable's own shipped `15`, not to the fleet's derived
+  pinned by raw push back to the variable's own shipped `24`, not to the fleet's derived
   number.
 
   - A value read here is a template version's value, so **an existing workspace does not
@@ -2310,8 +2310,8 @@ warning: the '# fleet-width:' this render wrote is stale: it says <declared> but
   convicts a comment:
 
 ```text
-note: the '# fleet-width:' line says 15 and the deployments on this host would make it 10, but the two are not compared here: no recipe was reachable, so the per-box figure is 5 by fallback and not a measurement - the render's own line stands as the fleet's width
-note: the '# fleet-width:' line says 15 and the deployments on this host would make it 15, but the two are not compared here: --parallel supplied the per-box figure, which is a number this run was told rather than one the fleet states - the render's own line stands as the fleet's width
+note: the '# fleet-width:' line says 24 and the deployments on this host would make it 16, but the two are not compared here: no recipe was reachable, so the per-box figure is 8 by fallback and not a measurement - the render's own line stands as the fleet's width
+note: the '# fleet-width:' line says 24 and the deployments on this host would make it 24, but the two are not compared here: --parallel supplied the per-box figure, which is a number this run was told rather than one the fleet states - the render's own line stands as the fleet's width
 ```
 
   #### The near-misses read differently
@@ -2589,14 +2589,14 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
   (`boot_stage 6 "the Grok Build profile"`, `templates/workspace/startup.sh.tftpl:224`,
   the comparison at `:259-271`, same lines in the devcontainer twin) and prints through
   `boot_note` (`templates/common/boot-log.lib.sh:51`), so the workspace start log carries
-  `note: subagents width 4 is below the fleet's 15 - a value that outlived its template,
+  `note: subagents width 4 is below the fleet's 24 - a value that outlived its template,
   unless you set it on purpose`.
 
 - Remedy, from the stack host, in this order:
 
 ```bash
 bazelisk run //scripts:push-template    # stack host; no fan-out --var, so the re-push takes
-                                        # the variable's own shipped 15
+                                        # the variable's own shipped 24
 coder update <owner>/<workspace>        # a new build on the template version just pushed
 coder start <workspace>                 # that start re-renders config.toml from it
 ```
@@ -2613,7 +2613,7 @@ coder start <workspace>                 # that start re-renders config.toml from
   created after the push needs no such step. A restart on its own is never the fix: the
   start re-renders `config.toml` from the version the current build already points at.
 
-  That `15` is the variable's own shipped default, and the shipped recipe makes it the
+  That `24` is the variable's own shipped default, and the shipped recipe makes it the
   fleet's ceiling too - the `id: agent-swarm-spark-` deployments in `litellm/config.yaml`
   times the `PARALLEL` that `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off
   the recipe `scripts/spark-configure.sh` writes, which is the product
@@ -2639,8 +2639,8 @@ coder start <workspace>                 # that start re-renders config.toml from
   `writers_roles`.
 
 - The opposite reading is the one this default creates. Drop a shared fleet with
-  `--var grok_swarm_width=10` and the width stays the variable's own `15`, so the profile
-  carries `10` over `15` and the check answers
+  `--var grok_swarm_width=10` and the width stays the variable's own `24`, so the profile
+  carries `10` over `24` and the check answers
   `max_concurrent = <n> is above the fleet width <fleet> - past the fleet's streams the
   extra spawns queue in LiteLLM` - a `warning:` of its own, counted in the summary and
   printed as a warning row by the sweep, an `error:` under `--strict`
@@ -2695,10 +2695,10 @@ bazelisk run //scripts:subagent-check -- --all
 ```text
 == subagent width sweep ==
 -> evo (coder-alice-evo)
-warning: max_concurrent = 4 is below the fleet width 15
-note: coder update alice/evo --parameter grok_subagent_max_concurrent=15
+warning: max_concurrent = 4 is below the fleet width 24
+note: coder update alice/evo --parameter grok_subagent_max_concurrent=24
 -> self (coder-alice-self)
-ok: max_concurrent = 15, the fleet's own width
+ok: max_concurrent = 24, the fleet's own width
 summary: 1 ok, 1 warnings, 0 failed
 ```
 
@@ -2762,7 +2762,7 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
   prints `coder update <owner>/<workspace> --parameter grok_subagent_max_concurrent=<n>`
   because that is the string it assembles (`scripts/subagent-check.sh:2086`), and you
   compose the `<n>` yourself - the width you want that workspace to boot with, the
-  variable's own shipped `15` unless you shrank the fleet on purpose, and neither that
+  variable's own shipped `24` unless you shrank the fleet on purpose, and neither that
   number nor the `# fleet-width:` beside it is readable through a stopped container. But
   that printed line updates nothing: the width is a `variable` block, not a
   `coder_parameter`. Run `coder templates push --var grok_subagent_max_concurrent=<n>`
@@ -2815,12 +2815,12 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
   file as the shipped state.
 
   For a profile carrying `max_concurrent = 99999999999999999999`
-  under `# fleet-width: 15` the sweep prints this, and `--config` on the same bytes prints
+  under `# fleet-width: 24` the sweep prints this, and `--config` on the same bytes prints
   the identical line (`scripts/subagent-check.sh:834-835` in the sweep, `:608-609` in the
   single-profile check):
 
 ```text
-warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a width this stack can mean (the parameter is capped at 32)
+warning: max_concurrent = 99999999999999999999 against fleet-width = 24 is not a width this stack can mean (the parameter is capped at 32)
 ```
 
   It counts as the row's one warning and both JSON fields come back `null`, because there is
