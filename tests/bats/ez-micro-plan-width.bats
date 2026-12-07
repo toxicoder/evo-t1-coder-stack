@@ -145,7 +145,7 @@ write_plan() {
     printf '## Dispatch\n'
     printf -- '- lane: agent-swarm\n'
     printf -- '- slots: 15\n'
-    printf -- '- fleet: 15\n'
+    printf -- '- fleet: 24\n'
     printf -- '- cap source: [subagents] max_concurrent in the fixture profile\n'
     printf -- '- parent keeps: tests/BUILD.bazel\n'
     printf -- '- review: T90, T91, T92\n'
@@ -399,7 +399,7 @@ run_checker() {
     '^ready: 1 \| wave: 1 \| slots: 15 \| slots source: plan\+config \| session slots: 15 \(' \
     "${stderr}"
   assert_match "the cost line prices the wave against the fleet" \
-    '^cost: 1 stream of 15$' "${stderr}"
+    '^cost: 1 stream of 24$' "${stderr}"
   # Non-vacuous side: the same two lines move with the wave they describe.
   write_plan 15
   run_checker
@@ -407,7 +407,7 @@ run_checker() {
     '^ready: 15 \| wave: 15 \| slots: 15 \| slots source: plan\+config \| session slots: 15 \(' \
     "${stderr}"
   assert_match "a full wave prices itself at the fleet ceiling" \
-    '^cost: 15 streams of 15$' "${stderr}"
+    '^cost: 15 streams of 24$' "${stderr}"
 }
 
 @test "the fat wave answers to the structured waiver and to no waiver-shaped prose" {
@@ -520,7 +520,7 @@ run_checker() {
     "note: checker ${CHECKER} ($(wc -l <"${CHECKER}" | tr -d ' ') lines)" \
     "$(printf '%s\n' "${stderr}" | head -n 1)"
   assert_eq "the stream price still closes stderr, below the note" \
-    "cost: 1 stream of 15" "$(printf '%s\n' "${stderr}" | tail -n 1)"
+    "cost: 1 stream of 24" "$(printf '%s\n' "${stderr}" | tail -n 1)"
   assert_not_match "a tree holding no other copy owes no clause" \
     "this plan's repo holds" "${stderr}"
   # Non-vacuous side: the same bytes run from another path name THAT path. A line that

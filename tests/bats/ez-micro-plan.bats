@@ -376,7 +376,7 @@ add_task() {
 }
 
 # set_fleet <n> - add a Dispatch `fleet:` to the written plan. The key is optional
-# and the fixture omits it, leaving the checker's own default of 15.
+# and the fixture omits it, leaving the checker's own default of 24.
 set_fleet() {
   local body
   body="$(awk -v val="$1" '{ print } /^- slots: / { print "- fleet: " val }' "${PLAN}")"
@@ -1509,13 +1509,13 @@ print("|".join(str(d[k]) for k in
     add_task "T${i}|map the search surface from angle ${i}|map|explore|-|L0, L1-map|none|7|ctx/L1-map.md names the angle|results/T${i}.md"
   done
   write_plan
-  set_fleet 15
+  set_fleet 24
   check --ready --slots 15
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the wave filled every slot at one stream each" \
-    'cost: 15 streams of 15' "${stderr}"
+    'cost: 15 streams of 24' "${stderr}"
   assert_not_match "the fleet was never asked to hold more than it owns" \
-    'streams against a fleet of 15' "${output}"
+    'streams against a fleet of 24' "${output}"
 }
 
 @test "a panel written with spaces instead of commas still reads as a panel" {
@@ -1566,7 +1566,7 @@ print("|".join(str(d[k]) for k in
 
 @test "a plan with no spawns key anywhere still caps the wave at slots and prints no error" {
   # The no-regression case: with no spawner in the plan every task costs one stream, so
-  # against the default fleet of 15 the count cap is what stops the wave, as it did
+  # against the default fleet of 24 the count cap is what stops the wave, as it did
   # before the cost cap existed.
   check --ready --slots 6
   [[ ${status} -eq 0 ]] || report_status
@@ -1575,7 +1575,7 @@ print("|".join(str(d[k]) for k in
   assert_eq "eleven tasks, six in the wave, nothing to fix" \
     "summary: 11 tasks | 4 lanes | 6 slots | wave width 6 | 0 errors, 0 warnings" \
     "${lines[0]}"
-  assert_match "the wave was priced against the default fleet" 'cost: 6 streams of 15' "${stderr}"
+  assert_match "the wave was priced against the default fleet" 'cost: 6 streams of 24' "${stderr}"
   assert_not_match "no finding was printed" '^error:' "${output}"
 }
 
@@ -1704,15 +1704,15 @@ print("|".join(str(d[k]) for k in
   # and the fleet refuses an over-admitted stream rather than queueing it. A task the
   # Ledger says `running` still holds its own session plus one per child it spawned, so
   # the wave is not the whole bill: this plan put eight streams behind a mapper that had
-  # already gone out and still printed the same `cost: 6 streams of 15` it prints once
-  # that mapper lands, which is how a tree holding 14 of 15 was quoted as holding 6.
+  # already gone out and still printed the same `cost: 6 streams of 24` it prints once
+  # that mapper lands, which is how a tree holding 14 of 24 was quoted as holding 6.
   LEDGER_STATE="T06=running"
   write_plan
   set_spawns T06 7
   check --ready --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the wave was priced beside what is already in flight" \
-    'cost: 14 streams of 15' "${stderr}"
+    'cost: 14 streams of 24' "${stderr}"
   assert_match "and the two figures a parent has to reconcile were broken out" \
     '6 streams in the wave . 8 streams already running' "${stderr}"
 
@@ -1723,7 +1723,7 @@ print("|".join(str(d[k]) for k in
   check --ready --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_match "a landed task holds no stream, so the price fell back to the wave" \
-    'cost: 6 streams of 15' "${stderr}"
+    'cost: 6 streams of 24' "${stderr}"
 }
 
 @test "a fleet with work left and nothing it can send says so instead of reading clean" {
@@ -1807,7 +1807,7 @@ print("|".join(str(d[k]) for k in
   assert_eq "the wave parses out of stdout alone" "T01,T02,T03,T04" "$(ready_csv)"
   assert_match "the mirror named ready, wave, and slots" \
     'ready: 7 | wave: 4 | slots: 4' "${stderr}"
-  assert_match "the stream price stayed beside it" 'cost: 4 streams of 15' "${stderr}"
+  assert_match "the stream price stayed beside it" 'cost: 4 streams of 24' "${stderr}"
   assert_not_match "neither mirror line leaked into the piped list" \
     'ready: [0-9]+ \| wave:|cost: [0-9]+ streams' "${output}"
   assert_eq "stdout carried only ids and the report" "" \
