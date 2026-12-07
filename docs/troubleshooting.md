@@ -758,8 +758,10 @@ Each link in the chain, measured:
   `[session] auto_compact_threshold_percent` at 70, so a future sweep measures the
   events firing at a lower point than this.
 - The summary call rides the **session model**, the `agent*` thinking family, and
-  inherits its output ceiling: captured on the wire as `max_tokens: 32768`, alongside 25
-  tool schemas and the workspace's `x-litellm-session-id` affinity header.
+  inherits its output ceiling: captured on the wire as `max_tokens: 32768` when this was
+  measured, alongside 25 tool schemas and the workspace's `x-litellm-session-id` affinity
+  header. The Spark lanes now carry `max_completion_tokens = 65536`, so a capture today
+  shows that figure instead.
   `[models] session_summary` is **not** that lane - it serves titles and the session
   recap.
 - In every one of the 79 wall-clock failures no first token ever arrived. Successful

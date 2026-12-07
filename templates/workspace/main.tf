@@ -735,12 +735,16 @@ resource "coder_agent" "main" {
     # path. inference_idle_timeout_secs (1800 s in both grok-config twins) does
     # not reach the summary call, as the comment above that key records, so it
     # gates nothing here. 300 s does not fit the work the CLI asks for: the
-    # summary call inherits the session lane's max_completion_tokens, measured
-    # on the wire at max_tokens=32768, and a full-length summary of a 200k-token
-    # history streams for roughly 1090 s on a Spark. The budget is applied only
-    # after the response returns -- it never aborts a call in flight -- so at 300
-    # s the only thing it did was discard a summary that had already arrived and
-    # make the session generate it again from zero.
+    # summary call inherits the session lane's max_completion_tokens (65536 on
+    # the Spark lanes, measured on the wire as max_tokens), and a full-length
+    # summary of a 200k-token history used the whole former 32768 budget and
+    # streamed for roughly 1090 s on a Spark; at that rate the doubled budget
+    # streams for roughly 2180 s, past the proxy's 1200 s request_timeout, so a
+    # summary that wants the full budget ends with the stream, not the budget.
+    # The wall-clock budget is applied only after the response returns -- it
+    # never aborts a call in flight -- so at 300 s the only thing it did was
+    # discard a summary that had already arrived and make the session generate
+    # it again from zero.
     GROK_COMPACTION_WALL_CLOCK_SECS = "1200"
     # No CODER_AGENT_EXP_* overrides on purpose (verified against the v2.36.6
     # binary + its agentcontextconfig source): these keys REPLACE the agent's

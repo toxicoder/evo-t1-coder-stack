@@ -2720,8 +2720,9 @@ store, so it decides which alias serves *that* agent's summariser and title call
 
 It never reaches a Grok Build CLI: the CLI reads no Coder table, and its compaction
 summary is an **in-session call on the session model** - the `[models] default` alias,
-`agent` here - which is why the summary inherits that lane's output ceiling (measured
-on the wire at `max_tokens: 32768`) instead of a cheap helper lane's.
+`agent` here - which is why the summary inherits that lane's output ceiling (65536 on
+the Spark lanes, measured on the wire as `max_tokens`) instead of a cheap helper
+lane's.
 
 `[models] session_summary` is not that call either; the key serves titles and the
 session recap.
