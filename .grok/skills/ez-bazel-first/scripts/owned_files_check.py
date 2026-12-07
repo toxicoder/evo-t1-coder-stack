@@ -1,0 +1,1 @@
+../../../../templates/common/ez-bazel-first.owned_files_check.py
