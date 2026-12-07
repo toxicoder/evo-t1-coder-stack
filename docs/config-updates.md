@@ -327,7 +327,7 @@ CI home, and it takes the fan-out knobs from the environment while it renders th
 #### The width, the fleet ceiling, and the depth
 
 `GROK_SUBAGENT_MAX_CONCURRENT` defaults to the
-literal 15 that `grok_subagent_max_concurrent` ships (its own `default` in
+literal 24 that `grok_subagent_max_concurrent` ships (its own `default` in
 `templates/workspace/coder.tf`) and the template renders into
 `[subagents] max_concurrent`, on every lane rather than one number per lane.
 The fleet that number is priced against is read here rather than remembered:
@@ -342,13 +342,13 @@ operator who pins everything sets `GROK_SUBAGENT_MAX_CONCURRENT` by hand.
 `GROK_SWARM_WIDTH` is the fleet's own ceiling, and here it feeds only the
 `# fleet-width:` line the seeder renders beside `max_concurrent` - the same line
 the templates render from `grok_swarm_width`, so the two agree because that
-variable and `grok_subagent_max_concurrent` each ship their own `default` of 15 in
+variable and `grok_subagent_max_concurrent` each ship their own `default` of 24 in
 `templates/workspace/coder.tf`, not because the seeder falls back to the fleet.
 
 Dropping
 `GROK_SWARM_WIDTH` alone now moves that ceiling line and leaves the home at the
 width it shipped, so set `GROK_SUBAGENT_MAX_CONCURRENT` with it. Worked as an
-example, with numbers that belong to the example alone: a home left 15 wide over a
+example, with numbers that belong to the example alone: a home left 24 wide over a
 fleet narrowed to 10 streams sends spawns past what the boxes hold, and the box
 refuses those with `NoRoom`. Which two numbers your profile and your fleet actually
 carry is the question `bazelisk run //scripts:subagent-check` reads and answers.
@@ -595,7 +595,7 @@ checks to run on the Traefik box.
 ### The keys that fill the group
 
 The `agent` model group is three deployments behind one LiteLLM alias, one per
-Spark box, and these are the keys that fill it:
+Spark box - all serving qwen4-35b-a3b-nvfp4 - and these are the keys that fill it:
 
 - `SPARKn_HOST` is where each box is named - once. docker-compose.yml composes
   every Spark URL from it plus the port below, so a box that gets a new

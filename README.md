@@ -810,15 +810,15 @@ measured 30-request burst, the **Agent backend** card) are in
 
 | Alias | Model | Backend | Structured tool calls |
 |---|---|---|---|
-| `agent` | `Qwen3.8-Flash-Next` | `SPARK1_HOST`/`SPARK2_HOST`/`SPARK3_HOST` (TensorFold on `SPARK_HTTP_PORT`, optional; `SPARKn_OPENAI_URL` overrides a whole URL; the box count is the `SPARKn_HOST` roster in `.env`, which `scripts/spark-configure.sh` enumerates and `bazelisk run //scripts:subagent-check` counts); thinking `xhigh` by default, request can pick `low` / `medium` / `xhigh` | yes (measured) |
-| `agent-low` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `low` | yes (same as `agent`) |
-| `agent-medium` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `medium` | yes (same as `agent`) |
-| `agent-xhigh` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh` | yes (same as `agent`) |
-| `agent-swarm` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh`, and this group carries no session pin, so every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares; `bazelisk run //scripts:subagent-check` prints the in-flight ceiling the pins allow | yes (same as `agent`) |
-| `agent-explore` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `low`, and no session pin either, so a wave of read-only fleet children is placed across every box the fleet declares; the default `grok_explore_lane`, and not a Coder Agents chat model | yes (same as `agent`) |
-| `agent-review` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-explore`; the default `grok_review_lane` for the skeptical roles, and not a Coder Agents chat model | yes (same as `agent`) |
-| `agent-xhigh-fast` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh` and the session pin kept, so deployment for deployment it is `agent-xhigh` - the one difference is the CLI's conversation-summary call, which the proxy re-serves from `compaction-fast` | yes (same as `agent`) |
-| `agent-swarm-fast` | `Qwen3.8-Flash-Next` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-swarm`, so the same fan-out placement - with the same summary hop to `compaction-fast` | yes (same as `agent`) |
+| `agent` | `qwen4-35b-a3b-nvfp4` | `SPARK1_HOST`/`SPARK2_HOST`/`SPARK3_HOST` (TensorFold on `SPARK_HTTP_PORT`, optional; `SPARKn_OPENAI_URL` overrides a whole URL; the box count is the `SPARKn_HOST` roster in `.env`, which `scripts/spark-configure.sh` enumerates and `bazelisk run //scripts:subagent-check` counts); thinking `xhigh` by default, request can pick `low` / `medium` / `high` / `xhigh` | yes (measured) |
+| `agent-low` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `low` | yes (same as `agent`) |
+| `agent-medium` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `medium` | yes (same as `agent`) |
+| `agent-xhigh` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh` | yes (same as `agent`) |
+| `agent-swarm` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh`, and this group carries no session pin, so every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares; `bazelisk run //scripts:subagent-check` prints the in-flight ceiling the pins allow | yes (same as `agent`) |
+| `agent-explore` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `low`, and no session pin either, so a wave of read-only fleet children is placed across every box the fleet declares; the default `grok_explore_lane`, and not a Coder Agents chat model | yes (same as `agent`) |
+| `agent-review` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-explore`; the default `grok_review_lane` for the skeptical roles, and not a Coder Agents chat model | yes (same as `agent`) |
+| `agent-xhigh-fast` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh` and the session pin kept, so deployment for deployment it is `agent-xhigh` - the one difference is the CLI's conversation-summary call, which the proxy re-serves from `compaction-fast` | yes (same as `agent`) |
+| `agent-swarm-fast` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-swarm`, so the same fan-out placement - with the same summary hop to `compaction-fast` | yes (same as `agent`) |
 | `agent-turbo` | `Qwen3.8-27B-NVFP4` | vLLM on the turbo box (`TURBO_HOST`/`TURBO_PORT`, shipped `192.168.86.83`/`8000`; `TURBO_OPENAI_URL` overrides a whole URL; `TURBO_API_KEY` must be non-empty); thinking baked to `xhigh`; measured 59.8 tok/s from this workspace at roughly one concurrent stream, so it is one deep conversation and not a fan-out lane; it always emits a `reasoning` field and accepts `reasoning_effort` without changing output length or speed (measured 59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`); it validates the requested model id, so only the served `/models/Qwen3.8-27B-NVFP4` answers | yes (measured) |
 | `coder` | `qwen2.5-coder:32b` | local IPEX-LLM Ollama (Arc 140T) | no (measured) |
 | `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | no (measured) |
@@ -844,8 +844,9 @@ routing, the `agent` -> `coder` fallback, the burst that produced it, and the tw
 
 `scripts/coder-agents.sh` registers
 `agent` (default), the three thinking aliases, `agent-swarm`, and `chat` as the Coder
-Agents chat models, so an alias edited here moves in the Agents dropdowns too. There is
-no `high` level on this runtime.
+Agents chat models, so an alias edited here moves in the Agents dropdowns too. The Spark
+lane answers `low` / `medium` / `high` / `xhigh` per request, and `high` has no baked
+alias of its own.
 
 ### The Spark aliases that carry no session pin
 
@@ -875,7 +876,7 @@ That one variable is the whole placement switch: it pins the writer types in
 
 The width is a separate knob and
 does not follow the lane: `grok_subagent_max_concurrent` ships its own default outright
-(`default = 15` at `templates/workspace/coder.tf:67`) and `main.tf` renders that
+(`default = 24` at `templates/workspace/coder.tf:67`) and `main.tf` renders that
 number into `[subagents] max_concurrent` on every lane, because
 `agent-swarm` stays selectable on any spawn even when the default lane is pinned.
 
@@ -885,7 +886,7 @@ That width is priced against the fleet rather than remembered here: `recipe_para
 fleet's stream count against the lane this session's pins actually put the children on - so
 the shipped width asks every box for all of its streams.
 
-`grok_swarm_width` (its own `default = 15`,
+`grok_swarm_width` (its own `default = 24`,
 `templates/workspace/coder.tf:57`) is the fleet's own ceiling, rendered as the
 `# fleet-width:` line beside `max_concurrent`, and the width a workspace gets only when
 it sets `grok_subagent_max_concurrent = null` on purpose.
@@ -1029,9 +1030,9 @@ differs is where one call of the conversation is answered.
 
 The Grok Build CLI has no compaction-model key, so the summary it asks for when a
 session nears its context window rides the session model and inherits that model's
-thinking level: a long session's summary is Qwen3.8-Flash-Next answering at `xhigh`,
-measured at 107 s to 1915 s, with 18 of the 36 sampled successes running past the CLI's
-300 s wall-clock budget.
+thinking level: a long session's summary is qwen4-35b-a3b-nvfp4 answering at `xhigh` -
+measured on the previous weights at 107 s to 1915 s, with 18 of the 36 sampled successes
+running past the CLI's 300 s wall-clock budget.
 
 #### Why the summary call moves
 
