@@ -120,25 +120,26 @@ scratch_checkout() {
 }
 
 # The body the curl stub answers /v1/models and /health with, shaped like the TensorFold
-# server's and parameterised on the one figure the needle gate reads.
+# server's and parameterised on the figure the needle gate reads: the live counters,
+# which carry the same number so the gate reads it off either one.
 spark_body() {
-  printf '{"models":["qwen3.8-flash-next"],"streams": {"max": 5}, "requests_running": %s}' "$1"
+  printf '{"models":["qwen4-35b"],"status":"ok","model":"qwen4-35b","model_ids":["qwen4-35b"],"max_batch_size":8,"warming":false,"memory":{"total_gb":128,"used_gb":9,"free_gb":119},"live":{"connections":%s,"waiting":%s,"decode_tokens_per_second":0,"prefill_tokens_per_second":0},"version":"0.4.1","backend":"cuda","device":"NVIDIA GB10"}' "$1" "$1"
 }
 
 # The body a box that satisfies the fleet contract answers with: the exact served id the
-# entry script compares, five streams, and the running count. spark_body above is
-# deliberately the wrong spelling, which is enough for the probes that read only
-# requests_running and wrong for a test that needs a box to pass.
+# entry script compares, eight streams, and the live counters. spark_body above is
+# deliberately the wrong spelling, which is enough for the probes that read only the
+# live counters and wrong for a test that needs a box to pass.
 spark_ok_body() {
-  printf '{"data":[{"id":"Qwen3.8-Flash-Next"}],"streams": {"max": 5}, "requests_running": %s}' "$1"
+  printf '{"data":[{"id":"qwen4-35b-a3b-nvfp4"}],"status":"ok","model":"qwen4-35b-a3b-nvfp4","model_ids":["qwen4-35b-a3b-nvfp4"],"max_batch_size":8,"warming":false,"memory":{"total_gb":128,"used_gb":9,"free_gb":119},"live":{"connections":%s,"waiting":%s,"decode_tokens_per_second":0,"prefill_tokens_per_second":0},"version":"0.4.1","backend":"cuda","device":"NVIDIA GB10"}' "$1" "$1"
 }
 
 # The same box, answering the drift comparison with whatever figure the test put beside
 # it. The pair of tests that price the streams figure need a box whose reported
-# streams.max agrees with the figure the run derived, because a run that remembered 5
+# max_batch_size agrees with the figure the run derived, because a run that remembered 8
 # while the recipe said 3 has to show up as a drift FAIL rather than a quiet pass.
 spark_contract_body() {
-  printf '{"data":[{"id":"Qwen3.8-Flash-Next"}],"streams": {"max": %s}, "requests_running": %s}' "$1" "$2"
+  printf '{"data":[{"id":"qwen4-35b-a3b-nvfp4"}],"status":"ok","model":"qwen4-35b-a3b-nvfp4","model_ids":["qwen4-35b-a3b-nvfp4"],"max_batch_size":%s,"warming":false,"memory":{"total_gb":128,"used_gb":9,"free_gb":119},"live":{"connections":%s,"waiting":%s,"decode_tokens_per_second":0,"prefill_tokens_per_second":0},"version":"0.4.1","backend":"cuda","device":"NVIDIA GB10"}' "$1" "$2"
 }
 
 # recipe_with_parallel <scratch> <n> - the recipe file scripts/spark-configure.sh
@@ -148,7 +149,7 @@ recipe_with_parallel() {
   mkdir -p "$1/scripts"
   printf '%s\n' \
     '#!/usr/bin/env bash' \
-    "keys=\"PARALLEL=$2 CONTEXT=262144 KV_DTYPE=int8 SERVED_NAME=Qwen3.8-Flash-Next \\\\" \
+    "keys=\"PARALLEL=$2 CONTEXT=262144 SERVED_NAME=qwen4-35b-a3b-nvfp4 \\\\" \
     '  MAX_LENGTH=262144"' >"$1/scripts/spark-configure.sh"
 }
 
@@ -184,7 +185,7 @@ transferred_assignments() {
 
 @test "spark-verify: the 195k needle is scheduled only on a box with nothing running" {
   # The needle prefills 195k tokens the server has never seen, which evicts the warm
-  # prompt state a live conversation is riding on. The gate reads requests_running off
+  # prompt state a live conversation is riding on. The gate reads the live counters off
   # the same /health the dashboard reads.
   local scratch assignments
   scratch="$(scratch_checkout)"
@@ -399,11 +400,11 @@ transferred_assignments() {
   # then DEFAULT_PARALLEL -- and says which answered. The figure used to be a literal
   # in this script, so a recipe change to PARALLEL left the drift gate comparing live
   # boxes against the number the previous fleet ran with, and a box that had just been
-  # retuned to 3 passed as long as it still answered 5. scratch_checkout ships no
+  # retuned to 3 passed as long as it still answered 8. scratch_checkout ships no
   # recipe, so every other case in this file rides the fallback; this one plants the
   # file scripts/spark-configure.sh --apply writes and asks the run to read it. The
-  # box agrees with the recipe at 3, which is what makes a remembered 5 visible: it
-  # would compare 5 against the reported 3 and fail.
+  # box agrees with the recipe at 3, which is what makes a remembered 8 visible: it
+  # would compare 8 against the reported 3 and fail.
   local scratch
   scratch="$(scratch_checkout)"
   recipe_with_parallel "${scratch}" 3
@@ -425,7 +426,7 @@ transferred_assignments() {
 
 @test "spark-verify: a run that cannot reach the recipe says it assumed the figure" {
   # The fallback has to read like a fallback. A run that quietly compared boxes
-  # against 5 with no recipe on disk looked identical to one that had read 5 off the
+  # against 8 with no recipe on disk looked identical to one that had read 8 off the
   # recipe, which is how an out-of-date figure survives a retune: the operator has no
   # way to tell that nothing was consulted. scratch_checkout deliberately ships no
   # recipe, so this is the shape every other case in this file runs in.
@@ -436,7 +437,7 @@ transferred_assignments() {
     bash "${SCRIPT}" --no-tests 10.0.0.1
   [ "${status}" -eq 0 ]
   assert_match "the fallback figure is announced" \
-    'streams: each box is compared against 5 streams' "${output}"
+    'streams: each box is compared against 8 streams' "${output}"
   assert_match "as an assumption, with the path it looked for" \
     'read off the fallback, because no recipe was reachable at .*scripts/spark-configure\.sh$' \
     "${output}"
@@ -515,14 +516,14 @@ require_recipe_parallel() {
   recipe_with_parallel "${scratch}" 3
   SPARK_RECIPE="${scratch}/scripts/spark-configure.sh"
   REPO_ROOT_RESOLVED="${scratch}"
-  DEFAULT_PARALLEL=5
+  DEFAULT_PARALLEL=8
   derive_default_parallel
   assert_eq "a readable recipe owns the figure" "3" "${DEFAULT_PARALLEL}"
 
   SPARK_RECIPE="${scratch}/no-such-recipe.sh"
-  DEFAULT_PARALLEL=5
+  DEFAULT_PARALLEL=8
   derive_default_parallel
-  assert_eq "an unreadable recipe leaves the last resort alone" "5" "${DEFAULT_PARALLEL}"
+  assert_eq "an unreadable recipe leaves the last resort alone" "8" "${DEFAULT_PARALLEL}"
 }
 
 @test "spark-verify: its last-resort per-box figure is the recipe's own PARALLEL" {
