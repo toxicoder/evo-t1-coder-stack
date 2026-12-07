@@ -64,8 +64,8 @@ unset JSON_MODE
 # numbers here against scripts/subagent-check.sh's own, so a retune that moves one
 # file and not the other is a failing test rather than two homes that disagree.
 # shellcheck disable=SC2034 # recipe_parallel reads both across the source line below
-DEFAULT_PARALLEL=5
-DEFAULT_FLEET_WIDTH=15
+DEFAULT_PARALLEL=8
+DEFAULT_FLEET_WIDTH=24
 
 # The last resort for the two figures the workspace template owns about the width: the
 # create-form default of grok_subagent_max_concurrent, and the ceiling its validation
@@ -74,7 +74,7 @@ DEFAULT_FLEET_WIDTH=15
 # at all -- and that run prints the owner's path beside the figure it fell back to, so a
 # constant never reads as a measurement. tests/bats/seed-dev-env.bats holds both against
 # the template's own text, so a retune there moves this pair in the same commit.
-DEFAULT_TEMPLATE_WIDTH=15
+DEFAULT_TEMPLATE_WIDTH=24
 DEFAULT_TEMPLATE_WIDTH_BOUND=32
 
 # @function usage

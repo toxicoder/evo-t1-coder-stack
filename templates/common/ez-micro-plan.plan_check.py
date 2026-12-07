@@ -134,11 +134,11 @@ OWNS_SOFT_MAX = 3
 # splitting could produce; see thin_task.
 THIN_CALLS_MAX = 5
 # The tree-wide stream ceiling: fleet_stream_count in scripts/lib/spark_recipe.sh.
-FLEET_DEFAULT = 15
+FLEET_DEFAULT = 24
 # The session's own ceiling when no rendered profile answers: the width
 # scripts/seed-dev-env.sh ships for [subagents] max_concurrent, which is what both a
 # stack-rendered workspace and a contributor home boot with.
-SLOTS_DEFAULT = 15
+SLOTS_DEFAULT = 24
 # Where that profile sits. EVO_T1_GROK_CONFIG and --config move it, which is what keeps
 # the Bats suite off the machine's real ~/.grok/config.toml.
 GROK_CONFIG_ENV = "EVO_T1_GROK_CONFIG"
