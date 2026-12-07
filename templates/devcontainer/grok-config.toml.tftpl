@@ -83,9 +83,9 @@ session_summary = "agent"
 image_description = "agent"
 web_search = "agent"
 
-# Thinking level a new session starts on. The Spark lane (Qwen3.8-Flash-Next)
-# answers low / medium / xhigh — there is no `high` on this runtime, which is
-# why the [model."agent"] block below advertises exactly those three. A request
+# Thinking level a new session starts on. The Spark lane (qwen4-35b-a3b-nvfp4,
+# formerly served by Qwen3.8-Flash-Next) answers low / medium / high / xhigh, so
+# the [model."agent"] block below advertises exactly those four. A request
 # can still pick another level; the agent-low / agent-medium / agent-xhigh
 # aliases below pin one in LiteLLM instead, for callers that cannot send one.
 default_reasoning_effort = "xhigh"
@@ -148,7 +148,7 @@ extra_headers = { "x-litellm-session-id" = "${workspace_affinity_key}" }
 [model."agent"]
 model = "agent"
 base_url = "${litellm_url}"
-name = "Agent (DGX Spark vLLM)"
+name = "Agent (DGX Spark TensorFold)"
 description = "Primary agent model; emits native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
@@ -161,9 +161,9 @@ stream_tool_calls = true
 max_retries = 1
 inference_idle_timeout_secs = 1800
 
-# The three levels this runtime actually answers. `high` is deliberately
-# absent: Qwen3.8-Flash-Next does not support it, and advertising it puts a
-# level in the picker that the Spark lane fails or silently downgrades.
+# The four levels this runtime actually answers: low / medium / high / xhigh.
+# The lane now serves qwen4 (formerly Qwen3.8-Flash-Next), so `high` joins the
+# picker; per request it rides the agent group, with no baked alias of its own.
 [[model."agent".reasoning_efforts]]
 id = "low"
 value = "low"
@@ -176,6 +176,13 @@ id = "medium"
 value = "medium"
 label = "Medium"
 description = "Strong quality with a faster turnaround."
+default = false
+
+[[model."agent".reasoning_efforts]]
+id = "high"
+value = "high"
+label = "High"
+description = "Deeper reasoning for the harder tasks."
 default = false
 
 [[model."agent".reasoning_efforts]]
@@ -194,7 +201,7 @@ default = true
 [model."agent-low"]
 model = "agent-low"
 base_url = "${litellm_url}"
-name = "Agent (DGX Spark vLLM, thinking low)"
+name = "Agent (DGX Spark TensorFold, thinking low)"
 description = "Spark agent lane; thinking baked to low in LiteLLM"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
@@ -211,7 +218,7 @@ inference_idle_timeout_secs = 1800
 [model."agent-medium"]
 model = "agent-medium"
 base_url = "${litellm_url}"
-name = "Agent (DGX Spark vLLM, thinking medium)"
+name = "Agent (DGX Spark TensorFold, thinking medium)"
 description = "Spark agent lane; thinking baked to medium in LiteLLM"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
@@ -228,7 +235,7 @@ inference_idle_timeout_secs = 1800
 [model."agent-xhigh"]
 model = "agent-xhigh"
 base_url = "${litellm_url}"
-name = "Agent (DGX Spark vLLM, thinking extra high)"
+name = "Agent (DGX Spark TensorFold, thinking extra high)"
 description = "Spark agent lane; thinking baked to xhigh in LiteLLM"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
@@ -321,7 +328,7 @@ inference_idle_timeout_secs = 1800
 [model."agent-xhigh-fast"]
 model = "agent-xhigh-fast"
 base_url = "${litellm_url}"
-name = "Agent (DGX Spark vLLM, thinking extra high, fast compaction)"
+name = "Agent (DGX Spark TensorFold, thinking extra high, fast compaction)"
 description = "Spark agent lane; thinking baked to xhigh, summary call served by the fast Arc lane"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
@@ -375,7 +382,7 @@ inference_idle_timeout_secs = 1800
 
 # The turbo box emits a reasoning field at every level and runs at the same
 # speed across them (measured 59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh).
-# `high` stays out, as it does above: this box was never asked that one.
+# `high` stays out, unlike the Spark lane above: this box was never asked that one.
 [[model."agent-turbo".reasoning_efforts]]
 id = "low"
 value = "low"
