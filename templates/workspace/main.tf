@@ -79,7 +79,7 @@ locals {
   model_choices = [
     {
       value       = "agent"
-      name        = "agent (DGX Spark vLLM)"
+      name        = "agent (DGX Spark TensorFold)"
       description = "Primary agent model; emits native tool_calls"
     },
     # Same Spark lane with the thinking level baked into the LiteLLM alias;
@@ -104,7 +104,7 @@ locals {
     # conversation-summary call moves, and the proxy moves it, not the client.
     {
       value       = "agent-xhigh-fast"
-      name        = "Agent (DGX Spark vLLM, thinking extra high, fast compaction)"
+      name        = "Agent (DGX Spark TensorFold, thinking extra high, fast compaction)"
       description = "Spark agent lane; thinking baked to xhigh, summary call served by the fast Arc lane"
     },
     # Same three Spark boxes, minus the session pin: the proxy places each

@@ -27,7 +27,7 @@
 #      the (empty) .env line.
 #
 #   2. Chat model configs for the tool-capable aliases in litellm/config.yaml:
-#      `agent` (Spark vLLM lane, 262144-token window, made the default, LiteLLM
+#      `agent` (Spark TensorFold lane, 262144-token window, made the default, LiteLLM
 #      bakes reasoning_effort xhigh), `agent-low` / `agent-medium` /
 #      `agent-xhigh` (same lane with a baked thinking level), `agent-swarm`
 #      (same lane with the session pin dropped for that group alone, so a
@@ -268,7 +268,7 @@ fi
 
 # ── The intended end state ──────────────────────────────────────────────────
 # Model aliases match litellm/config.yaml: `agent` = the tool-capable Spark
-# lane (Qwen3.8-Flash-Next, 262144-token window, LiteLLM bakes reasoning_effort
+# lane (qwen4-35b-a3b-nvfp4, 262144-token window, LiteLLM bakes reasoning_effort
 # xhigh and degrades to the text-only `coder` when every Spark box is dark),
 # `agent-low` / `agent-medium` / `agent-xhigh` = the same lane with a baked
 # thinking level, `agent-swarm` = that lane with the session pin lifted for its
@@ -276,7 +276,7 @@ fi
 # `chat` = the Arc qwen2.5:7b, tool-capable and always on the compose network.
 # context_limit is the agent's compaction budget and is set to each alias's
 # serving window; the compression threshold keeps its default.
-MODEL_AGENT_DISPLAY="Coder Agents — tool-calling (Spark vLLM Qwen3.8-Flash-Next)"
+MODEL_AGENT_DISPLAY="Coder Agents — tool-calling (Spark TensorFold qwen4-35b-a3b-nvfp4)"
 MODEL_AGENT_LOW_DISPLAY="Coder Agents — tool-calling (Spark, thinking low)"
 MODEL_AGENT_MEDIUM_DISPLAY="Coder Agents — tool-calling (Spark, thinking medium)"
 MODEL_AGENT_XHIGH_DISPLAY="Coder Agents — tool-calling (Spark, thinking extra high)"
@@ -322,7 +322,7 @@ CHAT_MODEL_ROSTER=(
   "agent-medium|262144|${MODEL_AGENT_MEDIUM_DISPLAY}|agent_medium_id|the agent-medium model config could not be created — re-run after the server is healthy"
   "agent-xhigh|262144|${MODEL_AGENT_XHIGH_DISPLAY}|agent_xhigh_id|the agent-xhigh model config could not be created — re-run after the server is healthy"
   "agent-swarm|262144|${MODEL_AGENT_SWARM_DISPLAY}|agent_swarm_id|the agent-swarm model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
-  "agent-turbo|131072|${MODEL_AGENT_TURBO_DISPLAY}||the agent-turbo model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "agent-turbo|262144|${MODEL_AGENT_TURBO_DISPLAY}||the agent-turbo model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench|131072|${MODEL_BENCH_DISPLAY}||the bench model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench-1|131072|${MODEL_BENCH_1_DISPLAY}||the bench-1 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench-2|131072|${MODEL_BENCH_2_DISPLAY}||the bench-2 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
@@ -1269,7 +1269,7 @@ fi
 
 # ── 4. Deployment system prompt ─────────────────────────────────────────────
 # Exact-match compare (server sanitizes, our text is plain printable ASCII).
-want_prompt='Coder Agents on this stack run against locally served models over the LAN (LiteLLM to Spark vLLM or Arc IPEX-LLM). Keep tool use deliberate; local GPUs are a shared budget.
+want_prompt='Coder Agents on this stack run against locally served models over the LAN (LiteLLM to Spark TensorFold or Arc IPEX-LLM). Keep tool use deliberate; local GPUs are a shared budget.
 For multi-file or whole-module work, delegate to the Grok Build CLI (binary `grok`, also on PATH as `agent`) via a background process using the grok-build-delegation skill, then review its diff and run the project tests yourself; answer small asks directly without delegating.
 Never echo, quote, or write into files the values of $LITELLM_API_KEY, $GH_TOKEN, or $GITHUB_TOKEN found inside a workspace.'
 
