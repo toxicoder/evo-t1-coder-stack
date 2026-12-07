@@ -591,7 +591,7 @@ EVO_RENDER_REPO_BODY
     'SEARXNG_URL = "http://host.docker.internal:8181"'
 }
 
-@test "seed-dev-env: the fan-out width ships its own 15 and the fleet key only echoes" {
+@test "seed-dev-env: the fan-out width ships its own 24 and the fleet key only echoes" {
   load_seed_api
   local scratch out tpl notes
   scratch="$(make_scratch)"
@@ -613,17 +613,17 @@ EVO_RENDER_REPO_BODY
   assert_fixed "architect agent lane" "${out}" 'architect = "agent"'
   assert_fixed "reviewer lane" "${out}" 'reviewer = "agent-review"'
   assert_fixed "security-auditor lane" "${out}" 'security-auditor = "agent-review"'
-  assert_fixed "width takes the fleet width" "${out}" 'max_concurrent = 15'
+  assert_fixed "width takes the fleet width" "${out}" 'max_concurrent = 24'
   # The ceiling the fleet was built at is echoed on the width's own line, so the
   # two numbers a reader compares are the two numbers on the file's face.
   assert_fixed_pair "fleet width echoed above the width" "${out}" \
-    '# fleet-width: 15' 'max_concurrent = 15'
+    '# fleet-width: 24' 'max_concurrent = 24'
   # Every token the template carries must be substituted here, or a contributor
   # home gets a literal ${...} where a model id belongs.
   assert_not_fixed "no unsubstituted template token" "${out}" '${grok_'
 
   # Naming the lane by hand is the path a template --var takes, so it has to render
-  # exactly what the default gives: three Spark boxes at PARALLEL 5 each is the
+  # exactly what the default gives: three Spark boxes at PARALLEL 8 each is the
   # width that keeps the fleet busy, and each reader, planner and skeptic stays on
   # its own alias.
   GROK_SUBAGENTS_LANE='agent-swarm' seed_render_grok_config "${tpl}" "${out}"
@@ -631,7 +631,7 @@ EVO_RENDER_REPO_BODY
   assert_fixed "swarm lane for the implementers" "${out}" 'implementer = "agent-swarm"'
   assert_fixed "reader lane survives the writer lane" "${out}" 'explore = "agent-explore"'
   assert_fixed "skeptic lane survives the writer lane" "${out}" 'reviewer = "agent-review"'
-  assert_fixed "swarm width" "${out}" 'max_concurrent = 15'
+  assert_fixed "swarm width" "${out}" 'max_concurrent = 24'
 
   # Each role knob is its own rollback, so a proxy that has not reloaded the new
   # aliases can be stepped around one role at a time.
@@ -645,7 +645,7 @@ EVO_RENDER_REPO_BODY
   assert_fixed "writer lane untouched by the role overrides" "${out}" 'general-purpose = "agent-swarm"'
 
   # An explicit width wins over the derivation in both directions. The number has to
-  # differ from both derived widths: asserting 15 here is also what the lane derives on
+  # differ from both derived widths: asserting 24 here is also what the lane derives on
   # its own, so that case would survive an override that never fired.
   GROK_SUBAGENTS_LANE='agent-swarm' GROK_SUBAGENT_MAX_CONCURRENT='11' \
     seed_render_grok_config "${tpl}" "${out}"
@@ -654,9 +654,9 @@ EVO_RENDER_REPO_BODY
     seed_render_grok_config "${tpl}" "${out}"
   assert_fixed "explicit width wins on a pinned lane" "${out}" 'max_concurrent = 2'
   # The mismatch is the case the echo exists for: an override that outlived the
-  # template which set it has to stay legible against the fleet's 15.
-  assert_fixed_pair "the echo keeps the fleet's 15 under an override" "${out}" \
-    '# fleet-width: 15' 'max_concurrent = 2'
+  # template which set it has to stay legible against the fleet's 24.
+  assert_fixed_pair "the echo keeps the fleet's 24 under an override" "${out}" \
+    '# fleet-width: 24' 'max_concurrent = 2'
 
   # The rollback lane pins the writers to one box; it does not narrow the fleet's
   # width. agent-swarm is ungated in the render, so a session whose default lane is
@@ -665,23 +665,23 @@ EVO_RENDER_REPO_BODY
   # queue is the explicit knob two cases above, not a side effect of the lane.
   GROK_SUBAGENTS_LANE='agent' seed_render_grok_config "${tpl}" "${out}"
   assert_fixed "pinned lane for the writers" "${out}" 'general-purpose = "agent"'
-  assert_fixed "pinned lane stays swarm-sized" "${out}" 'max_concurrent = 15'
+  assert_fixed "pinned lane stays swarm-sized" "${out}" 'max_concurrent = 24'
 
   # GROK_SWARM_WIDTH is the fleet's own ceiling: it renders the `# fleet-width:`
-  # line beside the width and nothing else, because the width ships its own 15.
+  # line beside the width and nothing else, because the width ships its own 24.
   # The 7 is what catches a seeder that still derived the width from this key --
-  # every other case in this file renders 15 either way.
+  # every other case in this file renders 24 either way.
   GROK_SWARM_WIDTH='7' seed_render_grok_config "${tpl}" "${out}"
-  assert_fixed "the fleet width key leaves the width alone" "${out}" 'max_concurrent = 15'
-  # And it moves the echo with it: an echo hard-coded to 15 passes every case
+  assert_fixed "the fleet width key leaves the width alone" "${out}" 'max_concurrent = 24'
+  # And it moves the echo with it: an echo hard-coded to 24 passes every case
   # above, so this is the one that proves the token is substituted, not written.
   assert_fixed_pair "the echo follows the fleet width key" "${out}" \
-    '# fleet-width: 7' 'max_concurrent = 15'
+    '# fleet-width: 7' 'max_concurrent = 24'
 
   # The two knobs are independent, which is what the pair is for: the explicit
   # width owns max_concurrent while the fleet key keeps echoing the ceiling the
   # fleet was built at, so a hand-narrowed home still says so on its own face.
-  # Neither number is the shipped 15, so neither line passes by default.
+  # Neither number is the shipped 24, so neither line passes by default.
   GROK_SWARM_WIDTH='7' GROK_SUBAGENT_MAX_CONCURRENT='11' \
     seed_render_grok_config "${tpl}" "${out}"
   assert_fixed "the explicit width owns the width" "${out}" 'max_concurrent = 11'
@@ -695,7 +695,7 @@ EVO_RENDER_REPO_BODY
   assert_match "lane refused" 'is not a model id' "${notes}"
   assert_match "width refused" 'is not a count' "${notes}"
   assert_fixed "lane fell back" "${out}" 'general-purpose = "agent-swarm"'
-  assert_fixed "width fell back with the lane" "${out}" 'max_concurrent = 15'
+  assert_fixed "width fell back with the lane" "${out}" 'max_concurrent = 24'
 
   # The same refusal guards each role knob, so one bad value cannot render a
   # model id the proxy has never heard of.
@@ -721,7 +721,7 @@ EVO_RENDER_REPO_BODY
   # fleet_stream_count -- the deployments the pin-lifted alias places, times each
   # box's PARALLEL -- so a fleet that grows moves a contributor home's echo with it.
   # Two boxes at PARALLEL 3 is 6, a number no copy of this file ships, which is what
-  # makes the assertion prove derivation rather than agreement with a remembered 15.
+  # makes the assertion prove derivation rather than agreement with a remembered 24.
   load_seed_api
   local real scratch root out recipe notes
   real="${REPO_ROOT}"
@@ -741,7 +741,7 @@ EVO_RENDER_REPO_BODY
     SPARK_RECIPE="${scratch}/recipe.sh" \
     seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
   assert_fixed_pair "the echo is the derived product" "${out}" \
-    '# fleet-width: 6' 'max_concurrent = 15'
+    '# fleet-width: 6' 'max_concurrent = 24'
 
   # The operator's own knob still outranks the derivation, which is the whole point
   # of a rank: a shared fleet is narrowed by the person who shares it.
@@ -749,7 +749,7 @@ EVO_RENDER_REPO_BODY
     SPARK_RECIPE="${scratch}/recipe.sh" GROK_SWARM_WIDTH='7' \
     seed_render_grok_config "${real}/templates/workspace/grok-config.toml.tftpl" "${out}"
   assert_fixed_pair "the named width wins over the derived one" "${out}" \
-    '# fleet-width: 7' 'max_concurrent = 15'
+    '# fleet-width: 7' 'max_concurrent = 24'
 
   # And a fleet that cannot be read says so instead of silently printing the
   # constant: the note is what tells an operator the number on the file's face is a
