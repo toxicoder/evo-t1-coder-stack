@@ -402,7 +402,7 @@ seed_render_grok_config() {
     -f "${SELF_DIR:-${REPO_ROOT}/scripts}/lib/tftpl_strip_gates.awk" "${src}" | sed \
     -e "s|\\\$\\\$${lbrace}|${dollar}${lbrace}|g" \
     -e "s|\${litellm_url}|${STACK_LITELLM_URL}|g" \
-    -e 's|\${grok_default_model}|agent|g' \
+    -e 's|\${grok_default_model}|agent-turbo|g' \
     -e 's|\${workspace_affinity_key}|contributor|g' \
     -e "s|\${grok_subagents_lane}|${lane}|g" \
     -e "s|\${grok_explore_lane}|${explore_lane}|g" \

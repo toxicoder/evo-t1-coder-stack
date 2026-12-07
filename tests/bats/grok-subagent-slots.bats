@@ -351,13 +351,14 @@ subagents_block() {
   # This default is the routing every workspace that passes no --var gets, and the
   # width is derived from it, so a re-hardcoded "agent" here quietly puts the whole
   # fleet behind one box again. Assert it inside the variable block: each twin
-  # carries two other default     = "agent" lines (grok_default_model,
-  # grok_plan_lane) that a file-wide grep cannot tell apart from this one.
+  # carries a grok_plan_lane default     = "agent" line that a file-wide grep
+  # cannot tell apart from this one.
   #
-  # Pin those two neighbours in the same pass. A blanket flip to agent-swarm would take
+  # Pin the two neighbours in the same pass. A blanket flip to agent-swarm would take
   # the session model and the planner with it, and only this test can see that it did:
-  # the session model decides which lane the parent conversation runs on, and the planner
-  # stays pinned on purpose because one planner steers every wave after it.
+  # the session model decides which lane the parent conversation runs on - the shipped
+  # agent-turbo puts it on the Turbo vLLM box - and the planner stays pinned on purpose
+  # because one planner steers every wave after it.
   local file block
   for file in "${CODER_TWINS[@]}"; do
     block="$(awk '/^variable "grok_subagents_lane" \{/,/^\}/' "${file}")"
@@ -366,8 +367,8 @@ subagents_block() {
       return 1
     }
     block="$(awk '/^variable "grok_default_model" \{/,/^\}/' "${file}")"
-    [[ "${block}" == *'default     = "agent"'* ]] || {
-      echo "${file} does not default grok_default_model to agent" >&2
+    [[ "${block}" == *'default     = "agent-turbo"'* ]] || {
+      echo "${file} does not default grok_default_model to agent-turbo" >&2
       return 1
     }
     block="$(awk '/^variable "grok_plan_lane" \{/,/^\}/' "${file}")"

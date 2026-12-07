@@ -430,7 +430,7 @@ whole group instead of queueing behind one box.
 ### What agent mode needs
 
 - Agent mode therefore needs either the Spark `agent` lane or the small `chat` model.
-- Grok Build, Cline, Roo and Kilo all default to `agent`.
+- Grok Build defaults to `agent-turbo`; Cline, Roo and Kilo default to `agent`.
 - `scripts/coder-agents.sh` registers `agent` (the default, with `chat` standing in when the
   Spark lane is dark), `agent-low`/`agent-medium`/`agent-xhigh`, `agent-swarm`, and `chat`
   as Coder Agents chat model configs, for the same reason: an agent turn without callable

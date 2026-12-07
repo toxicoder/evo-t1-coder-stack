@@ -23,8 +23,8 @@ variable "repo_url" {
 
 variable "grok_default_model" {
   type        = string
-  description = "Grok catalog key used for new sessions. The Qwen2.5-Coder weights on the Arc Ollama return tool calls as plain text, so keep this on a Spark vLLM alias; the Arc qwen2.5:7b (the `chat` alias) does emit structured tool calls and is a viable offline substitute."
-  default     = "agent"
+  description = "Grok catalog key used for new sessions. The default `agent-turbo` rides the Turbo vLLM box, so the orchestrator session runs on the fastest long-context streams while the Spark aliases carry the subagent fan-out. The Qwen2.5-Coder weights on the Arc Ollama return tool calls as plain text, so keep this on a Spark or turbo alias; the Arc qwen2.5:7b (the `chat` alias) does emit structured tool calls and is a viable offline substitute."
+  default     = "agent-turbo"
 }
 
 variable "grok_subagents_lane" {

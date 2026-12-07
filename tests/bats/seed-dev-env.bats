@@ -155,7 +155,7 @@ assert_grok_config_base() {
   assert_fixed "searxng" "${file}" "[mcp_servers.searxng]"
   assert_fixed "search url" "${file}" "SEARXNG_URL = \"http://host.docker.internal:8181\""
   assert_fixed "agent base url" "${file}" "base_url = \"${url}\""
-  assert_fixed "default model" "${file}" 'default = "agent"'
+  assert_fixed "default model" "${file}" 'default = "agent-turbo"'
   assert_fixed "affinity" "${file}" 'x-litellm-session-id" = "contributor"'
   assert_not_fixed "no if directive" "${file}" '%{if'
   assert_not_fixed "no endif directive" "${file}" '%{endif'

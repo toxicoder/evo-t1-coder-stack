@@ -673,7 +673,7 @@ while the managed block is intact.
   write it, those three lines byte-identical; the only render that strips it is
   `//scripts:seed-dev-env`'s contributor render, which drops the table whole
   (`scripts/seed-dev-env.sh:291`).
-- `[models] default` points at the `grok_default_model` alias - `agent` unless the
+- `[models] default` points at the `grok_default_model` alias - `agent-turbo` unless the
   template variable or the create form's **Grok default model** dropdown names
   another. `[models] default_reasoning_effort = "xhigh"`. The Spark lane answers
   `low` / `medium` / `xhigh`; `high` is never advertised.

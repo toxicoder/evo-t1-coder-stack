@@ -170,8 +170,8 @@ model_aliases() {
 }
 
 @test "thinking: the default agent group bakes xhigh" {
-  # Coder Agents and the CLI default to `agent`, so the hard thinking level has to
-  # live in litellm_params; a client that sends its own reasoning_effort still wins.
+  # Coder Agents registers `agent` as its default, so the hard thinking level has
+  # to live in litellm_params; a client that sends its own reasoning_effort still wins.
   body="$(entries_for agent)"
   deps="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]*-[[:space:]]+model_name: agent$')"
   params="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+litellm_params:$')"
