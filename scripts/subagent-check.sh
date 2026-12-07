@@ -293,9 +293,10 @@ source "${SPARK_RECIPE_LIB}"
 # change moves this CLI's verdict with no edit here. This line is the fallback for a
 # run that cannot reach the recipe, and it is also the one line the fleet-width
 # agreement gate in
-# tests/bats/grok-subagent-slots.bats reads to multiply the box count by, so it
-# stays exactly one assignment of digits and no other line here may take that form.
-DEFAULT_PARALLEL=5
+# tests/bats/grok-subagent-slots.bats reads as the per-box figure the recipe
+# scripts/spark-configure.sh writes, so it stays exactly one assignment of
+# digits and no other line here may take that form.
+DEFAULT_PARALLEL=8
 #
 # @function derive_default_parallel
 # Overwrite that last resort with the PARALLEL the recipe actually states, so the
