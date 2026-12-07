@@ -3,7 +3,7 @@
 
 The Grok Build CLI has no compaction-model setting. The summary call it makes when a
 session nears its context window rides the session model, and on a Spark lane that means
-Qwen3.8-Flash-Next answering at extra-high thinking -- which is most of what a summary
+qwen4-35b-a3b-nvfp4 answering at extra-high thinking -- which is most of what a summary
 costs, because a summary needs no thinking at all. The two fast-compaction lanes
 (``agent-xhigh-fast`` and ``agent-swarm-fast``) therefore ask this callback to move that
 one call off the thinking level it was billed at, onto a target chosen by how much the
