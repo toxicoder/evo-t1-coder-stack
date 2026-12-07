@@ -60,7 +60,8 @@ Notes that matter:
   tool calling, with the level baked into the alias. `agent` itself already bakes
   `xhigh`, so reach for one only when the operator asks for a specific level.
 
-  Qwen3.8-Flash-Next takes `low`, `medium` and `xhigh` — there is no `high`.
+  The served model `qwen4-35b-a3b-nvfp4` takes `low`, `medium`, `high`
+  and `xhigh`.
 - Those groups are independent: least-busy and the session pin are computed per
   group, so a chat on `agent-medium` can sit on the same box as one on `agent`. The
   box still serves only its own `PARALLEL` streams in total, which is why nothing

@@ -676,7 +676,7 @@ while the managed block is intact.
 - `[models] default` points at the `grok_default_model` alias - `agent-turbo` unless the
   template variable or the create form's **Grok default model** dropdown names
   another. `[models] default_reasoning_effort = "xhigh"`. The Spark lane answers
-  `low` / `medium` / `xhigh`; `high` is never advertised.
+  `low` / `medium` / `high` / `xhigh`.
 
 ### The model aliases and their lanes
 
@@ -689,8 +689,8 @@ while the managed block is intact.
   `env_key = "LITELLM_API_KEY"`. The key is injected as an environment variable, so
   it never appears in a file.
 
-  `agent` carries three `[[model."agent".reasoning_efforts]]` tables (`xhigh` is
-  the default), and `agent-turbo` carries the same three below it. The
+  `agent` carries four `[[model."agent".reasoning_efforts]]` tables (`xhigh` is
+  the default), and `agent-turbo` carries three below it. The
   `agent-low` / `agent-medium` / `agent-xhigh` / `agent-swarm` /
   `agent-explore` / `agent-review` / `agent-xhigh-fast` / `agent-swarm-fast` aliases
   set `supports_reasoning_effort = false` because LiteLLM bakes the level for
@@ -1391,7 +1391,7 @@ by `no width read` after the path where it named neither key. A profile the mach
 rendered therefore contradicts nobody, and a plan still has to check clean on a laptop with no
 session behind it. Once any
 `running` Ledger row holds streams the cost line splits them out, as
-`cost: 6 streams of 15 (3 streams in the wave + 3 streams already running)`, because a wave
+`cost: 6 streams of 24 (3 streams in the wave + 3 streams already running)`, because a wave
 dispatched beside a live depth-2 spawner has to be priced at the load it really puts on the
 boxes.
 
@@ -1807,7 +1807,7 @@ re-running the producer's own command and returning a structured verdict of `kep
 or `mixed` with the evidence behind each finding. `{ goal, question, angles, limit }` are what
 parameterise it: `angles` is the list of survey questions the map wave splits over, and it
 defaults to the two questions `where it lives in the code` and `how it is tested and gated`;
-`limit` caps that wave and defaults to 15, the workflow's own fallback in
+`limit` caps that wave and defaults to 24, the workflow's own fallback in
 `templates/common/fleet-verify.workflow.js`, so a run nobody parameterised is a wide wave
 rather than two of its seats; whether that width is the fleet's whole count is the
 `# fleet-width:` question, answered under [The fan-out seam](#the-fan-out-seam). Its three
@@ -1823,7 +1823,7 @@ id in them is a local alias:
   `agent-swarm`, the three-angle panel closed on `agent-review`, then one bounded fix round for
   the findings the panel marked `broken` and one more panel pass - capped at that one round.
   `angles` and `limit` mean here what they mean in `fleet-verify`, `limit` again defaulting to
-  that same 15. Without `verify` the writer names the proof and the skeptics challenge that
+  that same 24. Without `verify` the writer names the proof and the skeptics challenge that
   choice.
 - `debug-fix` (`{ symptom, issue, bisect, hypotheses, limit }`) is the defect shape: evidence on
   `agent-explore` before any edit, because **Reproduce** quotes the failing command with the
@@ -1831,12 +1831,12 @@ id in them is a local alias:
   read-only explorer on each hypothesis and works them together - the code path behind the
   failure, plus the callers, inputs and fixtures around it, or a real bisect against whatever
   known-good ref `bisect` names, plus each entry the caller brings in `hypotheses`. That wave
-  is capped by `limit` on the same 15 default. One writer on `agent-swarm` lands the fix with
+  is capped by `limit` on the same 24 default. One writer on `agent-swarm` lands the fix with
   the test that is red before the change and green after, and the three-angle panel on
   `agent-review` re-runs both runs.
 - `open-bugs` (`{ issue, label, labelInProgress, limit, openPr, scratchDir }`) is the queue
   shape, and its defaults carry the whole sweep: `label` is `bug`, `labelInProgress` is
-  `status:in-progress`, `limit` is 15 - applied oldest first -
+  `status:in-progress`, `limit` is 24 - applied oldest first -
   `openPr` is off, `scratchDir` is `/tmp/open-bugs`, and an absent `issue` works the whole
   queue rather than one number. **Discover** reads the open issues carrying `label` off the
   tracker with gh on `agent-explore` (an empty queue is a reported outcome, not a failure),
@@ -2300,7 +2300,7 @@ workspace on that daemon mounts the same volume, each writing under its own
   tool type.
 
   - The `agent` group is LiteLLM in front of the Spark boxes
-  (`openai/Qwen3.8-Flash-Next`), and it refuses the request before anything is
+  (`openai/qwen4-35b-a3b-nvfp4`), and it refuses the request before anything is
   fetched - `tools of type 'web_search' are not supported: this server runs function
   tools only`, HTTP 400.
 
