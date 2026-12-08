@@ -925,10 +925,13 @@ size_template() {
   load_fn scripts/lib/probes/spark-verify.sh say
   [ "$(say dri=present)" = "dri=present" ]
   load_fn scripts/lib/probes/spark-verify.sh fact
-  cenv=$'PARALLEL=9\n'
+  # scripts/config.sh is the fallback, read only when the .env carries no value.
   RECIPE_DIR="${BATS_TEST_TMPDIR}/no-such-recipe"
+  [ "$(fact PARALLEL)" = "NOTSET" ]
+  RECIPE_DIR="${BATS_TEST_TMPDIR}/recipe-cfg"
+  mkdir -p "${RECIPE_DIR}/scripts"
+  printf '%s\n' 'PARALLEL=9' >"${RECIPE_DIR}/scripts/config.sh"
   [ "$(fact PARALLEL)" = "9" ]
-  unset cenv
   RECIPE_DIR="${BATS_TEST_TMPDIR}/recipe"
   mkdir -p "${RECIPE_DIR}"
   printf '%s\n' 'PARALLEL=3' >"${RECIPE_DIR}/.env"
