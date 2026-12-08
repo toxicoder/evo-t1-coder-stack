@@ -1027,11 +1027,12 @@ fi
 # is_default and every other row comes in false. agent-swarm is registered so the
 # Agents picker can offer the fan-out lane, and the Model pins section says why no
 # auxiliary lane is pinned to it. The two new tiers are registered the same way:
-# the turbo box, the llama.cpp pool that keeps whichever bench box is up, and each
-# bench box pinned one by one for when the other is down or the pool keeps landing
-# on the slow one, each at 131072 -- the window every one of those boxes actually
-# answers with -- and the roster leaves their id variable empty, so a box going
-# dark can never move the compaction or title_generation pin.
+# the turbo box at the 262144 it answers with, the llama.cpp pool that keeps
+# whichever bench box is up, and each bench box pinned one by one for when the
+# other is down or the pool keeps landing on the slow one -- the bench trio at
+# the 131072 those boxes actually answer with -- and the roster leaves their id
+# variable empty, so a box going dark can never move the compaction or
+# title_generation pin.
 for roster_row in "${CHAT_MODEL_ROSTER[@]}"; do
   IFS='|' read -r cfg_alias cfg_ctx cfg_display cfg_id_var cfg_die _ <<<"${roster_row}"
   ensure_model_config "${cfg_alias}" "${cfg_display}" "${cfg_ctx}" \

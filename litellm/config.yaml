@@ -502,10 +502,11 @@ model_list:
   # What differs is what happens to ONE call of the conversation. The Grok Build CLI has no
   # compaction-model key: the summary it asks for when a session nears its context window
   # rides the session model and inherits that model's thinking level, so a summary of a
-  # 200k-token session is answered by Qwen3.8-Flash-Next at xhigh - measured at 107 s to
-  # 1915 s, and thinking is most of it. A summary needs no thinking. These two lanes ask
-  # litellm/compaction_router.py to move that one call to `compaction-fast` below, before
-  # the router picks a deployment; every other call of the same conversation stays here.
+  # 200k-token session is answered by Qwen4-35B-A3B (formerly Qwen3.8-Flash-Next) at
+  # xhigh - measured at 107 s to 1915 s on the former model, and thinking is most of it.
+  # A summary needs no thinking. These two lanes ask litellm/compaction_router.py to move
+  # that one call to `compaction-fast` below, before the router picks a deployment; every
+  # other call of the same conversation stays here.
   #
   # The hop is a property of the alias, not of the proxy: a session on `agent`, `agent-xhigh`
   # or `agent-swarm` compacts exactly as it always has. That is the opt-in, and
