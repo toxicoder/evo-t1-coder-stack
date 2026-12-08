@@ -34,7 +34,7 @@ export default async function openBugs(args) {
   // min(slots, ready tasks) of them wide, instead of the five this used to take on.
   const limit = Number.isFinite(Number(args?.limit))
     ? Math.max(1, Math.floor(Number(args?.limit)))
-    : 15;
+    : 24;
 
   // The push and the pull request stay an operator action: this is off unless the caller passes
   // it, and a run that skips it says so in its report instead of staying quiet about the step.
