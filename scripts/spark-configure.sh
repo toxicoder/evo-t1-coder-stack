@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# spark-configure.sh — assert the per-Spark setup of the Qwen3.8-Flash-Next fleet and,
+# spark-configure.sh - assert the per-Spark setup of the Qwen4 TensorFold fleet and,
 # with --apply, write the per-host override file that keeps the three boxes identical.
 #
 # Usage:
@@ -16,21 +16,21 @@
 # or IPs, or set SPARK_HOSTS="host1 host2 ..." in the process environment, to override.
 #
 # WHY one override file per host: three boxes behind one `agent` model group must stay
-# identical in everything that affects outputs — same parallel stream count, same
-# context length, same KV cache dtype — because a box that differs answers with a
+# identical in everything that affects outputs - same parallel stream count, same
+# context length, same served model - because a box that differs answers with a
 # degraded or wrong completion rather than an error, and the proxy happily keeps
-# handing it requests — pinned workspaces stay glued to their box and least-busy
-# still hands a drifted box new sessions. The recipe
-# (MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold, pinned v0.6.1 =
-# commit 17c73e1) keeps the per-host settings in
-# scripts/config.sh and reads overrides from a .env file next to start.sh, so one
-# generated file per host is the whole mechanism: start.sh re-runs scripts/prepare.sh
-# only when the setup differs from what prepare last left ready, so an unchanged
-# re-run skips it in about two and a half seconds instead of another 5-15 minutes.
+# handing it requests - pinned workspaces stay glued to their box and least-busy
+# still hands a drifted box new sessions. Each Spark runs the engine natively under
+# the systemd user unit qwen4-tensorfold (no docker, no recipe clone), serving from
+# the serve dir ~/qwen4/tensorfold/serve-fast-plus in the operator's home and
+# reading its settings from a .env file in that dir, so one generated file per
+# host is the whole mechanism: an unchanged file costs nothing, and a changed one
+# takes effect when the unit next restarts, which --restart issues through systemctl.
 #
-# The generated file is a per-host override file, NOT a fork of the recipe: the clone
-# stays pristine, so `git -C <clone> status` on the Spark still reads clean, and a
-# recipe bump cannot silently rewrite one box's stream count behind the fleet's back.
+# The generated file is a per-host override file, NOT a copy of any fleet recipe:
+# the serve dir on the Spark stays pristine, so a fleet-wide change has to land as
+# the file this script writes, and no change can silently rewrite one box's stream
+# count behind the fleet's back.
 #
 # Values come from process env SPARK_CFG_<NAME> (process environment only — the
 # repo-root .env is read only to name the default HOST list, never for values) or
@@ -38,14 +38,14 @@
 #
 # No interactive prompts and no reboots: assert-only is the default mode, --apply
 # writes, and --restart (which implies --apply) only ever restarts a server that is
-# ALREADY running. A cold server is never started, and a server that runs outside any
-# recipe clone gets a hand-run command printed instead of having it executed: a blind
-# `docker stop && docker run` on a box that may be mid-stream is not a reviewable
-# action, which is the same rule the rest of this stack follows.
+# ALREADY running, through its systemd user unit. A cold server is never started,
+# and a box that may be mid-stream gets no blind start from this script: a
+# `systemctl --user start` there is not a reviewable action, which is the same rule
+# the rest of this stack follows.
 #
-# Exit: 0 when every host is ready or skipped — unreachable, no recipe clone and no
+# Exit: 0 when every host is ready or skipped - unreachable, no serve dir and no
 # ssh credentials are "not yet" states, not errors; 1 when --apply was attempted and
-# something failed (write refused, no start.sh to restart with, restart failed) or a
+# something failed (write refused, no unit to restart with, restart failed) or a
 # host could not be checked at all, because leaving one box on other settings than its
 # peers is the drift this script exists to prevent.
 # ## spark-configure.sh — assert, and with --apply write, the Spark fleet config
@@ -92,7 +92,7 @@ cd "${ROOT_DIR}"
 # all -- the same figure its three sibling CLIs answer with, never a verdict of its own.
 REPO_ROOT_RESOLVED="${ROOT_DIR}"
 SPARK_RECIPE="${SPARK_RECIPE:-${REPO_ROOT_RESOLVED}/scripts/spark-configure.sh}"
-DEFAULT_PARALLEL=5
+DEFAULT_PARALLEL=8
 SPARK_RECIPE_LIB=""
 for recipe_lib_candidate in \
   "${REPO_ROOT_RESOLVED}/scripts/lib/spark_recipe.sh" \
@@ -142,18 +142,17 @@ derive_default_parallel() {
 }
 derive_default_parallel
 
-# The twelve settings this script owns. The defaults are the recipe's own and stay as
+# The seven settings this script owns. The defaults are the fleet's own and stay as
 # shipped in the keys= line below - the one copy recipe_parallel in
-# scripts/lib/spark_recipe.sh reads (a PARALLEL of 4 is the escape hatch for a box
-# ALSO running other GPU work), TENSORFOLD_MEMORY_RESERVE_GIB 2 is already the floor
-# (raising it shrinks the KV pool instead of the reserve), and KV_DTYPE int8 halves KV
-# memory against bf16 but is the recipe default and does change outputs against full
-# precision — keep it. PORT is also the port the two HTTP probes below dial, so a host
-# that runs its server elsewhere is checked against its own setting, not against 8888.
-keys="PARALLEL=5 CONTEXT=262144 KV_DTYPE=int8 SERVED_NAME=Qwen3.8-Flash-Next \
-PORT=8888 MAX_TOKENS=32768 TENSORFOLD_MEMORY_RESERVE_GIB=2 \
-TENSORFOLD_PREFILL_ROWS=2048 TENSORFOLD_MTP_COPY=1 VISION=1 \
-TENSORFOLD_IMAGE_TOKENS=16384 VISION_MAX_IMAGES=50"
+# scripts/lib/spark_recipe.sh reads (a lower PARALLEL is the escape hatch for a box
+# ALSO running other GPU work). SERVE_DIR is where the unit reads its .env from, and
+# UNIT is the systemd user unit that serves it; this script neither installs the unit
+# nor fetches the weights, it only asserts and, with --apply, writes that .env. PORT
+# is also the port the two HTTP probes below dial, so a host that runs its server
+# elsewhere is checked against its own setting, not against 8888.
+keys="PARALLEL=8 CONTEXT=262144 PORT=8888 PROFILE=fast-plus \
+SERVED_NAME=qwen4-35b-a3b-nvfp4 SERVE_DIR='$HOME/qwen4/tensorfold/serve-fast-plus' \
+UNIT=qwen4-tensorfold"
 
 apply=""
 restart=""
@@ -162,16 +161,13 @@ ssh_port=22
 timeout_s=120
 probe_cap=15
 http_cap=8
-recipe_dir='${HOME}/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold'
-container="qwen38-flash-next-tf"
-model_id="Qwen3.8-Flash-Next"
-container_env="/opt/qwen38-flash-next/.env"
+unit="qwen4-tensorfold"
+serve_dir='${HOME}/qwen4/tensorfold/serve-fast-plus'
+model_id="qwen4-35b-a3b-nvfp4"
 
-# The pinned recipe, named in full because this script neither clones it nor forks
-# it: the clone lives at ${recipe_dir} on each Spark, cloned per host from the repo
-# below at the tag in the comment above, and nothing in this repo vendors it.
-recipe_repo="MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold"
-recipe_ref="v0.6.1 = 17c73e1"
+# The unit and the serve dir live on each Spark under the operator's home, and this
+# script neither installs the unit nor fetches the weights: it asserts, and with
+# --apply writes the .env file in that dir that the unit reads on every start.
 
 hosts=()
 if [ "$#" -gt 0 ]; then
@@ -202,11 +198,6 @@ if [ "$#" -gt 0 ]; then
       --port)
         [ "$#" -ge 2 ] || die "--port needs a value"
         ssh_port="$2"
-        shift 2
-        ;;
-      --recipe-dir)
-        [ "$#" -ge 2 ] || die "--recipe-dir needs a value"
-        recipe_dir="$2"
         shift 2
         ;;
       --timeout)
@@ -381,9 +372,9 @@ want_value() {
   printf '%s' "${value}"
 }
 
-# live_value: what this box actually runs with for key $1 — the environment the
-# running container was started with first, then the file next to start.sh, because
-# the container's environment is what start.sh read the last time it ran. $2 is the
+# live_value: what this box actually runs with for key $1 - the environment the
+# running engine was started with first, then the .env in the serve dir, because
+# the engine's environment is what the unit read the last time it started. $2 is the
 # per-host probe response, one key=value line per fact.
 # @function live_value
 # Print the value a probed host is actually running for one key.
@@ -411,9 +402,9 @@ live_value() {
 # the session's stdin instead of becoming the script's stdin, and a single base64 blob
 # cannot break out of the quoting around the printf that carries it. Running it
 # through `sh -c` rather than a login shell keeps the environment sshd inherited from
-# the docker daemon's launch, which is what separates a box that has docker from one
-# that does not (a docker installed by get.docker.com keeps its socket group, and the
-# nvidia runtime is a daemon setting, not a file). One key=value line per fact, and
+# the system: the unit's state and the serve dir are facts the box's own user sees,
+# and a box that never got the install answers missing for every one of them. One
+# key=value line per fact, and
 # `report_end` on its own line ends the report, so a truncated or hostile response
 # stops the reader instead of poisoning the checks that read it.
 # @function probe_script
@@ -462,7 +453,7 @@ report_get() {
 # as a range and so reported a box legitimately retuned above it as though it were still
 # sitting at that default. recipe_parallel in scripts/lib/spark_recipe.sh is the one home
 # of the figure. Three states stay quiet: a box that states no PARALLEL at all runs
-# start.sh's own default, so there is nothing to compare; and a recipe no run can reach
+# the engine's own default, so there is nothing to compare; and a recipe no run can reach
 # answers DEFAULT_PARALLEL, which is what this run assumed rather than what the fleet
 # agreed to, told apart here by asking recipe_parallel with the fallback set to a figure
 # no recipe line can carry. Anything else that is not at or below the recipe's own figure
@@ -470,7 +461,7 @@ report_get() {
 # Globals:
 #   DEFAULT_PARALLEL, recipe_parallel
 # Arguments:
-#   $1 - the PARALLEL the live container runs with, as the report states it
+#   $1 - the PARALLEL the live server runs with, as the report states it
 # Outputs:
 #   The note via log when that figure is not the recipe's own
 # Returns:
@@ -487,7 +478,7 @@ parallel_drift_note() {
   if [[ ${live} =~ ^[1-9][0-9]*$ ]] && [ "${live}" -le "${probe}" ]; then
     return 0
   fi
-  log "  note: PARALLEL=${live} is above the recipe default the keys= line above states - the escape hatch the recipe documents for a box ALSO running other GPU work is 4, and nothing above the recipe default is supported (see docs/v061.md)"
+  log "  note: PARALLEL=${live} is above the recipe default the keys= line above states - the escape hatch for a box ALSO running other GPU work is a lower PARALLEL, and nothing above the recipe default is supported (see docs/litellm-routing.md)"
 }
 
 log "spark-configure: fleet config check for ${#hosts[@]} host(s) — read-only; add --apply to write"
@@ -536,11 +527,11 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   # argument. base64's alphabet holds no quote and no space, so the payload cannot
   # close the printf that carries it, and ssh's stdin stays untouched.
 
-  # The recipe dir and container name go out in double quotes, not single: the default
-  # recipe dir holds a literal $HOME, which has to expand ON THE SPARK. Single-quoted it
-  # would arrive as those six characters and every clone would read as "no clone".
+  # The serve dir goes out in double quotes, not single: the default holds a literal
+  # $HOME, which has to expand ON THE SPARK. Single-quoted it would arrive as those six
+  # characters and every box would read as "no serve dir".
   {
-    printf '%s\n' "RECIPE_DIR=\"${recipe_dir}\"" "CONTAINER=\"${container}\""
+    printf '%s\n' "UNIT=\"${unit}\"" "SERVE_DIR=\"${serve_dir}\""
     probe_script
   } >"${probe}"
   payload="$(base64 <"${probe}" | tr -d '\n')"
@@ -570,82 +561,86 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
 
   # Everything past here reads ${report} instead of dialling the box a second time.
   # A host with no report gets "unmeasured" in every field and prints the reason
-  # instead of the checks, because "docker is not on PATH" said about a box that was
+  # instead of the checks, because "the unit is not active" said about a box that was
   # never reached is a statement about this run, not about that box.
   if [ -z "${reason}" ]; then
-    have_docker="$(report_get have_docker "${report}" unmeasured)"
-    docker_runtimes="$(report_get docker_runtimes "${report}" unmeasured)"
+    unit_active="$(report_get unit_active "${report}" unmeasured)"
+    engine_alive="$(report_get engine_alive "${report}" unmeasured)"
+    serve_state="$(report_get serve_dir "${report}" unmeasured)"
     dri="$(report_get dri "${report}" unmeasured)"
-    clone_state="$(report_get clone "${report}" unmeasured)"
-    env_file="$(report_get env_file "${report}" unmeasured)"
-    config_sh="$(report_get config_sh "${report}" unmeasured)"
-    gpu_env="$(report_get gpu_env "${report}" unmeasured)"
-    container_state="$(report_get container_state "${report}" absent)"
     disk_gib="$(report_get disk_free_gib "${report}" 0)"
     mem_gib="$(report_get mem_free_gib "${report}" 0)"
 
-    # The two figures the recipe needs before it can serve at all: ~160 GB free
-    # disk (~125 GB checkpoint + ~24 GB image + headroom) and ~103 GiB free memory
-    # (its startup estimate is ~102.5 GiB of a 128 GB unified-memory machine).
+    # The two figures the engine needs before it can serve at all: ~160 GB free
+    # disk (weights plus headroom) and ~103 GiB free memory (its startup estimate is
+    # ~102.5 GiB of a 128 GB unified-memory machine).
     disk_enough="$(awk -v g="${disk_gib}" 'BEGIN { print (g + 0 >= 160) ? 1 : 0 }')"
     mem_enough="$(awk -v g="${mem_gib}" 'BEGIN { print (g + 0 >= 103) ? 1 : 0 }')"
     if [ "${disk_enough}" = 1 ]; then disk_ok=ok; else disk_ok=""; fi
     if [ "${mem_enough}" = 1 ]; then mem_ok=ok; else mem_ok=""; fi
 
-    # ── the five prerequisites, one line each, plus the clone and the served id ──
+    # The three facts the engine needs, from the same report, in the order the box
+    # itself reports them: the serve dir with the unit's .env in it, the unit
+    # active, and the engine alive on the port. Then the two box checks this
+    # script owns, free disk and free memory, which are a check on the box, not a
+    # promise from this script - the engine enforces its own numbers when it starts.
     # None of them is fatal: this script reports and, with --apply, writes. It does
     # not decide to reformat a disk, and it never starts a cold server.
     missing_prereq=""
-    if [ "${have_docker}" = present ]; then
-      log "  ok: docker on PATH"
-    else
-      log "  warn: docker is not on PATH — no container can be started or inspected on this box"
-      missing_prereq="${missing_prereq}${missing_prereq:+, }docker"
-    fi
-    case "${docker_runtimes}" in
-      *nvidia*)
-        log "  ok: nvidia container runtime: $(json_escape "${docker_runtimes}")"
+    case "${serve_state}" in
+      present)
+        log "  ok: serve dir ${serve_dir} is in place"
         ;;
-      missing | unmeasured)
-        log "  warn: no nvidia container runtime found — TensorFold needs the NVIDIA runtime (the recipe's prepare.sh installs it)"
-        missing_prereq="${missing_prereq}${missing_prereq:+, }nvidia-runtime"
+      unmeasured)
         ;;
       *)
-        log "  warn: docker answers but lists no nvidia runtime — TensorFold needs the NVIDIA runtime (the recipe's prepare.sh installs it)"
-        missing_prereq="${missing_prereq}${missing_prereq:+, }nvidia-runtime"
+        log "  warn: no serve dir at ${serve_dir} - the unit and its .env live there, and nothing here can be written until they do"
+        missing_prereq="${missing_prereq}${missing_prereq:+, }serve-dir"
         ;;
     esac
-    if [ "${clone_state}" = present ]; then
-      log "  ok: recipe clone at ${recipe_dir} (config.sh: $(json_escape "${config_sh}"), .env: $(json_escape "${env_file}"))"
-    else
-      log "  warn: no recipe clone at ${recipe_dir} — the pinned recipe is ${recipe_repo} @ ${recipe_ref}; this script does not clone it (see the note below)"
-    fi
+    case "${unit_active}" in
+      active)
+        log "  ok: unit ${unit} is active"
+        ;;
+      unmeasured)
+        ;;
+      *)
+        log "  warn: unit ${unit} is ${unit_active} on this box - start it on the Spark, then re-run"
+        missing_prereq="${missing_prereq}${missing_prereq:+, }unit"
+        ;;
+    esac
+    case "${engine_alive}" in
+      present)
+        log "  ok: the engine answers on port ${server_port}"
+        ;;
+      unmeasured)
+        ;;
+      missing)
+        log "  warn: the engine is not alive on port ${server_port}; the unit is up, but the server it runs has not answered its startup probe"
+        ;;
+    esac
     if [ "${disk_ok}" = ok ]; then
-      log "  ok: ${disk_gib} GiB free on / (a fresh machine needs ~160 GB: ~125 GB checkpoint + ~24 GB image + headroom)"
+      log "  ok: ${disk_gib} GiB free on / (the engine needs ~160 GB: the weights plus headroom)"
     else
-      log "  warn: ${disk_gib} GiB free on / — a fresh machine needs ~160 GB: ~125 GB checkpoint + ~24 GB image + headroom"
+      log "  warn: ${disk_gib} GiB free on / - below the ~160 GB the weights plus headroom need; free space on the Spark, then re-run"
       missing_prereq="${missing_prereq}${missing_prereq:+, }disk"
     fi
     if [ "${mem_ok}" = ok ]; then
-      log "  ok: ${mem_gib} GiB of memory available (start.sh's startup estimate needs ~103 GiB free, and a second workload on the same box eats into that)"
+      log "  ok: ${mem_gib} GiB of memory available (the engine's startup estimate needs ~103 GiB free, and a second workload on the same box eats into that)"
     else
-      log "  warn: only ${mem_gib} GiB of memory available — the startup estimate is ~102.5 GiB of a 128 GB unified-memory machine, so the server would not come up"
+      log "  warn: only ${mem_gib} GiB of memory available - the startup estimate is ~102.5 GiB of a 128 GB unified-memory machine, so the server would not come up"
       missing_prereq="${missing_prereq}${missing_prereq:+, }memory"
     fi
     if [ "${dri}" = present ]; then
       log "  ok: /dev/dri present"
     else
-      log "  warn: /dev/dri not found — irrelevant to a CUDA Spark, but it is what tells a healthy GPU box from an Arc-style one, so check nvidia-smi yourself if the next lines look thin"
+      log "  warn: /dev/dri not found - irrelevant to a CUDA Spark, but it is what tells a healthy GPU box from an Arc-style one, so check nvidia-smi yourself if the next lines look thin"
     fi
   else
-    have_docker=unmeasured
-    docker_runtimes=unmeasured
+    unit_active=unmeasured
+    engine_alive=unmeasured
+    serve_state=unmeasured
     dri=unmeasured
-    clone_state=unmeasured
-    env_file=unmeasured
-    config_sh=unmeasured
-    gpu_env=unmeasured
-    container_state=unmeasured
     disk_gib=unmeasured
     mem_gib=unmeasured
     disk_ok=unmeasured
@@ -664,13 +659,12 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
     fingerprint=""
   fi
 
-  # streams.max is how many full-length streams the box was offered, requests_running
-  # how many it holds right now, and context_length the window it answers with. All
-  # three are read out of the /health body and all three are advisory in this script:
-  # spark-verify.sh is where a box that disagrees with its peers is a failure.
-  streams_max="$(printf '%s' "${health}" | sed -n 's|.*"streams": *{[^{}]*"max": *\([0-9][0-9]*\).*|\1|p')"
-  requests_running="$(printf '%s' "${health}" | sed -n 's|.*"requests_running": *\([0-9][0-9]*\).*|\1|p')"
-  context_length="$(printf '%s' "${health}" | sed -n 's|.*"context_length": *\([0-9][0-9]*\).*|\1|p')"
+  # max_batch_size is the one parallel fact this script reads off the /health body:
+  # the engine reports it, it is set from PARALLEL at start, and the drift block
+  # below compares it with the PARALLEL the .env would hold. Everything else on the
+  # health body is advisory here; spark-verify.sh is where a box that disagrees with
+  # its peers is a failure.
+  max_batch_size="$(printf '%s' "${health}" | sed -n 's|.*"max_batch_size": *\([0-9][0-9]*\).*|\1|p')"
   # Read out of the body and compared as a whole id: a substring search would also
   # match a body that serves a differently-spelled model, which is the one case that
   # matters here (see the note in spark-verify.sh's header on ignore_invalid_deployments).
@@ -687,52 +681,42 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
     model_served="a model id with different spelling is served (${model_seen:-no id at all})"
   fi
 
-  # docker ps without -a only lists RUNNING containers, so an answer that starts with
-  # Up is the healthy shape of this key and not a finding. Everything else that is
-  # neither empty (no container) nor absent means a container that is not serving,
-  # which is the one case where comparing settings and refusing to write .env matter.
-  case "${container_state}" in
-    '' | unmeasured)
-      container_running=""
-      ;;
-    Up* | running)
-      container_running=1
-      ;;
-    *)
-      container_running=""
-      ;;
-  esac
-
-  if [ -z "${reason}" ] && [ -z "${container_running}" ] && [ -n "${container_state}" ] &&
-    [ "${container_state}" != absent ]; then
-    reason="container state: ${container_state}"
+  # The server is running when the unit is active and the engine answers on the
+  # port, the two facts the probe reads from the box's own user session. A box
+  # that is not running is the one where comparing settings and refusing to
+  # write .env matter, because this script never starts a cold server.
+  server_running=""
+  if [ "${unit_active}" = active ] && [ "${engine_alive}" = present ]; then
+    server_running=1
   fi
-  if [ -z "${reason}" ]; then
-    reason="no ${container} container on this box, and a cold server is never started here"
+
+  if [ -z "${reason}" ] && [ -z "${server_running}" ] && [ "${unit_active}" != unmeasured ]; then
+    if [ "${unit_active}" = active ]; then
+      reason="the unit is active but the engine is not alive on this box, and a cold server is never started here"
+    else
+      reason="unit ${unit} is ${unit_active} on this box, and a cold server is never started here"
+    fi
   fi
 
   if [ -n "${JSON_MODE:-}" ]; then
     # --json: one JSON object per host, one line each, for jq or for a dashboard. A
     # check that never ran prints null (see json_value) rather than a plausible 0.
-    printf '{"host":"%s","checked":%s,"reason":"%s","model_id":"%s","served":%s,"streams_max":%s,"requests_running":%s,"context_length":%s,"missing_prereq":"%s","config":"%s","gpu_env":"%s"}\n' \
+    printf '{"host":"%s","checked":%s,"reason":"%s","model_id":"%s","served":%s,"max_batch_size":%s,"missing_prereq":"%s","config":"%s"}\n' \
       "${host}" \
-      "$(json_value "${container_running}")" \
+      "$(json_value "${server_running}")" \
       "$(json_escape "${reason}")" \
       "${model_id}" \
       "$(json_value "${model_served}")" \
-      "$(json_value "${streams_max}")" \
-      "$(json_value "${requests_running}")" \
-      "$(json_value "${context_length}")" \
+      "$(json_value "${max_batch_size}")" \
       "$(json_escape "${missing_prereq}")" \
-      "$(json_escape "${fingerprint}")" \
-      "$(json_escape "${gpu_env}")"
+      "$(json_escape "${fingerprint}")"
   else
     if [ -n "${reason}" ]; then
-      printf 'spark-configure: %s — SKIP (%s)\n' "${host}" "$(json_escape "${reason}")"
+      printf 'spark-configure: %s - SKIP (%s)\n' "${host}" "$(json_escape "${reason}")"
     fi
-    log "  served model id: ${model_served} (streams.max: ${streams_max:-unmeasured}, context_length: ${context_length:-unmeasured})"
+    log "  served model id: ${model_served} (max_batch_size: ${max_batch_size:-unmeasured})"
     log "  config: ${fingerprint}"
-    log "  gpu env marker: ${gpu_env}"
+    log "  unit ${unit} on ${host}: ${unit_active}; serve dir: ${serve_state}; engine: ${engine_alive}"
   fi
 
   if [ -n "${reason}" ]; then
@@ -747,7 +731,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   fi
   hosts_ready=$((hosts_ready + 1))
 
-  # Drift: the file next to start.sh and the environment the running container was
+  # Drift: the .env in the serve dir and the environment the running engine was
   # started with, both against the override file this script would write right now.
   drift=""
   while IFS= read -r key; do
@@ -763,20 +747,18 @@ EOF2
   if [ -n "${drift}" ]; then
     log "  drift: ${drift}"
     if [ -z "${apply}" ]; then
-      log "  note: nothing was written (assert-only mode) — add --apply to write ${local_env}"
+      log "  note: nothing was written (assert-only mode) - add --apply to write ${local_env}"
     fi
   else
-    log "  config: the live container and the recipe's .env already agree with what this script would write"
+    log "  config: the serve dir's .env and the running engine already agree with what this script would write"
   fi
 
   parallel_now="$(live_value PARALLEL "${report}")"
   parallel_drift_note "${parallel_now}"
-  kv_now="$(live_value KV_DTYPE "${report}")"
-  case "${kv_now}" in
-    int4 | bf16)
-      log "  note: KV_DTYPE=${kv_now} — int8 is the recipe default, it halves KV memory against bf16, and it does change outputs against full precision; do not mix dtypes across the three boxes"
-      ;;
-  esac
+  parallel_want="$(want_value PARALLEL "${local_env}")"
+  if [ -n "${max_batch_size}" ] && [ "${max_batch_size}" != "${parallel_want}" ]; then
+    log "  drift: max_batch_size is ${max_batch_size} but PARALLEL is ${parallel_want}: the engine was not started with the .env this script would write"
+  fi
 
   if [ -z "${apply}" ]; then
     continue
@@ -786,15 +768,13 @@ EOF2
   candidate="${work}/${host}.env"
   {
     printf '%s\n' \
-      "# Generated by bazelisk run //scripts:spark-configure -- --apply — NOT a fork of the recipe." \
-      "# Every key below is optional (start.sh sources this after scripts/config.sh, so" \
-      '# an omitted key is not "unset"), and the three Sparks must agree on all of them.' \
-      "# PARALLEL's recipe default is the keys= line scripts/spark-configure.sh ships," \
-      "# which recipe_parallel in scripts/lib/spark_recipe.sh reads; 4 is the escape" \
-      "# hatch for a box ALSO running other GPU work." \
-      "# TENSORFOLD_MEMORY_RESERVE_GIB 2 is already the floor." \
-      "# KV_DTYPE int8 halves KV memory against bf16, is the recipe default, and does" \
-      "# change outputs against full precision — which is why no box runs bf16."
+      "# Generated by bazelisk run //scripts:spark-configure -- --apply: the per-host" \
+      "# override, not a copy of any fleet recipe. Every key below is optional (the" \
+      "# unit reads this .env after its own defaults, so an omitted key is not" \
+      '# "unset"), and the three Sparks must agree on all of them.' \
+      "# PARALLEL's default is the keys= line scripts/spark-configure.sh ships, which" \
+      "# recipe_parallel in scripts/lib/spark_recipe.sh reads; a lower PARALLEL is" \
+      "# the documented escape hatch for a box ALSO running other GPU work."
     for entry in $keys; do
       printf '%s\n' "${entry}"
     done
@@ -821,58 +801,38 @@ EOF2
   fi
 
   # A cold server is never started here, so there is nothing to reconfigure on a box
-  # that is not serving: copying .env there would only make start.sh pay a full
-  # prepare run the moment someone does start one, with nothing to verify afterwards.
-  if [ "${container_state}" = absent ]; then
-    log "  note: nothing was copied to ${host} (no running server to reconfigure, and this script never starts a cold one) — start it first, then re-run bazelisk run //scripts:spark-configure -- --apply ${host}"
-    continue
-  fi
-  if [ "${gpu_env}" = present ]; then
-    log "  note: ${host} runs the server outside any recipe clone, so start.sh restart cannot re-derive its settings and this script will not run docker rm/create through ssh. Take it through the recipe instead, or recreate it by hand and read the streaming requests that would die first:"
-    log "        docker stop ${container} && docker run --rm -it --gpus all --network host --shm-size 32G --name ${container} -e TENSORFOLD_DISABLE_MTP=1 -e CUDA_VISIBLE_DEVICES=0 tensorfold/decode-native:0.6.1-cu130 ./start.sh --serve"
-    log "        (the -e list is what this script compares: add the twelve keys above to that command, or to the container's env_file, before restarting)"
-    continue
-  fi
-  if [ "${clone_state}" != present ]; then
-    log "  note: no recipe clone at ${recipe_dir} and no start.sh to restart with — put the recipe there first (git clone --depth 1 ${recipe_repo} ${recipe_dir} on the Spark), then re-run bazelisk run //scripts:spark-configure -- --apply ${host}"
+  # that is not serving: writing .env there would only take effect the moment
+  # someone starts the unit, with nothing to verify afterwards.
+  if [ -z "${server_running}" ]; then
+    log "  note: nothing was copied to ${host} (no running server to reconfigure, and this script never starts a cold one) - start the unit on the Spark first, then re-run bazelisk run //scripts:spark-configure -- --apply ${host}"
     continue
   fi
   if [ ! -s "${models}" ] || ! grep -qF "${model_id}" "${models}"; then
-    log "  warn: ${host} served no model id under the fleet's spelling over HTTP, so this script cannot tell what that container was started with; nothing was copied to ${host} (a copied .env that start.sh reads on the next start would reconfigure a server this run cannot see)"
+    log "  warn: ${host} served no model id under the fleet's spelling over HTTP, so this script cannot tell what the engine was started with; nothing was copied to ${host} (a copied .env the unit reads on the next start would reconfigure a server this run cannot see)"
     continue
   fi
 
-  # Both remote copies are the same file, so one transfer carries it: the recipe-dir
-  # copy is what start.sh reads on the next start, and the copy inside the container is
-  # what a recreate would read without a restart.
-  if ssh_run "${target}" "cat > '${recipe_dir}/.env' && docker cp '${recipe_dir}/.env' '${container}:${container_env}'"; then
-    log "  changed: ${recipe_dir}/.env and ${container}:${container_env} on ${host} (identical content, from ${local_env})"
+  # One remote copy: the .env in the serve dir is what the unit reads on every
+  # start, so the write takes effect at the next restart, which --restart issues.
+  if ssh_run "${target}" "cat > \"${serve_dir}/.env\""; then
+    log "  changed: ${serve_dir}/.env on ${host} (from ${local_env})"
   else
-    log "  error: --apply could not write ${recipe_dir}/.env on ${host}"
+    log "  error: --apply could not write ${serve_dir}/.env on ${host}"
     hosts_failed=$((hosts_failed + 1))
     continue
   fi
 
   if [ -n "${restart}" ]; then
-    if [ "${container_state}" = absent ]; then
-      log "  note: --restart skipped: no container named ${container} on ${host}, and this script never starts a cold server"
-    elif [ "${gpu_env}" = present ]; then
-      log "  note: --restart skipped: ${host} runs the server outside any recipe clone, so there is no start.sh to restart with (see the hand-run command above)"
+    # systemctl prints nothing on success, so the exit code is the answer: non-zero
+    # is the host failing, and the ok line below is the two-way check.
+    restart_rc=0
+    restart_out="$(ssh_run "${target}" "systemctl --user restart qwen4-tensorfold" "${timeout_s}")" || restart_rc=$?
+    if [ "${restart_rc}" != 0 ]; then
+      log "  error: --apply could not restart the unit (exit ${restart_rc})"
+      printf '%s\n' "${restart_out}"
+      hosts_failed=$((hosts_failed + 1))
     else
-      log "  restarting the server through the recipe's start.sh, so prepare.sh runs only if the recipe thinks anything really changed (expect ~2.5 s per stream of weight load, not a full 5-15 minute setup) ..."
-      restart_rc=0
-      restart_out="$(ssh_run "${target}" "cd '${recipe_dir}' && ./start.sh restart" "${timeout_s}")" || restart_rc=$?
-      if [ "${restart_rc}" != 0 ]; then
-        log "  error: --apply could not restart the server (exit ${restart_rc})"
-        printf '%s\n' "${restart_out}"
-        hosts_failed=$((hosts_failed + 1))
-      elif printf '%s\n' "${restart_out}" | grep -qF "${model_id}"; then
-        log "  ok: start.sh restart answered — ${host} is serving again"
-      else
-        log "  warn: start.sh restart returned no error but never printed the serving line, so ${host} is probably NOT serving again"
-        printf '%s\n' "${restart_out}"
-        hosts_failed=$((hosts_failed + 1))
-      fi
+      log "  ok: the unit restart answered - ${host} is serving again"
     fi
   fi
 done

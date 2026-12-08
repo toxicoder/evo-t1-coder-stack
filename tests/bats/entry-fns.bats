@@ -880,7 +880,7 @@ size_template() {
   load_fn scripts/spark-configure.sh want_value
   load_fn scripts/spark-configure.sh live_value
   load_fn scripts/spark-configure.sh report_get
-  keys="PARALLEL=5 CONTEXT=262144"
+  keys="PARALLEL=8 CONTEXT=262144"
   file="${BATS_TEST_TMPDIR}/host.env"
   printf '%s\n' 'PARALLEL=9' >"${file}"
   [ "$(want_value PARALLEL "${file}")" = "9" ]
@@ -888,7 +888,7 @@ size_template() {
   SPARK_CFG_PORT=9999
   [ "$(want_value PORT "${BATS_TEST_TMPDIR}/missing")" = "9999" ]
   report="${BATS_TEST_TMPDIR}/report"
-  printf '%s\n' 'inspect.PARALLEL=4' 'recipe.PARALLEL=5' 'inspect.CONTEXT=NOTSET' 'recipe.CONTEXT=8' >"${report}"
+  printf '%s\n' 'inspect.PARALLEL=4' 'recipe.PARALLEL=6' 'inspect.CONTEXT=NOTSET' 'recipe.CONTEXT=8' >"${report}"
   [ "$(live_value PARALLEL "${report}")" = "4" ]
   [ "$(live_value CONTEXT "${report}")" = "8" ]
   [ "$(report_get inspect.PARALLEL "${report}" fallback)" = "4" ]
