@@ -1628,7 +1628,7 @@ workspace restart.
 - That render is also what puts the fleet's own ceiling inside the file, as
   `# fleet-width: 24` directly above `max_concurrent` in `[subagents]`
   (`templates/workspace/grok-config.toml.tftpl:443`, fed from `var.grok_swarm_width` at
-  `templates/workspace/main.tf:614`), while `max_concurrent` carries the width variable's
+  `templates/workspace/main.tf:644`), while `max_concurrent` carries the width variable's
   own shipped 24 - two variables, so a `--var` that narrows the width never erases the
   number the fleet was sized at.
 

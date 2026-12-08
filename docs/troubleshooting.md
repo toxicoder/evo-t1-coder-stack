@@ -2200,11 +2200,11 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
 - Nothing in this repo renders a `4`. Both twins ship the width as the variable's own
   literal `24`, so the `: var.grok_swarm_width` arm of
   `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width`
-  (`templates/workspace/main.tf:609`, `templates/devcontainer/main.tf:631`) answers only a
+  (`templates/workspace/main.tf:639`, `templates/devcontainer/main.tf:661`) answers only a
   caller that passes null on purpose.
 
   The ceiling beside it is that same `grok_swarm_width`,
-  on its own line (`templates/workspace/main.tf:614`). Measured:
+  on its own line (`templates/workspace/main.tf:644`). Measured:
   `terraform apply` with the shipped defaults prints `24`, and the same run with
   `-var grok_subagent_max_concurrent=4` prints `4`.
 
