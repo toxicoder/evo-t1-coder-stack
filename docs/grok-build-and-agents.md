@@ -701,10 +701,12 @@ while the managed block is intact.
 - Four more `[model.*]` blocks join the twelve above, for the two machines outside the
   Spark fleet: `agent-turbo` on the vLLM turbo box, and `bench`, `bench-1`, `bench-2` on
   the pair of EVO-X2 boxes running llama.cpp
-  (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:447`). Each is a
-  selectable session model like any other key - nameable with `-m` and `/model` - and
-  each carries `context_window = 131072`, the window those boxes were launched with,
-  where every Spark entry sits at 262144 and every Arc one at 32768.
+  (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:446`). Each is a
+  selectable session model like any other key - nameable with `-m` and `/model`.
+  `agent-turbo` carries `context_window = 262144`, the window the box launches with,
+  and `max_completion_tokens = 65536`, the output budget the Spark lanes carry;
+  the three bench entries carry `context_window = 131072`, the window those boxes were
+  launched with, where every Spark entry sits at 262144 and every Arc one at 32768.
 - `agent-turbo` is the only entry outside `agent` that advertises levels: three
   `[[model."agent-turbo".reasoning_efforts]]` tables (`low` / `medium` / `xhigh`,
   `xhigh` the default). The picker is offering a choice that does not change the answer:
@@ -880,7 +882,7 @@ while the managed block is intact.
   `active_agent_messages = true`, the last of them giving the parent
   `send_subagent_message`: a child already running can be handed a new instruction and
   keep its context, which is cheaper than killing it and dispatching a replacement. All
-  three keys are static in `templates/workspace/grok-config.toml.tftpl:368-373` and none
+  three keys are static in `templates/workspace/grok-config.toml.tftpl:520-525` and none
   is rendered from a template variable.
 
 #### The two MCP server blocks

@@ -105,8 +105,8 @@ default_reasoning_effort = "xhigh"
 # byte: the client waited past 3000 s and the CLI reported
 # inferenceIdleTimeouts = 0 in every session whose compaction hung, so neither
 # this key nor the per-model copies below reach that call. The compaction
-# summary inherits the session lane's max_completion_tokens (65536 on the Spark
-# lanes, measured on the wire as max_tokens) and its only live bound is the
+# summary inherits the session lane's max_completion_tokens (65536 on the
+# Spark and turbo lanes, measured on the wire as max_tokens) and its only live bound is the
 # proxy's request_timeout, which is why litellm/config.yaml declares one attempt
 # for a stream that died before its first chunk. The compaction wall-clock
 # budget that does exist is a separate 300 s default, is set from the
@@ -128,8 +128,8 @@ extra_headers = { "x-litellm-session-id" = "${workspace_affinity_key}" }
 
 # --- Spark output budget ---------------------------------------------------
 # The nine Spark lane blocks below this header carry
-# max_completion_tokens = 65536; the turbo and Arc blocks after them keep
-# their own figures. The Spark backends serve with thinking on for every
+# max_completion_tokens = 65536, as the turbo block below them does; the bench and Arc
+# blocks keep their own figures. The Spark backends serve with thinking on for every
 # call, and the engine spends the output budget on reasoning before the
 # answer - at max_tokens=500 a reply came back with all 500 tokens as
 # reasoning and no answer - so the figure sizes thinking plus the answer
@@ -360,9 +360,9 @@ max_retries = 1
 inference_idle_timeout_secs = 1800
 
 # --- Turbo vLLM box and EVO-X2 llama.cpp bench boxes ------------------------
-# Measured 2026-12-06: a 131072-token window and native tool_calls on all three.
-# The bench boxes ignore the requested model id and reply with whichever GGUF is
-# loaded, so no alias here names a model family.
+# The turbo box answers a 262144-token window, the bench boxes 131072, and all
+# three return native tool_calls. The bench boxes ignore the requested model id
+# and reply with whichever GGUF is loaded, so no alias here names a model family.
 
 [model."agent-turbo"]
 model = "agent-turbo"
@@ -371,8 +371,8 @@ name = "Agent (Turbo vLLM box)"
 description = "Turbo box agent lane; emits reasoning and native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
-context_window = 131072
-max_completion_tokens = 32768
+context_window = 262144
+max_completion_tokens = 65536
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
