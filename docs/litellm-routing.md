@@ -779,7 +779,7 @@ Every one of them errs toward the larger number, and the larger number means the
 
 Where the guard sits against the client: the shipped `[session]` block sets
 `auto_compact_threshold_percent = 70` and both fast aliases declare a `context_window` of
-262144 (`templates/workspace/grok-config.toml.tftpl:417`, and `:314` and `:331` for the two
+262144 (`templates/workspace/grok-config.toml.tftpl:539`, and `:340` and `:357` for the two
 aliases), so a session on either one reaches its auto-compaction at about 183,500 tokens -
 over seven times the guard.
 
@@ -1072,7 +1072,7 @@ whatever GGUF each was handed.
 ### The turbo tier: `agent-turbo` and `compaction-turbo`
 
 - One group each, one deployment each, on `TURBO_OPENAI_URL` (`TURBO_HOST`:`TURBO_PORT`,
-  shipped `192.168.86.83:8000`), at the 131072 window that box was launched with.
+  shipped `192.168.86.83:8000`), at the 262144 window that box was launched with.
 - `agent-turbo` bakes `reasoning_effort: xhigh`; `compaction-turbo` is that box with the
   line removed, and is the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET` rather than
   a client choice.

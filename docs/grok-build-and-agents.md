@@ -701,7 +701,7 @@ while the managed block is intact.
 - Four more `[model.*]` blocks join the twelve above, for the two machines outside the
   Spark fleet: `agent-turbo` on the vLLM turbo box, and `bench`, `bench-1`, `bench-2` on
   the pair of EVO-X2 boxes running llama.cpp
-  (`templates/workspace/grok-config.toml.tftpl:346`, `:386`, `:403`, `:421`). Each is a
+  (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:447`). Each is a
   selectable session model like any other key - nameable with `-m` and `/model` - and
   each carries `context_window = 131072`, the window those boxes were launched with,
   where every Spark entry sits at 262144 and every Arc one at 32768.
