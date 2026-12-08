@@ -151,7 +151,7 @@ derive_default_parallel
 # is also the port the two HTTP probes below dial, so a host that runs its server
 # elsewhere is checked against its own setting, not against 8888.
 keys="PARALLEL=8 CONTEXT=262144 PORT=8888 PROFILE=fast-plus \
-SERVED_NAME=qwen4-35b-a3b-nvfp4 SERVE_DIR='$HOME/qwen4/tensorfold/serve-fast-plus' \
+SERVED_NAME=qwen4-35b-a3b-nvfp4 SERVE_DIR='\$HOME/qwen4/tensorfold/serve-fast-plus' \
 UNIT=qwen4-tensorfold"
 
 apply=""
@@ -591,8 +591,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
       present)
         log "  ok: serve dir ${serve_dir} is in place"
         ;;
-      unmeasured)
-        ;;
+      unmeasured) ;;
       *)
         log "  warn: no serve dir at ${serve_dir} - the unit and its .env live there, and nothing here can be written until they do"
         missing_prereq="${missing_prereq}${missing_prereq:+, }serve-dir"
@@ -602,8 +601,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
       active)
         log "  ok: unit ${unit} is active"
         ;;
-      unmeasured)
-        ;;
+      unmeasured) ;;
       *)
         log "  warn: unit ${unit} is ${unit_active} on this box - start it on the Spark, then re-run"
         missing_prereq="${missing_prereq}${missing_prereq:+, }unit"
@@ -613,8 +611,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
       present)
         log "  ok: the engine answers on port ${server_port}"
         ;;
-      unmeasured)
-        ;;
+      unmeasured) ;;
       missing)
         log "  warn: the engine is not alive on port ${server_port}; the unit is up, but the server it runs has not answered its startup probe"
         ;;
