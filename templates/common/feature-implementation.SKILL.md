@@ -269,13 +269,14 @@ decomposition, the merge, and the gate stay yours either way.
 ### The documentation stage is a stage too
 
 A change that ships documentation sends that documentation out the same way as the code:
-`subagent_type: "documenter"` on the writer lane, one writer per doc file, in the same turn
-as the testers and the panel, each doc file in exactly one `owns` set disjoint from the code
-paths the writers held. The doc task carries its own `done` command - the page builds, and
-the commands it names run - and the panel's requirements angle reads the landed prose
-against the change. A doc file two or more writers must touch stays a parent hotspot, which
-is the conflict gate's own answer; a page that belongs to one change belongs to one
-`documenter`.
+`subagent_type: "documenter"` on the writer lane, one writer per doc file, in its own wave,
+one wave before the panel - the doc task needs the code writers landed to read the final
+diff, and the panel needs the doc task landed to read the prose, so the two never share a
+turn - each doc file in exactly one `owns` set disjoint from the code paths the writers held.
+The doc task carries its own `done` command - the page builds, and the commands it names run -
+and the panel's requirements angle reads the landed prose against the change. A doc file two
+or more writers must touch stays a parent hotspot, which is the conflict gate's own answer;
+a page that belongs to one change belongs to one `documenter`.
 
 ### How wide the panel may go
 
