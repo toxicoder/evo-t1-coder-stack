@@ -302,7 +302,7 @@ DEFAULT_PARALLEL=8
 # Overwrite that last resort with the PARALLEL the recipe actually states, so the
 # literal above answers only a run that cannot reach the recipe at all. This is the
 # sibling CLI's derivation of the same name copied line for line - its body sits at
-# scripts/spark-verify.sh:165 - because the global PARALLEL seeded below reads
+# scripts/spark-verify.sh:166 - because the global PARALLEL seeded below reads
 # DEFAULT_PARALLEL, and a copy a recipe bump left behind would have the pinned-lane
 # warning and the fleet-width comparison name a per-box ceiling no box was ever
 # given. The recipe is asked through recipe_parallel with the fallback pinned to 0 --

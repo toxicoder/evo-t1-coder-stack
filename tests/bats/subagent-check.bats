@@ -972,7 +972,7 @@ sibling_parallel() {
 
 @test "subagent-check: derive_default_parallel is still the sibling's body, byte for byte" {
   # The copy claim this CLI's own @function block makes - "copied line for line", at
-  # scripts/spark-verify.sh:165 - rested on the gate alone: nothing had ever put the
+  # scripts/spark-verify.sh:166 - rested on the gate alone: nothing had ever put the
   # two bodies beside each other. They are compared here as the bytes the extractor
   # evals, and the third copy of the same function in the tree - the one in
   # scripts/spark-configure.sh, the recipe's own CLI - is compared the same way, so a
