@@ -1076,6 +1076,14 @@ whatever GGUF each was handed.
 - `agent-turbo` bakes `reasoning_effort: xhigh`; `compaction-turbo` is that box with the
   line removed, and is the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET` rather than
   a client choice.
+- `agent-turbo` is also the default session lane of both templates: `grok_default_model`
+  ships `default = "agent-turbo"` in each `templates/*/coder.tf` twin, so the
+  orchestrator conversation - the one that plans, delegates, merges, and verifies - sits
+  on this one-stream box with its warm prefix while every subagent wave it dispatches
+  rides the Spark fan-out lanes. The orchestrator's own conversation is the stream the
+  box holds, which is the shape the rest of this section argues for: the box serves one
+  deep conversation at a time, so the fan-out lives beside it on the Spark lanes and
+  never on it.
 - Measured 2026-12-06 against the box's own `/v1`: 59.8 tok/s, a real `tool_calls`
   array, `/health` 200, and roughly one stream of concurrency.
 - The baked level is for parity, not for choice: `reasoning_effort` reaches that box and

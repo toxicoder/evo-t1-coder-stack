@@ -99,8 +99,11 @@ workspace's own DinD sidecar). Assume all of this until you prove otherwise:
 ### Model lanes
 
 Local lanes only, every one of them an alias in `litellm/config.yaml` over the three Spark
-boxes (or the Arc):
+boxes, the Arc, or the Turbo vLLM box:
 
+- `agent-turbo` (the Turbo vLLM box, roughly one stream: the default session lane,
+  `grok_default_model` in both templates - the orchestrator conversation keeps its warm
+  prefix there while the subagent waves ride the Spark lanes)
 - `agent` (xhigh, session-pinned)
 - `agent-low` / `agent-medium` / `agent-xhigh` (that group at a baked thinking level)
 - `agent-swarm` (xhigh, pin lifted: the fan-out lane)
