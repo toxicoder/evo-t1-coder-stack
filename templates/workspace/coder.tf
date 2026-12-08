@@ -54,7 +54,7 @@ variable "grok_review_lane" {
 variable "grok_swarm_width" {
   type        = number
   description = "The fleet's own fan-out width, and the ceiling rendered as the `# fleet-width:` line beside [subagents] max_concurrent, which is also the width a workspace gets when it sets grok_subagent_max_concurrent = null on purpose. The shipped default is the fleet's own stream count, the number of full-length streams the whole fleet can hold at once: the figure recipe_parallel in scripts/lib/spark_recipe.sh reads off the recipe scripts/spark-configure.sh writes, times the box count, as bazelisk run //scripts:subagent-check reports it. It is the default rather than a lane-conditional 4 because `agent-swarm` is always selectable - the alias block ships ungated in grok-config.toml.tftpl, and a session on a pinned default lane can still name it on any spawn - so a config that sized itself at one box's PARALLEL would cap a swarm the user had only to ask for. An operator who pins every lane to one box and wants the narrower queue sets grok_subagent_max_concurrent explicitly."
-  default     = 15
+  default     = 24
   validation {
     condition     = var.grok_swarm_width >= 1 && var.grok_swarm_width <= 32
     error_message = "grok_swarm_width must be a whole number between 1 and 32; the fleet's stream total is not restated here - read one box's PARALLEL from recipe_parallel in scripts/lib/spark_recipe.sh and the fleet's count from bazelisk run //scripts:subagent-check; above that count a width deepens LiteLLM's queue rather than buying capacity."
@@ -64,7 +64,7 @@ variable "grok_swarm_width" {
 variable "grok_subagent_max_concurrent" {
   type        = number
   description = "How many subagents one session may have in flight, rendered into [subagents] max_concurrent in the workspace's ~/.grok/config.toml. Ships the fleet's own stream count outright, the number of full-length streams the whole fleet can hold at once: the figure recipe_parallel in scripts/lib/spark_recipe.sh reads off the recipe scripts/spark-configure.sh writes, times the box count, as bazelisk run //scripts:subagent-check reports it - so the width is this variable's own number and tracks no other knob. Set a smaller number to narrow the queue, which is what an operator who pins every lane to one box does to hold the session at that box's PARALLEL; set it to null to hand the width back to grok_swarm_width, the fleet's own ceiling. The 1..32 validation accepts any explicit value, and above that count a number deepens LiteLLM's queue rather than buying capacity. Only the unpinned agent-swarm lane spreads a fan-out over more than one box."
-  default     = 15
+  default     = 24
   validation {
     condition     = var.grok_subagent_max_concurrent == null || (var.grok_subagent_max_concurrent >= 1 && var.grok_subagent_max_concurrent <= 32)
     error_message = "grok_subagent_max_concurrent must be a whole number between 1 and 32, or null to take grok_swarm_width, the fleet's width."

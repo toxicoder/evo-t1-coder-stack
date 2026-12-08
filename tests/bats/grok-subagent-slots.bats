@@ -7,7 +7,7 @@
 # spawn has to ride a lane, each role on the alias that suits the work (a named type
 # with no entry inherits the parent's model, which is how a swarm wave ends up
 # queued behind one box anyway), the width has to be grok_subagent_max_concurrent's
-# own shipped 15 on every lane rather than follow the default lane, the operator
+# own shipped 24 on every lane rather than follow the default lane, the operator
 # docs have to keep teaching that rule, and the rulebook has to tell the parent to
 # fill
 # the slots it was
@@ -267,7 +267,7 @@ subagents_block() {
   }
   for file in "${CODER_TWINS[@]}"; do
     # Assert inside the variable block: grok_swarm_width carries the identical
-    # default     = 15 line two blocks above, so a file-wide grep cannot tell the
+    # default     = 24 line two blocks above, so a file-wide grep cannot tell the
     # two apart and passes even when the width variable ships nothing.
     block="$(awk '/^variable "grok_subagent_max_concurrent" \{/,/^\}/' "${file}")"
     [[ -n "${block}" ]] || {
@@ -380,7 +380,7 @@ subagents_block() {
 }
 
 @test "subagent width: both main.tf twins keep the variable's ternary and ban the lane-tied width" {
-  # The shipped 15 comes from the variable itself; this map passes it through on
+  # The shipped 24 comes from the variable itself; this map passes it through on
   # every lane. The width used to follow the lane: 15 on agent-swarm, 4 on a pinned
   # one. That was right only while the lane was a workspace-wide decision, and it is
   # not: the agent-swarm model block is ungated, so a session whose default lane is
@@ -450,8 +450,8 @@ subagents_block() {
       echo "${file} has no grok_swarm_width variable, so the fleet width is a literal" >&2
       return 1
     }
-    [[ "${block}" == *'default     = 15'* ]] || {
-      echo "${file} does not default grok_swarm_width to the fleet's 15 streams" >&2
+    [[ "${block}" == *'default     = 24'* ]] || {
+      echo "${file} does not default grok_swarm_width to the fleet's 24 streams" >&2
       return 1
     }
     [[ "${block}" == *'var.grok_swarm_width >= 1 && var.grok_swarm_width <= 32'* ]] || {
@@ -988,7 +988,7 @@ width_rule_retired_rows() {
 
 @test "fan-out docs: no operator doc re-ties the width to the default lane" {
   # The width used to follow grok_subagents_lane: 15 on agent-swarm, 4 on a pinned
-  # one. main.tf has rendered the variable's own 15 on every lane since, but four
+  # one. main.tf has rendered the variable's own 24 on every lane since, but four
   # operator docs kept teaching the old rule because nothing read them -- the stale
   # terraform ternary was still printed verbatim in the agents guide. This refuses
   # the retired wording and requires grok_swarm_width to be named -- the fleet's own
@@ -1000,8 +1000,8 @@ width_rule_retired_rows() {
     'width.{0,60}(deriv[ey]|derived|derives|derivation|taken|comes|set).{0,15}(from|by|off) the lane'
     'asks the lane'
     '4 on a pinned (one|lane)'
-    '15 on the unpinned.{0,40}lane'
-    '15 : 4'
+    '(15|24) on the unpinned.{0,40}lane'
+    '(15|24) : 4'
     'stays at 4'
     'where 4 comes from'
   )
@@ -1039,11 +1039,11 @@ width_rule_retired_rows() {
 # The four hand-maintained copies of the fleet's width: FLEET_DEFAULT in the plan
 # checker, grok_swarm_width's default in each coder.tf twin, and the seed's
 # GROK_SWARM_WIDTH fallback. Nothing reads one from another, so a checker that still
-# waves a 15-wide plan through while the template renders 4 is invisible from inside
+# waves a 24-wide plan through while the template renders 4 is invisible from inside
 # a workspace -- the operator just gets a fleet that queues. The product is never
 # repeated here: the fleet's width is derived the way //scripts:subagent-check
 # derives it, from the boxes the agent-swarm alias spreads over and the PARALLEL
-# each box serves, so a fifth literal 15 in this file is itself a finding rather
+# each box serves, so a fifth literal 24 in this file is itself a finding rather
 # than the thing the assertions lean on.
 
 # fleet_source_ready <file> - a payload missing from the runfiles is a failure here,
@@ -1474,7 +1474,7 @@ require_session_width() {
 @test "subagent width: the checker's slots fallback is the seed's shipped width" {
   # Two sides, both read out of the files that hold them. The figure is never written
   # down here: the seeder's own fallback is the witness and the checker's constant is
-  # held to it, so a third 15 in this suite would itself be the drift this gate exists
+  # held to it, so a third 24 in this suite would itself be the drift this gate exists
   # to catch. Where the seeder's line cannot be read the test refuses instead of passing
   # -- agreeing with nothing is not agreement.
   local seed checker shipped
@@ -1931,7 +1931,7 @@ checker_roles() {
 # derived one.
 # The fleet's serveable width is one product - the deployments the swarm alias places a
 # wave over, times the PARALLEL one box serves - and scripts/lib/spark_recipe.sh answers
-# it, so no page restates 5 or 15 by hand: a page that does re-ties the fleet to a box
+# it, so no page restates 5, 8, 15 or 24 by hand: a page that does re-ties the fleet to a box
 # count someone re-provisions, and this scan is the only thing left that reads those
 # pages. A line may still quote a figure when it names who computes it, which is the
 # single exemption below, and nothing else.
@@ -1940,7 +1940,7 @@ checker_roles() {
 # Print the retired fleet widths, one per line, as <name><TAB><ERE><TAB><sample>. The
 # ERE is what the scan matches; the sample is the sentence a probe writes to prove that
 # ERE bites. Each ERE refuses the decoy beside it rather than leaning on the exemption:
-# PARALLEL=5, the recipe's own form, and 115 subagents, a width nobody means, both stay
+# PARALLEL=8, the recipe's own form, and 115 subagents, a width nobody means, both stay
 # legal because the pattern does not reach them.
 # Globals:
 #   None
@@ -1952,35 +1952,35 @@ checker_roles() {
 #   0
 retired_width_rows() {
   printf '%s\t%s\t%s\n' 'spark-boxes-times-parallel' \
-    '3[[:space:]]+Spark[[:space:]]+boxes[[:space:]]+(x|\*)[[:space:]]+PARALLEL[[:space:]]*\(?5\)?([^0-9]|$)' \
+    '3[[:space:]]+Spark[[:space:]]+boxes[[:space:]]+(x|\*)[[:space:]]+PARALLEL[[:space:]]*\(?(5|8)\)?([^0-9]|$)' \
     '3 Spark boxes x PARALLEL 5'
   printf '%s\t%s\t%s\n' 'parallel-in-parens' \
-    'PARALLEL[[:space:]]*\(?5\)?([^0-9]|$)' \
+    'PARALLEL[[:space:]]*\(?(5|8)\)?([^0-9]|$)' \
     'PARALLEL (5)'
   printf '%s\t%s\t%s\n' 'fleets-15-streams' \
-    'fleet[^.0-9]{0,25}15[[:space:]]+streams' \
+    'fleet[^.0-9]{0,25}(15|24)[[:space:]]+streams' \
     'the fleet runs 15 streams'
   printf '%s\t%s\t%s\n' 'all-15-streams' \
-    'all[[:space:]]+15[[:space:]]+streams' \
+    'all[[:space:]]+(15|24)[[:space:]]+streams' \
     'all 15 streams'
   printf '%s\t%s\t%s\n' 'fifteen-streams' \
-    'fifteen[[:space:]]+streams' \
+    '(fifteen|twenty-four)[[:space:]]+streams' \
     'fifteen streams'
   printf '%s\t%s\t%s\n' 'fifteen-wide-subagents' \
-    '(^|[^0-9])15[[:space:]]+subagents' \
+    '(^|[^0-9])(15|24)[[:space:]]+subagents' \
     '15 subagents'
   printf '%s\t%s\t%s\n' 'across-the-15-slots' \
-    'across[[:space:]]+the[[:space:]]+15[[:space:]]+slots' \
+    'across[[:space:]]+the[[:space:]]+(15|24)[[:space:]]+slots' \
     'across the 15 slots'
   # The forms that hid behind a rewording rather than a missing file: a figure dressed
   # up as a shipped default, a session described by its width, the product named as the
   # fleet itself, the per-box width given as a default, and the box count typed out
   # without its x PARALLEL tail. Each still honours the one exemption above.
   printf '%s\t%s\t%s\n' 'fleet-figure-by-default' \
-    '(fleet|wave|limit|stream|plan)[^.0-9]{0,25}15[[:space:]]+by[[:space:]]+default' \
+    '(fleet|wave|limit|stream|plan)[^.0-9]{0,25}(15|24)[[:space:]]+by[[:space:]]+default' \
     'the wave caps at 15 by default'
   printf '%s\t%s\t%s\n' 'fifteen-wide-session' \
-    '(^|[^0-9A-Za-z])15[[:space:]]*-wide[[:space:]]+session' \
+    '(^|[^0-9A-Za-z])(15|24)[[:space:]]*-wide[[:space:]]+session' \
     'a 15-wide session'
   printf '%s\t%s\t%s\n' 'fifteen-is-the-fleet' \
     '[0-9]+[[:space:]]+is[[:space:]]+the[[:space:]]+fleet' \
@@ -2271,12 +2271,25 @@ retired_width_planted_finding() {
   retired_width_case 'bare-total-alias-count'
 }
 
+@test "retired fleet width: the current 24/8 fleet sentence is refused by the scan" {
+  # The 24/8 arms are the same gate aimed at the width the fleet now answers, so the
+  # plant that proved the 15/5 arms has to bite the new ones too: the same payload,
+  # the same helper, the figure the recipe now returns.
+  local rows
+  rows="$(retired_width_planted_finding "${RULEBOOK}" \
+    'the fleet runs 24 streams across the three boxes with PARALLEL(8)')" || return 1
+  [[ -n "${rows}" ]] || {
+    printf 'FAIL: the 24-form plant tripped no row of retired_width_rows, so the generalized arms are dead\n' >&2
+    return 1
+  }
+}
+
 @test "retired fleet width: a planted figure is refused in every payload kind the scan newly reached" {
   # The scan above is only as good as the set it walks, and most of that set now arrives
   # by glob, so each kind is proved on its own: one real payload copied to scratch, one
   # remembered figure planted into the copy, the same retired_width_offences run over both.
   # A copy that stays clean with the figure in it is a kind the widened set reads in name
-  # only -- which is exactly the state the gate was in before, when a re-hardcoded 15 in
+  # only -- which is exactly the state the gate was in before, when a re-hardcoded 24 in
   # the rulebook or a seed passed every gate in the repository. The twins are here too
   # because their sizing comment carried the product until the recipe answered it.
   local payload rows
@@ -2373,7 +2386,7 @@ retired_width_planted_finding() {
 #   0
 workflow_ceiling_re() {
   printf '%s' \
-    '(^|[^0-9A-Za-z_])(((const|let|var)[[:space:]]+[A-Za-z_$]*(fleet|stream|width|ceiling|limit|parallel|box|slot|concurren)[A-Za-z0-9_$]*[[:space:]]*=[^;]{0,40}[^0-9A-Za-z_]15([^0-9]|$))|([A-Za-z_$]*(fleet|stream|width|ceiling|limit|parallel|slots?|boxes)[A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*15([^0-9]|$))|(:[[:space:]]*15[[:space:]]*;)|(([?][?]|[|][|])[[:space:]]*15([^0-9]|$)))'
+    '(^|[^0-9A-Za-z_])(((const|let|var)[[:space:]]+[A-Za-z_$]*(fleet|stream|width|ceiling|limit|parallel|box|slot|concurren)[A-Za-z0-9_$]*[[:space:]]*=[^;]{0,40}[^0-9A-Za-z_](15|24)([^0-9]|$))|([A-Za-z_$]*(fleet|stream|width|ceiling|limit|parallel|slots?|boxes)[A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*(15|24)([^0-9]|$))|(:[[:space:]]*(15|24)[[:space:]]*;)|(([?][?]|[|][|])[[:space:]]*(15|24)([^0-9]|$)))'
 }
 
 # @function workflow_ceiling_offences
@@ -2454,7 +2467,7 @@ workflow_ceiling_side() {
         "${body}" >&2
       return 1
     }
-    [[ "${offences}" == "${probe}:"*":"*"15"* ]] || {
+    [[ "${offences}" == "${probe}:"*":"*"15"* || "${offences}" == "${probe}:"*":"*"24"* ]] || {
       printf 'the finding does not name file, line, and text: %s\n' "${offences}" >&2
       return 1
     }
@@ -2486,10 +2499,16 @@ workflow_ceiling_case() {
   local reader='# the cap is the fleet stream count, from fleet_stream_count in scripts/lib/spark_recipe.sh'
   workflow_ceiling_side 'const fleetCeiling = 15;' 'offence' || return 1
   workflow_ceiling_side 'const fleetCeiling = 15; // from fleet_stream_count' 'clean' || return 1
+  workflow_ceiling_side 'const fleetCeiling = 24;' 'offence' || return 1
+  workflow_ceiling_side 'const fleetCeiling = 24; // from fleet_stream_count' 'clean' || return 1
   workflow_ceiling_side "${reader}
 const limit = Number.isFinite(Number(args?.limit))
   ? Math.max(1, Math.floor(Number(args?.limit)))
   : 15;" 'clean' || return 1
+  workflow_ceiling_side "${reader}
+const limit = Number.isFinite(Number(args?.limit))
+  ? Math.max(1, Math.floor(Number(args?.limit)))
+  : 24;" 'clean' || return 1
   workflow_ceiling_side "${reader}
 
 const limit = Number.isFinite(Number(args?.limit))
