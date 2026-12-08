@@ -824,8 +824,8 @@ it is a property of the backend rather than of this config:
     model family: a family-named alias could silently answer with a different model.
 
 Measured on 2026-12-06 from this workspace against each box's own `/v1`: 59.8 tok/s on
-turbo, 24.5 on bench box 1, 15.6 on bench box 2, each at a 131072-token window, each
-emitting real tool calls.
+turbo, 24.5 on bench box 1, 15.6 on bench box 2 - the turbo at its 262144-token window,
+the two bench boxes at their 131072-token windows - each emitting real tool calls.
 
 [litellm-routing.md](litellm-routing.md) owns the alias table, the picker, and why the
 turbo box never joins a fan-out lane.
@@ -864,12 +864,12 @@ to leave that group room to answer.**
   slow one it replaced.
 - The module caps the guard at the target group's own declared `max_input_tokens` and
   can only lower it, never raise it (`litellm/compaction_router.py:255-301`,
-  `:413-420`). `compaction-turbo` declares 131072, so a limit above that forks to
+  `:413-420`). `compaction-turbo` declares 262144, so a limit above that forks to
   `_SPARK_TARGET` with one warning line naming both numbers. That cap catches a
   mistake; the margin below it is the part you choose.
 - What to choose: the room a summary reply needs on top of the history it summarises.
-  Both shipped pairings reserve a quarter of the window for that reply - `24000` of the
-  Arc's 32768 leaves 8768 tokens, `98304` of the turbo's 131072 leaves 32768 - and the
+  Both shipped pairings reserve room for that reply - `24000` of the Arc's 32768 leaves
+  8768 tokens, `98304` of the turbo's 262144 leaves 163840 - and the
   effective ceiling is only ever the smaller of the key and the declared window. Raise
   the key and the reserve is what you give up; push it past the window and the cap
   catches you with one warning line, which is why the pairing can be safe at a figure a

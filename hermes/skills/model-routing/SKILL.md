@@ -175,8 +175,8 @@ Notes that matter:
   `agent-turbo` when a summary arrives, because the box holds roughly one stream and the
   two then queue behind each other, making the summary slow rather than cheap. The rule is the guard's: the router forks at the smaller of that key and the
   declared window of whichever group `_TARGET` names, so what a limit has to leave is room
-  for the summary reply - `98304` of 131072 leaves 32768 for it, and `24000` of the Arc's
-  32768 leaves 8768.
+  for the summary reply - `98304` of the turbo's 262144 leaves 163840 for it, and `24000`
+  of the Arc's 32768 leaves 8768.
 - The two bench boxes are llama.cpp, and they ignore the model id you send: one GGUF per
   box is loaded at a time, that model answers whatever you ask for, and the reply's
   `model` field carries its real name. A swap is therefore zero-config here -- and it is
