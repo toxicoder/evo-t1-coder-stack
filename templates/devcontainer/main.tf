@@ -371,15 +371,15 @@ locals {
       description = "Spark agent lane; every request on the least-busy Spark, summary call on the fast Arc lane"
     },
     # The turbo vLLM box and the two EVO-X2 llama.cpp bench boxes: a third tier
-    # beside Spark and Arc, measured at a 131072-token window with native
-    # tool_calls on all three. Names and descriptions are the ones the
-    # [model.*] blocks in grok-config.toml.tftpl carry, so the dropdown row and
-    # the Grok catalog row say the same thing. The bench entries name no model
-    # family on purpose: those boxes reply with whichever GGUF is loaded.
-    # compaction-turbo stays out of this list exactly as it stays out of
-    # CHAT_MODEL_ROSTER in scripts/coder-agents.sh: it is a summarisation target
-    # the LiteLLM compaction router serves for EVO_T1_FAST_COMPACTION_TARGET, so
-    # a workspace never starts a session on it.
+    # beside Spark and Arc; the turbo box answers a 262144-token window, the
+    # bench boxes 131072, with native tool_calls on all three. Names and
+    # descriptions are the ones the [model.*] blocks in grok-config.toml.tftpl
+    # carry, so the dropdown row and the Grok catalog row say the same thing.
+    # The bench entries name no model family on purpose: those boxes reply with
+    # whichever GGUF is loaded. compaction-turbo stays out of this list exactly
+    # as it stays out of CHAT_MODEL_ROSTER in scripts/coder-agents.sh: it is a
+    # summarisation target the LiteLLM compaction router serves for
+    # EVO_T1_FAST_COMPACTION_TARGET, so a workspace never starts a session on it.
     {
       value       = "agent-turbo"
       name        = "Agent (Turbo vLLM box)"
@@ -765,7 +765,7 @@ resource "coder_agent" "main" {
     # not reach the summary call, as the comment above that key records, so it
     # gates nothing here. 300 s does not fit the work the CLI asks for: the
     # summary call inherits the session lane's max_completion_tokens (65536 on
-    # the Spark lanes, measured on the wire as max_tokens), and a full-length
+    # the Spark and turbo lanes, measured on the wire as max_tokens), and a full-length
     # summary of a 200k-token history used the whole former 32768 budget and
     # streamed for roughly 1090 s on a Spark; at that rate the doubled budget
     # streams for roughly 2180 s, past the proxy's 1200 s request_timeout, so a

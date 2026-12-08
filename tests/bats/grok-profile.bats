@@ -541,6 +541,22 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: the config template's agent-turbo block carries the turbo box's window and output budget" {
+  # The turbo box launches with a 262144-token window (its vLLM long-context
+  # contract), and 65536 is the output budget the Spark lanes carry, now on the
+  # default session lane as well. Both twins are read, so a twin that keeps the
+  # old 131072/32768 pair goes red on its own.
+  local twin tf block
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    block="$(awk '/^\[model\."agent-turbo"\][[:space:]]*$/{inturbo=1; next} /^\[model\./{inturbo=0} inturbo' "${tf}")"
+    require_in "agent-turbo declares the turbo box's 262144 window" \
+      '^context_window = 262144$' "${block}" || return 1
+    require_in "agent-turbo declares the 65536 output budget" \
+      '^max_completion_tokens = 65536$' "${block}" || return 1
+  done
+}
+
 @test "grok_profile: the config template's one [ui] table also emits the permission_mode parameter" {
   local twin tf ui first
   for twin in workspace devcontainer; do
