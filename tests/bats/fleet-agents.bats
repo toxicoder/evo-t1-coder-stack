@@ -1604,8 +1604,10 @@ standing_reserve_stripped_finding() {
 # the lane that holds roughly one stream at a time with the parent's own conversation
 # being that stream, so the duty beside the lane is the posture that follows from it:
 # plan first, delegate every stage that can be delegated, monitor the wave while it runs,
-# and keep every slot filled until nothing is ready. Each figure is asked for by what it
-# says rather than by one phrasing, so a surface that rewords the sentence still answers.
+# and keep every slot filled until nothing is ready. The phrasing figures are asked with
+# the alternations this file uses, and the identifiers -- the posture name, the alias, the
+# role names -- are asked by the identifier itself, so a surface that rewords the
+# sentence still answers.
 # A body that only names the lane carries none of the duties, which is the state the
 # posture answers to: a default lane with no manager beside it, so the stages that could
 # have ridden the fleet get ground through in the parent one by one.
@@ -1618,7 +1620,7 @@ standing_reserve_stripped_finding() {
 # Returns:
 #   0 always, so a scan that found nothing is never mistaken for a failure
 orchestrator_posture_offences() {
-  local f="${1}" body stages
+  local f="${1}" body stage
   if [[ ! -e "${f}" ]]; then
     printf '%s: the payload is gone, so no super-orchestrator posture can be read from it\n' "${f}"
     return 0
@@ -1634,20 +1636,18 @@ orchestrator_posture_offences() {
     printf '%s: names no super-orchestrator for the default session lane, so the posture is absent\n' "${f}"
   printf '%s' "${body}" | grep -qEi -- 'agent-turbo' ||
     printf '%s: never names the lane the posture pins to, so the duty floats off the Turbo box\n' "${f}"
-  printf '%s' "${body}" | grep -qEi -- 'keep every slot filled|slots full' ||
+  printf '%s' "${body}" | grep -qEi -- 'keep every slot filled|fill every slot|slots full' ||
     printf '%s: does not keep every slot filled, so the wave thins itself\n' "${f}"
   printf '%s' "${body}" | grep -qEi -- 'steer a child that drifts|send_subagent_message' ||
     printf '%s: never steers a child that drifts, so a late correction pays for the re-run\n' "${f}"
-  printf '%s' "${body}" | grep -qEi -- 'kill a wedged' ||
+  printf '%s' "${body}" | grep -qEi -- 'kill a wedged|kill wedged' ||
     printf '%s: does not kill a wedged worker, so a dead stream holds its seat\n' "${f}"
-  stages=0
-  for stage in explorer architect implementer tester documenter; do
-    if printf '%s' "${body}" | grep -qE -- "subagent_type: \"${stage}\""; then
-      stages=$((stages + 1))
-    fi
+  for stage in implementer tester documenter; do
+    printf '%s' "${body}" | grep -qE -- "subagent_type: \"${stage}\"" ||
+      printf '%s: never sends the %s stage out to its role, so it stays ground in the parent\n' "${f}" "${stage}"
   done
-  [ "${stages}" -ge 4 ] ||
-    printf '%s: sends fewer than four stages out to a role, so the map defaults to grinding them in the parent\n' "${f}"
+  printf '%s' "${body}" | grep -qE -- 'subagent_type: "(explorer|architect)"' ||
+    printf '%s: never sends the planning or mapping stage out to its role, so it stays ground in the parent\n' "${f}"
 }
 
 # @function orchestrator_posture_stripped_finding
@@ -1655,7 +1655,7 @@ orchestrator_posture_offences() {
 # anything is touched, then delete the whole blank-line-delimited block that carries the
 # posture -- the bullets naming the super-orchestrator and its duties -- and show the copy
 # is refused for it. The block goes, not the one line: the duty wraps, and a tail that
-# still answers five of the six figures hides whether the first was ever load-bearing. A
+# still answers most of the figures hides whether the first was ever load-bearing. A
 # check that convicts nothing leaves the posture a claim nobody tested.
 # Globals:
 #   None
@@ -1748,11 +1748,11 @@ orchestrator_posture_stripped_finding() {
 # body, and nothing when it states them all. A change that ships documentation sends the
 # documentation out the same way as the code: a documenter on the writer lane, one writer
 # per doc file, in its own wave, one wave before the panel, because the panel reads the
-# landed prose. Each figure is asked for by what it says rather than by one phrasing, so
-# a surface that rewords the sentence still answers. A body that keeps the prose in the
-# parent carries none of the figures, which is the state the duty answers to: the code
-# and the tests rode the fan-out while the documentation waited on the one stream the
-# parent held.
+# landed prose. The heading and the role identifier are asked by the identifier itself;
+# the other two figures carry the alternations this file uses, so a surface that rewords
+# the sentence still answers. A body that keeps the prose in the parent carries none of
+# the figures, which is the state the duty answers to: the code and the tests rode the
+# fan-out while the documentation waited on the one stream the parent held.
 # Globals:
 #   None
 # Arguments:
@@ -1778,9 +1778,9 @@ doc_stage_offences() {
     printf '%s: never says the documentation stage is a stage, so the prose stays in the parent\n' "${f}"
   printf '%s' "${body}" | grep -qE -- 'subagent_type: "documenter"' ||
     printf '%s: does not send the documentation out as a documenter, so the stage has no role to ride\n' "${f}"
-  printf '%s' "${body}" | grep -qEi -- 'one writer per doc file' ||
+  printf '%s' "${body}" | grep -qEi -- 'one writer per doc file|each doc file its own writer' ||
     printf '%s: does not give each doc file its own writer, so two writers can hold one page\n' "${f}"
-  printf '%s' "${body}" | grep -qEi -- 'one wave before the panel' ||
+  printf '%s' "${body}" | grep -qEi -- 'one wave before the panel|never share a turn' ||
     printf '%s: never orders the doc wave against the panel, so the prose can land after its reader\n' "${f}"
 }
 
