@@ -1803,7 +1803,7 @@ bazelisk run //scripts:subagent-check
 
   The same rule judges the mapper and skeptic families now, each against its own `--var`
   (`grok_explore_lane`, `grok_review_lane`) and through the one body the writers answer to
-  (`pinned_family_finding`, `scripts/subagent-check.sh:1528`): a family with every key
+  (`pinned_family_finding`, `scripts/subagent-check.sh:1529`): a family with every key
   present and every alias naming a session-pinned alias is drift the render cannot write,
   so it is an `error:` on a profile the stack marker claims once the width sits past one
   box's streams, and a `warning:` in a file no marker claims or a width inside them. The
@@ -2381,9 +2381,9 @@ note: the '# fleet-width:' line says 24 and the deployments on this host would m
   `### A fleet run fans out narrower than its slots -> the checker refuses it and the
   sweeper measures the peak`. `--all` prints none of these lines - its own contract is one
   `-> <workspace> (<container>)` line and exactly one verdict per workspace container
-  (`sweep_workspaces`, `scripts/subagent-check.sh:2418`).
+  (`sweep_workspaces`, `scripts/subagent-check.sh:2419`).
 
-  - `-> the profile` (`check_profile`, `scripts/subagent-check.sh:1038`) asks only whether
+  - `-> the profile` (`check_profile`, `scripts/subagent-check.sh:1039`) asks only whether
     there is a file to judge and whether the render still owns it, and it is the only
     phase that can end the run: with nothing to read the run closes at the summary and
     the other four never print. Its four answers, in the check's own words:
@@ -2400,7 +2400,7 @@ error: <path> carries neither stack marker
     "absent", which would otherwise print a restart order for a file a restart cannot
     reach.
 
-  - `-> the width` (`check_width`, `scripts/subagent-check.sh:1353`) is the phase that
+  - `-> the width` (`check_width`, `scripts/subagent-check.sh:1354`) is the phase that
     prices the session, and it prices it on one number rather than two: `session_width`
     (`scripts/subagent-check.sh:1081`) returns the smaller of `max_concurrent` and
     `sampling_limit` together with the key that number came from, so the verdict is about
@@ -2416,7 +2416,7 @@ error: <path> carries neither stack marker
     of the same owner, and a worktree copy alike, and a wave that finished before the
     window reads as idle. A narrow count is a `warning:`, never a failure.
 
-  - `-> the lanes` is one phase line (`check_lanes`, `scripts/subagent-check.sh:1594`)
+  - `-> the lanes` is one phase line (`check_lanes`, `scripts/subagent-check.sh:1595`)
     with three readers under it, each answering for its own set of the ten routed types,
     so one phase line can carry the writers' verdict and then a finding for a family the
     writers say nothing about. `check_family_lanes`
@@ -2440,7 +2440,7 @@ note: --var grok_review_lane=<alias> pins <family roles>
     pair, `every writer role rides it: <roles>` and the `--var grok_subagents_lane`
     remedy, are at `:1627` and `:1628`.
 
-  - `-> the depth` (`check_depth`, `scripts/subagent-check.sh:1898`) reads the two keys
+  - `-> the depth` (`check_depth`, `scripts/subagent-check.sh:1899`) reads the two keys
     the width path never consults - whether a child may spawn at all, and whether an
     over-wide wave is held or refused - so a profile that reads as healthy on the width
     can still be one where no child can run a mapper of its own. An absent key is a
@@ -2448,7 +2448,7 @@ note: --var grok_review_lane=<alias> pins <family roles>
     writes both lines; a readable ceiling comes back as its own note, `max_depth = <n> (a
     depth-2 child holds a fleet stream too)` (`scripts/subagent-check.sh:1946`).
 
-  - `-> the ceiling` (`check_ceiling`, `scripts/subagent-check.sh:2000`) answers this
+  - `-> the ceiling` (`check_ceiling`, `scripts/subagent-check.sh:2001`) answers this
     machine's half of the width question and judges nothing: every line it prints is a
     `note:`, so no summary counter moves and the findings stay with the four phases above.
     The number is the one `session_width` returns - the smaller of `max_concurrent` and
@@ -2631,7 +2631,7 @@ coder start <workspace>                 # that start re-renders config.toml from
   one box's streams cannot be reached on it: `writers ride <alias> (session-pinned: one
   box's PARALLEL <n> is the useful width) - max_concurrent = <n> cannot be reached: every
   writer key names a session-pinned alias, so the writer set queues behind the one box that
-  session id resolves to` (`pinned_family_finding`, `scripts/subagent-check.sh:1528`). The
+  session id resolves to` (`pinned_family_finding`, `scripts/subagent-check.sh:1529`). The
   same writer set in a file no marker claims stays the `warning:` it was, and so does any
   width inside one box's streams - the file's owner and the number together pick the line.
   So the question is what all four writer roles name under `[subagents.models]`, not what
@@ -2644,7 +2644,7 @@ coder start <workspace>                 # that start re-renders config.toml from
   `max_concurrent = <n> is above the fleet width <fleet> - past the fleet's streams the
   extra spawns queue in LiteLLM` - a `warning:` of its own, counted in the summary and
   printed as a warning row by the sweep, an `error:` under `--strict`
-  (`over_fleet_finding`, `scripts/subagent-check.sh:1123`). It used to be a note counted
+  (`over_fleet_finding`, `scripts/subagent-check.sh:1124`). It used to be a note counted
   among the ok rows, which is how a workspace wider than every stream the fleet held came
   to close a sweep clean.
   - The fleet still has to hold the wave: past its streams

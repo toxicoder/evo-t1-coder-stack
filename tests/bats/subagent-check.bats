@@ -486,7 +486,7 @@ load_cli_functions() {
   sed -i 's/^sampling_limit = 15$/sampling_limit = 20/' "${cfg}"
   run_check "${cfg}"
   assert_match "the cap is priced against the derived fleet width" \
-    'warning: sampling_limit = 20 is above the fleet width 10' "${output}"
+    'warning: sampling_limit = 20 is above the fleet width 16' "${output}"
 }
 
 @test "subagent-check: two caps price the verdict on the smaller and are never a failure" {
@@ -1321,7 +1321,7 @@ sibling_parallel() {
 
   local cfg="${BATS_TEST_TMPDIR}/stale-owned.toml"
   local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
-  write_profile "${cfg}" 10 15 agent-swarm 1 2
+  write_profile "${cfg}" 10 24 agent-swarm 1 2
   write_proxy "${proxy}" 2
   write_recipe "${recipe}" 5
   export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
@@ -1333,7 +1333,7 @@ sibling_parallel() {
 
   # The identical pair in a file the render does not own: same body, same words, one
   # notch down, and the run it closes answers 0 because a warning is not a failure.
-  write_profile "${cfg}" 10 15 agent-swarm 0 2
+  write_profile "${cfg}" 10 24 agent-swarm 0 2
   CONFIG="${cfg}"
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
   check_width >"${out}" 2>&1
@@ -5090,14 +5090,14 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   write_proxy "${stale_proxy}" 2
   write_recipe "${stale_recipe}" 5
   export LITELLM_CONFIG="${stale_proxy}" SPARK_RECIPE="${stale_recipe}"
-  write_profile "${CONFIG}" 10 15 agent-swarm 1 -
+  write_profile "${CONFIG}" 10 24 agent-swarm 1 -
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
   SWEEP_VERDICT=""
   SWEEP_REMEDY=""
   STALE_WIDTH_SEVERITY=""
   judge_width "coder-alice-wide" >"${out}" 2>&1
   assert_contains_file "the row prints the shared stale finding, naming the old figure" \
-    "${out}" "error: the '# fleet-width:' this render wrote is stale: it says 15"
+    "${out}" "error: the '# fleet-width:' this render wrote is stale: it says 24"
   assert_eq "and it is an error row, not the ok its matching width would earn" \
     "error" "${SWEEP_VERDICT}"
   assert_eq "one failure counted for the row, and no warning" \
@@ -5115,10 +5115,10 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   assert_eq "one verdict line for the row, whatever the notes beside it say" "1" \
     "$((v_ok + v_warn + v_fail))"
   assert_eq "the row records the derived figure as the width to bring it to" \
-    "coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/narrow on that template version and restart it" \
+    "coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=16, then build alice/narrow on that template version and restart it" \
     "${SWEEP_REMEDY}"
   assert_contains_file "and prints that very command, so both channels carry one string" \
-    "${out}" "note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/narrow on that template version and restart it"
+    "${out}" "note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=16, then build alice/narrow on that template version and restart it"
   export LITELLM_CONFIG="${BATS_TEST_TMPDIR}/no-such-proxy-config.yaml"
   unset SPARK_RECIPE
 
