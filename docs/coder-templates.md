@@ -935,7 +935,7 @@ alias (`templates/workspace/coder.tf:19-22`).
   form. A value outside that list still gets there through the **Custom** entry described
   below. The new tier's four selectable entries - `agent-turbo` at 262144 and `bench`,
   `bench-1`, `bench-2` at 131072, the windows those boxes answer with - are in the
-  catalog (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:447`).
+  catalog (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:446`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
   `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `bench`, `bench-1`,
   `bench-2`, `coder`, `coder-fast`, `chat`. That list is a hand-typed copy of the two
