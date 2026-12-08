@@ -293,15 +293,16 @@ source "${SPARK_RECIPE_LIB}"
 # change moves this CLI's verdict with no edit here. This line is the fallback for a
 # run that cannot reach the recipe, and it is also the one line the fleet-width
 # agreement gate in
-# tests/bats/grok-subagent-slots.bats reads to multiply the box count by, so it
-# stays exactly one assignment of digits and no other line here may take that form.
-DEFAULT_PARALLEL=5
+# tests/bats/grok-subagent-slots.bats reads as the per-box figure the recipe
+# scripts/spark-configure.sh writes, so it stays exactly one assignment of
+# digits and no other line here may take that form.
+DEFAULT_PARALLEL=8
 #
 # @function derive_default_parallel
 # Overwrite that last resort with the PARALLEL the recipe actually states, so the
 # literal above answers only a run that cannot reach the recipe at all. This is the
 # sibling CLI's derivation of the same name copied line for line - its body sits at
-# scripts/spark-verify.sh:165 - because the global PARALLEL seeded below reads
+# scripts/spark-verify.sh:166 - because the global PARALLEL seeded below reads
 # DEFAULT_PARALLEL, and a copy a recipe bump left behind would have the pinned-lane
 # warning and the fleet-width comparison name a per-box ceiling no box was ever
 # given. The recipe is asked through recipe_parallel with the fallback pinned to 0 --

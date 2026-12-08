@@ -327,7 +327,7 @@ CI home, and it takes the fan-out knobs from the environment while it renders th
 #### The width, the fleet ceiling, and the depth
 
 `GROK_SUBAGENT_MAX_CONCURRENT` defaults to the
-literal 15 that `grok_subagent_max_concurrent` ships (its own `default` in
+literal 24 that `grok_subagent_max_concurrent` ships (its own `default` in
 `templates/workspace/coder.tf`) and the template renders into
 `[subagents] max_concurrent`, on every lane rather than one number per lane.
 The fleet that number is priced against is read here rather than remembered:
@@ -342,13 +342,13 @@ operator who pins everything sets `GROK_SUBAGENT_MAX_CONCURRENT` by hand.
 `GROK_SWARM_WIDTH` is the fleet's own ceiling, and here it feeds only the
 `# fleet-width:` line the seeder renders beside `max_concurrent` - the same line
 the templates render from `grok_swarm_width`, so the two agree because that
-variable and `grok_subagent_max_concurrent` each ship their own `default` of 15 in
+variable and `grok_subagent_max_concurrent` each ship their own `default` of 24 in
 `templates/workspace/coder.tf`, not because the seeder falls back to the fleet.
 
 Dropping
 `GROK_SWARM_WIDTH` alone now moves that ceiling line and leaves the home at the
 width it shipped, so set `GROK_SUBAGENT_MAX_CONCURRENT` with it. Worked as an
-example, with numbers that belong to the example alone: a home left 15 wide over a
+example, with numbers that belong to the example alone: a home left 24 wide over a
 fleet narrowed to 10 streams sends spawns past what the boxes hold, and the box
 refuses those with `NoRoom`. Which two numbers your profile and your fleet actually
 carry is the question `bazelisk run //scripts:subagent-check` reads and answers.
@@ -595,7 +595,7 @@ checks to run on the Traefik box.
 ### The keys that fill the group
 
 The `agent` model group is three deployments behind one LiteLLM alias, one per
-Spark box, and these are the keys that fill it:
+Spark box - all serving qwen4-35b-a3b-nvfp4 - and these are the keys that fill it:
 
 - `SPARKn_HOST` is where each box is named - once. docker-compose.yml composes
   every Spark URL from it plus the port below, so a box that gets a new
@@ -824,8 +824,8 @@ it is a property of the backend rather than of this config:
     model family: a family-named alias could silently answer with a different model.
 
 Measured on 2026-12-06 from this workspace against each box's own `/v1`: 59.8 tok/s on
-turbo, 24.5 on bench box 1, 15.6 on bench box 2, each at a 131072-token window, each
-emitting real tool calls.
+turbo, 24.5 on bench box 1, 15.6 on bench box 2 - the turbo at its 262144-token window,
+the two bench boxes at their 131072-token windows - each emitting real tool calls.
 
 [litellm-routing.md](litellm-routing.md) owns the alias table, the picker, and why the
 turbo box never joins a fan-out lane.
@@ -864,12 +864,12 @@ to leave that group room to answer.**
   slow one it replaced.
 - The module caps the guard at the target group's own declared `max_input_tokens` and
   can only lower it, never raise it (`litellm/compaction_router.py:255-301`,
-  `:413-420`). `compaction-turbo` declares 131072, so a limit above that forks to
+  `:413-420`). `compaction-turbo` declares 262144, so a limit above that forks to
   `_SPARK_TARGET` with one warning line naming both numbers. That cap catches a
   mistake; the margin below it is the part you choose.
 - What to choose: the room a summary reply needs on top of the history it summarises.
-  Both shipped pairings reserve a quarter of the window for that reply - `24000` of the
-  Arc's 32768 leaves 8768 tokens, `98304` of the turbo's 131072 leaves 32768 - and the
+  Both shipped pairings reserve room for that reply - `24000` of the Arc's 32768 leaves
+  8768 tokens, `98304` of the turbo's 262144 leaves 163840 - and the
   effective ceiling is only ever the smaller of the key and the declared window. Raise
   the key and the reserve is what you give up; push it past the window and the cap
   catches you with one warning line, which is why the pairing can be safe at a figure a

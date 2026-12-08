@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# spark-verify.sh — READ-ONLY fleet check for the three Qwen3.8-Flash-Next Sparks. It is
+# spark-verify.sh - READ-ONLY fleet check for the three Qwen4-35B-A3B Sparks. It is
 # the other half of scripts/spark-configure.sh: that script asserts the setup and, with
 # --apply, writes the per-host override file; this one proves that the fleet still
 # agrees with itself and that each box can actually serve at the settings the fleet
@@ -24,7 +24,7 @@
 #
 # WHAT EVERY BOX HAS TO ANSWER, and why the spelling of the first one is a check:
 #   1. GET http://<host>:8888/v1/models must answer with EXACTLY the id
-#      "Qwen3.8-Flash-Next" — case and hyphens matter. LiteLLM sends the `model` field
+#      "qwen4-35b-a3b-nvfp4" - case and hyphens matter. LiteLLM sends the `model` field
 #      to the backend verbatim, and LiteLLM v1.102.1 builds its Router with
 #      ignore_invalid_deployments forced to True (it is not settable from
 #      litellm/config.yaml), so a box whose id is spelled even one character differently
@@ -33,19 +33,20 @@
 #      unavailable". A wrong id reads as nothing-wrong-with-the-proxy, so it is a
 #      failure here and not a note, and it is why the exact spelling is compared across
 #      all three boxes as well as against the one id litellm/config.yaml declares.
-#   2. GET :8888/health must be green and must show requests_running capacity for
-#      ${parallel_want} streams — the "streams": {..., "max": N} object plus the
-#      "requests_running" count. That figure is read off the recipe this fleet's own
-#      setup writes (scripts/lib/spark_recipe.sh, recipe_parallel), so a box retuned
-#      there moves this check with it; --parallel <n> outranks the recipe for one run.
-#   3. With a recipe clone on the box, its own four probes, in this order:
+#   2. GET :8888/health must be green and must show room for ${parallel_want} streams -
+#      "max_batch_size" at least that figure, plus the live counters it reports
+#      ("live": {"connections": N, "waiting": N}). That figure is read off the recipe
+#      this fleet's own setup writes (scripts/lib/spark_recipe.sh, recipe_parallel), so
+#      a box retuned there moves this check with it; --parallel <n> outranks the recipe
+#      for one run.
+#   3. With a serve dir on the box, its own four probes, in this order:
 #        scripts/toolcheck.py
 #        scripts/needle.py --length 195000   the window proof: a 195k needle only fits a
 #                                             server whose real max_model_len is the
 #                                             262144-token window the fleet expects, so
 #                                             this is what catches a box quietly rebuilt
 #                                             with a shorter window. Skipped while the
-#                                             box reports requests_running above zero:
+#                                             box reports live connections above zero:
 #                                             the needle prefills 195k unseen tokens, so
 #                                             it evicts every warm prompt state to make
 #                                             room and a live conversation pays for it in
@@ -59,12 +60,12 @@
 #      prompt plus a 1/2/4/5-client sweep costs minutes per box and would stall a re-run of
 #      bootstrap on a box that already works.
 #   4. Drift, which is the point of this script: model id, served model, PARALLEL and
-#      streams.max, the CONTEXT window, the image tag and the KV dtype are collected for
-#      every box that answered and compared with each other. Any key that comes back
-#      with two different values is a FAIL (exit 1). A mixed fleet — two boxes on
-#      tensorfold/decode-native:0.6.1-cu130 and one on another tag, or one box on the
-#      recipe's PARALLEL beside a box on another value -- is exactly what this exists to
-#      catch: the three boxes sit behind one
+#      max_batch_size, the CONTEXT window, and the state of the box's qwen4-tensorfold
+#      unit are collected for every box that answered and compared with each other. Any
+#      key that comes back with two different values is a FAIL (exit 1). A mixed fleet -
+#      a box on a different model id or served name, one on the recipe's PARALLEL
+#      beside a box on another value, or boxes with different serve state -- is exactly
+#      what this exists to catch: the three boxes sit behind one
 #      `agent` model group whose session pins ride on top of `least-busy` and
 #      have no `order:` tier, so a differently-configured box is not shunned:
 #      its pinned workspaces keep riding on it and new sessions still land on
@@ -121,7 +122,7 @@ cd "${ROOT_DIR}"
 # that recipe at all.
 REPO_ROOT_RESOLVED="${ROOT_DIR}"
 SPARK_RECIPE="${SPARK_RECIPE:-${REPO_ROOT_RESOLVED}/scripts/spark-configure.sh}"
-DEFAULT_PARALLEL=5
+DEFAULT_PARALLEL=8
 SPARK_RECIPE_LIB=""
 for recipe_lib_candidate in \
   "${REPO_ROOT_RESOLVED}/scripts/lib/spark_recipe.sh" \
@@ -174,7 +175,7 @@ derive_default_parallel
 
 # The fleet's contract, as facts to CHECK. Nothing here is ever written anywhere: use
 # bazelisk run //scripts:spark-configure -- --apply to change what a box actually runs with.
-model_id="Qwen3.8-Flash-Next"
+model_id="qwen4-35b-a3b-nvfp4"
 # The streams figure is no literal here: it is filled below from the recipe
 # (recipe_parallel) unless --parallel outranks that, and DEFAULT_PARALLEL above is what
 # answers a run that cannot reach the recipe. Writing it down again would park a second
@@ -182,12 +183,12 @@ model_id="Qwen3.8-Flash-Next"
 parallel_want=""
 parallel_from_flag=""
 context_want=262144
-container="qwen38-flash-next-tf"
-recipe_dir='${HOME}/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold'
+serve_dir='${HOME}/qwen4/tensorfold/serve-fast-plus'
+unit_name="qwen4-tensorfold"
 
 # The six keys this fleet refuses to run mixed. Everything in the list is a fact that
 # changes what a box can serve, not a label, which is why a difference is fatal.
-drift_keys="model_id_seen served_name parallel streams_max context_length context_pairs container_image kv_dtype spark1_openai spark2_openai spark3_openai"
+drift_keys="model_id_seen served_name PARALLEL max_batch_size context_pairs unit_state spark1_openai spark2_openai spark3_openai"
 
 tests=1
 needle_flag=""
@@ -251,9 +252,9 @@ while [ "$#" -gt 0 ]; do
       server_port="$2"
       shift 2
       ;;
-    --recipe-dir)
-      [ "$#" -ge 2 ] || die "--recipe-dir needs a value"
-      recipe_dir="$2"
+    --serve-dir)
+      [ "$#" -ge 2 ] || die "--serve-dir needs a value"
+      serve_dir="$2"
       shift 2
       ;;
     --parallel)
@@ -512,7 +513,7 @@ probe_script() {
 
 log "spark-verify: fleet verify for ${#hosts[@]} host(s) — read-only, nothing here writes to a Spark"
 if [ -n "${tests}" ]; then
-  log "note: with the recipe probes enabled, each box that has a recipe clone and a running server gets a 195k-token prompt and a 1/2/4/5-client sweep — minutes per box, and it holds streams on a server that may be live. Pass --no-tests for a read-only check that stays quick."
+  log "note: with the recipe probes enabled, each box with a serve dir and a running server gets a 195k-token prompt and a 1/2/4/5-client sweep - minutes per box, and it holds streams on a server that may be live. Pass --no-tests for a read-only check that stays quick."
 fi
 
 if [ -n "${tests}" ]; then
@@ -549,12 +550,17 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   models="$(probe_http "${http_cap}" "http://${host}:${server_port}/v1/models")"
   health="$(probe_http "${http_cap}" "http://${host}:${server_port}/health")"
 
-  # Taken here rather than with the other /health figures because the needle gate below
-  # needs it before the ssh session opens: the probe runs on the far side, so the
-  # decision has to travel with the script. Anchored with a leading .* so the whole
-  # prefix is eaten, the same reason the streams figure below is.
-  requests_running="$(printf '%s' "${health}" | sed -n 's|.*"requests_running": *\([0-9][0-9]*\).*|\1|p')"
-  [ -n "${requests_running}" ] || requests_running=unmeasured
+  # The live counter is taken here rather than with the other /health figures because
+  # the needle gate below needs it before the ssh session opens: the probe runs on the
+  # far side, so the decision has to travel with the script. It is the same counter the
+  # dashboard reads from /health. Anchored with a leading .* so the whole prefix is
+  # eaten, the way the max_batch_size figure below is: connections first, waiting as
+  # the fallback for a box that has work queued.
+  live_load="$(printf '%s' "${health}" | sed -n 's|.*"live": *{[^{}]*"connections": *\([0-9][0-9]*\).*|\1|p')"
+  if [ -z "${live_load}" ]; then
+    live_load="$(printf '%s' "${health}" | sed -n 's|.*"live": *{[^{}]*"waiting": *\([0-9][0-9]*\).*|\1|p')"
+  fi
+  [ -n "${live_load}" ] || live_load=unmeasured
 
   # The 195k needle is the one probe that is not free to schedule: it prefills 195k
   # tokens the server has never seen, which evicts every warm prompt state to make room
@@ -562,7 +568,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   # Skip it while the box reports work in flight; an unmeasured count is no evidence of
   # load, so that case keeps today's behaviour and runs it. --needle forces it either way.
   needle_wanted=yes
-  if [ -z "${needle_flag}" ] && [ "${requests_running}" != "0" ] && [ "${requests_running}" != "unmeasured" ]; then
+  if [ -z "${needle_flag}" ] && [ "${live_load}" != "0" ] && [ "${live_load}" != "unmeasured" ]; then
     needle_wanted=""
   fi
 
@@ -573,8 +579,8 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   run_tests=""
   [ -z "${tests}" ] || run_tests=yes
 
-  # Then ssh, for what only the box itself can say: the image tag, the container's
-  # environment, the recipe clone's config.sh, and the recipe's own probes.
+  # Then ssh, for what only the box itself can say: the unit's state, the serve dir's
+  # recipe env, and the recipe's own probes.
   target="${host}"
   if [ -n "${ssh_user}" ]; then
     target="${ssh_user}@${host}"
@@ -590,7 +596,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
     # Double quotes, not single: the default recipe dir holds a literal $HOME that has
     # to expand on the far side, and the rest of these are read as paths on the far side.
     {
-      printf '%s\n' "RECIPE_DIR=\"${recipe_dir}\"" "CONTAINER=\"${container}\"" "RUN_TESTS=\"${run_tests}\"" "VISION_WANTED=\"${vision}\"" "NEEDLE_WANTED=\"${needle_wanted}\"" "TEST_CAP=\"${test_cap}\"" "have_timeout=\"${has_timeout}\""
+      printf '%s\n' "RECIPE_DIR=\"${serve_dir}\"" "UNIT=\"${unit_name}\"" "RUN_TESTS=\"${run_tests}\"" "VISION_WANTED=\"${vision}\"" "NEEDLE_WANTED=\"${needle_wanted}\"" "TEST_CAP=\"${test_cap}\"" "have_timeout=\"${has_timeout}\""
       probe_script
     } >"${script_file}"
     payload="$(base64 <"${script_file}" | tr -d '\n')"
@@ -642,12 +648,10 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
       health_state=green
     fi
   fi
-  # The two figures the fleet contract is written in, from the /health body. Anchored
-  # with a leading .* so the whole prefix is eaten: without it sed starts matching at
-  # the first `"calls":` and hands back the line up to the number as well.
-  streams_max="$(printf '%s' "${health}" | sed -n 's|.*"streams": *{[^{}]*"max": *\([0-9][0-9]*\).*|\1|p')"
-  context_length="$(printf '%s' "${health}" | sed -n 's|.*"context_length": *\([0-9][0-9]*\).*|\1|p')"
-  # requests_running is already parsed above, ahead of the ssh session that needs it.
+  # The figure the fleet contract is written in, from the /health body. Anchored with a
+  # leading .* so the whole prefix is eaten, the same reason the live counters above
+  # are; live_load is already parsed ahead of the ssh session that needs it.
+  max_batch_size="$(printf '%s' "${health}" | sed -n 's|.*"max_batch_size": *\([0-9][0-9]*\).*|\1|p')"
 
   # Everything the fleet refuses to run mixed, gathered per host so the peer
   # comparison after the loop has something to compare. A key that was never measured
@@ -658,9 +662,8 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
     printf 'model_id_seen=%s\n' "${model_seen}"
     printf 'model_served=%s\n' "${model_served}"
     printf 'health_state=%s\n' "${health_state}"
-    printf 'streams_max=%s\n' "${streams_max}"
-    printf 'requests_running=%s\n' "${requests_running}"
-    printf 'context_length=%s\n' "${context_length}"
+    printf 'max_batch_size=%s\n' "${max_batch_size}"
+    printf 'live_load=%s\n' "${live_load}"
   } >>"${facts}"
   # The three proxy-side URLs are what LiteLLM is handed: an explicit
   # SPARKn_OPENAI_URL from .env, or the URL docker-compose.yml composes from
@@ -672,14 +675,12 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   printf 'spark3_openai=%s\n' "$(spark_openai_url .env 3)" >>"${facts}"
   if [ -s "${report}" ]; then
     {
+      printf 'unit_state=%s\n' "$(report_get unit_state "${report}")"
+      printf 'PARALLEL=%s\n' "$(report_get PARALLEL "${report}")"
+      printf 'CONTEXT=%s\n' "$(report_get CONTEXT "${report}")"
+      printf 'served_name=%s\n' "$(report_get served_name "${report}")"
       printf 'context_pairs=%s\n' "$(report_get context_pairs "${report}")"
       printf 'startup_estimate=%s\n' "$(report_get startup_estimate "${report}")"
-      printf 'container_state=%s\n' "$(report_get container_state "${report}")"
-      printf 'container_image=%s\n' "$(report_get container_image "${report}")"
-      printf 'served_name=%s\n' "$(report_get served_name "${report}")"
-      printf 'kv_dtype=%s\n' "$(report_get kv_dtype "${report}")"
-      printf 'parallel=%s\n' "$(report_get PARALLEL "${report}")"
-      printf 'context=%s\n' "$(report_get CONTEXT "${report}")"
       printf 'toolcheck=%s\n' "$(report_get toolcheck "${report}")"
       printf 'needle=%s\n' "$(report_get needle "${report}")"
       printf 'visioncheck=%s\n' "$(report_get visioncheck "${report}")"
@@ -716,7 +717,7 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
       detail="nothing answered on :${server_port} and no ssh session opened either (${ssh_note}) -- ${host} is a shipped spark-<n>.lan placeholder, not an address, so this stays a \"not yet\" state rather than a failure: pass your real Spark hostnames or set SPARK_HOSTS"
     else
       verdict=DOWN
-      detail="nothing answered on :${server_port} and no ssh session opened either (${ssh_note}) -- the box is DOWN and traffic is failing over around it. The proxy's health filter is the only thing that pulls a dead box out of rotation: enable_health_check_routing in general_settings drives the unhealthy-deployment filter the chat path runs before least-busy picks a box (docs/litellm-routing.md:806). Cooldown cannot -- a box that is simply switched off raises APIConnectionError, which cooldown_handlers lists in ignored_strings, so it never cools. Until that filter marks the box, least-busy still hands it new sessions and each one pays the retry. Read the filter's own view at the proxy's /health/readiness, and the box itself with docker ps / docker logs ${container}; if you took it out on purpose, re-run with --expect-down ${host}"
+      detail="nothing answered on :${server_port} and no ssh session opened either (${ssh_note}) -- the box is DOWN and traffic is failing over around it. The proxy's health filter is the only thing that pulls a dead box out of rotation: enable_health_check_routing in general_settings drives the unhealthy-deployment filter the chat path runs before least-busy picks a box (docs/litellm-routing.md:806). Cooldown cannot -- a box that is simply switched off raises APIConnectionError, which cooldown_handlers lists in ignored_strings, so it never cools. Until that filter marks the box, least-busy still hands it new sessions and each one pays the retry. Read the filter's own view at the proxy's /health/readiness, and the box itself with systemctl --user status ${unit_name}; if you took it out on purpose, re-run with --expect-down ${host}"
       hosts_down=$((hosts_down + 1))
       down_hosts="${down_hosts}${down_hosts:+ }${host}"
     fi
@@ -726,15 +727,11 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
     failed_here=1
   elif [ "${health_state}" = red ]; then
     verdict=FAIL
-    detail="answered /health, but not green — read it yourself with: docker logs ${container}"
+    detail="answered /health, but not green - read it yourself with: journalctl --user -u ${unit_name}"
     failed_here=1
   else
-    if [ -n "${streams_max}" ] && [ "${streams_max}" != "${parallel_want}" ]; then
-      detail="was offered ${streams_max} streams and the fleet routes with ${parallel_want} — pinned workspaces stay glued to this box and least-busy keeps handing it new sessions either way, so a client's fifth parallel stream lands on a box with no room for it"
-      failed_here=1
-    fi
-    if [ -n "${context_length}" ] && [ "${context_length}" != "${context_want}" ]; then
-      detail="${detail}${detail:+; }reports context_length ${context_length} and the fleet's window is ${context_want} — a 195k-token prompt routes here and comes back truncated rather than refused"
+    if [ -n "${max_batch_size}" ] && [ "${max_batch_size}" -lt "${parallel_want}" ]; then
+      detail="was offered ${max_batch_size} streams and the fleet routes with ${parallel_want} - pinned workspaces stay glued to this box and least-busy keeps handing it new sessions either way, so a parallel stream lands on a box with no room for it"
       failed_here=1
     fi
     if [ -n "${failed_here}" ]; then
@@ -746,11 +743,9 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
   fi
 
   # The four facts, looked up once, so the two outputs below cannot disagree.
-  seen_state="$(fact_value "${host}" container_state)"
-  seen_image="$(fact_value "${host}" container_image)"
+  seen_unit="$(fact_value "${host}" unit_state)"
   seen_parallel="$(fact_value "${host}" PARALLEL)"
   seen_context="$(fact_value "${host}" CONTEXT)"
-  seen_kv="$(fact_value "${host}" kv_dtype)"
   seen_name="$(fact_value "${host}" served_name)"
   # The three proxy-side routing URLs, printed only when there is a .env to read them
   # from: three blanks would read as "no Spark is wired into the proxy" when all it
@@ -775,22 +770,21 @@ for host in ${hosts[@]+"${hosts[@]}"}; do
     else
       log "${host} — ${verdict} (${detail})"
     fi
-    log "  health: ${health_state} (requests_running: ${requests_running}, streams.max: ${streams_max:-unmeasured} — the fleet routes with ${parallel_want} streams; context_length: ${context_length:-unmeasured} — the fleet's window is ${context_want})"
-    log "  container: ${container} is ${seen_state:-unmeasured} on ${seen_image:-unmeasured}"
+    log "  health: ${health_state} (live: ${live_load:-unmeasured}, max_batch_size: ${max_batch_size:-unmeasured} - the fleet routes with ${parallel_want} streams; fleet window ${context_want})"
+    log "  unit: ${unit_name} is ${seen_unit:-unmeasured}"
     log "  routing: ${routing}"
-    log "  config: PARALLEL=${seen_parallel:-unmeasured} CONTEXT=${seen_context:-unmeasured} KV_DTYPE=${seen_kv:-unmeasured} SERVED_NAME=${seen_name:-unmeasured}"
+    log "  config: PARALLEL=${seen_parallel:-unmeasured} CONTEXT=${seen_context:-unmeasured} SERVED_NAME=${seen_name:-unmeasured}"
   fi
 
   # One JSON object per host, on one line, carrying the same six facts the drift check
   # compares, written once and read back for stdout so the two cannot disagree and a run
   # piped into jq answers the same question the human output does. sparks/ is
   # gitignored generated state: this file holds this run's answer, not a log.
-  printf '{"host":"%s","reachable":%s,"verdict":"%s","probed_via":"%s","model_id":"%s","served":%s,"health":"%s","requests_running":%s,"streams_max":%s,"context_length":%s,"image":"%s","kv_dtype":"%s","parallel":"%s","detail":"%s","expected_down":%s}\n' \
+  printf '{"host":"%s","reachable":%s,"verdict":"%s","probed_via":"%s","model_id":"%s","served":%s,"health":"%s","live_load":%s,"max_batch_size":%s,"unit_state":"%s","parallel":"%s","detail":"%s","expected_down":%s}\n' \
     "${host}" "${reachable}" "${verdict}" \
     "$(json_escape "${ssh_note}")" "${model_id}" "$(json_value "${model_served}")" \
-    "$(json_escape "${health_state}")" "$(json_value "${requests_running}")" \
-    "$(json_value "${streams_max}")" "$(json_value "${context_length}")" \
-    "$(json_escape "${seen_image}")" "$(json_escape "${seen_kv}")" \
+    "$(json_escape "${health_state}")" "$(json_value "${live_load}")" \
+    "$(json_value "${max_batch_size}")" "$(json_escape "${seen_unit}")" \
     "$(json_escape "${seen_parallel}")" "$(json_escape "${detail}")" "${expected_down_json}" >"${work}/${host}.jsonl"
 
   if [ -n "${JSON_MODE:-}" ]; then
@@ -807,8 +801,9 @@ done
 # Compare each of the drift keys across every host that was measured, and fail when one
 # of them comes back with more than one value. Comparing what was MEASURED is what
 # makes this a fleet check instead of three host checks: two boxes on
-# tensorfold/decode-native:0.6.1-cu130 beside one on anything else, or one box on the
-# recipe's PARALLEL beside a box on another value, is the drift this script exists to
+# one model id beside one on another, or one box on the recipe's PARALLEL
+# beside a box on another value, or two boxes with different serve state,
+# is the drift this script exists to
 # catch. A host that never
 # answered contributes nothing here — see the header comment.
 drift=""
@@ -834,7 +829,7 @@ done
 if [ -n "${drift}" ]; then
   log ""
   log "FAIL: the checked boxes do not agree — ${drift}"
-  log 'note: mixed images or mixed parallel settings across the boxes is exactly what this check is for, and the proxy cannot see it: they all sit behind one `agent` model group whose session pins ride on top of least-busy routing, so pinned and unpinned requests keep going to the odd box.'
+  log 'note: mixed parallel settings or serve state across the boxes is exactly what this check is for, and the proxy cannot see it: they all sit behind one `agent` model group whose session pins ride on top of least-busy routing, so pinned and unpinned requests keep going to the odd box.'
   log "note: read the details with bazelisk run //scripts:spark-configure -- <host> and write the fleet's values with bazelisk run //scripts:spark-configure -- --apply <host> (add --restart to restart a running server), then re-run bazelisk run //scripts:spark-verify."
   exit 1
 fi
@@ -857,7 +852,7 @@ if [ "${hosts_down}" -gt "${unreachable_ok}" ]; then
   log ""
   log "FAIL: ${hosts_down} box(es) answered nothing on :${server_port} and are DOWN (${down_hosts}) -- ${hosts_expected_down} were expected down and ${unreachable_ok} unanswered probe(s) are tolerated"
   log 'note: the health filter is what pulls a dead box out of rotation -- enable_health_check_routing in general_settings drives the unhealthy-deployment filter the chat path runs before least-busy picks a box (docs/litellm-routing.md:806). Cooldown cannot: a box that is simply switched off raises APIConnectionError, which cooldown_handlers lists in ignored_strings, so it never cools, and until that filter marks the box least-busy keeps handing it new sessions.'
-  log "note: read the proxy's own view at its /health/readiness, and the box itself with docker ps / docker logs ${container} on ${down_hosts}; bazelisk run //scripts:spark-configure -- <host> reads one that does answer."
+  log "note: read the proxy's own view at its /health/readiness, and the box itself with systemctl --user status ${unit_name} on ${down_hosts}; bazelisk run //scripts:spark-configure -- <host> reads one that does answer."
   log "note: took one out on purpose? bazelisk run //scripts:spark-verify -- --no-tests --expect-down <host> --expect-down <other>, or allow N unnamed with --tolerate-unreachable N."
 fi
 

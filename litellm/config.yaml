@@ -88,21 +88,21 @@ model_list:
       disable_background_health_check: true
 
   # Spark-backed agent lane - TensorFold (vLLM-lineage, OpenAI-compatible /v1)
-  # serving Qwen3.8-Flash-Next on :8888. THREE deployments in ONE `agent` group,
+  # serving qwen4-35b-a3b-nvfp4 on :8888. THREE deployments in ONE `agent` group,
   # all equal (no `order:` tier): session_affinity pins a session id to one
   # box for as long as that pin stays warm, and least-busy still chooses among
   # the healthy boxes for everything else — a fresh conversation, traffic that
   # carries no session id, and a pinned conversation whose box went unhealthy
   # or into cooldown (that request routes elsewhere, the pin is kept, and the
   # conversation goes back to the box once it is healthy again). Spreading
-  # across every reachable box is still the point of running three boxes (5 full
+  # across every reachable box is still the point of running three boxes (8 full
   # 262144-token streams each) — pinning only narrows the candidates first.
   # An `order:` tier would make the tier-2 boxes unreachable while any tier-1
   # box is healthy.
   # Provider prefix is openai/ deliberately: ollama_chat/ would route these
   # through the Ollama-specific code path. api_base must include /v1.
   # `model:` is sent to the backend verbatim and must match the served id
-  # byte-for-byte — "Qwen3.8-Flash-Next" with that exact case and hyphens,
+  # byte-for-byte — "qwen4-35b-a3b-nvfp4" with that exact case and hyphens,
   # measured against the live boxes and equal to the recipe's SERVED_NAME
   # default. A wrong id does not crash the proxy: v1.102.1 builds the Router
   # with ignore_invalid_deployments forced to True (not settable from
@@ -124,12 +124,13 @@ model_list:
   # locality and one predictable box for the whole conversation.
   - model_name: agent
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       # Baked, not requested: Coder Agents picks `agent` and gets the hard
       # thinking level with it. A `reasoning_effort` in the request still wins.
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       # v1.102.1 has no `deploy_name` key. Health checks, cooldowns and the
       # least-busy in-flight counters all attribute per deployment via
@@ -146,10 +147,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-spark-2
       supports_function_calling: true
@@ -157,10 +159,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-spark-3
       supports_function_calling: true
@@ -168,8 +171,8 @@ model_list:
       max_input_tokens: 262144
 
   # Thinking lanes - the same three boxes, three MORE independent model groups.
-  # Qwen3.8-Flash-Next takes low / medium / xhigh and nothing else (there is no
-  # `high`), so the thinking level is a name a client picks rather than a knob it
+  # qwen4 answers low / medium / high / xhigh (plus none), so the thinking level
+  # is a name a client picks rather than a knob it
   # turns: `agent` is the default and already bakes xhigh, and these three make
   # the level selectable by alias, from the Coder Agents model dropdown. Each is
   # its own group of three Spark deployments with that level baked into
@@ -183,15 +186,16 @@ model_list:
   # Routing state is per group, so groups are independent — least-busy's counters
   # and the session pin are computed inside a model group, and two chats on
   # different aliases can land on the same box at the same time. What does not
-  # change is the box: 5 full 262144-token streams in total, whichever aliases
+  # change is the box: 8 full 262144-token streams in total, whichever aliases
   # arrive on it, shedding its own overflow in its own scheduler. Still no
   # rpm/tpm/max_parallel_requests on these entries either.
   - model_name: agent-low
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: low
+      max_tokens: 65536
     model_info:
       # Unique id per deployment, same reason as `agent` above: health checks,
       # cooldowns and the least-busy counters attribute per deployment.
@@ -201,10 +205,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-low
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: low
+      max_tokens: 65536
     model_info:
       id: agent-low-spark-2
       supports_function_calling: true
@@ -212,10 +217,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-low
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: low
+      max_tokens: 65536
     model_info:
       id: agent-low-spark-3
       supports_function_calling: true
@@ -224,10 +230,11 @@ model_list:
 
   - model_name: agent-medium
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: medium
+      max_tokens: 65536
     model_info:
       id: agent-medium-spark-1
       supports_function_calling: true
@@ -235,10 +242,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-medium
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: medium
+      max_tokens: 65536
     model_info:
       id: agent-medium-spark-2
       supports_function_calling: true
@@ -246,10 +254,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-medium
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: medium
+      max_tokens: 65536
     model_info:
       id: agent-medium-spark-3
       supports_function_calling: true
@@ -258,10 +267,11 @@ model_list:
 
   - model_name: agent-xhigh
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-xhigh-spark-1
       supports_function_calling: true
@@ -269,10 +279,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-xhigh
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-xhigh-spark-2
       supports_function_calling: true
@@ -280,10 +291,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-xhigh
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-xhigh-spark-3
       supports_function_calling: true
@@ -311,7 +323,7 @@ model_list:
   # REPLACES the global affinity flags for this group only, so no pin resolves and
   # each request goes to the global least-busy picker and lands on the healthy
   # deployment with the fewest requests in flight. One workspace's fan-out ceiling
-  # goes from PARALLEL streams on one box to PARALLEL on each reachable box - 15
+  # goes from PARALLEL streams on one box to PARALLEL on each reachable box - 24
   # across three - with no cap added in the proxy to get there.
   #
   # The trade stated plainly: an agent-swarm CONVERSATION is not sticky, so its
@@ -330,12 +342,13 @@ model_list:
   # its own scheduler, and relocation on a refusal lives on the box (patch 0029).
   - model_name: agent-swarm
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       # Baked to match `agent`, so the swarm lane is a drop-in for it and a
       # subagent that cannot send a thinking level still gets xhigh.
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       # Unique per deployment for the same reason as every group above: health
       # checks, cooldowns and the least-busy counters attribute per deployment.
@@ -345,10 +358,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-swarm
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-swarm-spark-2
       supports_function_calling: true
@@ -356,10 +370,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-swarm
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-swarm-spark-3
       supports_function_calling: true
@@ -381,7 +396,7 @@ model_list:
   # those slots are the PARALLEL full-length streams that recipe_parallel
   # (scripts/lib/spark_recipe.sh) reads off the recipe scripts/spark-configure.sh
   # writes onto each box, and that bazelisk run //scripts:subagent-check prints.
-  # Lift the pin and the same fan-out costs PARALLEL on each reachable box - 15
+  # Lift the pin and the same fan-out costs PARALLEL on each reachable box - 24
   # across three - with no cap added in the proxy to get there.
   #
   # The baked level is the only thing that separates the two lanes: an explore child
@@ -398,10 +413,11 @@ model_list:
   # scheduler, and relocation on a refusal lives on the box (patch 0029).
   - model_name: agent-explore
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: low
+      max_tokens: 65536
     model_info:
       # Unique per deployment for the same reason as every group above: health
       # checks, cooldowns and the least-busy counters attribute per deployment.
@@ -411,10 +427,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-explore
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: low
+      max_tokens: 65536
     model_info:
       id: agent-explore-spark-2
       supports_function_calling: true
@@ -422,10 +439,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-explore
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: low
+      max_tokens: 65536
     model_info:
       id: agent-explore-spark-3
       supports_function_calling: true
@@ -439,10 +457,11 @@ model_list:
   # files it is judging rather than trusting the diff it was handed.
   - model_name: agent-review
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-review-spark-1
       supports_function_calling: true
@@ -450,10 +469,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-review
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-review-spark-2
       supports_function_calling: true
@@ -461,10 +481,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-review
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-review-spark-3
       supports_function_calling: true
@@ -481,20 +502,22 @@ model_list:
   # What differs is what happens to ONE call of the conversation. The Grok Build CLI has no
   # compaction-model key: the summary it asks for when a session nears its context window
   # rides the session model and inherits that model's thinking level, so a summary of a
-  # 200k-token session is answered by Qwen3.8-Flash-Next at xhigh - measured at 107 s to
-  # 1915 s, and thinking is most of it. A summary needs no thinking. These two lanes ask
-  # litellm/compaction_router.py to move that one call to `compaction-fast` below, before
-  # the router picks a deployment; every other call of the same conversation stays here.
+  # 200k-token session is answered by Qwen4-35B-A3B (formerly Qwen3.8-Flash-Next) at
+  # xhigh - measured at 107 s to 1915 s on the former model, and thinking is most of it.
+  # A summary needs no thinking. These two lanes ask litellm/compaction_router.py to move
+  # that one call to `compaction-fast` below, before the router picks a deployment; every
+  # other call of the same conversation stays here.
   #
   # The hop is a property of the alias, not of the proxy: a session on `agent`, `agent-xhigh`
   # or `agent-swarm` compacts exactly as it always has. That is the opt-in, and
   # EVO_T1_FAST_COMPACTION=0 is the kill switch beside it.
   - model_name: agent-xhigh-fast
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       # Unique per deployment for the same reason as every group above: health checks,
       # cooldowns and the least-busy counters attribute per deployment.
@@ -504,10 +527,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-xhigh-fast
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-xhigh-fast-spark-2
       supports_function_calling: true
@@ -515,10 +539,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-xhigh-fast
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-xhigh-fast-spark-3
       supports_function_calling: true
@@ -527,12 +552,13 @@ model_list:
 
   - model_name: agent-swarm-fast
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       # Baked to match `agent-swarm`, so the two swarm aliases are interchangeable for a
       # fan-out and only the compaction hop separates them.
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-swarm-fast-spark-1
       supports_function_calling: true
@@ -540,10 +566,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-swarm-fast
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-swarm-fast-spark-2
       supports_function_calling: true
@@ -551,10 +578,11 @@ model_list:
       max_input_tokens: 262144
   - model_name: agent-swarm-fast
     litellm_params:
-      model: openai/Qwen3.8-Flash-Next
+      model: openai/qwen4-35b-a3b-nvfp4
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
+      max_tokens: 65536
     model_info:
       id: agent-swarm-fast-spark-3
       supports_function_calling: true
@@ -602,7 +630,7 @@ model_list:
   # 24.5 tok/s, bench box 2 15.6 tok/s, every one of them answering /health with
   # 200 and returning a real tool_calls array.
   #
-  # The fast vLLM box - one endpoint on :8000, 131072-token window.
+  # The fast vLLM box - one endpoint on :8000, 262144-token window.
   #
   # The leading slash in `model:` is not a typo and must not be "cleaned up": this
   # backend validates the requested id, and only the served id verbatim answers 200.
@@ -638,7 +666,7 @@ model_list:
       supports_tool_choice: true
       # The box's measured window. Inert for routing while enable_pre_call_checks
       # stays off (its default); it records the truth for /model_group/info.
-      max_input_tokens: 131072
+      max_input_tokens: 262144
       # The group's only deployment, so the health filter can never use a mark
       # against it -- dropping the single candidate is the "would leave no
       # candidate" case that makes it fail open -- while the mark still costs the
@@ -653,12 +681,12 @@ model_list:
   # `compaction-fast` and the Arc keeps answering summaries until an operator opts
   # in, so the pairing rule for EVO_T1_FAST_COMPACTION_INPUT_LIMIT is stated against
   # THIS window too, in .env.example: the router forks at the smaller of that key and
-  # this group's own max_input_tokens, and the recommended 98304 keeps 32768 tokens of
-  # this 131072 window free for the summary reply.
+  # this group's own max_input_tokens, and the recommended 98304 keeps 163840 tokens of
+  # this 262144 window free for the summary reply.
   #
   # Separate routing state is not a separate box. This group and `agent-turbo` answer
-  # from one vLLM process that measured roughly one concurrent stream, and nothing here
-  # caps it. The two `*-fast` lanes that hop here run on Spark, so the ordinary case
+  # from one vLLM process, and the box caps at 4 concurrent streams on a host-side
+  # knob. The two `*-fast` lanes that hop here run on Spark, so the ordinary case
   # costs the turbo box one short call; what to watch for is a conversation already on
   # `agent-turbo` when a summary arrives, because then the two queue behind each other
   # on that one stream and the summary is slow rather than cheap. Pair it with a Spark
@@ -676,9 +704,9 @@ model_list:
       api_key: os.environ/TURBO_API_KEY
     model_info:
       id: compaction-turbo-1
-      # 131072 is this box's measured window, against the Arc's 32768, and it is
+      # 262144 is this box's measured window, against the Arc's 32768, and it is
       # the denominator the compaction input limit is a fraction of.
-      max_input_tokens: 131072
+      max_input_tokens: 262144
       # Single deployment again; see `agent-turbo` above.
       disable_background_health_check: true
 

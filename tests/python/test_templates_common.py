@@ -717,7 +717,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=2; "
-                          "peak 2 of 15 slots; "
+                          "peak 2 of 24 slots; "
                           "sweep widened with 2 worktree child sessions",
                           "note: fan-out: 1 of 3 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
@@ -745,7 +745,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(
             ["note: fan-out children: 0 of 2 sessions called spawn_subagent; "
              "child sessions on lanes: agent-swarm=2; "
-             "peak 2 of 15 slots; "
+             "peak 2 of 24 slots; "
              "sweep widened with 2 worktree child sessions" + self.SPAWNER_CLAUSE,
              "note: fan-out: 0 of 2 sessions read spawned a subagent"],
             self.fan_out_notes(out, err),
@@ -765,7 +765,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 0 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent=2; "
-                          "peak 0 of 15 slots",
+                          "peak 0 of 24 slots",
                           "note: fan-out: 0 of 3 sessions read spawned a subagent"],
                          self.fan_out_notes(out, err),
                          "one non-child session in the sweep is a spawner it did meet")
@@ -971,7 +971,7 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "child sessions on lanes: none; peak 0 of 24 slots",
                           "note: fan-out: 1 of 1 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
@@ -1066,7 +1066,7 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
-                          "child sessions on lanes: agent=2; peak 1 of 15 slots",
+                          "child sessions on lanes: agent=2; peak 1 of 24 slots",
                           "note: fan-out: 1 of 3 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
@@ -1140,7 +1140,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=1; "
-                          "peak 0 of 15 slots",
+                          "peak 0 of 24 slots",
                           "note: fan-out: 1 of 3 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
@@ -1186,7 +1186,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=2; "
-                          "peak 2 of 15 slots; "
+                          "peak 2 of 24 slots; "
                           "sweep widened with 2 worktree child sessions",
                           "note: fan-out: 1 of 3 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
@@ -1206,7 +1206,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 2 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-explore=1; "
-                          "peak 1 of 15 slots; "
+                          "peak 1 of 24 slots; "
                           "sweep widened with 1 worktree child session",
                           "note: fan-out: 1 of 2 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
@@ -1219,7 +1219,7 @@ class SessionSignalsTest(unittest.TestCase):
         code, out, err = self.sweep()
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "child sessions on lanes: none; peak 0 of 24 slots",
                           "note: fan-out: 1 of 1 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
                          self.fan_out_notes(out, err),
@@ -1237,7 +1237,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("not mine", out, "another repo's fleet is not this repo's")
         self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "child sessions on lanes: none; peak 0 of 24 slots",
                           "note: fan-out: 1 of 1 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
                          self.fan_out_notes(out, err))
@@ -1290,7 +1290,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertIn("summary: 1 ok, 0 warnings, 0 failed", out,
                       "the swept store is read once, not again as its own sibling")
         self.assertEqual(["note: fan-out children: 0 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: agent=1; peak 1 of 15 slots"
+                          "child sessions on lanes: agent=1; peak 1 of 24 slots"
                           + self.SPAWNER_CLAUSE,
                           "note: fan-out: 0 of 1 sessions read spawned a subagent"],
                          self.fan_out_notes(out, err),
@@ -1470,7 +1470,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
                           "child sessions on lanes: agent-swarm=2; "
-                          "peak 2 of 15 slots; "
+                          "peak 2 of 24 slots; "
                           "sweep widened with 2 worktree child sessions",
                           "note: fan-out: 1 of 3 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
@@ -1479,7 +1479,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(
             ["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
              "child sessions on lanes: agent-swarm=2; "
-             "peak 2 of 15 slots; "
+             "peak 2 of 24 slots; "
              "sweep widened with 2 worktree child sessions",
              "note: sweep declared 1 store adding 2 sessions - "
              "the peak above folds them",
@@ -1517,7 +1517,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertEqual(
             ["note: fan-out children: 1 of 3 sessions called spawn_subagent; "
              "child sessions on lanes: agent-swarm=2; "
-             "peak 2 of 15 slots; "
+             "peak 2 of 24 slots; "
              "sweep widened with 2 worktree child sessions",
              "note: fan-out: 1 of 3 sessions read spawned a subagent; "
              "lanes: no lane x1"],
@@ -1543,7 +1543,7 @@ class SessionSignalsTest(unittest.TestCase):
         self.assertNotIn("sweep declared", out + err,
                          "a declared store that kept no session added nothing to fold")
         self.assertEqual(["note: fan-out children: 1 of 1 sessions called spawn_subagent; "
-                          "child sessions on lanes: none; peak 0 of 15 slots",
+                          "child sessions on lanes: none; peak 0 of 24 slots",
                           "note: fan-out: 1 of 1 sessions read spawned a subagent; "
                           "lanes: no lane x1"],
                          self.fan_out_notes(out, err))

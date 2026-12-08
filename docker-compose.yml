@@ -397,7 +397,7 @@ services:
       # header, set in the workspace templates. Still no concurrency caps on
       # purpose: a busy box sheds load instead of queueing behind itself. The
       # boxes run TensorFold (a vLLM-lineage, OpenAI-compatible /v1 engine)
-      # serving Qwen3.8-Flash-Next, and each may be powered off: with one or two
+      # serving qwen4-35b-a3b-nvfp4, and each may be powered off: with one or two
       # boxes down the group routes around them, with none reachable `agent`
       # falls back to `coder`. The Arc Qwen2.5-Coder weights return tool calls
       # as plain text, so agent mode wants one of these reachable (the Arc

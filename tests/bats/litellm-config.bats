@@ -13,7 +13,7 @@
 # It also pins the thinking contract: `agent` bakes reasoning_effort xhigh, and
 # the baked aliases agent-low / agent-medium / agent-xhigh are each their own
 # group of three Spark deployments carrying that one effort, the same tool-calling
-# flags, and their own hop to coder. Qwen3.8-Flash-Next takes no other effort.
+# flags, and their own hop to coder. qwen4-35b-a3b-nvfp4 answers high per request.
 #
 # And it pins the fan-out lanes: `agent-swarm` is one of nine Spark groups whose three
 # deployments are the same three boxes, and one of the FOUR groups the session pin
@@ -169,9 +169,22 @@ model_aliases() {
   [[ "${total}" -eq 3 && "${unique}" -eq 3 ]]
 }
 
+@test "routing: every Spark deployment names the served model and its window" {
+  # 27 deployments over nine groups, and every one of them addresses the same served id
+  # and asks the same window: a group that drifted to another model or another max_tokens
+  # would answer from different weights while the roster still read as nine groups.
+  local served window
+  served="$(grep -Ec '^[[:space:]]+model: openai/qwen4-35b-a3b-nvfp4$' "${CONFIG}")"
+  window="$(grep -Ec '^[[:space:]]+max_tokens: 65536$' "${CONFIG}")"
+  [[ "${served}" -eq 27 && "${window}" -eq 27 ]] || {
+    echo "27 Spark deployments owed, got ${served} model lines and ${window} max_tokens" >&2
+    return 1
+  }
+}
+
 @test "thinking: the default agent group bakes xhigh" {
-  # Coder Agents and the CLI default to `agent`, so the hard thinking level has to
-  # live in litellm_params; a client that sends its own reasoning_effort still wins.
+  # Coder Agents registers `agent` as its default, so the hard thinking level has
+  # to live in litellm_params; a client that sends its own reasoning_effort still wins.
   body="$(entries_for agent)"
   deps="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]*-[[:space:]]+model_name: agent$')"
   params="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+litellm_params:$')"
@@ -253,7 +266,8 @@ assert_spark_group_shape() {
 }
 
 @test "thinking: no deployment asks for an effort the model does not take" {
-  # Qwen3.8-Flash-Next accepts low / medium / xhigh only — never `high`.
+  # The baked aliases stay a trio -- low / medium / xhigh -- and a per-request `high`
+  # rides the agent group, so no deployment here bakes `high`, `none` or `minimal`.
   run grep -Eq '^[[:space:]]*reasoning_effort:[[:space:]]*(high|none|minimal)[[:space:]]*$' "${CONFIG}"
   [ "${status}" -ne 0 ]
 }
@@ -405,7 +419,7 @@ router_settings_block() {
 # onto one line the way the retired-width gate in tests/bats/grok-subagent-slots.bats
 # flattens its pages: this prose is hard-wrapped, so "PARALLEL," and the number it
 # counts can sit on two source lines. Both patterns refuse adjacency only -- the
-# fleet's derived product, "PARALLEL on each reachable box - 15 across three", sits
+# fleet's derived product, "PARALLEL on each reachable box - 24 across three", sits
 # many words from the word and stays this file's to state. The dot in each pattern's
 # edge keeps a tag like v1.102.1, which this prose quotes, from reading as a count.
 @test "prose: no comment types a literal per-box admission count" {
@@ -1547,22 +1561,27 @@ fallback_chain_acyclic() {
     '^[[:space:]]+reasoning_effort: xhigh$' "$(entries_for agent-turbo)"
 }
 
-@test "tier: every new entry declares the measured 131072 window" {
-  # 131072 is what was measured on all three boxes -- the launch contract's -c 131072 on
-  # the bench pair -- and it is the denominator the documented compaction pairing is a
-  # fraction of, so an entry that dropped the key, or carried the Arc's 32768, would
-  # leave EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304 resting on a window nothing declares.
+@test "tier: every new entry declares its box's measured window" {
+  # 262144 is the turbo box's measured window and both entries on it carry it, one vLLM
+  # process serving `agent-turbo` and `compaction-turbo`; 131072 is the launch contract's
+  # -c the bench boxes answer with. The turbo window is the denominator the documented
+  # compaction pairing is a fraction of, so an entry that dropped the key, or carried the
+  # Arc's 32768 or the other tier's number, would leave
+  # EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304 resting on a window nothing declares.
   # Two counts rather than one grep: a key that drifted to another value still has to
   # show up in the first, so a drifted window fails instead of reading as merely absent.
-  local spec group want body lines exact
-  for spec in "agent-turbo 1" "compaction-turbo 1" "bench 2" "bench-1 1" "bench-2 1"; do
+  local spec group want window body lines exact
+  for spec in "agent-turbo 1 262144" "compaction-turbo 1 262144" \
+    "bench 2 131072" "bench-1 1 131072" "bench-2 1 131072"; do
     group="${spec%% *}"
-    want="${spec##* }"
+    want="${spec#* }"
+    want="${want%% *}"
+    window="${spec##* }"
     body="$(entries_for "${group}")"
     lines="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+max_input_tokens: [0-9]+$' || true)"
-    exact="$(printf '%s\n' "${body}" | grep -Ec '^[[:space:]]+max_input_tokens: 131072$' || true)"
+    exact="$(printf '%s\n' "${body}" | grep -Ec "^[[:space:]]+max_input_tokens: ${window}\$" || true)"
     assert_eq "${group} declares a window on every entry" "${want}" "${lines}"
-    assert_eq "${group} declares 131072 on every entry" "${want}" "${exact}"
+    assert_eq "${group} declares ${window} on every entry" "${want}" "${exact}"
   done
 }
 

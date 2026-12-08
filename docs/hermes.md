@@ -380,11 +380,11 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
   which is what an agent loop needs, and it stays the default.
 - `agent` also thinks hard by default: it bakes `reasoning_effort: xhigh`.
   **`agent-low`**, **`agent-medium`** and **`agent-xhigh`** are the thinking variants of
-  it - the same Qwen3.8-Flash-Next on the same three Spark boxes, with real
+  it - the same Qwen4-35B-A3B-NVFP4 on the same three Spark boxes, with real
   `tool_calls` and that level baked into the alias instead.
 
-  Use one when a run needs a different level; Qwen3.8-Flash-Next takes `low`, `medium`
-  and `xhigh` and nothing else.
+  Use one when a run needs a different level; Qwen4-35B-A3B-NVFP4 takes `low`,
+  `medium`, `high` and `xhigh` and nothing else.
 
 ### The pinless aliases
 

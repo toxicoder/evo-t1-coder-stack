@@ -825,7 +825,7 @@ count_suffix() {
 
 # @function body_width_offences
 # Print one "<file>:<line>: <text>" line per line of a payload's own body that states a
-# derived fleet figure: the per-box PARALLEL written as a number, or a 4, 5, or 15
+# derived fleet figure: the per-box PARALLEL written as a number, or a 4, 5, 8, 15, or 24
 # standing as a count of streams, widths, slots, boxes, or subagents. A payload opens
 # frontmatter when its very first line is a bare ---; that block is the CLI's own
 # metadata, the text after its closer is the body, and a payload with no such opener --
@@ -833,7 +833,7 @@ count_suffix() {
 # the same line points at the authority that computes it, which is the one exemption and
 # is unchanged here. The figure has to quantify a width noun because these payloads are
 # full of digits that mean something else: "## Step 4 -- the escape-hatch ladder", "a box
-# too noisy to separate 5 percent from jitter", and "cost: 6 streams of 15" are a heading,
+# too noisy to separate 5 percent from jitter", and "cost: 6 streams of 24" are a heading,
 # a timing floor, and one figure priced against another, not a body asserting the fleet's
 # size, and a scan that read those as widths would be answered by deleting the scan.
 # Globals:
@@ -851,9 +851,9 @@ body_width_offences() {
     fm && !body && /^---[[:space:]]*$/ { body = 1; next }
     body &&
       ((($0 ~ /(`PARALLEL`|PARALLEL)[[:space:]]*[(:=]?[[:space:]]*[0-9]+/)) ||
-       (($0 ~ /(^|[^A-Za-z0-9])(4|5|15)[[:space:]]+(streams?|widths?|slots?|boxes?|subagents?)/) ||
-        (($0 ~ /(streams?|widths?|parallel|concurrent|ceiling|queue|count)[[:space:]]*[=:][[:space:]]*(4|5|15)([^A-Za-z0-9]|$)/) ||
-         ($0 ~ /(width|cap|ceiling)[[:space:]]+of[[:space:]]+(4|5|15)([^A-Za-z0-9]|$)/)))) {
+       (($0 ~ /(^|[^A-Za-z0-9])(4|5|8|15|24)[[:space:]]+(streams?|widths?|slots?|boxes?|subagents?)/) ||
+        (($0 ~ /(streams?|widths?|parallel|concurrent|ceiling|queue|count)[[:space:]]*[=:][[:space:]]*(4|5|8|15|24)([^A-Za-z0-9]|$)/) ||
+         ($0 ~ /(width|cap|ceiling)[[:space:]]+of[[:space:]]+(4|5|8|15|24)([^A-Za-z0-9]|$)/)))) {
         if ($0 !~ /spark_recipe\.sh|subagent-check|fleet-width/) {
           printf "%s:%d: %s\n", file, NR, $0
         }
@@ -980,7 +980,7 @@ body_width_planted_finding() {
     "${COMMON}/ez-micro-plan.plan_check.py" \
     "${COMMON}/fleet-verify.workflow.js"; do
     body_width_planted_finding "${payload}" \
-      'the fleet runs 15 streams across the three boxes with PARALLEL(5)' || return 1
+      'the fleet runs 24 streams across the three boxes with PARALLEL(8)' || return 1
   done
 }
 
@@ -3681,15 +3681,15 @@ headless_slot_literal_offences() {
 
 @test "delegation skill: the slot-literal scan bites on a planted figure and spares its source" {
   # Both sides on a copy, the way the widened width scan proves itself: a remembered
-  # `9 slots` and a remembered `15 subagents` have to come back with the copy's path and
-  # line, and the same figure on a line that names the CLI printing it has to stay legal --
+  # `9 slots` and a remembered `24 subagents` have to come back with the copy's path and
+  # line, and a figure on a line that names the CLI printing it has to stay legal --
   # otherwise the scan passes by refusing every digit, which is how a width gate gets
   # deleted rather than fixed.
   local skill="${COMMON}/grok-build-delegation.SKILL.md"
   seed_prose_planted headless_slot_literal_offences "${skill}" \
     'So the session runs 9 slots of headless work at a time.' refused || return 1
   seed_prose_planted headless_slot_literal_offences "${skill}" \
-    'A wave of 15 subagents fits the boxes it was given.' refused || return 1
+    'A wave of 24 subagents fits the boxes it was given.' refused || return 1
   seed_prose_planted headless_slot_literal_offences "${skill}" \
     'So the session runs 15 slots, as the # fleet-width: line the render writes says.' clean || return 1
 }

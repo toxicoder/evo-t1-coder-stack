@@ -330,7 +330,7 @@ locals {
   model_choices = [
     {
       value       = "agent"
-      name        = "agent (DGX Spark vLLM)"
+      name        = "agent (DGX Spark TensorFold)"
       description = "Primary agent model; emits native tool_calls"
     },
     # Same Spark lane with the thinking level baked into the LiteLLM alias;
@@ -355,7 +355,7 @@ locals {
     # conversation-summary call moves, and the proxy moves it, not the client.
     {
       value       = "agent-xhigh-fast"
-      name        = "Agent (DGX Spark vLLM, thinking extra high, fast compaction)"
+      name        = "Agent (DGX Spark TensorFold, thinking extra high, fast compaction)"
       description = "Spark agent lane; thinking baked to xhigh, summary call served by the fast Arc lane"
     },
     # Same three Spark boxes, minus the session pin: the proxy places each
@@ -764,12 +764,16 @@ resource "coder_agent" "main" {
     # path. inference_idle_timeout_secs (1800 s in both grok-config twins) does
     # not reach the summary call, as the comment above that key records, so it
     # gates nothing here. 300 s does not fit the work the CLI asks for: the
-    # summary call inherits the session lane's max_completion_tokens, measured
-    # on the wire at max_tokens=32768, and a full-length summary of a 200k-token
-    # history streams for roughly 1090 s on a Spark. The budget is applied only
-    # after the response returns -- it never aborts a call in flight -- so at 300
-    # s the only thing it did was discard a summary that had already arrived and
-    # make the session generate it again from zero. Kept identical to
+    # summary call inherits the session lane's max_completion_tokens (65536 on
+    # the Spark lanes, measured on the wire as max_tokens), and a full-length
+    # summary of a 200k-token history used the whole former 32768 budget and
+    # streamed for roughly 1090 s on a Spark; at that rate the doubled budget
+    # streams for roughly 2180 s, past the proxy's 1200 s request_timeout, so a
+    # summary that wants the full budget ends with the stream, not the budget.
+    # The wall-clock budget is applied only after the response returns -- it
+    # never aborts a call in flight -- so at 300 s the only thing it did was
+    # discard a summary that had already arrived and make the session generate
+    # it again from zero. Kept identical to
     # templates/workspace/main.tf, which carries the same key.
     GROK_COMPACTION_WALL_CLOCK_SECS = "1200"
     # Unconditional, unlike templates/workspace's conditional injection: the devcontainer

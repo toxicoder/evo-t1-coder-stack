@@ -4,7 +4,7 @@
  * description: Reproduce a defect before anyone edits, localise it with parallel explorers, one per hypothesis, fix it with a test that is red before the change and green after, then have a panel of three independent skeptics re-run both runs
  * when_to_use: When something fails and the report may or may not be real - a bug report, a failing command, or a regression between two refs - and you want the reproduction proven, the fix pinned by a test, and the result disproved on the review lane.
  * phase: Reproduce -- One read-only explorer runs the failing command and quotes it with its real output; no reproduction, no fix
- * phase: Localise -- One read-only explorer per hypothesis works them together on agent-explore, one bisecting when a known-good ref is given, the wave capped by args.limit (15 by default, from fleet_stream_count in scripts/lib/spark_recipe.sh); that stream count bounds how many streams the fleet holds at once, while the wave itself is min(slots, ready tasks) wide -- ready tasks is the ready set plan_check.py --ready returns, and slots is the ceiling that caps it, [subagents] max_concurrent in ~/.grok/config.toml, printed by bazelisk run //scripts:subagent-check
+ * phase: Localise -- One read-only explorer per hypothesis works them together on agent-explore, one bisecting when a known-good ref is given, the wave capped by args.limit (24 by default, from fleet_stream_count in scripts/lib/spark_recipe.sh); that stream count bounds how many streams the fleet holds at once, while the wave itself is min(slots, ready tasks) wide -- ready tasks is the ready set plan_check.py --ready returns, and slots is the ceiling that caps it, [subagents] max_concurrent in ~/.grok/config.toml, printed by bazelisk run //scripts:subagent-check
  * phase: Fix -- One writer on the swarm lane lands the fix with the test that is red first and green after
  * phase: Prove -- A panel of three skeptics (requirements, proof, adversary) runs together on agent-review, re-runs both the red and the green run, and confirms the test was really red before the change
  * ---
@@ -33,7 +33,7 @@ export default async function debugFix(args) {
   // wave fills the fleet rather than two of its seats.
   const limit = Number.isFinite(Number(args?.limit))
     ? Math.max(1, Math.floor(Number(args?.limit)))
-    : 15;
+    : 24;
   const extraHypotheses = (Array.isArray(args?.hypotheses) ? args.hypotheses : []).map(
     (hypothesis, i) =>
       typeof hypothesis === "string"

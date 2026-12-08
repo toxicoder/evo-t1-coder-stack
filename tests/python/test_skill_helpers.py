@@ -75,8 +75,10 @@ def load_helper(filename: str, module_name: str) -> types.ModuleType:
     """Import one seeded helper by path, as the CLI that runs it would."""
     path = HELPERS / filename
     if not path.is_file():
-        message = ("%s is not in the tree; //tests:py_coverage needs data = [%s]"
-                   % (filename, PAYLOAD_LABEL))
+        message = "%s is not in the tree; //tests:py_coverage needs data = [%s]" % (
+            filename,
+            PAYLOAD_LABEL,
+        )
         if os.environ.get("TEST_TMPDIR"):
             # py_cov.sh only sets TEST_TMPDIR under `bazelisk test`. A skip there
             # would bill nothing and still print ok, which is the gate that measures
@@ -118,14 +120,24 @@ def git(repo: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
     """Run one git command inside a scratch tree with a pinned environment."""
     env = dict(os.environ)
     env.update(GIT_ENV)
-    return subprocess.run(("git", *args), cwd=str(repo), capture_output=True,
-                          text=True, check=True, env=env)
+    return subprocess.run(
+        ("git", *args),
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
 
 
 def error_lines(*texts: str) -> list[str]:
     """The `error:` lines a checker printed, which is what its exit code answers to."""
-    return [line for text in texts for line in text.splitlines()
-            if line.startswith("error:")]
+    return [
+        line
+        for text in texts
+        for line in text.splitlines()
+        if line.startswith("error:")
+    ]
 
 
 def load_json(text: str, label: str) -> JsonDict:
@@ -229,23 +241,35 @@ class GlobBudgetTest(HelperTestCase):
 
     def test_an_annotated_glob_inside_its_budget_passes(self) -> None:
         repo = self.repo()
-        repo.write("BUILD.bazel", 'filegroup(\n    name = "payload",\n'
-                   "    # glob-policy: whole-tree payload by design.\n"
-                   '    srcs = glob(["**"], allow_empty = True),\n)\n')
-        repo.write("defs.bzl", "# glob-policy: macros discover their own inputs.\n"
-                   'def _m():\n    return glob(["*.txt"])\n')
+        repo.write(
+            "BUILD.bazel",
+            'filegroup(\n    name = "payload",\n'
+            "    # glob-policy: whole-tree payload by design.\n"
+            '    srcs = glob(["**"], allow_empty = True),\n)\n',
+        )
+        repo.write(
+            "defs.bzl",
+            "# glob-policy: macros discover their own inputs.\n"
+            'def _m():\n    return glob(["*.txt"])\n',
+        )
         repo.write("notes.md", "This BUILD file talks about glob() in prose.\n")
         repo.stage()
-        code, out, err = call_main(self.module, ["--root", str(repo.path), "--max", "2"])
+        code, out, err = call_main(
+            self.module, ["--root", str(repo.path), "--max", "2"]
+        )
         self.assertEqual(code, 0, out + err)
-        self.assertIn("summary: 2 glob() in 2 BUILD files, budget 2, 0 unannotated", out)
+        self.assertIn(
+            "summary: 2 glob() in 2 BUILD files, budget 2, 0 unannotated", out
+        )
         # notes.md carries the word glob() but is no BUILD file, and a .bzl counts.
         self.assertNotIn("notes.md", out)
 
     def test_a_glob_without_a_policy_line_is_refused(self) -> None:
         repo = self.repo()
-        repo.write("BUILD.bazel", 'filegroup(\n    name = "x",\n'
-                   '    srcs = glob(["*.cc"]),\n)\n')
+        repo.write(
+            "BUILD.bazel",
+            'filegroup(\n    name = "x",\n    srcs = glob(["*.cc"]),\n)\n',
+        )
         repo.stage()
         code, out, err = call_main(self.module, ["--root", str(repo.path)])
         self.assertEqual(code, 1, out + err)
@@ -253,42 +277,59 @@ class GlobBudgetTest(HelperTestCase):
         # An unannotated glob alone carries no `error:` line -- only the budget
         # prints one -- so the exit code and the UNANNOTATED row are the refusal.
         self.assertEqual([], error_lines(out, err))
-        self.assertIn("summary: 1 glob() in 1 BUILD files, budget any, "
-                      "1 unannotated", out)
+        self.assertIn(
+            "summary: 1 glob() in 1 BUILD files, budget any, 1 unannotated", out
+        )
 
     def test_the_policy_may_sit_above_the_glob_but_not_far_above_it(self) -> None:
         repo = self.repo()
         # --context 3 is the default, and the window is the glob line plus that many
         # lines above it: two padding lines put the policy inside, four outside.
-        repo.write("a/BUILD", "# glob-policy: near enough to belong to the glob.\n"
-                   "a = 1\nb = 2\nsrcs = glob(['*.cc'])\n")
-        repo.write("b/BUILD", "# glob-policy: too far above to belong.\n"
-                   "a = 1\nb = 2\nc = 3\nd = 4\nsrcs = glob(['*.cc'])\n")
+        repo.write(
+            "a/BUILD",
+            "# glob-policy: near enough to belong to the glob.\n"
+            "a = 1\nb = 2\nsrcs = glob(['*.cc'])\n",
+        )
+        repo.write(
+            "b/BUILD",
+            "# glob-policy: too far above to belong.\n"
+            "a = 1\nb = 2\nc = 3\nd = 4\nsrcs = glob(['*.cc'])\n",
+        )
         repo.stage()
         code, out, err = call_main(self.module, ["--root", str(repo.path)])
         self.assertEqual(code, 1, out + err)
         self.assertIn("UNANNOTATED b/BUILD:6", out)
         self.assertNotIn("UNANNOTATED a/BUILD", out)
-        widened, out2, _ = call_main(self.module,
-                                     ["--root", str(repo.path), "--context", "6"])
+        widened, out2, _ = call_main(
+            self.module, ["--root", str(repo.path), "--context", "6"]
+        )
         self.assertEqual(widened, 0, out2)
         self.assertIn("0 unannotated", out2)
 
     def test_a_tree_that_busts_the_budget_is_refused(self) -> None:
         repo = self.repo()
         for name in ("a/BUILD", "b/BUILD"):
-            repo.write(name, "# glob-policy: payload grows by design.\n"
-                       "srcs = glob(['*.cc'])\nmore = glob(['*.h'])\n")
+            repo.write(
+                name,
+                "# glob-policy: payload grows by design.\n"
+                "srcs = glob(['*.cc'])\nmore = glob(['*.h'])\n",
+            )
         repo.stage()
-        code, out, err = call_main(self.module, ["--root", str(repo.path), "--max", "3"])
+        code, out, err = call_main(
+            self.module, ["--root", str(repo.path), "--max", "3"]
+        )
         self.assertEqual(code, 1, out + err)
         self.assertIn("error: 4 glob() exceeds the budget of 3", out)
-        self.assertIn("summary: 4 glob() in 2 BUILD files, budget 3, 0 unannotated", out)
+        self.assertIn(
+            "summary: 4 glob() in 2 BUILD files, budget 3, 0 unannotated", out
+        )
 
     def test_no_budget_means_report_only(self) -> None:
         repo = self.repo()
-        repo.write("BUILD", "# glob-policy: payload.\nsrcs = glob(['*.cc'])\n"
-                   "hdrs = glob(['*.h'])\n")
+        repo.write(
+            "BUILD",
+            "# glob-policy: payload.\nsrcs = glob(['*.cc'])\nhdrs = glob(['*.h'])\n",
+        )
         repo.stage()
         code, out, _ = call_main(self.module, ["--root", str(repo.path)])
         self.assertEqual(code, 0, out)
@@ -300,15 +341,18 @@ class GlobBudgetTest(HelperTestCase):
         repo = self.repo()
         repo.write("BUILD", "srcs = glob(['*.cc'])\n")
         repo.stage()
-        code, out, err = call_main(self.module, ["--root", str(repo.path),
-                                                 "--max", "0", "--json"])
+        code, out, err = call_main(
+            self.module, ["--root", str(repo.path), "--max", "0", "--json"]
+        )
         self.assertEqual(code, 1, out + err)
         record = load_json(out, "glob budget --json")
         self.assertEqual(as_int(record["total"], "total"), 1)
         self.assertEqual(as_int(record["max"], "max"), 0)
         self.assertIs(record["budget_hit"], True)
-        self.assertEqual(as_int(as_dict(record["per_file"], "per_file")["BUILD"],
-                               "per_file[BUILD]"), 1)
+        self.assertEqual(
+            as_int(as_dict(record["per_file"], "per_file")["BUILD"], "per_file[BUILD]"),
+            1,
+        )
         offenders = as_list(record["unannotated"], "unannotated")
         self.assertEqual(len(offenders), 1)
         self.assertEqual(as_dict(offenders[0], "offender")["file"], "BUILD")
@@ -344,7 +388,7 @@ class TypeBaselineTest(HelperTestCase):
         repo = self.repo("types")
         repo.write("broad.py", "def f(x: Any) -> Any:\n    return x  # type: ignore\n")
         repo.write("loose.ts", "const x: any = 1;\nlet y: unknown;\n")
-        repo.write("wide.sh", "#!/usr/bin/env bash\neval \"$1\"\necho $HOME\n")
+        repo.write("wide.sh", '#!/usr/bin/env bash\neval "$1"\necho $HOME\n')
         repo.stage()
         return repo
 
@@ -378,8 +422,7 @@ class TypeBaselineTest(HelperTestCase):
 
     def test_a_strict_header_is_credit(self) -> None:
         repo = self.repo("strict")
-        repo.write("safe.sh", "#!/usr/bin/env bash\nset -euo pipefail\n"
-                   'echo "${1}"\n')
+        repo.write("safe.sh", '#!/usr/bin/env bash\nset -euo pipefail\necho "${1}"\n')
         repo.stage()
         code, out, err = call_main(self.module, ["--root", str(repo.path), "--json"])
         self.assertEqual(code, 0, out + err)
@@ -390,10 +433,12 @@ class TypeBaselineTest(HelperTestCase):
     def test_fail_on_increase_flags_a_regression(self) -> None:
         repo = self.seeded()
         baseline = repo.path.parent / "baseline.json"
-        baseline.write_text(json.dumps({"python": {"explicit_any": 1, "files": 1}}),
-                            encoding="utf-8")
-        code, out, err = call_main(self.module, ["--root", str(repo.path),
-                                                 "--fail-on-increase", str(baseline)])
+        baseline.write_text(
+            json.dumps({"python": {"explicit_any": 1, "files": 1}}), encoding="utf-8"
+        )
+        code, out, err = call_main(
+            self.module, ["--root", str(repo.path), "--fail-on-increase", str(baseline)]
+        )
         self.assertEqual(code, 1, out + err)
         self.assertIn("REGRESSION python.explicit_any: 2 > baseline 1", out)
         self.assertIn("error: 1 metric(s) regressed", out)
@@ -401,19 +446,30 @@ class TypeBaselineTest(HelperTestCase):
     def test_fail_on_increase_passes_a_tree_that_only_improved(self) -> None:
         repo = self.seeded()
         baseline = repo.path.parent / "baseline.json"
-        baseline.write_text(json.dumps({"python": {"explicit_any": 9, "files": 1},
-                                        "shell": {"eval": 4}}), encoding="utf-8")
-        code, out, err = call_main(self.module, ["--root", str(repo.path),
-                                                 "--fail-on-increase", str(baseline)])
+        baseline.write_text(
+            json.dumps(
+                {"python": {"explicit_any": 9, "files": 1}, "shell": {"eval": 4}}
+            ),
+            encoding="utf-8",
+        )
+        code, out, err = call_main(
+            self.module, ["--root", str(repo.path), "--fail-on-increase", str(baseline)]
+        )
         self.assertEqual(code, 0, out + err)
         self.assertIn("ok: no metric exceeds the recorded baseline", out)
         self.assertNotIn("REGRESSION", out)
 
     def test_an_unreadable_baseline_is_a_usage_error(self) -> None:
         repo = self.seeded()
-        code, out, err = call_main(self.module, ["--root", str(repo.path),
-                                                 "--fail-on-increase",
-                                                 str(repo.path.parent / "gone.json")])
+        code, out, err = call_main(
+            self.module,
+            [
+                "--root",
+                str(repo.path),
+                "--fail-on-increase",
+                str(repo.path.parent / "gone.json"),
+            ],
+        )
         self.assertEqual(code, 2, out + err)
         self.assertIn("error: cannot read baseline", err)
 
@@ -441,12 +497,17 @@ class OwnedFilesCheckTest(HelperTestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.module = load_helper("ez-bazel-first.owned_files_check.py",
-                                 "ez_owned_files_check")
+        cls.module = load_helper(
+            "ez-bazel-first.owned_files_check.py", "ez_owned_files_check"
+        )
 
     def test_label_to_path_maps_both_root_and_package_forms(self) -> None:
-        cases = {"//pkg:file": "pkg/file", "//:README.md": "README.md",
-                 "@@//pkg:file": "pkg/file", "//a/b:c/d.txt": "a/b/c/d.txt"}
+        cases = {
+            "//pkg:file": "pkg/file",
+            "//:README.md": "README.md",
+            "@@//pkg:file": "pkg/file",
+            "//a/b:c/d.txt": "a/b/c/d.txt",
+        }
         for label, want in cases.items():
             self.assertEqual(self.module.label_to_path(label), want, label)
         # A label with no name yields the package directory, which is inert here: no
@@ -454,14 +515,26 @@ class OwnedFilesCheckTest(HelperTestCase):
         self.assertEqual(self.module.label_to_path("//pkg:"), "pkg/")
         # A named external repo is not this checkout: stripping its repository name
         # would invent an owner for a path `git ls-files` can never report.
-        for label in ("//pkg", "pkg:file", "pkg",
-                      "@@repo//pkg:file", "@rules_shell//shell:sh.bzl"):
+        for label in (
+            "//pkg",
+            "pkg:file",
+            "pkg",
+            "@@repo//pkg:file",
+            "@rules_shell//shell:sh.bzl",
+        ):
             self.assertIsNone(self.module.label_to_path(label), label)
 
     def test_the_bazel_control_plane_is_exempt_and_nothing_else_is(self) -> None:
-        for path in (".bazelrc", ".bazelversion", "MODULE.bazel", "REPO.bazel",
-                     "BUILD", "scripts/BUILD.bazel", "ide/stack.bazelproject",
-                     "WORKSPACE.bazelignore"):
+        for path in (
+            ".bazelrc",
+            ".bazelversion",
+            "MODULE.bazel",
+            "REPO.bazel",
+            "BUILD",
+            "scripts/BUILD.bazel",
+            "ide/stack.bazelproject",
+            "WORKSPACE.bazelignore",
+        ):
             self.assertTrue(self.module.is_control_plane(path), path)
         for path in ("README.md", "litellm/config.yaml", "docs/BUILDING.md"):
             self.assertFalse(self.module.is_control_plane(path), path)
@@ -479,8 +552,15 @@ class OwnedFilesCheckTest(HelperTestCase):
         )
         entries = self.module.read_ledger(str(ledger))
         patterns = [pattern for _, pattern, _ in entries]
-        self.assertEqual(patterns, ["Makefile", "docs/notes.md", ".vscode/*",
-                                    ".vscode/tasks.json single space stays in the pattern"])
+        self.assertEqual(
+            patterns,
+            [
+                "Makefile",
+                "docs/notes.md",
+                ".vscode/*",
+                ".vscode/tasks.json single space stays in the pattern",
+            ],
+        )
         self.assertEqual(entries[0][2], "shim that forwards to //:targets")
         self.assertEqual(entries[1][2], "prose reason")
         self.assertEqual(entries[3][2], "", "one space is not a separator")
@@ -493,8 +573,9 @@ class OwnedFilesCheckTest(HelperTestCase):
     def test_bazelignore_dirs_are_collected_and_comments_dropped(self) -> None:
         repo = self.repo("ignored")
         repo.write(".bazelignore", "# parked\nproxy/certs/\n\n  bazel-out/  # built\n")
-        self.assertEqual(self.module.bazel_ignored_dirs(str(repo.path)),
-                         {"proxy/certs", "bazel-out"})
+        self.assertEqual(
+            self.module.bazel_ignored_dirs(str(repo.path)), {"proxy/certs", "bazel-out"}
+        )
         self.assertEqual(self.module.bazel_ignored_dirs(str(self.home)), set())
 
     def test_run_returns_stdout_and_refuses_a_failing_command(self) -> None:
@@ -513,10 +594,12 @@ class OwnedFilesCheckTest(HelperTestCase):
         repo.write(".bazelignore", "proxy/certs\n")
         repo.write("proxy/certs/stack.crt", "not a real cert\n")
         repo.write("Makefile", "test:\n\t@:\n")
-        repo.write("bazel-unowned.txt",
-                   "Makefile\tshim that forwards to //:targets\n"
-                   "no-reason.md\t\n"
-                   "gone.txt\tdeleted with its target\n")
+        repo.write(
+            "bazel-unowned.txt",
+            "Makefile\tshim that forwards to //:targets\n"
+            "no-reason.md\t\n"
+            "gone.txt\tdeleted with its target\n",
+        )
         repo.write("no-reason.md", "ledger entry without a reason\n")
         repo.write("orphan.txt", "nobody owns this\n")
         repo.stage()
@@ -529,40 +612,60 @@ class OwnedFilesCheckTest(HelperTestCase):
         repo = self.seeded({"scripts/run.sh"})
         code, out, err = call_main(self.module, ["--root", str(repo.path)])
         self.assertEqual(code, 1, out + err)
-        self.assertIn("UNOWNED orphan.txt  (no target owns it and no ledger entry "
-                      "covers it)", out)
+        self.assertIn(
+            "UNOWNED orphan.txt  (no target owns it and no ledger entry covers it)", out
+        )
         self.assertIn("UNOWNED no-reason.md  (ledger entry carries no reason)", out)
         # The ledger file is tracked and names nothing, so it owes a reason too.
         self.assertIn("UNOWNED bazel-unowned.txt  (no target owns it", out)
         # 9 tracked = 1 target-owned + 3 control-plane (.bazelrc, .bazelignore, and
         # the .bazelignore'd proxy/certs/stack.crt) + 1 ledger-excluded + 4 unowned.
-        self.assertIn("summary: 9 tracked | 1 target-owned | 3 control-plane | "
-                      "1 ledger-excluded (reasoned) | 4 unowned | 1 stale ledger entries",
-                      out)
+        self.assertIn(
+            "summary: 9 tracked | 1 target-owned | 3 control-plane | "
+            "1 ledger-excluded (reasoned) | 4 unowned | 1 stale ledger entries",
+            out,
+        )
 
     def test_a_tree_where_everything_is_owned_checks_clean(self) -> None:
-        repo = self.seeded({"README.md", "scripts/run.sh", "no-reason.md",
-                            "orphan.txt", "bazel-unowned.txt"})
+        repo = self.seeded(
+            {
+                "README.md",
+                "scripts/run.sh",
+                "no-reason.md",
+                "orphan.txt",
+                "bazel-unowned.txt",
+            }
+        )
         code, out, err = call_main(self.module, ["--root", str(repo.path)])
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("UNOWNED", out)
-        self.assertIn("summary: 9 tracked | 5 target-owned | 3 control-plane | "
-                      "1 ledger-excluded (reasoned) | 0 unowned", out)
+        self.assertIn(
+            "summary: 9 tracked | 5 target-owned | 3 control-plane | "
+            "1 ledger-excluded (reasoned) | 0 unowned",
+            out,
+        )
 
     def test_strict_ledger_refuses_an_entry_that_matches_nothing(self) -> None:
-        repo = self.seeded({"README.md", "scripts/run.sh", "no-reason.md", "orphan.txt"})
-        code, out, err = call_main(self.module, ["--root", str(repo.path),
-                                                 "--strict-ledger"])
+        repo = self.seeded(
+            {"README.md", "scripts/run.sh", "no-reason.md", "orphan.txt"}
+        )
+        code, out, err = call_main(
+            self.module, ["--root", str(repo.path), "--strict-ledger"]
+        )
         self.assertEqual(code, 1, out + err)
         self.assertIn("UNOWNED gone.txt  (ledger entry matches nothing (stale))", out)
         # A file a target claimed never reaches the ledger loop, so its entry counts
         # as matching nothing: the ledger has to retire with the target that owned it.
-        self.assertIn("UNOWNED no-reason.md  (ledger entry matches nothing (stale))", out)
+        self.assertIn(
+            "UNOWNED no-reason.md  (ledger entry matches nothing (stale))", out
+        )
 
     def test_json_reports_the_same_buckets(self) -> None:
         repo = self.seeded({"scripts/run.sh"})
-        code, out, err = call_main(self.module, ["--root", str(repo.path), "--json",
-                                                 "--ledger", "bazel-unowned.txt"])
+        code, out, err = call_main(
+            self.module,
+            ["--root", str(repo.path), "--json", "--ledger", "bazel-unowned.txt"],
+        )
         self.assertEqual(code, 1, out + err)
         record = load_json(out, "owned files --json")
         self.assertEqual(as_int(record["tracked"], "tracked"), 9)
@@ -570,8 +673,10 @@ class OwnedFilesCheckTest(HelperTestCase):
         self.assertEqual(as_int(record["excluded"], "excluded"), 1)
         self.assertEqual(as_list(record["stale_ledger"], "stale_ledger"), ["gone.txt"])
         unowned = as_list(record["unowned"], "unowned")
-        self.assertEqual(sorted(as_dict(row, "row")["path"] for row in unowned),
-                         ["README.md", "bazel-unowned.txt", "no-reason.md", "orphan.txt"])
+        self.assertEqual(
+            sorted(as_dict(row, "row")["path"] for row in unowned),
+            ["README.md", "bazel-unowned.txt", "no-reason.md", "orphan.txt"],
+        )
 
     def test_a_directory_that_is_not_a_repo_refuses_to_measure(self) -> None:
         plain = self.scratch("not-a-repo-owned")
@@ -690,8 +795,11 @@ class PlanCheckTest(HelperTestCase):
         self.plan_dir = self.scratch(".grok/plans/fixture-lane")
         (self.plan_dir / "ctx").mkdir()
         (self.plan_dir / "results").mkdir()
-        for name, body in (("L0.md", "# contract\n"), ("L1-src.md", "# src lane\n"),
-                           ("L1-map.md", "# map lane\n")):
+        for name, body in (
+            ("L0.md", "# contract\n"),
+            ("L1-src.md", "# src lane\n"),
+            ("L1-map.md", "# map lane\n"),
+        ):
             (self.plan_dir / "ctx" / name).write_text(body, encoding="utf-8")
         # A path no fixture writes, so the checker falls back to its shipped default
         # instead of opening this machine's own ~/.grok/config.toml.
@@ -733,8 +841,11 @@ class PlanCheckTest(HelperTestCase):
         code, out, err = self.check(self.plan(), "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
-        self.assertIn("summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
-                      "0 errors, 0 warnings", out)
+        self.assertIn(
+            "summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
+            "0 errors, 0 warnings",
+            out,
+        )
 
     def test_a_one_angle_review_panel_is_refused(self) -> None:
         # The panel is the point here: this is the clean plan with two of its three
@@ -755,10 +866,16 @@ class PlanCheckTest(HelperTestCase):
         # A key that drops out of the parse reads as no panel at all, which is the one
         # outcome the mandatory review phase cannot be allowed to produce quietly.
         panel = "- review: T03, T90, T91\n"
-        for spelling in ("- `review`: T03\n", '- "review": T03\n',
-                         "- **Review**: T03\n", "- REVIEW: T03\n"):
+        for spelling in (
+            "- `review`: T03\n",
+            '- "review": T03\n',
+            "- **Review**: T03\n",
+            "- REVIEW: T03\n",
+        ):
             with self.subTest(spelling=spelling):
-                code, out, err = self.check(self.plan(VALID_PLAN.replace(panel, spelling)))
+                code, out, err = self.check(
+                    self.plan(VALID_PLAN.replace(panel, spelling))
+                )
                 self.assertEqual(code, 1, out + err)
                 self.assertIn("names 1 angle (T03)", out)
         # The same key wrapped the same way, with all three angles named, is still a
@@ -808,8 +925,9 @@ class PlanCheckTest(HelperTestCase):
         self.assertIn("T01", out)
         self.assertIn("T02", out)
         self.assertNotIn("T03\n", out, "the reviewer still needs T01 and T02")
-        landed = VALID_PLAN.replace("| T01 | ready |", "| T01 | done |") \
-                          .replace("| T02 | ready |", "| T02 | done |")
+        landed = VALID_PLAN.replace("| T01 | ready |", "| T01 | done |").replace(
+            "| T02 | ready |", "| T02 | done |"
+        )
         code, out, err = self.check(self.plan(landed), "--ready")
         self.assertEqual(code, 0, out + err)
         self.assertIn("T03", out)
@@ -827,22 +945,26 @@ class PlanCheckTest(HelperTestCase):
         self.assertEqual(as_int(record["ready_count"], "ready_count"), 2)
         self.assertEqual(as_int(record["wave"], "wave"), 2)
         self.assertEqual(as_int(record["cost"], "cost"), 2)
-        self.assertEqual(as_int(record["fleet"], "fleet"), 15)
+        self.assertEqual(as_int(record["fleet"], "fleet"), 24)
         self.assertEqual(as_list(record["errors"], "errors"), [])
         # --ready --json prints the record and then the ids it would dispatch.
         self.assertEqual(tail.split(), ["T01", "T02"])
 
     def test_a_document_without_the_marker_is_not_a_plan(self) -> None:
-        code, out, err = self.check(self.plan(
-            VALID_PLAN.replace("<!-- ez-micro-plan v1 -->\n", "")))
+        code, out, err = self.check(
+            self.plan(VALID_PLAN.replace("<!-- ez-micro-plan v1 -->\n", ""))
+        )
         self.assertEqual(code, 1, out + err)
         self.assertIn("no `ez-micro-plan v1` marker; this is not a micro-plan", out)
 
     def test_a_missing_section_is_refused(self) -> None:
-        body = "\n".join(line for line in VALID_PLAN.splitlines()
-                         if not line.startswith("## Lanes")
-                         and not line.startswith("| src |")
-                         and not line.startswith("| map |"))
+        body = "\n".join(
+            line
+            for line in VALID_PLAN.splitlines()
+            if not line.startswith("## Lanes")
+            and not line.startswith("| src |")
+            and not line.startswith("| map |")
+        )
         code, out, err = self.check(self.plan(body + "\n"))
         self.assertEqual(code, 1, out + err)
         self.assertIn("missing `## Lanes` section", out)
@@ -860,8 +982,9 @@ class PlanCheckTest(HelperTestCase):
         self.assertIn("no plan at", err)
 
     def test_two_ready_tasks_that_share_a_file_collide(self) -> None:
-        collided = VALID_PLAN.replace("- owns: scripts/lib/fixture-lane.sh",
-                                      "- owns: scripts/lib/fixture.sh")
+        collided = VALID_PLAN.replace(
+            "- owns: scripts/lib/fixture-lane.sh", "- owns: scripts/lib/fixture.sh"
+        )
         code, out, err = self.check(self.plan(collided), "--ready")
         self.assertEqual(code, 1, out + err)
         self.assertTrue(error_lines(out, err), out + err)
@@ -926,20 +1049,25 @@ class PlanCheckTest(HelperTestCase):
         # warnings` and printed every id anyway -- and the boxes refuse an over-admitted
         # stream rather than queue it, so the run the checker just certified is a run
         # with children that die at spawn.
-        in_flight = self.set_states(VALID_PLAN, T03="running", T90="running",
-                                    T91="running")
-        in_flight = in_flight.replace("- lane: agent-swarm\n",
-                                      "- lane: agent-swarm\n- fleet: 7\n")
+        in_flight = self.set_states(
+            VALID_PLAN, T03="running", T90="running", T91="running"
+        )
+        in_flight = in_flight.replace(
+            "- lane: agent-swarm\n", "- lane: agent-swarm\n- fleet: 7\n"
+        )
         in_flight = self.set_spawns(in_flight, "explore", 1)
         code, out, err = self.check(self.plan(in_flight), "--ready")
         self.assertEqual(code, 1, out + err)
         self.assertIn("cost: 8 streams of 7", err)
-        self.assertIn("the wave plus the work already running holds 8 streams; the "
-                      "fleet holds 7", out)
+        self.assertIn(
+            "the wave plus the work already running holds 8 streams; the fleet holds 7",
+            out,
+        )
         # The same plan one stream wider is the fleet used up, not a wave refused: three
         # running rows at two streams apiece beside a two-task wave is 8 of 8.
         code, out, err = self.check(
-            self.plan(in_flight.replace("- fleet: 7\n", "- fleet: 8\n")), "--ready")
+            self.plan(in_flight.replace("- fleet: 7\n", "- fleet: 8\n")), "--ready"
+        )
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
 
@@ -952,14 +1080,19 @@ class PlanCheckTest(HelperTestCase):
         # nothing is in flight: the panel's own fan-out is the only finding.
         landed = self.land(VALID_PLAN, "T01", "T02")
         code, out, err = self.check(
-            self.plan(self.set_spawns(landed, "explore", 14)), "--ready")
+            self.plan(self.set_spawns(landed, "explore", 14)), "--ready"
+        )
         self.assertEqual(code, 1, out + err)
-        self.assertIn("T03, T90, T91 go out in one turn as the `review:` panel and "
-                      "hold 45 streams; the fleet holds 15", out)
+        self.assertIn(
+            "T03, T90, T91 go out in one turn as the `review:` panel and "
+            "hold 45 streams; the fleet holds 24",
+            out,
+        )
         # Three angles at four mappers each is 15 streams: the panel the rulebook
         # describes, sent in one turn, inside the fleet it has to fit.
         code, out, err = self.check(
-            self.plan(self.set_spawns(landed, "explore", 4)), "--ready")
+            self.plan(self.set_spawns(landed, "explore", 4)), "--ready"
+        )
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
 
@@ -980,7 +1113,8 @@ class PlanCheckTest(HelperTestCase):
         for owned in ("scripts/lib/fixture.sh", "scripts/lib/fixture-lane.sh"):
             readers = readers.replace(
                 f"- role: general-purpose\n- owns: {owned}\n",
-                "- role: explore\n- owns: -\n")
+                "- role: explore\n- owns: -\n",
+            )
         code, out, err = self.check(self.plan(readers), "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
@@ -994,16 +1128,21 @@ class PlanCheckTest(HelperTestCase):
         spawns = self.set_spawns(VALID_PLAN, "explore", 1)
         depth_1 = self.profile(
             "depth-1.toml",
-            "# managed-by: evo-t1-coder-stack\n[subagents]\nmax_depth = 1\n")
+            "# managed-by: evo-t1-coder-stack\n[subagents]\nmax_depth = 1\n",
+        )
         plan = self.plan(spawns)
         code, out, err = self.check_at(plan, depth_1, "--ready")
         self.assertEqual(code, 1, out + err)
-        self.assertIn("T03, T90, T91 spawn children, but [subagents] max_depth in "
-                      f"{depth_1} = 1 leaves no room below the ceiling", out)
+        self.assertIn(
+            "T03, T90, T91 spawn children, but [subagents] max_depth in "
+            f"{depth_1} = 1 leaves no room below the ceiling",
+            out,
+        )
         # The ceiling the render writes is the one that clears them.
         depth_2 = self.profile(
             "depth-2.toml",
-            "# managed-by: evo-t1-coder-stack\n[subagents]\nmax_depth = 2\n")
+            "# managed-by: evo-t1-coder-stack\n[subagents]\nmax_depth = 2\n",
+        )
         code, out, err = self.check_at(plan, depth_2, "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
@@ -1011,15 +1150,20 @@ class PlanCheckTest(HelperTestCase):
         # owns the file: the render writes this key, so a profile it owns that lost it
         # is a refusal, and a profile it never touches is the operator's own business.
         for name, body, strict in (
-            ("nodepth-managed.toml",
-             "# managed-by: evo-t1-coder-stack\n[subagents]\nenabled = true\n", True),
+            (
+                "nodepth-managed.toml",
+                "# managed-by: evo-t1-coder-stack\n[subagents]\nenabled = true\n",
+                True,
+            ),
             ("nodepth-own.toml", "[subagents]\nenabled = true\n", False),
         ):
             with self.subTest(profile=name):
                 path = self.profile(name, body)
                 code, out, err = self.check_at(plan, path, "--ready")
-                self.assertIn("spawn children, but [subagents] max_depth in "
-                              f"{path} is absent", out)
+                self.assertIn(
+                    f"spawn children, but [subagents] max_depth in {path} is absent",
+                    out,
+                )
                 if strict:
                     self.assertEqual(code, 1, out + err)
                     self.assertIn("error: T03, T90, T91 spawn children", out)
@@ -1046,19 +1190,31 @@ class PlanCheckTest(HelperTestCase):
         # here too, and the finding has to name the key that answered.
         profile = self.profile(
             "both-widths.toml",
-            "[subagents]\nenabled = true\nmax_concurrent = 15\nsampling_limit = 1\n")
+            "[subagents]\nenabled = true\nmax_concurrent = 15\nsampling_limit = 1\n",
+        )
         code, out, err = self.check_at(self.plan(), profile, "--ready")
         self.assertEqual(code, 1, out + err)
-        self.assertIn(f"Dispatch declares slots: 2, but this session has 1 slots "
-                      f"([subagents] sampling_limit in {profile})", out)
+        self.assertIn(
+            f"Dispatch declares slots: 2, but this session has 1 slots "
+            f"([subagents] sampling_limit in {profile})",
+            out,
+        )
         self.assertIn("a wave that wide cannot be dispatched", out)
-        self.assertEqual(["error: Dispatch declares slots: 2, but this session has 1 "
-                          "slots ([subagents] sampling_limit in "
-                          f"{profile}); a wave that wide cannot be dispatched"],
-                         error_lines(out, err), out + err)
+        self.assertEqual(
+            [
+                "error: Dispatch declares slots: 2, but this session has 1 "
+                "slots ([subagents] sampling_limit in "
+                f"{profile}); a wave that wide cannot be dispatched"
+            ],
+            error_lines(out, err),
+            out + err,
+        )
         self.assertIn(f"session slots: 1 ({profile})", err)
-        self.assertIn("summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
-                      "1 errors, 0 warnings", out)
+        self.assertIn(
+            "summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
+            "1 errors, 0 warnings",
+            out,
+        )
         # The key the checker discarded is the one it must never price on.
         self.assertNotIn("this session has 15 slots", out)
 
@@ -1069,15 +1225,22 @@ class PlanCheckTest(HelperTestCase):
         # the latter is absent. The plan's 2 sits under the profile's 6, so 6 is the
         # number reported and the finding stays the nudge it has always been.
         profile = self.profile(
-            "sampling-only.toml", "[subagents]\nenabled = true\nsampling_limit = 6\n")
+            "sampling-only.toml", "[subagents]\nenabled = true\nsampling_limit = 6\n"
+        )
         code, out, err = self.check_at(self.plan(), profile, "--ready")
         self.assertEqual([], error_lines(out, err), out + err)
         self.assertEqual(code, 0, out + err)
-        self.assertIn(f"warning: Dispatch declares slots: 2, but this session has 6 "
-                      f"slots ([subagents] sampling_limit in {profile})", out)
+        self.assertIn(
+            f"warning: Dispatch declares slots: 2, but this session has 6 "
+            f"slots ([subagents] sampling_limit in {profile})",
+            out,
+        )
         self.assertIn(f"session slots: 6 ({profile})", err)
-        self.assertIn("summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
-                      "0 errors, 1 warnings", out)
+        self.assertIn(
+            "summary: 5 tasks | 2 lanes | 2 slots | wave width 2 | "
+            "0 errors, 1 warnings",
+            out,
+        )
         self.assertNotIn("this session has 15 slots", out)
 
 
@@ -1092,16 +1255,29 @@ class CodeIndexTest(HelperTestCase):
 
     def clone(self, name: str = "clone") -> ScratchRepo:
         repo = self.repo(name)
-        repo.write("lib/resolve.py", "def resolve_lane(lane):\n    return lane\n\n\n"
-                   "class Table:\n    pass\n")
-        repo.write("lib/notes.sh", "#!/usr/bin/env bash\n# @function read_notes\n"
-                   "read_notes() {\n  printf '%s\\n' notes\n}\n")
-        repo.write("BUILD.bazel", 'filegroup(\n    name = "payload",\n'
-                   '    srcs = glob(["**"]),\n)\n')
+        repo.write(
+            "lib/resolve.py",
+            "def resolve_lane(lane):\n    return lane\n\n\nclass Table:\n    pass\n",
+        )
+        repo.write(
+            "lib/notes.sh",
+            "#!/usr/bin/env bash\n# @function read_notes\n"
+            "read_notes() {\n  printf '%s\\n' notes\n}\n",
+        )
+        repo.write(
+            "BUILD.bazel",
+            'filegroup(\n    name = "payload",\n    srcs = glob(["**"]),\n)\n',
+        )
         repo.write("README.md", "# fixture\n")
         repo.stage()
         repo.commit()
-        git(repo.path, "remote", "add", "origin", "https://github.com/example/fixture.git")
+        git(
+            repo.path,
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example/fixture.git",
+        )
         return repo
 
     def index_dir(self) -> pathlib.Path:
@@ -1109,8 +1285,9 @@ class CodeIndexTest(HelperTestCase):
 
     def test_the_index_lands_beside_the_notes_file(self) -> None:
         repo = self.clone()
-        code, out, err = call_main(self.module, ["--repo", str(repo.path),
-                                                 "--home", str(self.home)])
+        code, out, err = call_main(
+            self.module, ["--repo", str(repo.path), "--home", str(self.home)]
+        )
         self.assertEqual(code, 0, out + err)
         # README.md is tracked but has no pattern, so it is not a file the map carries.
         self.assertTrue(out.startswith("ok: 3 files, 5 symbols -> "), out)
@@ -1120,12 +1297,18 @@ class CodeIndexTest(HelperTestCase):
         self.assertTrue(md_path.is_file(), out + err)
         record = load_json(json_path.read_text(encoding="utf-8"), "code-index.json")
         self.assertEqual(record["repo_key"], "github.com/example/fixture")
-        self.assertEqual(record["sha"], git(repo.path, "rev-parse", "HEAD").stdout.strip())
+        self.assertEqual(
+            record["sha"], git(repo.path, "rev-parse", "HEAD").stdout.strip()
+        )
         self.assertEqual(record["tool"], "ez-code-index v1")
-        paths = [as_dict(row, "file")["path"] for row in as_list(record["files"], "files")]
+        paths = [
+            as_dict(row, "file")["path"] for row in as_list(record["files"], "files")
+        ]
         self.assertEqual(paths, ["BUILD.bazel", "lib/notes.sh", "lib/resolve.py"])
-        names = [as_dict(row, "symbol")["name"]
-                 for row in as_list(record["symbols"], "symbols")]
+        names = [
+            as_dict(row, "symbol")["name"]
+            for row in as_list(record["symbols"], "symbols")
+        ]
         self.assertIn("resolve_lane", names)
         self.assertIn("Table", names)
         self.assertIn("read_notes", names)
@@ -1138,29 +1321,37 @@ class CodeIndexTest(HelperTestCase):
 
     def test_json_mode_prints_the_record(self) -> None:
         repo = self.clone()
-        code, out, err = call_main(self.module, ["--repo", str(repo.path),
-                                                 "--home", str(self.home), "--json"])
+        code, out, err = call_main(
+            self.module, ["--repo", str(repo.path), "--home", str(self.home), "--json"]
+        )
         self.assertEqual(code, 0, out + err)
         record = load_json(out, "--json record")
-        self.assertEqual(as_int(as_dict(record["counts"], "counts")["files"],
-                               "counts.files"), 3)
+        self.assertEqual(
+            as_int(as_dict(record["counts"], "counts")["files"], "counts.files"), 3
+        )
         self.assertEqual(record["key_source"], "parsed here (no notes-setup.sh)")
 
     def test_the_symbol_cap_says_so(self) -> None:
         repo = self.clone()
-        code, out, err = call_main(self.module, ["--repo", str(repo.path),
-                                                 "--home", str(self.home), "--limit", "2"])
+        code, out, err = call_main(
+            self.module,
+            ["--repo", str(repo.path), "--home", str(self.home), "--limit", "2"],
+        )
         self.assertEqual(code, 0, out + err)
-        record = load_json((self.index_dir() / "code-index.json").read_text(
-            encoding="utf-8"), "capped index")
+        record = load_json(
+            (self.index_dir() / "code-index.json").read_text(encoding="utf-8"),
+            "capped index",
+        )
         self.assertIs(as_dict(record["counts"], "counts")["symbols_capped"], True)
-        self.assertEqual(as_int(as_dict(record["counts"], "counts")["symbols"],
-                               "counts.symbols"), 2)
+        self.assertEqual(
+            as_int(as_dict(record["counts"], "counts")["symbols"], "counts.symbols"), 2
+        )
 
     def test_a_directory_that_is_not_a_clone_is_refused(self) -> None:
         plain = self.scratch("not-a-clone")
-        code, out, err = call_main(self.module, ["--repo", str(plain),
-                                                 "--home", str(self.home)])
+        code, out, err = call_main(
+            self.module, ["--repo", str(plain), "--home", str(self.home)]
+        )
         self.assertEqual(code, 1, out + err)
         self.assertIn("is not a git working tree", err)
 
@@ -1169,8 +1360,9 @@ class CodeIndexTest(HelperTestCase):
         repo.write("a.py", "def a():\n    pass\n")
         repo.stage()
         git(repo.path, "remote", "add", "origin", "https://github.com/example/x.git")
-        code, out, err = call_main(self.module, ["--repo", str(repo.path),
-                                                 "--home", str(self.home)])
+        code, out, err = call_main(
+            self.module, ["--repo", str(repo.path), "--home", str(self.home)]
+        )
         self.assertEqual(code, 1, out + err)
         self.assertIn("has no commit yet", err)
 
@@ -1179,26 +1371,32 @@ class CodeIndexTest(HelperTestCase):
         repo.write("a.py", "def a():\n    pass\n")
         repo.stage()
         repo.commit()
-        code, out, err = call_main(self.module, ["--repo", str(repo.path),
-                                                 "--home", str(self.home)])
+        code, out, err = call_main(
+            self.module, ["--repo", str(repo.path), "--home", str(self.home)]
+        )
         self.assertEqual(code, 1, out + err)
         self.assertIn("has no origin remote", err)
 
     def test_a_limit_below_one_is_a_usage_error(self) -> None:
         repo = self.clone()
-        code, out, err = call_main(self.module, ["--repo", str(repo.path),
-                                                 "--home", str(self.home), "--limit", "0"])
+        code, out, err = call_main(
+            self.module,
+            ["--repo", str(repo.path), "--home", str(self.home), "--limit", "0"],
+        )
         self.assertEqual(code, 2, out + err)
         self.assertIn("--limit must be at least 1", err)
 
     def test_a_missing_directory_or_home_is_a_usage_error(self) -> None:
-        code, out, err = call_main(self.module, ["--repo", str(self.home / "gone"),
-                                                 "--home", str(self.home)])
+        code, out, err = call_main(
+            self.module, ["--repo", str(self.home / "gone"), "--home", str(self.home)]
+        )
         self.assertEqual(code, 2, out + err)
         self.assertIn("no directory at", err)
         repo = self.clone()
-        code, out, err = call_main(self.module, ["--repo", str(repo.path),
-                                                 "--home", str(self.home / "no-home")])
+        code, out, err = call_main(
+            self.module,
+            ["--repo", str(repo.path), "--home", str(self.home / "no-home")],
+        )
         self.assertEqual(code, 2, out + err)
         self.assertIn("no home directory at", err)
 

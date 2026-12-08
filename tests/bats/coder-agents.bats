@@ -223,27 +223,29 @@ logs_absent() {
   [ "${status}" -eq 0 ]
   # The four rows the turbo box and the two EVO-X2 boxes shipped with: the pool
   # plus each box named one by one. Each must be IN the roster (this is what a
-  # deleted row fails, by name), each must carry 131072 - the window all three
-  # boxes actually answer with, not the Spark 262144 or the Arc 32768 - and each
-  # must reach the plan with its own picker text. The plan line itself is checked
-  # for every row by the test above; this one pins that these four exist at all.
+  # deleted row fails, by name), each must carry its own box's window - the turbo
+  # box's 262144, the bench trio's 131072 - and each must reach the plan with its
+  # own picker text. The plan line itself is checked for every row by the test
+  # above; this one pins that these four exist at all.
   chat_roster >"${BATS_TEST_TMPDIR}/roster"
-  local want alias ctx display found
-  for want in agent-turbo bench bench-1 bench-2; do
+  local spec want ctx_want alias ctx display found
+  for spec in "agent-turbo 262144" "bench 131072" "bench-1 131072" "bench-2 131072"; do
+    want="${spec%% *}"
+    ctx_want="${spec##* }"
     found=0
     while IFS=$'\t' read -r alias ctx display; do
       [ "${alias}" = "${want}" ] || continue
       found=1
-      if [ "${ctx}" != "131072" ]; then
-        printf 'roster row %s carries context_limit %s, not the 131072 these boxes serve\n' \
-          "${want}" "${ctx}" >&2
+      if [ "${ctx}" != "${ctx_want}" ]; then
+        printf 'roster row %s carries context_limit %s, not the %s its box serves\n' \
+          "${want}" "${ctx}" "${ctx_want}" >&2
         return 1
       fi
       if [ -z "${display}" ]; then
         printf 'roster row %s has an empty display name, so the picker row has no name\n' "${want}" >&2
         return 1
       fi
-      [[ ${output} == *"ensure chat model config ${want} (context_limit 131072"* ]]
+      [[ ${output} == *"ensure chat model config ${want} (context_limit ${ctx_want}"* ]]
       [[ ${output} == *"ensure chat model config ${want}"*"${display}"* ]]
     done <"${BATS_TEST_TMPDIR}/roster"
     if [ "${found}" -ne 1 ]; then

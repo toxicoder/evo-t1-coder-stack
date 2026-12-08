@@ -170,7 +170,7 @@ source_libs() {
 @test "spark-configure: a recipe above the old [1-5] range is the box's own figure, not drift" {
   local recipe
   recipe="${BATS_TEST_TMPDIR}/recipe.sh"
-  printf '%s\n' 'keys="PARALLEL=8 CONTEXT=262144 KV_DTYPE=int8"' >"${recipe}"
+  printf '%s\n' "keys=\"PARALLEL=8 CONTEXT=262144 PORT=8888 PROFILE=fast-plus SERVED_NAME=qwen4-35b-a3b-nvfp4 SERVE_DIR='\$HOME/qwen4/tensorfold/serve-fast-plus' UNIT=qwen4-tensorfold\"" >"${recipe}"
   source_libs
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
@@ -193,7 +193,7 @@ source_libs() {
   run parallel_drift_note 9
   [ "${status}" -eq 0 ]
   assert_eq "the verdict string is byte-identical" \
-    "  note: PARALLEL=9 is above the recipe default the keys= line above states - the escape hatch the recipe documents for a box ALSO running other GPU work is 4, and nothing above the recipe default is supported (see docs/v061.md)" \
+    "  note: PARALLEL=9 is above the recipe default the keys= line above states - the escape hatch for a box ALSO running other GPU work is a lower PARALLEL, and nothing above the recipe default is supported (see docs/litellm-routing.md)" \
     "${output}"
 }
 
@@ -263,7 +263,7 @@ require_recipe_parallel() {
 @test "spark-configure: derive_default_parallel takes the recipe's figure and keeps the literal only for an unreadable recipe" {
   local recipe
   recipe="${BATS_TEST_TMPDIR}/recipe.sh"
-  printf '%s\n' 'keys="PARALLEL=8 CONTEXT=262144 KV_DTYPE=int8"' >"${recipe}"
+  printf '%s\n' "keys=\"PARALLEL=8 CONTEXT=262144 PORT=8888 PROFILE=fast-plus SERVED_NAME=qwen4-35b-a3b-nvfp4 SERVE_DIR='\$HOME/qwen4/tensorfold/serve-fast-plus' UNIT=qwen4-tensorfold\"" >"${recipe}"
   source_libs
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"

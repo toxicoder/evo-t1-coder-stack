@@ -152,7 +152,7 @@ models_lines() {
 # line out, and any other word lands between the quotes, which is how the fail and
 # the neither-nor branches get a fixture without a hand-written file each.
 write_profile() {
-  local path="$1" width="${2:-15}" fleet="${3:-15}" lane="${4:-agent-swarm}"
+  local path="$1" width="${2:-24}" fleet="${3:-24}" lane="${4:-agent-swarm}"
   local marker="${5:-1}" depth="${6:-2}" queue="${7:-queue}"
   {
     case "${marker}" in
@@ -276,7 +276,7 @@ load_cli_functions() {
     fi
   done
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
-  JSON_MODE="" STRICT=0 PARALLEL=5
+  JSON_MODE="" STRICT=0 PARALLEL=8
   MARKER_JSON="" PINNED_JSON="" PINNED_CEILING="" MAX_CONCURRENT=""
   SAMPLING_LIMIT="" FLEET_WIDTH="" FLEET_WIDTH_DERIVED="" WRITERS_LANE=""
   WRITERS_ROLES_JSON="" MAX_DEPTH="" SLOT_CEILING=""
@@ -486,7 +486,7 @@ load_cli_functions() {
   sed -i 's/^sampling_limit = 15$/sampling_limit = 20/' "${cfg}"
   run_check "${cfg}"
   assert_match "the cap is priced against the derived fleet width" \
-    'warning: sampling_limit = 20 is above the fleet width 10' "${output}"
+    'warning: sampling_limit = 20 is above the fleet width 16' "${output}"
 }
 
 @test "subagent-check: two caps price the verdict on the smaller and are never a failure" {
@@ -692,7 +692,7 @@ load_cli_functions() {
   # number below is what the two fixtures multiply to and not a literal this file
   # trusts - three deployments at the recipe's own PARALLEL.
   local cfg="${BATS_TEST_TMPDIR}/derived.toml" proxy="${BATS_TEST_TMPDIR}/proxy-config.yaml"
-  write_profile "${cfg}" 20 - agent-swarm 1 2
+  write_profile "${cfg}" 25 - agent-swarm 1 2
   {
     printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-1\n'
     printf '  - model_name: agent-swarm\n    model: x\n      id: agent-swarm-spark-2\n'
@@ -704,28 +704,28 @@ load_cli_functions() {
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   assert_match "the width is named against the derived count" \
-    'warning: max_concurrent = 20 is above the fleet width 15' "${output}"
+    'warning: max_concurrent = 25 is above the fleet width 24' "${output}"
   assert_match "and the verdict says where the count came from" \
     'the fleet.s streams: swarm deployments x PARALLEL' "${output}"
   assert_not_match "the profile is not sent to a restart over a number it never wrote" \
     "no '# fleet-width:' line" "${output}"
 
-  # The other factor comes from the recipe too: a box that serves seven streams
-  # carries three boxes at twenty-one, and 20 is under that. Nothing is hard-coded
+  # The other factor comes from the recipe too: a box that serves nine streams
+  # carries three boxes at twenty-seven, and 25 is under that. Nothing is hard-coded
   # on either side of this assertion.
-  printf '%s\n' 'keys="PARALLEL=7 CONTEXT=262144 KV_DTYPE=int8 \' \
+  printf '%s\n' 'keys="PARALLEL=9 CONTEXT=262144 KV_DTYPE=int8 \' \
     'TENSORFOLD_PREFILL_ROWS=2048"' >"${BATS_TEST_TMPDIR}/recipe.sh"
   export SPARK_RECIPE="${BATS_TEST_TMPDIR}/recipe.sh"
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
-  assert_not_match "seven streams a box makes 20 a legal width" \
+  assert_not_match "nine streams a box makes 25 a legal width" \
     'is above the fleet width' "${output}"
   assert_match "and the profile still says its own fleet-width line is missing" \
     "no '# fleet-width:' line" "${output}"
 }
 
 @test "subagent-check: the default PARALLEL is the recipe's, not the CLI's own literal" {
-  # Three copies of PARALLEL 5 exist in this repo and only the one in this CLI was
+  # Three copies of PARALLEL 8 exist in this repo and only the one in this CLI was
   # ever read by a test, so a box-count or recipe change could move the fleet under
   # the verdict. The default is read off the recipe now, and the literal that stays
   # is only the fallback - which still has to agree with the recipe, or the fleet
@@ -972,7 +972,7 @@ sibling_parallel() {
 
 @test "subagent-check: derive_default_parallel is still the sibling's body, byte for byte" {
   # The copy claim this CLI's own @function block makes - "copied line for line", at
-  # scripts/spark-verify.sh:165 - rested on the gate alone: nothing had ever put the
+  # scripts/spark-verify.sh:166 - rested on the gate alone: nothing had ever put the
   # two bodies beside each other. They are compared here as the bytes the extractor
   # evals, and the third copy of the same function in the tree - the one in
   # scripts/spark-configure.sh, the recipe's own CLI - is compared the same way, so a
@@ -1321,7 +1321,7 @@ sibling_parallel() {
 
   local cfg="${BATS_TEST_TMPDIR}/stale-owned.toml"
   local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
-  write_profile "${cfg}" 10 15 agent-swarm 1 2
+  write_profile "${cfg}" 10 24 agent-swarm 1 2
   write_proxy "${proxy}" 2
   write_recipe "${recipe}" 5
   export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
@@ -1333,7 +1333,7 @@ sibling_parallel() {
 
   # The identical pair in a file the render does not own: same body, same words, one
   # notch down, and the run it closes answers 0 because a warning is not a failure.
-  write_profile "${cfg}" 10 15 agent-swarm 0 2
+  write_profile "${cfg}" 10 24 agent-swarm 0 2
   CONFIG="${cfg}"
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
   check_width >"${out}" 2>&1
@@ -1404,7 +1404,7 @@ sibling_parallel() {
   write_proxy "${proxy}" 2
   write_recipe "${recipe}" 5
 
-  # Two boxes at the fallback PARALLEL of 5 would be ten, against a comment that says
+  # Two boxes at the fallback PARALLEL of 8 would be sixteen, against a comment that says
   # seven - the disagreement the old rule turned into an error nobody could check.
   export LITELLM_CONFIG="${proxy}"
   export SPARK_RECIPE="${BATS_TEST_TMPDIR}/no-such-recipe.sh"
@@ -1413,7 +1413,7 @@ sibling_parallel() {
   assert_not_match "and no comment is called stale off an assumed figure" \
     'is stale' "${output}"
   assert_match "the run names the figure it could not get and why" \
-    'the two are not compared here: no recipe was reachable, so the per-box figure is 5 by fallback and not a measurement' \
+    'the two are not compared here: no recipe was reachable, so the per-box figure is 8 by fallback and not a measurement' \
     "${output}"
   assert_match "the render's own line stands as the fleet's width" \
     "ok: max_concurrent = 7, the fleet's own width" "${output}"
@@ -1421,7 +1421,7 @@ sibling_parallel() {
   derived="$(printf '%s\n' "${json}" | python3 -c \
     'import json,sys; print(json.load(sys.stdin)["fleet_width_derived"])')"
   assert_eq "the assumed product still rides the machine channel, unread as a verdict" \
-    "10" "${derived}"
+    "16" "${derived}"
 
   # The flag outranks the recipe in the product and buys no finding with it.
   export SPARK_RECIPE="${recipe}"
@@ -1502,7 +1502,7 @@ sibling_parallel() {
 @test "subagent-check: recipe_parallel is the figure a pinned lane is measured against" {
   # The per-box number inside the pinned-writer warning is provenance-bearing: it
   # is the recipe's PARALLEL, read through recipe_parallel, not a literal that
-  # would keep saying 5 after a recipe retuned a box. --parallel still outranks the
+  # would keep saying 8 after a recipe retuned a box. --parallel still outranks the
   # recipe, which is what the flag exists for.
   local scratch="${BATS_TEST_TMPDIR}/recipe3.sh"
   local cfg="${BATS_TEST_TMPDIR}/pinned.toml"
@@ -1532,7 +1532,7 @@ sibling_parallel() {
   assert_match "the pinned warning prints the recipe's figure" \
     'warning: writers ride agent \(session-pinned: one box.s PARALLEL 3 is the useful width\)' \
     "${output}"
-  assert_not_match "and never the literal the recipe replaced" 'PARALLEL 5' "${output}"
+  assert_not_match "and never the literal the recipe replaced" 'PARALLEL 8' "${output}"
   assert_match "the finding is still a warning, so the boot path stays clean" \
     '2 ok, 1 warnings, 0 failed' "${output}"
 
@@ -1723,7 +1723,7 @@ enabled = true
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   assert_match "the warning names the lane and the width that actually binds" \
-    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\)' \
+    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 8 is the useful width\)' \
     "${output}"
   assert_match "the note names the --var that lifts the pin" \
     'note: --var grok_subagents_lane=agent-swarm puts a fan-out on every box' "${output}"
@@ -1740,7 +1740,7 @@ enabled = true
   [ "${status}" -eq 0 ]
   assert_match "the recipe default is replaced" \
     'writers ride agent \(session-pinned: one box.s PARALLEL 4 is the useful width\)' "${output}"
-  assert_not_match "and the default 5 does not also print" 'PARALLEL 5' "${output}"
+  assert_not_match "and the default 8 does not also print" 'PARALLEL 8' "${output}"
 
   # An unpinned lane is measured against the fleet, so PARALLEL is not in its text
   # at all: the box count is what bounds that fan-out, not one box's streams.
@@ -1772,7 +1772,7 @@ enabled = true
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   assert_match "the missing pin is the same warning shape" \
-    "warning: writers ride the parent's model \(session-pinned: one box.s PARALLEL 5 is the useful width\)" \
+    "warning: writers ride the parent's model \(session-pinned: one box.s PARALLEL 8 is the useful width\)" \
     "${output}"
   assert_match "with the same remedy" 'grok_subagents_lane=agent-swarm' "${output}"
 }
@@ -1809,7 +1809,7 @@ enabled = true
     'warning: writers split across lanes: agent-swarm \(general-purpose documenter tester\), agent \(implementer\)' \
     "${output}"
   assert_match "and says whose width one box caps" \
-    'implementer ride a pinned alias or no key at all, so one box.s PARALLEL 5 is their width' \
+    'implementer ride a pinned alias or no key at all, so one box.s PARALLEL 8 is their width' \
     "${output}"
   assert_not_match "a half-spread render is never an ok" 'ok: writers ride agent-swarm' "${output}"
   assert_match "one warning, the other two phases still judged" '2 ok, 1 warnings, 0 failed' "${output}"
@@ -1834,7 +1834,7 @@ enabled = true
 }
 
 @test "subagent-check: every writer role on one pinned alias names the roles and the alias" {
-  # Reachable width on purpose (one box's PARALLEL 5): this test is about which
+  # Reachable width on purpose (one box's PARALLEL 8): this test is about which
   # roles and which alias the verdict names, not about whether the width fits.
   local cfg="${BATS_TEST_TMPDIR}/all-pinned.toml"
   write_profile "${cfg}" 5 5 agent 1 2
@@ -1842,7 +1842,7 @@ enabled = true
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   assert_match "the pinned verdict keeps its substance" \
-    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\)' \
+    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 8 is the useful width\)' \
     "${output}"
   assert_match "and names every writer role sitting on it" \
     'note: every writer role rides it: general-purpose implementer documenter tester' \
@@ -1864,7 +1864,7 @@ enabled = true
   run_check "${cfg}"
   assert_eq "the pair the report used to call a warning is a failure" "1" "${status}"
   assert_match "it keeps the pinned clause and names the width that cannot be reached" \
-    'error: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\) - max_concurrent = 15 cannot be reached' \
+    'error: writers ride agent \(session-pinned: one box.s PARALLEL 8 is the useful width\) - max_concurrent = 15 cannot be reached' \
     "${output}"
   assert_match "it names the --var that lifts the pin" \
     '--var grok_subagents_lane=agent-swarm puts a fan-out on every box' "${output}"
@@ -1886,7 +1886,7 @@ enabled = true
   run_check "${cfg}"
   assert_eq "it is still the one failure" "1" "${status}"
   assert_match "the verdict line itself is byte-stable" \
-    'error: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\) - max_concurrent = 15 cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default' \
+    'error: writers ride agent \(session-pinned: one box.s PARALLEL 8 is the useful width\) - max_concurrent = 15 cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default' \
     "${output}"
   assert_match "the remedy rides the note, so it is commentary and moves no count" \
     '^note: --var grok_subagents_lane=agent-swarm puts a fan-out on every box -- ' "${output}"
@@ -1957,7 +1957,7 @@ enabled = true
 
   run_check "${cfg}"
   assert_match "the lanes verdict stays the warning" \
-    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\)' \
+    'warning: writers ride agent \(session-pinned: one box.s PARALLEL 8 is the useful width\)' \
     "${output}"
   assert_not_match "and says nothing about a width no render wrote" 'cannot be reached' "${output}"
   assert_match "one warning from the lanes, the marker's own failure beside it" \
@@ -2042,7 +2042,7 @@ d = json.load(sys.stdin)
 print("%s|%s|%s|%s|%d" % (
     d["marker"], d["pinned"], d["pinned_ceiling"], d["verdict"], d["failed"]))')"
   assert_eq "stack-managed, pinned, the per-box figure, the error verdict, one failure" \
-    "True|True|5|error|1" "${pair}"
+    "True|True|8|error|1" "${pair}"
 
   # A writer set that spreads is bounded by no single box, so the field is the same
   # never-measured null every other unread field answers with.
@@ -2130,7 +2130,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
   run_check "${cfg}"
   assert_eq "the family verdict this report used to omit is a failure" "1" "${status}"
   assert_match "it names the family, its alias, and the roles riding it" \
-    'error: mappers ride agent \(explore explorer\) - explore explorer ride a session-pinned alias, so one box.s PARALLEL 5 is their width' \
+    'error: mappers ride agent \(explore explorer\) - explore explorer ride a session-pinned alias, so one box.s PARALLEL 8 is their width' \
     "${output}"
   assert_match "it keeps the writers' clause and names the width that cannot be reached" \
     '- max_concurrent = 15 cannot be reached: every mapper key names a session-pinned alias' \
@@ -2218,7 +2218,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
   pin_role "${cfg}" explorer agent
 
   run_check "${cfg}"
-  assert_eq "three slots on a box serving five is reachable" "0" "${status}"
+  assert_eq "three slots on a box serving eight is reachable" "0" "${status}"
   assert_match "and the family is the warning it was" \
     'warning: mappers ride agent \(explore explorer\)' "${output}"
   assert_not_match "nothing calls that width unreachable" 'cannot be reached' "${output}"
@@ -3083,9 +3083,9 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0
   check_lanes >"${out}" 2>&1
   assert_contains_file "a width past the box the writers ride is a failure" "${out}" \
-    'error: writers ride agent \(session-pinned: one box.s PARALLEL 5 is the useful width\) - max_concurrent = 15 cannot be reached'
+    'error: writers ride agent \(session-pinned: one box.s PARALLEL 8 is the useful width\) - max_concurrent = 15 cannot be reached'
   assert_eq "and the object says pinned" "true" "${PINNED_JSON}"
-  assert_eq "with the per-box figure that verdict was priced on" "5" "${PINNED_CEILING}"
+  assert_eq "with the per-box figure that verdict was priced on" "8" "${PINNED_CEILING}"
   assert_eq "one failure, counted once" "1" "${SUMMARY_FAIL}"
   assert_eq "and no warning beside it" "0" "${SUMMARY_WARN}"
 
@@ -3098,7 +3098,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   assert_contains_file "a width inside the box the writers ride stays a warning" "${out}" \
     'warning: writers ride agent \(session-pinned'
   assert_eq "and the object still says pinned" "true" "${PINNED_JSON}"
-  assert_eq "still with the figure the warning names" "5" "${PINNED_CEILING}"
+  assert_eq "still with the figure the warning names" "8" "${PINNED_CEILING}"
   assert_eq "one warning" "1" "${SUMMARY_WARN}"
   assert_eq "no failure" "0" "${SUMMARY_FAIL}"
 
@@ -3124,7 +3124,7 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   assert_contains_file "no pin at all is pinned, because the writers inherit the parent" "${out}" \
     "warning: writers ride the parent's model"
   assert_eq "and the object says pinned" "true" "${PINNED_JSON}"
-  assert_eq "with the figure that model is bounded by" "5" "${PINNED_CEILING}"
+  assert_eq "with the figure that model is bounded by" "8" "${PINNED_CEILING}"
 }
 
 @test "subagent-check: check_depth reports a depth and stays silent without one" {
@@ -5090,14 +5090,14 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   write_proxy "${stale_proxy}" 2
   write_recipe "${stale_recipe}" 5
   export LITELLM_CONFIG="${stale_proxy}" SPARK_RECIPE="${stale_recipe}"
-  write_profile "${CONFIG}" 10 15 agent-swarm 1 -
+  write_profile "${CONFIG}" 10 24 agent-swarm 1 -
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
   SWEEP_VERDICT=""
   SWEEP_REMEDY=""
   STALE_WIDTH_SEVERITY=""
   judge_width "coder-alice-wide" >"${out}" 2>&1
   assert_contains_file "the row prints the shared stale finding, naming the old figure" \
-    "${out}" "error: the '# fleet-width:' this render wrote is stale: it says 15"
+    "${out}" "error: the '# fleet-width:' this render wrote is stale: it says 24"
   assert_eq "and it is an error row, not the ok its matching width would earn" \
     "error" "${SWEEP_VERDICT}"
   assert_eq "one failure counted for the row, and no warning" \
@@ -5115,10 +5115,10 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   assert_eq "one verdict line for the row, whatever the notes beside it say" "1" \
     "$((v_ok + v_warn + v_fail))"
   assert_eq "the row records the derived figure as the width to bring it to" \
-    "coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/narrow on that template version and restart it" \
+    "coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=16, then build alice/narrow on that template version and restart it" \
     "${SWEEP_REMEDY}"
   assert_contains_file "and prints that very command, so both channels carry one string" \
-    "${out}" "note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=10, then build alice/narrow on that template version and restart it"
+    "${out}" "note: coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=16, then build alice/narrow on that template version and restart it"
   export LITELLM_CONFIG="${BATS_TEST_TMPDIR}/no-such-proxy-config.yaml"
   unset SPARK_RECIPE
 

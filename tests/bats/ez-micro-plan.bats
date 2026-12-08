@@ -376,7 +376,7 @@ add_task() {
 }
 
 # set_fleet <n> - add a Dispatch `fleet:` to the written plan. The key is optional
-# and the fixture omits it, leaving the checker's own default of 15.
+# and the fixture omits it, leaving the checker's own default of 24.
 set_fleet() {
   local body
   body="$(awk -v val="$1" '{ print } /^- slots: / { print "- fleet: " val }' "${PLAN}")"
@@ -432,7 +432,7 @@ drop_cap_source() {
 }
 
 # set_fleet <n> - rewrite the Dispatch `fleet:` stream ceiling. The fixture leaves it
-# out, which is the shipped 15; a test that asks what the checker makes of a wave the
+# out, which is the shipped 24; a test that asks what the checker makes of a wave the
 # boxes cannot pay types the number it wants the wave billed against. It anchors on
 # `cap source:` the way `set_writers_lane` does, so the line lands inside ## Dispatch.
 set_fleet() {
@@ -712,7 +712,7 @@ print(",".join(d["ready"]) + "|" + ",".join(d["errors"]))' <<<"${output}")"
   check --ready --json --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "the object carried ready_count, wave, and cost beside the wave" \
-    "6|6|14|6|8|15" \
+    "6|6|14|6|8|24" \
     "$(python3 -c '
 import json, sys
 d, _ = json.JSONDecoder().raw_decode(sys.stdin.read())
@@ -1509,13 +1509,13 @@ print("|".join(str(d[k]) for k in
     add_task "T${i}|map the search surface from angle ${i}|map|explore|-|L0, L1-map|none|7|ctx/L1-map.md names the angle|results/T${i}.md"
   done
   write_plan
-  set_fleet 15
+  set_fleet 24
   check --ready --slots 15
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the wave filled every slot at one stream each" \
-    'cost: 15 streams of 15' "${stderr}"
+    'cost: 15 streams of 24' "${stderr}"
   assert_not_match "the fleet was never asked to hold more than it owns" \
-    'streams against a fleet of 15' "${output}"
+    'streams against a fleet of 24' "${output}"
 }
 
 @test "a panel written with spaces instead of commas still reads as a panel" {
@@ -1566,7 +1566,7 @@ print("|".join(str(d[k]) for k in
 
 @test "a plan with no spawns key anywhere still caps the wave at slots and prints no error" {
   # The no-regression case: with no spawner in the plan every task costs one stream, so
-  # against the default fleet of 15 the count cap is what stops the wave, as it did
+  # against the default fleet of 24 the count cap is what stops the wave, as it did
   # before the cost cap existed.
   check --ready --slots 6
   [[ ${status} -eq 0 ]] || report_status
@@ -1575,7 +1575,7 @@ print("|".join(str(d[k]) for k in
   assert_eq "eleven tasks, six in the wave, nothing to fix" \
     "summary: 11 tasks | 4 lanes | 6 slots | wave width 6 | 0 errors, 0 warnings" \
     "${lines[0]}"
-  assert_match "the wave was priced against the default fleet" 'cost: 6 streams of 15' "${stderr}"
+  assert_match "the wave was priced against the default fleet" 'cost: 6 streams of 24' "${stderr}"
   assert_not_match "no finding was printed" '^error:' "${output}"
 }
 
@@ -1704,15 +1704,15 @@ print("|".join(str(d[k]) for k in
   # and the fleet refuses an over-admitted stream rather than queueing it. A task the
   # Ledger says `running` still holds its own session plus one per child it spawned, so
   # the wave is not the whole bill: this plan put eight streams behind a mapper that had
-  # already gone out and still printed the same `cost: 6 streams of 15` it prints once
-  # that mapper lands, which is how a tree holding 14 of 15 was quoted as holding 6.
+  # already gone out and still printed the same `cost: 6 streams of 24` it prints once
+  # that mapper lands, which is how a tree holding 14 of 24 was quoted as holding 6.
   LEDGER_STATE="T06=running"
   write_plan
   set_spawns T06 7
   check --ready --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_match "the wave was priced beside what is already in flight" \
-    'cost: 14 streams of 15' "${stderr}"
+    'cost: 14 streams of 24' "${stderr}"
   assert_match "and the two figures a parent has to reconcile were broken out" \
     '6 streams in the wave . 8 streams already running' "${stderr}"
 
@@ -1723,7 +1723,7 @@ print("|".join(str(d[k]) for k in
   check --ready --slots 8
   [[ ${status} -eq 0 ]] || report_status
   assert_match "a landed task holds no stream, so the price fell back to the wave" \
-    'cost: 6 streams of 15' "${stderr}"
+    'cost: 6 streams of 24' "${stderr}"
 }
 
 @test "a fleet with work left and nothing it can send says so instead of reading clean" {
@@ -1807,7 +1807,7 @@ print("|".join(str(d[k]) for k in
   assert_eq "the wave parses out of stdout alone" "T01,T02,T03,T04" "$(ready_csv)"
   assert_match "the mirror named ready, wave, and slots" \
     'ready: 7 | wave: 4 | slots: 4' "${stderr}"
-  assert_match "the stream price stayed beside it" 'cost: 4 streams of 15' "${stderr}"
+  assert_match "the stream price stayed beside it" 'cost: 4 streams of 24' "${stderr}"
   assert_not_match "neither mirror line leaked into the piped list" \
     'ready: [0-9]+ \| wave:|cost: [0-9]+ streams' "${output}"
   assert_eq "stdout carried only ids and the report" "" \
@@ -3078,7 +3078,7 @@ ezmp_home() {
   # The single-key half of the rule, which a profile carrying both cannot show: that key
   # stands in for max_concurrent only while the latter is absent, so a hand-narrowed home
   # carrying it alone is priced on it. A reader that knew only max_concurrent would fall
-  # back to the shipped 15 and bless a 4-slot wave in a session holding 6.
+  # back to the shipped 24 and bless a 4-slot wave in a session holding 6.
   write_grok_config '[subagents]' 'enabled = true' 'sampling_limit = 6' 'max_depth = 2'
   check --json
   [[ ${status} -eq 0 ]] || report_status
@@ -3087,7 +3087,7 @@ ezmp_home() {
   assert_match "naming which key answered" \
     '[[]subagents[]] sampling_limit in ' "${output}"
   assert_not_match "and the shipped default never answered in its place" \
-    'this session has 15 slots' "${output}"
+    'this session has 24 slots' "${output}"
   assert_eq "the object carried the resolved session count" "6" "$(json_field slots_configured)"
   assert_eq "and said the plan's number was the one in force" \
     "plan+config" "$(json_field slots_source)"
@@ -3111,7 +3111,7 @@ ezmp_home() {
     assert_eq "${shape}: the plan still checks clean" "0" "${status}"
     assert_not_match "${shape}: no ceiling finding was made" 'this session has' "${output}"
     assert_eq "${shape}: the shipped default is what the object reports" \
-      "15" "$(json_field slots_configured)"
+      "24" "$(json_field slots_configured)"
     assert_eq "${shape}: the plan's own number stayed in force" \
       "plan" "$(json_field slots_source)"
   done
@@ -3161,10 +3161,10 @@ ezmp_home() {
   drop_slots
   check --ready
   [[ ${status} -eq 1 ]] || report_status
-  assert_match "the shipped 15 was the bound the wave was billed against" \
-    'wave 1 is 7 tasks wide against 15 slots' "${output}"
+  assert_match "the shipped 24 was the bound the wave was billed against" \
+    'wave 1 is 7 tasks wide against 24 slots' "${output}"
   assert_match "and the mirror called it what it is" \
-    'ready: 7 | wave: 7 | slots: 15 | slots source: default | session slots: 15' "${stderr}"
+    'ready: 7 | wave: 7 | slots: 24 | slots source: default | session slots: 24' "${stderr}"
   assert_match "naming the path it looked at and could not read" \
     "${GROK_CONFIG}, no width read" "${stderr}"
 }
@@ -3187,7 +3187,7 @@ ezmp_home() {
   check --json
   [[ ${status} -eq 0 ]] || report_status
   assert_eq "a plan on a bare machine keeps its own number" \
-    "plan|15|4" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
+    "plan|24|4" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
   write_grok_config '[subagents]' 'max_concurrent = 6'
   drop_slots
   check --json
@@ -3198,9 +3198,9 @@ ezmp_home() {
   check --json
   [[ ${status} -eq 1 ]] || report_status
   assert_eq "and with nothing to read it took the default" \
-    "default|15|15" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
+    "default|24|24" "$(json_field slots_source)|$(json_field slots_configured)|$(json_field slots)"
   assert_eq "the existing keys survived the two new ones beside them" \
-    "11|4|15" "$(json_field tasks)|$(json_field lanes)|$(json_field fleet)"
+    "11|4|24" "$(json_field tasks)|$(json_field lanes)|$(json_field fleet)"
 }
 
 @test "the same plan and profile are silent on the checker before this check existed" {

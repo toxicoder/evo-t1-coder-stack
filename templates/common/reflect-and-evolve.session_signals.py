@@ -109,7 +109,7 @@ GROK_CONFIG_NAME = "config.toml"
 # The file that owns the figure SLOTS_DEFAULT stands in for, named beside every fallback.
 SLOTS_OWNER = "templates/workspace/coder.tf"
 SUBAGENT_SLOT_KEYS = ("max_concurrent", "sampling_limit")
-SLOTS_DEFAULT = 15
+SLOTS_DEFAULT = 24
 SUBAGENT_TABLE_RE = re.compile(r"^\[\s*subagents\s*\]\s*(?:#.*)?$")
 SUBAGENT_SLOT_LINE_RE = re.compile(
     r'^\s*"?(%s)"?\s*=\s*([0-9]+)\s*(?:#.*)?$' % "|".join(SUBAGENT_SLOT_KEYS)
