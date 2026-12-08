@@ -323,7 +323,7 @@ model_list:
   # REPLACES the global affinity flags for this group only, so no pin resolves and
   # each request goes to the global least-busy picker and lands on the healthy
   # deployment with the fewest requests in flight. One workspace's fan-out ceiling
-  # goes from PARALLEL streams on one box to PARALLEL on each reachable box - 15
+  # goes from PARALLEL streams on one box to PARALLEL on each reachable box - 24
   # across three - with no cap added in the proxy to get there.
   #
   # The trade stated plainly: an agent-swarm CONVERSATION is not sticky, so its
@@ -396,7 +396,7 @@ model_list:
   # those slots are the PARALLEL full-length streams that recipe_parallel
   # (scripts/lib/spark_recipe.sh) reads off the recipe scripts/spark-configure.sh
   # writes onto each box, and that bazelisk run //scripts:subagent-check prints.
-  # Lift the pin and the same fan-out costs PARALLEL on each reachable box - 15
+  # Lift the pin and the same fan-out costs PARALLEL on each reachable box - 24
   # across three - with no cap added in the proxy to get there.
   #
   # The baked level is the only thing that separates the two lanes: an explore child

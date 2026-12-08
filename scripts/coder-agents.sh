@@ -39,8 +39,8 @@
 #      would only add a silently broken model to the pickers.
 #      `agent-swarm` is the opposite case: tool-capable, so it is registered and
 #      offered in the picker, but never pinned (step 3 says why). The two new
-#      tiers join the same picker list -- `agent-turbo`, `bench`, `bench-1` and
-#      `bench-2`, each at the 131072 window those boxes answer with -- while
+#      tiers join the same picker list -- `agent-turbo` at the 262144, `bench`,
+#      `bench-1` and `bench-2` at the 131072 those boxes answer with -- while
 #      `compaction-turbo` is deliberately NOT registered: it is the summarisation
 #      target the LiteLLM compaction router serves for
 #      EVO_T1_FAST_COMPACTION_TARGET, never an agent someone picks.
