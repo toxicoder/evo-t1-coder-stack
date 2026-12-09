@@ -259,10 +259,11 @@ independent skeptics, one angle each, the three `/skeptical-review` runs:
 - **adversary** -- tries to break it: regressions in surrounding flows, edge states,
   flag-off paths.
 
-Each skeptic runs at least three read-only mappers of its own, and as many more as the tree budget
-leaves free, each spawned as
-`subagent_type: "explorer"` on `agent-explore`, so an evidence request stops costing a round
-trip to you. A change too small for a three-member panel is
+Each skeptic runs its angle through read-only mappers of its own -- one per unit of that angle,
+at least three, and as many more as the tree budget leaves free, each spawned as
+`subagent_type: "explorer"` on `agent-explore` -- so the angle's
+work stops costing the skeptic a serial pass, and an evidence request stops costing a round trip
+to you. A change too small for a three-member panel is
 Step 0's own edit, not a narrowed panel: once this wave runs it runs with three skeptics, and
 decomposition, the merge, and the gate stay yours either way.
 
