@@ -541,21 +541,25 @@ dropdown_fields() {
   done
 }
 
-@test "grok_profile: the config template's agent-turbo block carries the turbo box's window and output budget" {
-  # The turbo box launches with a 262144-token window (its vLLM long-context
-  # contract), and 73728 is the output budget the Spark lanes carry, now on the
-  # default session lane as well. Both twins are read, so a twin that keeps the
-  # old 131072/32768 pair goes red on its own.
-  local twin tf block
+@test "grok_profile: the config templates pin the 73728 output budget on every agent lane" {
+  # 73728 is the output budget the Spark lanes carry, now on the default
+  # session lane as well, and the turbo block also declares its 262144-token
+  # window (the box's vLLM long-context contract). Each of the ten agent
+  # blocks is read per-block, so a twin that leaves any one lane at the old
+  # 65536, or parks the figure in a bench or Arc block, goes red on its own.
+  local twin tf block lane hdr
   for twin in workspace devcontainer; do
     tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    for lane in agent agent-low agent-medium agent-xhigh agent-swarm agent-explore \
+      agent-review agent-xhigh-fast agent-swarm-fast agent-turbo; do
+      hdr="[model.\"${lane}\"]"
+      block="$(awk -v hdr="${hdr}" 'index($0, hdr) == 1 {inlane=1; next} /^\[model\./{inlane=0} inlane' "${tf}")"
+      require_in "lane ${lane} carries the 73728 output budget" \
+        '^max_completion_tokens = 73728$' "${block}" || return 1
+    done
     block="$(awk '/^\[model\."agent-turbo"\][[:space:]]*$/{inturbo=1; next} /^\[model\./{inturbo=0} inturbo' "${tf}")"
     require_in "agent-turbo declares the turbo box's 262144 window" \
       '^context_window = 262144$' "${block}" || return 1
-    require_in "agent-turbo declares the 73728 output budget" \
-      '^max_completion_tokens = 73728$' "${block}" || return 1
-    require_count "all ten lanes (nine Spark plus agent-turbo) carry the 73728 output budget" 10 \
-      '^max_completion_tokens = 73728$' "${tf}" || return 1
   done
 }
 
