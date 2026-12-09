@@ -130,7 +130,7 @@ model_list:
       # Baked, not requested: Coder Agents picks `agent` and gets the hard
       # thinking level with it. A `reasoning_effort` in the request still wins.
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       # v1.102.1 has no `deploy_name` key. Health checks, cooldowns and the
       # least-busy in-flight counters all attribute per deployment via
@@ -151,7 +151,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-spark-2
       supports_function_calling: true
@@ -163,7 +163,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-spark-3
       supports_function_calling: true
@@ -195,7 +195,7 @@ model_list:
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: low
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       # Unique id per deployment, same reason as `agent` above: health checks,
       # cooldowns and the least-busy counters attribute per deployment.
@@ -209,7 +209,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: low
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-low-spark-2
       supports_function_calling: true
@@ -221,7 +221,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: low
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-low-spark-3
       supports_function_calling: true
@@ -234,7 +234,7 @@ model_list:
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: medium
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-medium-spark-1
       supports_function_calling: true
@@ -246,7 +246,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: medium
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-medium-spark-2
       supports_function_calling: true
@@ -258,7 +258,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: medium
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-medium-spark-3
       supports_function_calling: true
@@ -271,7 +271,7 @@ model_list:
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-xhigh-spark-1
       supports_function_calling: true
@@ -283,7 +283,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-xhigh-spark-2
       supports_function_calling: true
@@ -295,7 +295,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-xhigh-spark-3
       supports_function_calling: true
@@ -348,7 +348,7 @@ model_list:
       # Baked to match `agent`, so the swarm lane is a drop-in for it and a
       # subagent that cannot send a thinking level still gets xhigh.
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       # Unique per deployment for the same reason as every group above: health
       # checks, cooldowns and the least-busy counters attribute per deployment.
@@ -362,7 +362,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-swarm-spark-2
       supports_function_calling: true
@@ -374,7 +374,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-swarm-spark-3
       supports_function_calling: true
@@ -417,7 +417,7 @@ model_list:
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: low
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       # Unique per deployment for the same reason as every group above: health
       # checks, cooldowns and the least-busy counters attribute per deployment.
@@ -431,7 +431,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: low
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-explore-spark-2
       supports_function_calling: true
@@ -443,7 +443,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: low
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-explore-spark-3
       supports_function_calling: true
@@ -461,7 +461,7 @@ model_list:
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-review-spark-1
       supports_function_calling: true
@@ -473,7 +473,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-review-spark-2
       supports_function_calling: true
@@ -485,7 +485,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-review-spark-3
       supports_function_calling: true
@@ -517,7 +517,7 @@ model_list:
       api_base: os.environ/SPARK1_OPENAI_URL
       api_key: os.environ/SPARK_1_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       # Unique per deployment for the same reason as every group above: health checks,
       # cooldowns and the least-busy counters attribute per deployment.
@@ -531,7 +531,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-xhigh-fast-spark-2
       supports_function_calling: true
@@ -543,7 +543,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-xhigh-fast-spark-3
       supports_function_calling: true
@@ -558,7 +558,7 @@ model_list:
       # Baked to match `agent-swarm`, so the two swarm aliases are interchangeable for a
       # fan-out and only the compaction hop separates them.
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-swarm-fast-spark-1
       supports_function_calling: true
@@ -570,7 +570,7 @@ model_list:
       api_base: os.environ/SPARK2_OPENAI_URL
       api_key: os.environ/SPARK_2_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-swarm-fast-spark-2
       supports_function_calling: true
@@ -582,7 +582,7 @@ model_list:
       api_base: os.environ/SPARK3_OPENAI_URL
       api_key: os.environ/SPARK_3_API_KEY
       reasoning_effort: xhigh
-      max_tokens: 65536
+      max_tokens: 73728
     model_info:
       id: agent-swarm-fast-spark-3
       supports_function_calling: true

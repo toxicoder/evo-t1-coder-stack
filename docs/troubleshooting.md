@@ -760,7 +760,7 @@ Each link in the chain, measured:
 - The summary call rides the **session model**, the `agent*` thinking family, and
   inherits its output ceiling: captured on the wire as `max_tokens: 32768` when this was
   measured, alongside 25 tool schemas and the workspace's `x-litellm-session-id` affinity
-  header. The Spark lanes now carry `max_completion_tokens = 65536`, so a capture today
+  header. The Spark lanes now carry `max_completion_tokens = 73728`, so a capture today
   shows that figure instead.
   `[models] session_summary` is **not** that lane - it serves titles and the session
   recap.

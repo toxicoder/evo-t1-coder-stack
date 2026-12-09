@@ -764,7 +764,7 @@ resource "coder_agent" "main" {
     # path. inference_idle_timeout_secs (1800 s in both grok-config twins) does
     # not reach the summary call, as the comment above that key records, so it
     # gates nothing here. 300 s does not fit the work the CLI asks for: the
-    # summary call inherits the session lane's max_completion_tokens (65536 on
+    # summary call inherits the session lane's max_completion_tokens (73728 on
     # the Spark and turbo lanes, measured on the wire as max_tokens), and a full-length
     # summary of a 200k-token history used the whole former 32768 budget and
     # streamed for roughly 1090 s on a Spark; at that rate the doubled budget

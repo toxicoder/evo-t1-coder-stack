@@ -110,7 +110,7 @@ default_reasoning_effort = "xhigh"
 # byte: the client waited past 3000 s and the CLI reported
 # inferenceIdleTimeouts = 0 in every session whose compaction hung, so neither
 # this key nor the per-model copies below reach that call. The compaction
-# summary inherits the session lane's max_completion_tokens (65536 on the
+# summary inherits the session lane's max_completion_tokens (73728 on the
 # Spark and turbo lanes, measured on the wire as max_tokens) and its only live bound is the
 # proxy's request_timeout, which is why litellm/config.yaml declares one attempt
 # for a stream that died before its first chunk. The compaction wall-clock
@@ -133,21 +133,20 @@ extra_headers = { "x-litellm-session-id" = "${workspace_affinity_key}" }
 
 # --- Spark output budget ---------------------------------------------------
 # The nine Spark lane blocks below this header carry
-# max_completion_tokens = 65536, as the turbo block below them does; the bench and Arc
+# max_completion_tokens = 73728, as the turbo block below them does; the bench and Arc
 # blocks keep their own figures. The Spark backends serve with thinking on for every
 # call, and the engine spends the output budget on reasoning before the
 # answer - at max_tokens=500 a reply came back with all 500 tokens as
 # reasoning and no answer - so the figure sizes thinking plus the answer
-# together. 65536 is more than ten times the largest turn measured on the
+# together. 73728 is more than eleven times the largest turn measured on the
 # fleet, a reasoning_effort xhigh answer of 6283 tokens, 4874 of them
-# reasoning. It is also the largest figure the 262144 window allows: the
-# engine refuses a request whose prompt plus the figure passes the window
-# with an HTTP 400 (the boundary at 196608 prompt tokens for 65536), while
-# the proxy above it answers an over-window request by truncating the prompt
-# silently (a 40k-token prompt came back as 2048 prompt_tokens). Auto-compact
-# fires at 70 per cent of the window, near 183500 tokens, and 183500 + 65536
-# leaves 249036, under 262144, with room for the chat template and the turn
-# still forming.
+# reasoning. The engine refuses a request whose prompt plus the figure passes
+# the window with an HTTP 400 (the boundary at 188416 prompt tokens for
+# 73728), while the proxy above it answers an over-window request by
+# truncating the prompt silently (a 40k-token prompt came back as 2048
+# prompt_tokens). Auto-compact fires at 70 per cent of the window, near
+# 183500 tokens, and 183500 + 73728 leaves 257228, under 262144, with room
+# for the chat template and the turn still forming.
 #
 # --- DGX Spark (vLLM): tool-calling-capable, used for the agent loop --------
 [model."agent"]
@@ -158,7 +157,7 @@ description = "Primary agent model; emits native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -211,7 +210,7 @@ description = "Spark agent lane; thinking baked to low in LiteLLM"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -228,7 +227,7 @@ description = "Spark agent lane; thinking baked to medium in LiteLLM"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -245,7 +244,7 @@ description = "Spark agent lane; thinking baked to xhigh in LiteLLM"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -273,7 +272,7 @@ description = "Spark agent lane; every request placed on the least-busy Spark"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -295,7 +294,7 @@ description = "Spark read/search lane; thinking baked to low, placed on the leas
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -316,7 +315,7 @@ description = "Spark skeptic lane; thinking baked to xhigh, placed on the least-
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -338,7 +337,7 @@ description = "Spark agent lane; thinking baked to xhigh, summary call served by
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -355,7 +354,7 @@ description = "Spark agent lane; every request on the least-busy Spark, summary 
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -377,7 +376,7 @@ description = "Turbo box agent lane; emits reasoning and native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
-max_completion_tokens = 65536
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false

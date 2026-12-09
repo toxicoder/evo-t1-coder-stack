@@ -704,7 +704,7 @@ while the managed block is intact.
   (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:446`). Each is a
   selectable session model like any other key - nameable with `-m` and `/model`.
   `agent-turbo` carries `context_window = 262144`, the window the box launches with,
-  and `max_completion_tokens = 65536`, the output budget the Spark lanes carry;
+  and `max_completion_tokens = 73728`, the output budget the Spark lanes carry;
   the three bench entries carry `context_window = 131072`, the window those boxes were
   launched with, where every Spark entry sits at 262144 and every Arc one at 32768.
 - `agent-turbo` is the only entry outside `agent` that advertises levels: three
@@ -2722,7 +2722,7 @@ store, so it decides which alias serves *that* agent's summariser and title call
 
 It never reaches a Grok Build CLI: the CLI reads no Coder table, and its compaction
 summary is an **in-session call on the session model** - the `[models] default` alias,
-`agent` here - which is why the summary inherits that lane's output ceiling (65536 on
+`agent` here - which is why the summary inherits that lane's output ceiling (73728 on
 the Spark lanes, measured on the wire as `max_tokens`) instead of a cheap helper
 lane's.
 
