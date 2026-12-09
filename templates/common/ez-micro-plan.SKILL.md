@@ -294,8 +294,8 @@ optional `spawns:`, naming how many read-only mappers that child fans out itself
 A task that spawns owns `-`: a spawner ships nothing and pays a stream for each child, so
 the checker refuses a spawner that also lists files. A no-file task under one of the four
 writer keys is reported for the same reason, and of the seven definitions only `tester`,
-`reviewer`, and `security-auditor` name `spawn_subagent` in their tools, so a spawner
-rides one of the two read-only ones and its mappers ride `explorer`.
+`reviewer`, `security-auditor`, and `documenter` name `spawn_subagent` in their tools, so
+a spawner rides one of the two read-only ones and its mappers ride `explorer`.
 
 - `role` is the value that spawn's `subagent_type` carries, and that value -- not the role
   you name in the child's prompt -- is the key `[subagents.models]` matches on, so it is
@@ -336,7 +336,9 @@ its own attack angle:
 
 Each of the three owns no file, needs every task that owns one, and is spawned naming its
 skeptic `subagent_type` -- `reviewer` or `security-auditor` -- because the pin that puts a
-skeptic on the review lane is matched on that value alone.
+skeptic on the review lane is matched on that value alone. Each review task is one angle,
+and it carries `spawns:` for the mappers that angle runs -- one per unit of the angle -- so
+the checker prices the panel's own tree against the fleet with every other `1 + spawns`.
 
 The check enforces the same contract on each id once you write the key: every reviewer
 owns nothing and needs every task that owns a file. The key's absence is a finding of its
@@ -708,8 +710,9 @@ only one of the two asks for one flag.
    to dispatch.
 7. The `review:` panel is the last wave: dispatch the three skeptics it names in one turn,
    once each producer has landed, each `spawn_subagent` again naming its own
-   `subagent_type`, and each one re-runs every producer's own `done` command itself instead
-   of trusting `results/T<nn>.md`.
+   `subagent_type`, and each one re-runs every producer's own `done` command
+   through its own mappers instead of trusting `results/T<nn>.md`, and re-runs itself what
+   a mapper reports broken.
 
 Keep a standing reserve for the wait: write independent read-only audit tasks into the
 plan before wave 1 -- a census of the surfaces the change ships, a check that every figure
@@ -751,8 +754,8 @@ parent names its own.
   child.
 - The Ledger holds no `ready` or `running` row, and every `verified` row was checked by
   you.
-- The `review:` panel ran as one wave, after every producer, and each skeptic in it
-  re-ran each producer's own `done` command itself rather than trusting what
+- The `review:` panel ran as one wave, after every producer, and each skeptic in it re-ran
+  each producer's own `done` command through its own mappers rather than trusting what
   `results/T<nn>.md` claimed.
 - Anything the next session should know goes to the notes file
   (`~/.grok/notes/<host>/<owner>/<repo>/notes.md`, the `ez-learn` skill), not into the
