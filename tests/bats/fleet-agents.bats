@@ -1605,9 +1605,9 @@ standing_reserve_stripped_finding() {
 # being that stream, so the duty beside the lane is the posture that follows from it:
 # plan first, delegate every stage that can be delegated, monitor the wave while it runs,
 # and keep every slot filled until nothing is ready. The phrasing figures are asked with
-# the alternations this file uses, and the identifiers -- the posture name, the alias, the
-# role names -- are asked by the identifier itself, so a surface that rewords the
-# sentence still answers.
+# the alternations this file uses, the posture name, the alias and the writer role names
+# are asked by the identifier itself, and the mapping and planning stages are asked as a
+# role-and-lane pair on one line, so a surface that rewords the sentence still answers.
 # A body that only names the lane carries none of the duties, which is the state the
 # posture answers to: a default lane with no manager beside it, so the stages that could
 # have ridden the fleet get ground through in the parent one by one.
