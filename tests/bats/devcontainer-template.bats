@@ -331,6 +331,24 @@ setup() {
   done
 }
 
+@test "agents seed: a dead child's relaunch never rides the parent's own box" {
+  # Measured 2026-12-09 (sessions 01a24ddd, 01a22f1b): the worker-health line sent a
+  # model-layer death to the default model, which the seed's own lane line defines as
+  # grok_default_model = "agent-turbo" - the parent's pinned box holding roughly one
+  # stream. Six implementer retries landed there and three failed, while the same seed
+  # forbids sending children to that box. The negative pin is the point: with both
+  # sentences in the file an agent obeys whichever it read last.
+  local common_md="${REPO_ROOT}/templates/common/GROK_BUILD_AGENTS.md"
+  [ -f "${common_md}" ] ||
+    skip "no common GROK_BUILD_AGENTS.md payload under ${REPO_ROOT}/templates/common"
+  run grep -F 'relaunch on the default model' "${common_md}"
+  [ "${status}" -ne 0 ]
+  run grep -F 'never on the default model' "${common_md}"
+  [ "${status}" -eq 0 ]
+  run grep -F 'relaunch on the pin-lifted fan-out lane' "${common_md}"
+  [ "${status}" -eq 0 ]
+}
+
 @test "git policy: the seed branches before the first edit, commits per unit, and defers the push" {
   # The seed used to close its own Done Means checklist with "Commit, push, and
   # git config happen only when explicitly asked or required to open the PR",
