@@ -1117,6 +1117,10 @@ exec_shell(
 sh_test(
     name = "py_coverage",
     size = "medium",
+    # The branch-traced suite measured ~218s on a normal CI runner against the 300s
+    # medium limit, and load spikes have timed the gate out on main before; the two
+    # sibling coverage gates carry the same timeout = "long".
+    timeout = "long",
     srcs = [":py_cov_exec"],
     data = [
         "bazel_deps.py",
