@@ -958,3 +958,208 @@ flat_prose() {
     return 1
   fi
 }
+
+# width_repair_hunk <startup> - the fleet-width advisory and the width repair under it,
+# lifted out of the shipped twin: from the comment that opens the advisory to the first
+# line that closes a two-space `if`. The gate, the awk and both warning strings are one
+# mechanism, so the bytes that run at boot are the bytes this suite executes.
+width_repair_hunk() {
+  awk '/^  # fleet-width advisory/ { f = 1 } f { print } f && /^  fi$/ { exit }' "$1"
+}
+
+# width_repair_block <startup> - the repair alone, the same lift from the comment that
+# opens it, so the block can be compared BETWEEN the twins the way the [ui] and
+# approval-mode blocks already are.
+width_repair_block() {
+  awk '/^  # width repair:/ { f = 1 } f { print } f && /^  fi$/ { exit }' "$1"
+}
+
+# boot_width_repair <startup> <scratch> - run that hunk with <scratch> as both $HOME and
+# $TMPDIR, over <scratch>/.grok/config.toml, and print what the boot log carries.
+# boot_warn is stubbed to the one line the real one prints
+# (templates/common/boot-log.lib.sh owns the prefix and its own suite proves it), so the
+# assertion is the line a workspace operator would read; TMPDIR goes with HOME so the
+# rewrite's temp file is the one this suite can see.
+boot_width_repair() {
+  local driver="${BATS_TEST_TMPDIR}/width-repair.sh"
+  {
+    printf 'boot_warn() { printf "warning: %%s\\n" "$1"; }\n'
+    width_repair_hunk "$1"
+  } >"${driver}"
+  TMPDIR="$2" HOME="$2" bash "${driver}"
+}
+
+@test "grok_profile: the boot rewrites a width its own render left below the fleet-width echo" {
+  # `# fleet-width: 15` beside `max_concurrent = 4` is the stuck width: the number
+  # outlived the template that set it, and every boot since re-materialized the same
+  # file and kept it. The repair answers the render's own echo, so the hunk runs here
+  # over fixtures and the file it leaves is the assertion, not the block's text.
+  local twin sf home want out
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+
+    # The repair itself: the width becomes the figure the same render echoes, and
+    # every other byte of the file is the byte that went in.
+    home="${BATS_TEST_TMPDIR}/${twin}-repaired"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      '# fleet-width: 15' 'max_concurrent = 4' '' '[subagents.models]' \
+      'general-purpose = "agent-swarm"' >"${home}/.grok/config.toml"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      '# fleet-width: 15' 'max_concurrent = 15' '' '[subagents.models]' \
+      'general-purpose = "agent-swarm"' >"${home}/want"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    if ! diff -u "${home}/want" "${home}/.grok/config.toml" >&2; then
+      printf 'FAIL: %s: the repaired config is not the fixture with its one width changed\n' \
+        "${sf}" >&2
+      return 1
+    fi
+    want="warning: subagents width 4 was below the fleet's 15 this render echoes - boot rewrote max_concurrent to 15; a deliberately narrow width sets both grok_subagent_max_concurrent and grok_swarm_width (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
+    if [[ "${out}" != "${want}" ]]; then
+      printf 'FAIL: %s: the repaired boot printed [%s], not the one warning it owes\n' \
+        "${sf}" "${out}" >&2
+      return 1
+    fi
+
+    # The CLI reads the first width of the table, so the first is the one rewritten:
+    # a duplicate below it is a second number nobody reads, and healing that one would
+    # leave the stuck width in place while the boot claimed the repair ran.
+    home="${BATS_TEST_TMPDIR}/${twin}-dup"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '[subagents]' '# fleet-width: 15' 'max_concurrent = 4' \
+      'max_concurrent = 8' >"${home}/.grok/config.toml"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    require_count "the first width of the table is the one rewritten" 1 \
+      '^max_concurrent = 15$' "${home}/.grok/config.toml" || return 1
+    require_fixed "the duplicate under it is left as it was" \
+      'max_concurrent = 8' "${home}/.grok/config.toml" || return 1
+    require_in "the warning names the width the CLI would have read" \
+      '^warning: subagents width 4 was below' "${out}" || return 1
+
+    # A comment after the header is still that header: sub_prog normalizes it away, and
+    # the repair's own table selection has to normalize it the same way or the two
+    # passes read two different tables and the warning names a width it never fixed.
+    home="${BATS_TEST_TMPDIR}/${twin}-commented"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '[subagents] # grouped under the header comment' \
+      '# fleet-width: 15' 'max_concurrent = 4' >"${home}/.grok/config.toml"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    require_fixed "a commented header still selects the table" \
+      'max_concurrent = 15' "${home}/.grok/config.toml" || return 1
+    require_in "and still warns" '^warning: subagents width 4 was below' "${out}" || return 1
+  done
+}
+
+@test "grok_profile: the boot's width repair keeps a CRLF profile's line endings" {
+  # An operator who edited the profile on a Windows host hands the boot a file whose
+  # lines end in CRLF, and the repair emits a line of its own: the byte that closes it
+  # has to be the byte the line it replaces closed with, or the healed file carries a
+  # lone LF among CRLF lines. The shape is the one tests/bats/subagent-check.bats:3378
+  # already feeds the advisory, and what is asserted here is the byte, not the text.
+  local twin sf home out want n
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+    home="${BATS_TEST_TMPDIR}/${twin}-crlf"
+    mkdir -p "${home}/.grok"
+    printf '# managed-by: evo-t1-coder-stack\r\n[subagents]\r\n# fleet-width: 15\r\nmax_concurrent = 4\r\n' \
+      >"${home}/.grok/config.toml"
+    printf '# managed-by: evo-t1-coder-stack\r\n[subagents]\r\n# fleet-width: 15\r\nmax_concurrent = 15\r\n' \
+      >"${home}/want"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    want="warning: subagents width 4 was below the fleet's 15 this render echoes - boot rewrote max_concurrent to 15; a deliberately narrow width sets both grok_subagent_max_concurrent and grok_swarm_width (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
+    if [[ "${out}" != "${want}" ]]; then
+      printf 'FAIL: %s: the CRLF repair printed [%s], not the one warning it owes\n' \
+        "${sf}" "${out}" >&2
+      return 1
+    fi
+    # Byte for byte: every CRLF still CRLF, and the one line that changed still closes
+    # the way it opened. A lone-LF rewrite fails the cmp and reads 0 on the count.
+    if ! cmp -s "${home}/want" "${home}/.grok/config.toml"; then
+      printf 'FAIL: %s: the repaired CRLF profile is not the fixture with only its width changed, byte for byte\n' \
+        "${sf}" >&2
+      return 1
+    fi
+    n="$(count_match $'max_concurrent = 15\r' "${home}/.grok/config.toml")"
+    if [[ "${n}" != "1" ]]; then
+      printf 'FAIL: %s: %s line(s) of the repaired profile end in CR, expected 1\n' \
+        "${sf}" "${n}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "grok_profile: the boot leaves a width at or above the fleet-width echo alone" {
+  # Only a width BELOW the echo is repaired. Equal is the render agreeing with itself;
+  # above is a wide width, which deepens the queue by choice and is the CLI's
+  # commentary rather than the boot's. Both come out byte-for-byte unchanged and
+  # silent, so the repair cannot quietly widen a wave an operator narrowed.
+  local twin sf home out pair width fleet
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+    for pair in '15 15' '20 15' '4 4'; do
+      width="${pair%% *}"; fleet="${pair##* }"
+      home="${BATS_TEST_TMPDIR}/${twin}-${width}-${fleet}"
+      mkdir -p "${home}/.grok"
+      printf '%s\n' '[subagents]' "# fleet-width: ${fleet}" \
+        "max_concurrent = ${width}" >"${home}/.grok/config.toml"
+      out="$(boot_width_repair "${sf}" "${home}")"
+      if [[ -n "${out}" ]]; then
+        printf 'FAIL: %s: width %s under echo %s printed [%s], and only a narrow width speaks\n' \
+          "${sf}" "${width}" "${fleet}" "${out}" >&2
+        return 1
+      fi
+      require_count "width ${width} under echo ${fleet} is left as it was" 1 \
+        "^max_concurrent = ${width}\$" "${home}/.grok/config.toml" || return 1
+    done
+  done
+}
+
+@test "grok_profile: both startup twins carry the byte-identical width-repair block" {
+  # The twins are independent payload copies everywhere except in a hunk one fault has
+  # to answer the same way in both, and the width is one of those hunks: a boot that
+  # healed the workspace twin and only warned in the devcontainer one would leave a
+  # workspace stuck at a width the other had fixed. Byte-compared, and pinned to the
+  # seam it sits on: below the file this boot re-materialized, above the writer-lane
+  # advisory that reads the same table.
+  local dir twin sf want n_materialized n_repair n_lanes
+  dir="$(make_scratch)"
+  want=""
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+    width_repair_block "${sf}" >"${dir}/${twin}-repair"
+    if [ ! -s "${dir}/${twin}-repair" ]; then
+      printf 'FAIL: %s ships no "# width repair" block\n' "${sf}" >&2
+      return 1
+    fi
+    require_fixed "the rewrite goes through a temp file" 'mktemp' "${dir}/${twin}-repair" || return 1
+    require_fixed "the temp file is published by mv" \
+      'mv "$sub_fixed" "$HOME/.grok/config.toml"' "${dir}/${twin}-repair" || return 1
+    require_fixed "the published file keeps the mode the render gave it" \
+      'chmod 600 "$HOME/.grok/config.toml"' "${dir}/${twin}-repair" || return 1
+    require_absent "the advisory's note is replaced, not kept beside the repair" \
+      'boot_note' "${dir}/${twin}-repair" || return 1
+    if [ -z "${want}" ]; then
+      want="$(cat "${dir}/${twin}-repair")"
+    elif [[ "$(cat "${dir}/${twin}-repair")" != "${want}" ]]; then
+      printf 'FAIL: the width-repair block is not identical in the two startup twins:\n%s:\n%s\n%s:\n%s\n' \
+        "${TEMPLATES}/workspace/startup.sh.tftpl" "${want}" "${sf}" \
+        "$(cat "${dir}/${twin}-repair")" >&2
+      return 1
+    fi
+    # The repair answers a file this boot just wrote, so it has to sit under the
+    # re-materialization and above the advisory that follows it.
+    n_materialized="$(grep -nF 'boot_ok "config.toml re-materialized with the stack markers"' "${sf}" | cut -d: -f1)"
+    n_repair="$(grep -nF '  # width repair:' "${sf}" | cut -d: -f1)"
+    n_lanes="$(grep -nF 'writer-lane advisory' "${sf}" | cut -d: -f1)"
+    if [[ -z "${n_materialized}" || -z "${n_repair}" || -z "${n_lanes}" ]]; then
+      printf 'FAIL: %s: the re-materialization, the repair, or the writer-lane advisory is missing\n' \
+        "${sf}" >&2
+      return 1
+    fi
+    if [[ "${n_repair}" -le "${n_materialized}" || "${n_repair}" -ge "${n_lanes}" ]]; then
+      printf 'FAIL: %s: the repair at line %s does not sit between the file re-materialized at %s and the writer-lane advisory at %s\n' \
+        "${sf}" "${n_repair}" "${n_materialized}" "${n_lanes}" >&2
+      return 1
+    fi
+  done
+}
