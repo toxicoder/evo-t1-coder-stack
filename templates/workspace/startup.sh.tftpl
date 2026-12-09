@@ -279,8 +279,24 @@ GROK_CONFIG_EOF
   sub_w="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | sed -nE 's/^[[:space:]]*"?max_concurrent"?[[:space:]]*=[[:space:]]*\+?([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
   sub_f="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | awk '/^[[:space:]]*$/{next} /^[[:space:]]*max_concurrent[[:space:]]*=/{print prev;exit} {prev=$0}' | sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
   sub_narrow="$(awk -v w="$sub_w" -v f="$sub_f" 'BEGIN{if (w ~ /^[0-9]+$/ && f ~ /^[0-9]+$/ && w+0 <= 9999 && f+0 <= 9999 && w+0 < f+0) print "y"}')"
+  # width repair: sub_narrow means this file's own width sits below the ceiling the
+  # same render echoes, so the value outlived its template. The rewrite goes through a
+  # temp file, so a boot that cannot finish leaves the file it was given intact, and
+  # the awk's header normalization is copied from sub_prog so both select one table.
+  sub_fix_prog='/^[[:space:]]*\[/{h=$0;sub(/[[:space:]]*#.*$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);sub(/^\[/,"",h);sub(/\]$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);inside=(h==want);print;next} inside && !fixed && /^[[:space:]]*"?max_concurrent"?[[:space:]]*=/{match($0,/^[[:space:]]*/);cr=($0 ~ /\r$/)?"\r":"";printf "%smax_concurrent = %s%s\n", substr($0,1,RLENGTH), new, cr; fixed=1; next} {print} END {if (!fixed) exit 1}'
   if [ "$sub_narrow" = "y" ]; then
-    boot_note "subagents width $sub_w is below the fleet's $sub_f - a value that outlived its template, unless you set it on purpose (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
+    sub_fixed="$(mktemp 2>/dev/null || true)"
+    if [ -n "$sub_fixed" ] \
+       && awk -v want=subagents -v new="$sub_f" "$sub_fix_prog" \
+            "$HOME/.grok/config.toml" >"$sub_fixed" 2>/dev/null \
+       && [ -s "$sub_fixed" ] \
+       && mv "$sub_fixed" "$HOME/.grok/config.toml"; then
+      chmod 600 "$HOME/.grok/config.toml" 2>/dev/null || true
+      boot_warn "subagents width $sub_w was below the fleet's $sub_f this render echoes - boot rewrote max_concurrent to $sub_f; a deliberately narrow width sets both grok_subagent_max_concurrent and grok_swarm_width (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
+    else
+      rm -f "$sub_fixed" 2>/dev/null || true
+      boot_warn "subagents width $sub_w is below the fleet's $sub_f and boot could not rewrite the stack-owned file - a value that outlived its template (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
+    fi
   fi
   # writer-lane advisory: the same is_unpinned_lane test scripts/subagent-check.sh
   # runs, over the pins this render just wrote. The pin itself lives in LiteLLM's

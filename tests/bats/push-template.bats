@@ -1248,6 +1248,213 @@ VAULT_PLACEHOLDER_ENV=(
   logs_absent '(^|[[:space:]])-f([[:space:]]|$)|--file' "${STUB_LOG}/docker.log"
 }
 
+# --- the push freshness guard -------------------------------------------------
+#
+# A push deploys the bytes this checkout holds, and nothing on the server records
+# which commit they came from, so a checkout that never pulled deploys template
+# bytes main has already moved past. The guard measures the resolved root against
+# origin/main once, before the push loop, and refuses a checkout that is behind.
+#
+# The shared tool_stubs/git answers rev-parse and rev-list alike with silence and
+# rc 0, which cannot drive a behind/ahead pair, so these cases put a suite-local
+# git stub in this test's own bin/ (the bazel-map.bats pattern) and name the state
+# each one wants. Every pre-existing case above runs without it: the fake root is
+# not a git checkout, so the guard notes and proceeds, which is the same shape a
+# stack without a clone takes.
+
+# git_freshness_stub - the suite-local git the guard measures with. Every argv the
+# guard sends is answered from a STUB_* the test exports; an argv it never sends is
+# an error rather than a silent pass, so a guard that starts asking git something
+# new fails here instead of reading the silence as a clean checkout.
+git_freshness_stub() {
+  cat >"${BATS_TEST_TMPDIR?}/bin/git" <<'FAKE_GIT'
+#!/usr/bin/env bash
+set -u
+if [ -n "${STUB_LOG:-}" ]; then printf '%s\n' "git $*" >>"${STUB_LOG}/git.log"; fi
+case "$*" in
+  *" rev-parse --is-inside-work-tree")
+    if [ -n "${STUB_GIT_NOT_A_REPO:-}" ]; then
+      printf 'fatal: not a git repository (or any of the parent directories): .git\n' >&2
+      exit 128
+    fi
+    printf 'true\n'
+    ;;
+  *" remote get-url origin")
+    if [ -n "${STUB_GIT_NO_ORIGIN:-}" ]; then
+      printf 'error: No such remote %s\n' "'origin'" >&2
+      exit 2
+    fi
+    printf 'https://stack.invalid/evo-t1.git\n'
+    ;;
+  *" fetch origin")
+    if [ -n "${STUB_GIT_FETCH_RC:-}" ] && [ "${STUB_GIT_FETCH_RC}" != "0" ]; then
+      printf 'fatal: unable to access %s\n' "https://stack.invalid/evo-t1.git" >&2
+      exit "${STUB_GIT_FETCH_RC}"
+    fi
+    ;;
+  *" rev-parse --verify --quiet origin/main")
+    if [ -n "${STUB_GIT_NO_MAIN:-}" ]; then
+      exit 1
+    fi
+    printf '%s\n' "${STUB_GIT_MAIN_SHA:-0123456789abcdef0123456789abcdef01234567}"
+    ;;
+  *" rev-list --count HEAD..origin/main") printf '%s\n' "${STUB_GIT_BEHIND:-0}" ;;
+  *" rev-list --count origin/main..HEAD") printf '%s\n' "${STUB_GIT_AHEAD:-0}" ;;
+  *" rev-parse --abbrev-ref HEAD") printf '%s\n' "${STUB_GIT_BRANCH:-main}" ;;
+  *" rev-parse --short HEAD") printf '%s\n' "${STUB_GIT_SHA:-980665e}" ;;
+  *)
+    printf 'stub git: unhandled argv: %s\n' "$*" >&2
+    exit 127
+    ;;
+esac
+exit 0
+FAKE_GIT
+  chmod 755 "${BATS_TEST_TMPDIR?}/bin/git"
+}
+
+# The refusal, word for word as the guard has to print it: the count, the two
+# commands that fix it, and the escape hatch. Kept in one place because four cases
+# turn on it.
+REFUSAL='template push refused - this checkout is 3 commits behind origin/main, so the push would deploy stale template bytes (a stuck subagent width in a workspace is what that looks like from the inside). Pull first (git pull --ff-only) or run bazelisk run //scripts:update-stack, which pulls before it pushes; ALLOW_STALE_TEMPLATE_PUSH=1 pushes these bytes anyway.'
+
+@test "push-template: the freshness guard runs once, before the push loop" {
+  local script="${REPO_ROOT}/scripts/push-template.sh"
+  local calls guard_line loop_line
+  # Inside the loop it would run per template and a refused push would still have
+  # pushed the ones before it; after the loop the stale bytes are already on the
+  # server. One call, ahead of the loop, is the whole contract.
+  calls="$(grep -cE '^[[:space:]]*template_freshness_guard ' "${script}" || true)"
+  [ "${calls}" -eq 1 ] || fail "expected exactly one guard call in ${script}, found ${calls}"
+  guard_line="$(grep -nE '^[[:space:]]*template_freshness_guard ' "${script}" | cut -d: -f1)"
+  loop_line="$(grep -nE '^for entry in ' "${script}" | cut -d: -f1)"
+  [ -n "${loop_line}" ] || fail "no push loop found in ${script}"
+  [ "${guard_line}" -lt "${loop_line}" ] ||
+    fail "the guard is called at line ${guard_line}, behind the push loop at ${loop_line}"
+}
+
+@test "push-template: a checkout behind origin/main is refused before anything is pushed" {
+  root="$(fake_root push-template.sh)"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  git_freshness_stub
+  export STUB_GIT_BEHIND=3
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 1 ]
+  grep -qF -- "${REFUSAL}" <<<"${stderr}" ||
+    fail "the refusal did not name the count and the way out: ${stderr}"
+  # The verdict was measured rather than guessed: origin was fetched first.
+  [[ "$(stub_log git)" == *"fetch origin"* ]]
+  # Nothing reached the server: the loop never ran.
+  logs_absent 'templates push' "${STUB_LOG}/docker.log"
+}
+
+@test "push-template: ALLOW_STALE_TEMPLATE_PUSH=1 warns about a stale checkout and pushes anyway" {
+  root="$(fake_root push-template.sh)"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  git_freshness_stub
+  export STUB_GIT_BEHIND=3 ALLOW_STALE_TEMPLATE_PUSH=1
+  run --separate-stderr bash "${root}/scripts/push-template.sh" workspace
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"warning: ALLOW_STALE_TEMPLATE_PUSH=1 - pushing 3 commits behind origin/main"* ]]
+  [[ ${output} == *"template push provenance: 980665e on main, 3 behind and 0 ahead of origin/main"* ]]
+  grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+}
+
+@test "push-template: a checkout ahead of origin/main warns and still pushes" {
+  root="$(fake_root push-template.sh)"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  git_freshness_stub
+  export STUB_GIT_AHEAD=2
+  run --separate-stderr bash "${root}/scripts/push-template.sh" workspace
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"warning: this checkout is 2 commits ahead of origin/main - the push deploys commits main does not have yet"* ]]
+  [[ ${output} == *"template push provenance: 980665e on main, 0 behind and 2 ahead of origin/main"* ]]
+  grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+}
+
+@test "push-template: an up-to-date checkout records its provenance and pushes" {
+  # Both counts read 0, which is the state every other case in this suite is in by
+  # accident: no refusal, no warning, and one line saying what was pushed from.
+  root="$(fake_root push-template.sh)"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  git_freshness_stub
+  run --separate-stderr bash "${root}/scripts/push-template.sh" workspace
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"template push provenance: 980665e on main, 0 behind and 0 ahead of origin/main"* ]]
+  [[ ${output} != *"warning:"* ]]
+  grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+}
+
+@test "push-template: a checkout that cannot be measured is a note, and the push still happens" {
+  # Four ways the verdict cannot be read: no repository, no origin remote, a fetch
+  # that fails, and an origin/main that does not resolve. None of them is a push
+  # failure - the guard refuses only a state it measured - so each names the
+  # missing verdict and the push goes ahead.
+  local state n=0
+  for state in not-a-repo no-origin fetch-fails no-main; do
+    n=$((n + 1))
+    rm -rf "${BATS_TEST_TMPDIR}/root"
+    root="$(fake_root push-template.sh)"
+    running_stack
+    psql_token_variant
+    versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+    git_freshness_stub
+    case "${state}" in
+      not-a-repo) export STUB_GIT_NOT_A_REPO=1 ;;
+      no-origin) export STUB_GIT_NO_ORIGIN=1 ;;
+      fetch-fails) export STUB_GIT_FETCH_RC=128 ;;
+      no-main) export STUB_GIT_NO_MAIN=1 ;;
+    esac
+    run --separate-stderr bash "${root}/scripts/push-template.sh" workspace
+    if [ "${status}" -ne 0 ]; then
+      printf 'FAIL: %s exited %s: %s\n' "${state}" "${status}" "${stderr}" >&2
+      return 1
+    fi
+    if [[ ${output} != *"pushing without a freshness verdict"* ]]; then
+      printf 'FAIL: %s never said the verdict was missing\n' "${state}" >&2
+      return 1
+    fi
+    # A state that was never measured must not read as a measured 0/0 either.
+    if [[ ${output} == *"template push provenance:"* ]]; then
+      printf 'FAIL: %s printed a provenance it never measured\n' "${state}" >&2
+      return 1
+    fi
+    # The stub log is one file per test, so the push count is cumulative: n by now.
+    if [ "$(grep -cF -- 'coder templates push workspace' "${STUB_LOG}/docker.log")" -ne "${n}" ]; then
+      printf 'FAIL: %s did not reach the push\n' "${state}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "push-template: no git on PATH is a note, not a refusal" {
+  # Driven at the seam rather than through the whole script: git shares /usr/bin
+  # with bash and every tool the push needs, so a PATH without git is a PATH
+  # without an interpreter. The branch itself returns before it calls anything
+  # external, so an empty directory is the whole fixture.
+  source_libs
+  load_shell_function "${REPO_ROOT}/scripts/push-template.sh" template_freshness_guard
+  root="$(fake_root push-template.sh)"
+  mkdir -p "${BATS_TEST_TMPDIR}/no-git-bin"
+  local note_out rc=0
+  # Driven through a command substitution rather than `run`: bats' own `run` needs
+  # mktemp off the PATH it is handed, and the branch under test emits builtins only,
+  # so the empty PATH needs nothing in it to be captured.
+  note_out="$(PATH="${BATS_TEST_TMPDIR}/no-git-bin" template_freshness_guard "${root}" 2>&1)" ||
+    rc=$?
+  [ "${rc}" -eq 0 ]
+  [[ ${note_out} == *"git is not on PATH"*"pushing without a freshness verdict"* ]]
+  # Nothing was measured, so nothing about the checkout may be claimed either.
+  [[ ${note_out} != *"template push provenance:"* ]]
+}
+
 # ── template-push.sh (moved from lib.bats; keep these assertions) ──────────
 
 # The payload files every template's main.tf reads from the staged copy; the
