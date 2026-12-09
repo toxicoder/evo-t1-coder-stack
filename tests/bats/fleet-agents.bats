@@ -1598,6 +1598,290 @@ standing_reserve_stripped_finding() {
   standing_reserve_stripped_finding "${COMMON}/feature-implementation.SKILL.md" || return 1
 }
 
+# @function orchestrator_posture_offences
+# Print one line per figure the super-orchestrator posture leaves out of a payload's own
+# body, and nothing when it states them all. The default session lane is the Turbo box,
+# the lane that holds roughly one stream at a time with the parent's own conversation
+# being that stream, so the duty beside the lane is the posture that follows from it:
+# plan first, delegate every stage that can be delegated, monitor the wave while it runs,
+# and keep every slot filled until nothing is ready. The phrasing figures are asked with
+# the alternations this file uses, the posture name, the alias and the writer role names
+# are asked by the identifier itself, and the mapping and planning stages are asked as a
+# role-and-lane pair on one line, so a surface that rewords the sentence still answers.
+# A body that only names the lane carries none of the duties, which is the state the
+# posture answers to: a default lane with no manager beside it, so the stages that could
+# have ridden the fleet get ground through in the parent one by one.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per missing figure, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+orchestrator_posture_offences() {
+  local f="${1}" body stage
+  if [[ ! -e "${f}" ]]; then
+    printf '%s: the payload is gone, so no super-orchestrator posture can be read from it\n' "${f}"
+    return 0
+  fi
+  # Frontmatter is the CLI's own metadata and no prose a reader follows -- the reading
+  # standing_reserve_offences makes, widened to a payload that opens no frontmatter at
+  # all, because the rulebook has none and a scan requiring a closer would read it as
+  # empty.
+  body="$(awk 'FNR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+               fm && /^---[[:space:]]*$/ { fm = 0; next }
+               !fm' "${f}")"
+  printf '%s' "${body}" | grep -qEi -- 'super-orchestrator' ||
+    printf '%s: names no super-orchestrator for the default session lane, so the posture is absent\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'agent-turbo' ||
+    printf '%s: never names the lane the posture pins to, so the duty floats off the Turbo box\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'keep every slot filled|fill every slot|slots full' ||
+    printf '%s: does not keep every slot filled, so the wave thins itself\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'steer a child that drifts|send_subagent_message' ||
+    printf '%s: never steers a child that drifts, so a late correction pays for the re-run\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'kill a wedged|kill wedged' ||
+    printf '%s: does not kill a wedged worker, so a dead stream holds its seat\n' "${f}"
+  for stage in implementer tester documenter; do
+    printf '%s' "${body}" | grep -qE -- "subagent_type: \"${stage}\"" ||
+      printf '%s: never sends the %s stage out to its role, so it stays ground in the parent\n' "${f}" "${stage}"
+  done
+  printf '%s' "${body}" | grep -qE -- 'subagent_type: "explorer".*agent-explore' ||
+    printf '%s: never sends the mapping stage out to its lane, so the surface stays ground in the parent\n' "${f}"
+  printf '%s' "${body}" | grep -qE -- 'subagent_type: "architect".*planner lane' ||
+    printf '%s: never sends the planning stage out to its lane, so the approach settles in the parent\n' "${f}"
+}
+
+# @function orchestrator_posture_stripped_finding
+# Prove orchestrator_posture_offences bites: copy <file>, show the copy reads clean before
+# anything is touched, then delete the whole blank-line-delimited block that carries the
+# posture -- the bullets naming the super-orchestrator and its duties -- and show the copy
+# is refused for it. The block goes, not the one line: the duty wraps, and a tail that
+# still answers most of the figures hides whether the first was ever load-bearing. A
+# check that convicts nothing leaves the posture a claim nobody tested.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to copy into scratch and strip
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the copy read clean before the strip and was refused for the posture after it
+orchestrator_posture_stripped_finding() {
+  local file="${1}" scratch probe hits stripped before after
+  [[ -f "${file}" ]] || {
+    printf 'FAIL: no payload to plant the super-orchestrator posture into at %s\n' "${file}" >&2
+    return 1; }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/orchestrator-posture.XXXXXX")"
+  # The copy keeps its source's file name: a scan that decides it is reading the rulebook
+  # from that name would otherwise read the copy as an ordinary seed.
+  probe="${scratch}/${file##*/}"
+  cp "${file}" "${probe}"
+  hits="$(orchestrator_posture_offences "${probe}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: %s was refused before anything was stripped, so the finding is the payload and not the strip: %s\n' \
+      "${file}" "${hits}" >&2
+    return 1; }
+  stripped="${scratch}/stripped"
+  awk '
+    { lines[NR] = $0 }
+    END {
+      hit = 0
+      for (i = 1; i <= NR; i++) {
+        if (tolower(lines[i]) ~ /super-orchestrator/) { hit = i; break }
+      }
+      if (hit == 0) exit 3
+      start = hit
+      while (start > 1 && lines[start - 1] !~ /^[[:space:]]*$/) start--
+      stop = hit
+      while (stop < NR && lines[stop + 1] !~ /^[[:space:]]*$/) stop++
+      for (i = 1; i <= NR; i++) if (i < start || i > stop) print lines[i]
+    }' "${probe}" >"${stripped}" || {
+    printf 'FAIL: %s carries no block naming a super-orchestrator, so the strip had nothing to remove\n' \
+      "${file}" >&2
+    return 1; }
+  before="$(wc -l <"${probe}" | tr -d ' ')"
+  after="$(wc -l <"${stripped}" | tr -d ' ')"
+  [ "${after}" -lt "${before}" ] || {
+    printf 'FAIL: stripping the posture block from a copy of %s removed no line, so the strip proved nothing\n' \
+      "${file}" >&2
+    return 1; }
+  hits="$(orchestrator_posture_offences "${stripped}")"
+  if [[ -z "${hits}" ]]; then
+    printf 'FAIL: a copy of %s stripped of its super-orchestrator block read clean, so the check convicts nothing\n' \
+      "${file}" >&2
+    return 1
+  fi
+  if [[ "${hits}" != *"orchestrator"* ]]; then
+    printf 'FAIL: the stripped copy of %s was refused for the wrong reason: %s\n' "${file}" "${hits}" >&2
+    return 1
+  fi
+}
+
+@test "dispatch seeds: the rulebook states the super-orchestrator posture for the default lane" {
+  # The default session lane is the Turbo box, which holds roughly one stream at a time,
+  # the parent's own conversation being that stream. The duty beside the lane is the
+  # posture: plan first, delegate every stage that can be delegated, monitor the wave,
+  # and keep every slot filled until nothing is ready, with a stage-to-role map that
+  # sends each one out rather than grinding it in the parent. The rulebook is the
+  # surface a workspace reads on every start, so a seed that names the lane without the
+  # duty is refused here rather than believed.
+  local f hits
+  f="${COMMON}/GROK_BUILD_AGENTS.md"
+  [[ -e "${f}" ]] || {
+    printf 'FAIL: %s is the surface a workspace reads for the posture and it is gone\n' "${f}" >&2
+    return 1; }
+  hits="$(orchestrator_posture_offences "${f}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: the rulebook leaves the super-orchestrator posture incomplete:\n%s' "${hits}" >&2
+    return 1; }
+}
+
+@test "dispatch seeds: a rulebook stripped of its super-orchestrator block is refused" {
+  # The non-vacuity half, in the shape the standing-reserve plant uses: the rulebook is
+  # copied, the block that carries the posture is removed from the copy, and the copy
+  # has to answer for it. A scan that reads clean against the stripped copy would convict
+  # nothing, and the posture would be a claim nobody tested.
+  orchestrator_posture_stripped_finding "${COMMON}/GROK_BUILD_AGENTS.md" || return 1
+}
+
+# @function doc_stage_offences
+# Print one line per figure the documentation-stage duty leaves out of a payload's own
+# body, and nothing when it states them all. A change that ships documentation sends the
+# documentation out the same way as the code: a documenter on the writer lane, one writer
+# per doc file, in its own wave, one wave before the panel, because the panel reads the
+# landed prose. The heading and the role identifier are asked by the identifier itself;
+# the other two figures carry the alternations this file uses, so a surface that rewords
+# the sentence still answers. A body that keeps the prose in the parent carries none of
+# the figures, which is the state the duty answers to: the code and the tests rode the
+# fan-out while the documentation waited on the one stream the parent held.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to read
+# Outputs:
+#   One offence line per missing figure, on stdout
+# Returns:
+#   0 always, so a scan that found nothing is never mistaken for a failure
+doc_stage_offences() {
+  local f="${1}" body
+  if [[ ! -e "${f}" ]]; then
+    printf '%s: the payload is gone, so no documentation-stage duty can be read from it\n' "${f}"
+    return 0
+  fi
+  # Frontmatter is the CLI's own metadata and no prose a reader follows -- the reading
+  # standing_reserve_offences makes, widened to a payload that opens no frontmatter at
+  # all, because the rulebook has none and a scan requiring a closer would read it as
+  # empty.
+  body="$(awk 'FNR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+               fm && /^---[[:space:]]*$/ { fm = 0; next }
+               !fm' "${f}")"
+  printf '%s' "${body}" | grep -qEi -- 'documentation stage is a stage' ||
+    printf '%s: never says the documentation stage is a stage, so the prose stays in the parent\n' "${f}"
+  printf '%s' "${body}" | grep -qE -- 'subagent_type: "documenter"' ||
+    printf '%s: does not send the documentation out as a documenter, so the stage has no role to ride\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'one writer per doc file|each doc file its own writer' ||
+    printf '%s: does not give each doc file its own writer, so two writers can hold one page\n' "${f}"
+  printf '%s' "${body}" | grep -qEi -- 'one wave before the panel|ahead of the panel' ||
+    printf '%s: never orders the doc wave against the panel, so the prose can land after its reader\n' "${f}"
+}
+
+# @function doc_stage_stripped_finding
+# Prove doc_stage_offences bites: copy <file>, show the copy reads clean before anything
+# is touched, then delete the section that carries the documentation-stage heading and
+# its duty -- the heading block and the paragraph block after it -- and show the copy is
+# refused for it. The section goes, not the one line: the duty wraps, and a tail that
+# still answers three of the four figures hides whether the first was ever load-bearing.
+# A check that convicts nothing leaves the doc-stage sentence a claim nobody tested.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the payload to copy into scratch and strip
+# Outputs:
+#   One line per broken side, on stderr
+# Returns:
+#   0 when the copy read clean before the strip and was refused for the doc stage after it
+doc_stage_stripped_finding() {
+  local file="${1}" scratch probe hits stripped before after
+  [[ -f "${file}" ]] || {
+    printf 'FAIL: no payload to plant the documentation-stage duty into at %s\n' "${file}" >&2
+    return 1; }
+  scratch="$(mktemp -d "${BATS_TEST_TMPDIR}/doc-stage.XXXXXX")"
+  probe="${scratch}/${file##*/}"
+  cp "${file}" "${probe}"
+  hits="$(doc_stage_offences "${probe}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: %s was refused before anything was stripped, so the finding is the payload and not the strip: %s\n' \
+      "${file}" "${hits}" >&2
+    return 1; }
+  stripped="${scratch}/stripped"
+  awk '
+    { lines[NR] = $0 }
+    END {
+      hit = 0
+      for (i = 1; i <= NR; i++) {
+        if (tolower(lines[i]) ~ /documentation stage is a stage/) { hit = i; break }
+      }
+      if (hit == 0) exit 3
+      start = hit
+      while (start > 1 && lines[start - 1] !~ /^[[:space:]]*$/) start--
+      stop = hit
+      while (stop < NR && lines[stop + 1] !~ /^[[:space:]]*$/) stop++
+      # The heading and its duty are two blocks a blank line apart: when the hit is the
+      # heading alone, remove the blank line and the paragraph block after it as well,
+      # so the section goes rather than the heading.
+      if (stop == hit && stop < NR && lines[stop + 1] ~ /^[[:space:]]*$/) {
+        j = stop + 2
+        while (j <= NR && lines[j] !~ /^[[:space:]]*$/) j++
+        stop = j - 1
+      }
+      for (i = 1; i <= NR; i++) if (i < start || i > stop) print lines[i]
+    }' "${probe}" >"${stripped}" || {
+    printf 'FAIL: %s carries no section naming the documentation stage, so the strip had nothing to remove\n' \
+      "${file}" >&2
+    return 1; }
+  before="$(wc -l <"${probe}" | tr -d ' ')"
+  after="$(wc -l <"${stripped}" | tr -d ' ')"
+  [ "${after}" -lt "${before}" ] || {
+    printf 'FAIL: stripping the documentation-stage section from a copy of %s removed no line, so the strip proved nothing\n' \
+      "${file}" >&2
+    return 1; }
+  hits="$(doc_stage_offences "${stripped}")"
+  if [[ -z "${hits}" ]]; then
+    printf 'FAIL: a copy of %s stripped of its documentation-stage section read clean, so the check convicts nothing\n' \
+      "${file}" >&2
+    return 1
+  fi
+  if [[ "${hits}" != *"documentation stage"* ]]; then
+    printf 'FAIL: the stripped copy of %s was refused for the wrong reason: %s\n' "${file}" "${hits}" >&2
+    return 1
+  fi
+}
+
+@test "dispatch seeds: the runbook states the documentation stage is a stage" {
+  # The code and the tests ride the fan-out, and the panel reads the landed change; the
+  # documentation is a stage of the same shape, a documenter on the writer lane, one
+  # writer per doc file, in its own wave before the panel. The runbook is the surface
+  # that drives the waves, so a seed that keeps the prose in the parent is refused here
+  # rather than believed.
+  local f hits
+  f="${COMMON}/feature-implementation.SKILL.md"
+  [[ -e "${f}" ]] || {
+    printf 'FAIL: %s is the surface that drives the waves and it is gone\n' "${f}" >&2
+    return 1; }
+  hits="$(doc_stage_offences "${f}")"
+  [[ -z "${hits}" ]] || {
+    printf 'FAIL: the runbook keeps the documentation stage in the parent:\n%s' "${hits}" >&2
+    return 1; }
+}
+
+@test "dispatch seeds: a runbook stripped of its documentation-stage section is refused" {
+  # The non-vacuity half: the skill is copied, the section that carries the
+  # documentation-stage heading and its duty is removed from the copy, and the copy has
+  # to answer for it.
+  doc_stage_stripped_finding "${COMMON}/feature-implementation.SKILL.md" || return 1
+}
+
 @test "fleet payloads: no definition, overlay or skill names a cloud model id" {
   # The prefix set is the family of ids a cloud provider answers to. One of them
   # anywhere in a payload -- frontmatter, prose, or an example -- is a claim that
