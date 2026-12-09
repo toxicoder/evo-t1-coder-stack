@@ -55,10 +55,13 @@ artifact says otherwise.
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
 
-  Run read-only mappers, three at minimum, each named with `subagent_type: "explorer"` -- a
-  value from the seven seeded definitions, never a role left to the prompt text -- to pull the
-  evidence you need yourself instead of handing the request back to the parent and waiting a
-  round trip: three is the floor, not the ceiling, and what bounds you is the fleet, not a habit
+  Your angle is a wave, not a solo pass: split it into units -- an acceptance check, a
+  `done:` command to re-run, a surface you try to break -- and run read-only mappers over
+  those units, three at minimum and one per unit at the floor, each named with
+  `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role
+  left to the prompt text -- so the unit's reading and re-runs happen in the mapper instead
+  of costing you a serial pass or a round trip to the parent: three is the floor, not the
+  ceiling, and what bounds you is the fleet, not a habit
   -- which is a derived figure, so run `bazelisk run //scripts:subagent-check` and read it off
   that run rather than write one down here. Its `-> the ceiling` phase prints
   `slot ceiling = <n>`, the same figure `--json` carries as `slot_ceiling`, and that is how many
@@ -81,6 +84,8 @@ artifact says otherwise.
   existed at boot -- prints `cost: <n> streams of <fleet>` on stderr and refuses a first wave
   narrower than the slots. And that same run judges the lane your mappers ride, in its `-> the lanes`
   phase, so a wave you priced against a lane you never read is priced against a guess.
+  - Verify what each mapper reports -- a delegated result is still a claim -- and re-run
+    yourself what comes back broken; the angle's verdict is yours to file.
 - Keep the wave you launched full while it runs: when a mapper lands, verify and record what
   it returned and refill the freed slot in that same turn. Read the refill from a fresh
   `plan_check.py --ready` run rather than the wave you read before wave 1, because that run
