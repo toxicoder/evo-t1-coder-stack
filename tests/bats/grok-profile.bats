@@ -545,8 +545,9 @@ dropdown_fields() {
   # 73728 is the output budget the Spark lanes carry, now on the default
   # session lane as well, and the turbo block also declares its 262144-token
   # window (the box's vLLM long-context contract). Each of the ten agent
-  # blocks is read per-block, so a twin that leaves any one lane at the old
-  # 65536, or parks the figure in a bench or Arc block, goes red on its own.
+  # blocks is read per-block, and the figure's count is exactly ten, so a
+  # twin that leaves any one lane at the old 65536, parks the figure in a
+  # bench or Arc block, or adds an eleventh, goes red on its own.
   local twin tf block lane hdr
   for twin in workspace devcontainer; do
     tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
@@ -557,6 +558,8 @@ dropdown_fields() {
       require_in "lane ${lane} carries the 73728 output budget" \
         '^max_completion_tokens = 73728$' "${block}" || return 1
     done
+    require_count "the 73728 figure lands in exactly the ten agent blocks" 10 \
+      '^max_completion_tokens = 73728$' "${tf}" || return 1
     block="$(awk '/^\[model\."agent-turbo"\][[:space:]]*$/{inturbo=1; next} /^\[model\./{inturbo=0} inturbo' "${tf}")"
     require_in "agent-turbo declares the turbo box's 262144 window" \
       '^context_window = 262144$' "${block}" || return 1
