@@ -175,7 +175,7 @@ model_aliases() {
   # would answer from different weights while the roster still read as nine groups.
   local served window
   served="$(grep -Ec '^[[:space:]]+model: openai/qwen4-35b-a3b-nvfp4$' "${CONFIG}")"
-  window="$(grep -Ec '^[[:space:]]+max_tokens: 65536$' "${CONFIG}")"
+  window="$(grep -Ec '^[[:space:]]+max_tokens: 73728$' "${CONFIG}")"
   [[ "${served}" -eq 27 && "${window}" -eq 27 ]] || {
     echo "27 Spark deployments owed, got ${served} model lines and ${window} max_tokens" >&2
     return 1
