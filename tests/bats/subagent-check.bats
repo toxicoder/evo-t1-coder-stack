@@ -3320,9 +3320,9 @@ width_hunk() {
 }
 
 # boot_width_note <tftpl> <width> [fleet] - run that hunk against a fixture
-# profile and print what the startup log would carry. boot_note is stubbed to the
-# one line it really prints (templates/common/boot-log.lib.sh owns the real one,
-# and its own suite proves the prefix).
+# profile and print what the startup log would carry. The hunk repairs the profile
+# and talks through both verbs, so both are stubbed here: templates/common/boot-log.lib.sh
+# owns the real boot_note and boot_warn, and its own suite proves the prefix.
 boot_width_note() {
   local tftpl="$1" width="$2" fleet="${3:-15}"
   local home="${BATS_TEST_TMPDIR}/hunk-home" driver="${BATS_TEST_TMPDIR}/hunk.sh"
@@ -3330,6 +3330,7 @@ boot_width_note() {
   write_profile "${home}/.grok/config.toml" "${width}" "${fleet}" agent-swarm 1 2
   {
     printf 'boot_note() { printf "note: %%s\\n" "$1"; }\n'
+    printf 'boot_warn() { printf "warn: %%s\\n" "$1"; }\n'
     width_hunk "${tftpl}"
   } >"${driver}"
   HOME="${home}" bash "${driver}"
@@ -3352,11 +3353,15 @@ boot_width_note() {
 }
 
 @test "subagent-check: the startup hunk says so when the render narrowed the width" {
-  local out
+  local out home="${BATS_TEST_TMPDIR}/hunk-home"
   out="$(boot_width_note "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" 4 15)"
-  assert_eq "a width under the ceiling is exactly one note" \
-    "note: subagents width 4 is below the fleet's 15 - a value that outlived its template, unless you set it on purpose (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)" \
+  assert_eq "a width under the ceiling is exactly one warning" \
+    "warn: subagents width 4 was below the fleet's 15 this render echoes - boot rewrote max_concurrent to 15; a deliberately narrow width sets both grok_subagent_max_concurrent and grok_swarm_width (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)" \
     "${out}"
+  # The warning is commentary; the rewrite is the point, so the fixture the hunk was
+  # pointed at is read back rather than the line the log printed.
+  assert_eq "the hunk rewrote the fixture's own width line" "1" \
+    "$(grep -c '^max_concurrent = 15$' "${home}/.grok/config.toml")"
 }
 
 @test "subagent-check: the startup hunk keeps quiet on every state that is not narrow" {
@@ -3377,7 +3382,7 @@ boot_width_note() {
 
   # The reader anchored its pattern with [[:space:]]*$ for a reason: a profile
   # edited on a Windows host carries \r, and the old anchor called that whole
-  # table missing, which silenced the note on exactly the file worth warning about.
+  # table missing, which silenced the warning on exactly the file worth fixing.
   mkdir -p "${home}/.grok"
   {
     printf '# managed-by: evo-t1-coder-stack\r\n'
@@ -3387,11 +3392,17 @@ boot_width_note() {
   } >"${home}/.grok/config.toml"
   {
     printf 'boot_note() { printf "note: %%s\\n" "$1"; }\n'
+    printf 'boot_warn() { printf "warn: %%s\\n" "$1"; }\n'
     width_hunk "${hunk}"
   } >"${driver}"
   out="$(HOME="${home}" bash "${driver}")"
-  assert_match "a CRLF profile still gets its note" \
-    "note: subagents width 4 is below the fleet's 15" "${out}"
+  assert_match "a CRLF profile still gets its warning" \
+    "warn: subagents width 4 was below the fleet's 15" "${out}"
+  # This match stops before the rewritten value's trailing bytes: the rewrite hands
+  # the line back the CRLF it arrived with, and how that CR is handled is a
+  # line-ending question grok-profile.bats owns.
+  assert_eq "the repair landed in the CRLF fixture" "1" \
+    "$(grep -c '^max_concurrent = 15' "${home}/.grok/config.toml")"
 }
 
 # -- the hand-edited profile, which is the one that actually happens -------------
@@ -3417,6 +3428,7 @@ boot_hunk_note() {
   write_raw_profile "${home}/.grok/config.toml" "${body}"
   {
     printf 'boot_note() { printf "note: %%s\\n" "$1"; }\n'
+    printf 'boot_warn() { printf "warn: %%s\\n" "$1"; }\n'
     width_hunk "${tftpl}"
   } >"${driver}"
   HOME="${home}" bash "${driver}"
@@ -3472,15 +3484,15 @@ max_concurrent = 4
 # fleet-width: 15
 max_concurrent = 4 # narrowed for the pinned lane
 ')"
-  assert_match "a padded header and an inline comment do not silence the note" \
-    "note: subagents width 4 is below the fleet's 15" "${out}"
+  assert_match "a padded header and an inline comment do not silence the warning" \
+    "warn: subagents width 4 was below the fleet's 15" "${out}"
 
   out="$(boot_hunk_note "${hunk}" '[subagents]
 # fleet-width: 0015
 max_concurrent = 04
 ')"
   assert_eq "the boot log prints the numbers the CLI prints, not the raw zeros" \
-    "note: subagents width 4 is below the fleet's 15 - a value that outlived its template, unless you set it on purpose (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)" \
+    "warn: subagents width 4 was below the fleet's 15 this render echoes - boot rewrote max_concurrent to 15; a deliberately narrow width sets both grok_subagent_max_concurrent and grok_swarm_width (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)" \
     "${out}"
 
   # The comparison has to survive a value bash's integer test cannot hold, without
