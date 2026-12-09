@@ -738,8 +738,8 @@ resource "coder_agent" "main" {
     # summary call inherits the session lane's max_completion_tokens (73728 on
     # the Spark and turbo lanes, measured on the wire as max_tokens), and a full-length
     # summary of a 200k-token history used the whole former 32768 budget and
-    # streamed for roughly 1090 s on a Spark; at that rate the doubled budget
-    # streams for roughly 2180 s, past the proxy's 1200 s request_timeout, so a
+    # streamed for roughly 1090 s on a Spark; at that rate the 73728 budget
+    # streams for roughly 2452 s, past the proxy's 1200 s request_timeout, so a
     # summary that wants the full budget ends with the stream, not the budget.
     # The wall-clock budget is applied only after the response returns -- it
     # never aborts a call in flight -- so at 300 s the only thing it did was

@@ -135,13 +135,14 @@ extra_headers = { "x-litellm-session-id" = "${workspace_affinity_key}" }
 # reasoning and no answer - so the figure sizes thinking plus the answer
 # together. 73728 is more than eleven times the largest turn measured on the
 # fleet, a reasoning_effort xhigh answer of 6283 tokens, 4874 of them
-# reasoning. The engine refuses a request whose prompt plus the figure passes
-# the window with an HTTP 400 (the boundary at 188416 prompt tokens for
-# 73728), while the proxy above it answers an over-window request by
-# truncating the prompt silently (a 40k-token prompt came back as 2048
-# prompt_tokens). Auto-compact fires at 70 per cent of the window, near
-# 183500 tokens, and 183500 + 73728 leaves 257228, under 262144, with room
-# for the chat template and the turn still forming.
+# reasoning. The window is the hard ceiling: the engine refuses a request
+# whose prompt plus the figure passes the window with an HTTP 400 (the
+# boundary at 188416 prompt tokens for 73728), while the proxy above it
+# answers an over-window request by truncating the prompt
+# silently (a 40k-token prompt came back as 2048 prompt_tokens). Auto-compact
+# fires at 70 per cent of the window, near 183500 tokens, and 183500 + 73728
+# leaves 257228, under 262144, with room for the chat template and the turn
+# still forming.
 #
 # --- DGX Spark (vLLM): tool-calling-capable, used for the agent loop --------
 [model."agent"]

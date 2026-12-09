@@ -554,6 +554,8 @@ dropdown_fields() {
       '^context_window = 262144$' "${block}" || return 1
     require_in "agent-turbo declares the 73728 output budget" \
       '^max_completion_tokens = 73728$' "${block}" || return 1
+    require_count "all ten lanes (nine Spark plus agent-turbo) carry the 73728 output budget" 10 \
+      '^max_completion_tokens = 73728$' "${tf}" || return 1
   done
 }
 
