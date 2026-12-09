@@ -59,11 +59,14 @@ credential is about to leak.
 ### Spawning and editing
 
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
-  ships no file of its own. Run read-only mappers, three at minimum, each named with
-  `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role left to
-  the prompt text -- to pull the trace or the shipped artifact you need instead of handing the
-  request back to the parent and waiting another round trip: three is the floor, and the only
-  ceiling is the streams still free -- a count you read rather than remember, and the reading
+  ships no file of its own.
+  Your audit is a wave, not a solo pass: split it into units -- a source-to-sink trace, a
+  shipped artifact, an egress surface -- and run read-only mappers over those units, three
+  at minimum and one per unit at the floor, each named with `subagent_type: "explorer"` --
+  a value from the seven seeded definitions, never a role left to the prompt text -- so the
+  unit's trace and artifact reads happen in the mapper instead of costing you a serial pass
+  or a round trip to the parent: three is the floor, not the ceiling, and what bounds you
+  is the fleet, not a habit -- a count you read rather than remember, and the reading
   is one run: `bazelisk run //scripts:subagent-check`. Its `-> the ceiling` phase prints
   `slot ceiling = <n>`, the same figure `--json` carries as `slot_ceiling`, and that is how many
   mappers you may have in flight; the run has already weighed the pair behind it, `[subagents]
@@ -86,6 +89,8 @@ credential is about to leak.
   that boot is invisible to the gate deciding your wave. And that same run judges the lane
   your mappers ride, in its `-> the lanes` phase, so a wave priced against a lane nobody read
   is priced against a guess.
+- Verify what each mapper reports -- a delegated result is still a claim -- and re-run
+  yourself what comes back broken; the audit's verdict is yours to file.
 - The wave you launch stays full while it runs: when a mapper lands, record what it returned
   and refill the freed slot in that same turn, taking the next task from a fresh
   `plan_check.py --ready` run and never from the wave you read before wave 1 -- that run
