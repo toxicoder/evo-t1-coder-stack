@@ -333,6 +333,87 @@ if [ "${probe_rc}" != "0" ]; then
   die "the Coder API at ${CONTAINER_API_URL} is not answering inside the ${CODER_SERVICE} container ($(first_line "${buildinfo}")) — check: bazelisk run //scripts:prod-stack -- logs --tail 100 ${CODER_SERVICE}"
 fi
 
+# -- Push freshness -----------------------------------------------------------
+# A push deploys the bytes this checkout holds, and nothing on the server records
+# which commit they came from: a checkout that never pulled pushes template bytes
+# main has already moved past, and every workspace rendered from them keeps the old
+# values - a stuck subagent width surviving a push, an upgrade and a restart is what
+# that looks like from the inside. So the checkout is measured against origin/main
+# once here, before a root-equivalent token is minted, and one that is behind
+# refuses. Every way of not knowing - no git, not a checkout, no origin, a fetch
+# that fails, an origin/main that does not resolve - is a note and a pass: the
+# guard only refuses a state it measured.
+# @function template_freshness_guard
+# Refuse a push from a checkout behind origin/main, and record what it is otherwise.
+# Globals:
+#   ALLOW_STALE_TEMPLATE_PUSH, PROBE_TIMEOUT, note, warn, die, stack_timeout, first_line
+# Arguments:
+#   $1 - the resolved repo root to measure
+# Outputs:
+#   A provenance note, a best-effort note when the checkout cannot be measured, a
+#   warning for an ahead or explicitly escaped push, or a refusal via die
+# Returns:
+#   0 when the push may proceed; does not return when it refuses
+template_freshness_guard() {
+  local target="$1"
+  local escape="${ALLOW_STALE_TEMPLATE_PUSH:-}"
+  local behind="" ahead="" sha="" branch="" fetch_out="" fetch_rc=0
+
+  command -v git >/dev/null 2>&1 || {
+    note "git is not on PATH, so this checkout cannot be measured against origin/main - pushing without a freshness verdict"
+    return 0
+  }
+  if ! git -C "${target}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    note "${target} is not a git checkout, so there is no origin/main to measure it against - pushing without a freshness verdict"
+    return 0
+  fi
+  if ! git -C "${target}" remote get-url origin >/dev/null 2>&1; then
+    note "${target} has no origin remote - pushing without a freshness verdict"
+    return 0
+  fi
+  # Bounded the same way the probe above is: a fetch that never answers must not
+  # hang the push it was meant to guard.
+  fetch_out="$(stack_timeout "${PROBE_TIMEOUT}" \
+    git -C "${target}" fetch origin 2>&1)" || fetch_rc=$?
+  if [ "${fetch_rc}" != "0" ]; then
+    if [ "${fetch_rc}" = "124" ]; then
+      note "git fetch origin did not answer within ${PROBE_TIMEOUT}s - pushing without a freshness verdict"
+    else
+      note "git fetch origin failed ($(first_line "${fetch_out}")) - pushing without a freshness verdict"
+    fi
+    return 0
+  fi
+  if ! git -C "${target}" rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    note "origin/main does not resolve in ${target} - pushing without a freshness verdict"
+    return 0
+  fi
+
+  sha="$(git -C "${target}" rev-parse --short HEAD 2>/dev/null || true)"
+  branch="$(git -C "${target}" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  behind="$(git -C "${target}" rev-list --count HEAD..origin/main 2>/dev/null || true)"
+  ahead="$(git -C "${target}" rev-list --count origin/main..HEAD 2>/dev/null || true)"
+  # A git that answers with something other than a count leaves an unreadable
+  # figure, and an unreadable figure is a zero rather than a refusal.
+  behind="${behind//[!0-9]/}"
+  ahead="${ahead//[!0-9]/}"
+  behind="${behind:-0}"
+  ahead="${ahead:-0}"
+  note "template push provenance: ${sha} on ${branch}, ${behind} behind and ${ahead} ahead of origin/main"
+
+  if [ "${behind}" -gt 0 ]; then
+    if [ "${escape}" != "1" ]; then
+      die "template push refused - this checkout is ${behind} commits behind origin/main, so the push would deploy stale template bytes (a stuck subagent width in a workspace is what that looks like from the inside). Pull first (git pull --ff-only) or run bazelisk run //scripts:update-stack, which pulls before it pushes; ALLOW_STALE_TEMPLATE_PUSH=1 pushes these bytes anyway."
+    fi
+    warn "ALLOW_STALE_TEMPLATE_PUSH=1 - pushing ${behind} commits behind origin/main"
+  fi
+  if [ "${ahead}" -gt 0 ]; then
+    warn "this checkout is ${ahead} commits ahead of origin/main - the push deploys commits main does not have yet"
+  fi
+}
+
+phase "measure this checkout against origin/main"
+template_freshness_guard "${root}"
+
 dev_image="$(env_get DEV_IMAGE)"
 dev_image="${dev_image:-evo-t1-dev:latest}"
 
