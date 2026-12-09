@@ -1646,8 +1646,10 @@ orchestrator_posture_offences() {
     printf '%s' "${body}" | grep -qE -- "subagent_type: \"${stage}\"" ||
       printf '%s: never sends the %s stage out to its role, so it stays ground in the parent\n' "${f}" "${stage}"
   done
-  printf '%s' "${body}" | grep -qE -- 'subagent_type: "(explorer|architect)"' ||
-    printf '%s: never sends the planning or mapping stage out to its role, so it stays ground in the parent\n' "${f}"
+  printf '%s' "${body}" | grep -qE -- 'subagent_type: "explorer".*agent-explore' ||
+    printf '%s: never sends the mapping stage out to its lane, so the surface stays ground in the parent\n' "${f}"
+  printf '%s' "${body}" | grep -qE -- 'subagent_type: "architect".*planner lane' ||
+    printf '%s: never sends the planning stage out to its lane, so the approach settles in the parent\n' "${f}"
 }
 
 # @function orchestrator_posture_stripped_finding
@@ -1780,7 +1782,7 @@ doc_stage_offences() {
     printf '%s: does not send the documentation out as a documenter, so the stage has no role to ride\n' "${f}"
   printf '%s' "${body}" | grep -qEi -- 'one writer per doc file|each doc file its own writer' ||
     printf '%s: does not give each doc file its own writer, so two writers can hold one page\n' "${f}"
-  printf '%s' "${body}" | grep -qEi -- 'one wave before the panel|never share a turn' ||
+  printf '%s' "${body}" | grep -qEi -- 'one wave before the panel|ahead of the panel' ||
     printf '%s: never orders the doc wave against the panel, so the prose can land after its reader\n' "${f}"
 }
 
