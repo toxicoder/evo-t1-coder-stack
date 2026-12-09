@@ -295,7 +295,8 @@ A task that spawns owns `-`: a spawner ships nothing and pays a stream for each 
 the checker refuses a spawner that also lists files. A no-file task under one of the four
 writer keys is reported for the same reason, and of the seven definitions only `tester`,
 `reviewer`, `security-auditor`, and `documenter` name `spawn_subagent` in their tools, so
-a spawner rides one of the two read-only ones and its mappers ride `explorer`.
+a no-file spawner rides one of the two read-only ones, `reviewer` or `security-auditor`,
+and its mappers ride `explorer` either way.
 
 - `role` is the value that spawn's `subagent_type` carries, and that value -- not the role
   you name in the child's prompt -- is the key `[subagents.models]` matches on, so it is
