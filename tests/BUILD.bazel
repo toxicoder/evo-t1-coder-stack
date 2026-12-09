@@ -1081,7 +1081,11 @@ exec_shell(
 sh_test(
     name = "shell_coverage",
     size = "medium",
-    timeout = "long",
+    # The instrumented Bats replay measured 758-775s across three CI runs, 84-86% of
+    # the 900s long limit, and the slow-runner phase timed it out at that limit; the
+    # replay re-runs every suite against an instrumented mirror and grows with the
+    # repo, so it takes the 3600s eternal tier.
+    timeout = "eternal",
     srcs = [":shell_cov_exec"],
     data = _COVERAGE_UNION + [
         "coverage/aggregate.py",
@@ -1117,6 +1121,10 @@ exec_shell(
 sh_test(
     name = "py_coverage",
     size = "medium",
+    # The branch-traced suite measured ~218s on a normal CI runner against the 300s
+    # medium limit, and load spikes have timed the gate out on main before; the
+    # 900s long tier gives it back roughly four times the measured runtime.
+    timeout = "long",
     srcs = [":py_cov_exec"],
     data = [
         "bazel_deps.py",
