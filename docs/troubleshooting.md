@@ -1881,7 +1881,12 @@ coder restart <workspace>
 ### The writer roles ride a session-pinned lane
 
 - The second half of the boot advisory is a placement verdict, not a width verdict, and the
-  boot body prints its own shorter copy; `-> the lanes` below gives the check's longer one:
+  boot body prints its own shorter copy; `-> the lanes` below gives the check's longer one.
+  The boot's width repair ([the rendered-width entry](#the-rendered-width-is-below-fleet-width))
+  touches the width only - it rewrites `[subagents] max_concurrent` and never
+  `[subagents.models]` - so a pinned writer lane keeps its `boot_note`
+  (`templates/workspace/startup.sh.tftpl:313`, the advisory at `:301-314`; the devcontainer
+  twin carries the same advisory at `:301-309`) and the re-push remedy this section names:
 
 ```text
 subagent writers ride <alias> (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box
@@ -2584,13 +2589,28 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
 
 #### The same finding arrives at every start
 
-- The same finding arrives by itself at every start: the profile stage of the boot compares
-  the two numbers right after re-materializing the config
-  (`boot_stage 6 "the Grok Build profile"`, `templates/workspace/startup.sh.tftpl:224`,
-  the comparison at `:259-271`, same lines in the devcontainer twin) and prints through
-  `boot_note` (`templates/common/boot-log.lib.sh:51`), so the workspace start log carries
-  `note: subagents width 4 is below the fleet's 24 - a value that outlived its template,
-  unless you set it on purpose`.
+- The same finding arrives by itself at every start, and the boot now repairs it instead of
+  only reporting it: the profile stage of the boot compares the two numbers right after
+  re-materializing the config (`boot_stage 6 "the Grok Build profile"`,
+  `templates/workspace/startup.sh.tftpl:229`, the comparison at `:277-281` and the repair
+  at `:282-300`, same lines in the devcontainer twin), and when `max_concurrent` sits below
+  the `# fleet-width:` echo this same render just wrote, it rewrites that one line to the
+  echo. The rewrite goes through a temp file, so a boot that cannot finish leaves the file
+  it was given intact, and the warning it prints through `boot_warn`
+  (`templates/common/boot-log.lib.sh:45`) is the repair having happened:
+
+```text
+warning: subagents width <w> was below the fleet's <f> this render echoes - boot rewrote max_concurrent to <f>; a deliberately narrow width sets both grok_subagent_max_concurrent and grok_swarm_width (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)
+```
+
+  A deliberately narrow width is legal, and the convention the line names is the pair: both
+  `grok_subagent_max_concurrent` and `grok_swarm_width` are set in the same push. When the
+  rewrite cannot happen the value stays as the file had it, and the boot says so rather than
+  claiming a repair it did not make:
+
+```text
+warning: subagents width <w> is below the fleet's <f> and boot could not rewrite the stack-owned file - a value that outlived its template (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)
+```
 
 - Remedy, from the stack host, in this order:
 
@@ -2600,6 +2620,40 @@ bazelisk run //scripts:push-template    # stack host; no fan-out --var, so the r
 coder update <owner>/<workspace>        # a new build on the template version just pushed
 coder start <workspace>                 # that start re-renders config.toml from it
 ```
+
+  The first of those three steps is also where a stale checkout is caught, and it refuses
+  rather than deploys: a push carries the bytes this checkout holds and nothing on the
+  server records which commit they came from, so
+  `template_freshness_guard` (`scripts/push-template.sh:357`, called once at `:415` before a
+  root-equivalent token is minted) measures the checkout against `origin/main` and dies on
+  the one state it measured:
+
+```text
+error: template push refused - this checkout is <N> commits behind origin/main, so the push would deploy stale template bytes (a stuck subagent width in a workspace is what that looks like from the inside). Pull first (git pull --ff-only) or run bazelisk run //scripts:update-stack, which pulls before it pushes; ALLOW_STALE_TEMPLATE_PUSH=1 pushes these bytes anyway.
+```
+
+  `ALLOW_STALE_TEMPLATE_PUSH=1` is an escape and not a clearance: it turns that refusal into
+  a warning and lets the stale bytes through on the record.
+
+```text
+warning: ALLOW_STALE_TEMPLATE_PUSH=1 - pushing <N> commits behind origin/main
+```
+
+  A checkout the guard could measure always records what it is, in both directions, because
+  an ahead-of-main push deploys commits `main` does not have yet either:
+
+```text
+note: template push provenance: <sha> on <branch>, <N> behind and <M> ahead of origin/main
+warning: this checkout is <N> commits ahead of origin/main - the push deploys commits main does not have yet
+```
+
+  Every way of not knowing is a pass with a note instead of a verdict - no `git` on PATH, a
+  root that is not a git checkout, no `origin` remote, a `git fetch origin` that fails or
+  does not answer inside `PROBE_TIMEOUT` (`scripts/push-template.sh:105`), an `origin/main`
+  that does not resolve - and each of those notes ends with
+  `pushing without a freshness verdict`. A behind/ahead count the git answers with something
+  other than a number is a zero rather than a refusal, so a figure the guard cannot read
+  never blocks the push it was meant to guard.
 
   To set a width rather than clear one, name it on that same push: `coder templates push
   --var grok_subagent_max_concurrent=<n>`, or `--var grok_subagents_lane=<alias>` for the
