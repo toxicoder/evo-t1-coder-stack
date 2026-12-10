@@ -293,6 +293,8 @@ MODEL_AGENT_SWARM_DISPLAY="agent-swarm (Spark, spread across all boxes)"
 # model: a llama.cpp box answers with whatever GGUF is loaded, so a
 # family-named row could advertise a model that is not there today.
 MODEL_AGENT_TURBO_DISPLAY="Coder Agents - tool-calling (Turbo vLLM Qwen3.8-27B-NVFP4)"
+# deep-chat is the same Turbo vLLM box the row above names, under its own alias.
+MODEL_DEEP_CHAT_DISPLAY="Coder Agents - tool-calling (Turbo vLLM deep chat, Qwen3.8-27B-NVFP4)"
 MODEL_BENCH_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp pool, model varies)"
 MODEL_BENCH_1_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp, bench box 1)"
 MODEL_BENCH_2_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp, bench box 2)"
@@ -312,10 +314,11 @@ MODEL_CHAT_DISPLAY="Coder Agents — tool-calling (Arc IPEX-LLM qwen2.5:7b)"
 # note is what the plan line says about a row beyond its window, and it is the
 # one optional column, so a row without one ends at the failure message rather
 # than trailing a separator an editor cannot count.
-# compaction-turbo stays OUT of this roster deliberately: it is a summarisation
-# target the LiteLLM compaction router serves for EVO_T1_FAST_COMPACTION_TARGET,
-# not an agent a person selects in the Coder dropdown, so a picker row for it
-# would advertise a chat nobody asks for. Do not add it back to complete the list.
+# compaction-turbo and compaction-spark stay OUT of this roster deliberately:
+# they are summarisation targets the LiteLLM compaction router serves for
+# EVO_T1_FAST_COMPACTION_TARGET, not an agent a person selects in the Coder
+# dropdown, so a picker row for either would advertise a chat nobody asks for.
+# Do not add them back to complete the list.
 CHAT_MODEL_ROSTER=(
   "agent|262144|${MODEL_AGENT_DISPLAY}|agent_id|the agent model config could not be created — Agents chats will error until one exists|made the deployment default unless one already carries it or the health gate rules the Spark alias out"
   "agent-low|262144|${MODEL_AGENT_LOW_DISPLAY}|agent_low_id|the agent-low model config could not be created — re-run after the server is healthy"
@@ -323,6 +326,7 @@ CHAT_MODEL_ROSTER=(
   "agent-xhigh|262144|${MODEL_AGENT_XHIGH_DISPLAY}|agent_xhigh_id|the agent-xhigh model config could not be created — re-run after the server is healthy"
   "agent-swarm|262144|${MODEL_AGENT_SWARM_DISPLAY}|agent_swarm_id|the agent-swarm model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "agent-turbo|262144|${MODEL_AGENT_TURBO_DISPLAY}||the agent-turbo model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "deep-chat|262144|${MODEL_DEEP_CHAT_DISPLAY}||the deep-chat model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench|131072|${MODEL_BENCH_DISPLAY}||the bench model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench-1|131072|${MODEL_BENCH_1_DISPLAY}||the bench-1 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench-2|131072|${MODEL_BENCH_2_DISPLAY}||the bench-2 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
