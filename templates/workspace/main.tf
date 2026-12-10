@@ -642,6 +642,7 @@ resource "coder_agent" "main" {
       # operator's own setting and is never overridden, so the pair is what turns a
       # width that outlived the template which set it into a visible mismatch.
       grok_subagent_fleet_width = var.grok_swarm_width
+      grok_fleet_note           = var.grok_fleet_note
       grok_explore_lane         = var.grok_explore_lane
       grok_plan_lane            = var.grok_plan_lane
       grok_review_lane          = var.grok_review_lane
