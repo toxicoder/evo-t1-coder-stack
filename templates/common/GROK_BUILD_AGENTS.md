@@ -225,10 +225,10 @@ That refuses two live tasks sharing a path, a dependency cycle or unknown id, a 
   one per acceptance check for requirements, one per `done:` command for proof, one per
   surface or edge-state family for adversary - and spawns a read-only mapper per unit, three
   per angle as the floor and as many more as the tree budget leaves free. The skeptic
-  verifies what each mapper reports - a delegated result is still a claim - re-runs itself
-  what comes back broken, and files the angle's verdict. The review task carries `spawns:`
-  for the mappers it runs, so the checker prices the panel's tree with every other
-  `1 + spawns`.
+  verifies what each mapper reports - a delegated result is still a claim -
+  re-runs itself what comes back broken, and files the angle's verdict. The
+  review task carries `spawns:` for the mappers it runs, so the checker prices
+  the panel's tree with every other `1 + spawns`.
   Never fold the review into the implementer's own report, and never mark the change done while
   a review task is still `ready`.
 - Independent test and review children run in parallel; dependent ones serialize by dependency order. A failing suite goes back to the owner of the failing area, never to another writer under an active writer.
