@@ -259,6 +259,10 @@ _SCRIPT_LIBS = {
         "lib/coder_api.sh",
         "lib/common.sh",
         "lib/preset_desc.awk",
+        # The recipe lib this CLI sources to derive the fleet width it forwards:
+        # recipe_parallel reads the per-box PARALLEL and fleet_stream_count
+        # multiplies it by the deployment count.
+        "lib/spark_recipe.sh",
         "lib/startup_size.awk",
         "lib/template-push.sh",
     ],
@@ -498,6 +502,11 @@ _SCRIPT_PAYLOAD = {
     "push-template": [
         "//:compose_file",
         "//:templates_payload",
+        # Reached through lib/spark_recipe.sh, which counts the agent-swarm-spark-
+        # deployments in the proxy config to price the width the push forwards.
+        # The scan reads every sourced lib, so the group is declared here even
+        # though push-template names no litellm path itself.
+        "//litellm:config",
     ],
     "refresh-configs": [
         "//:compose_file",
