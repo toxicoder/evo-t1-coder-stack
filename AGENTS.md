@@ -122,6 +122,15 @@ They are operator-selected session models, so nothing pins a subagent role to th
 model id belongs anywhere in this repo. Alias detail and the routing arithmetic:
 `docs/litellm-routing.md`.
 
+The subagent width tracks the live fleet: the `# fleet-width:` line beside `max_concurrent`
+is push-derived - `bazelisk run //scripts:push-template` forwards the measured width (boxes
+x PARALLEL) with its derivation note as a pair, only when the recipe is reachable so the
+figure is measured, and otherwise forwards neither and the typed default stands, with both
+width knobs validated 1..64 in both template twins. Each workspace boot probes the live
+fleet after writing the profile and prints exactly one warning line when the render outlives
+the fleet - the baked box count against the live one - naming the re-push that re-measures
+it, and exactly one skip line when the probe cannot run.
+
 ### The seeded rulebook, roles, and skills
 
 The rulebook a workspace boots with is the seed `templates/common/GROK_BUILD_AGENTS.md`,
