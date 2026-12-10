@@ -404,6 +404,46 @@ label = "Extra High"
 description = "Maximum reasoning for the hardest tasks."
 default = true
 
+# The same Turbo vLLM box as a conversational lane rather than the agent lane
+# above: same window, same output budget, same three levels the box answers, and
+# medium -- not extra high -- as the level a new session starts on.
+[model."deep-chat"]
+model = "deep-chat"
+base_url = "${litellm_url}"
+name = "Deep chat (turbo vLLM)"
+description = "Turbo box chat lane; emits reasoning and native tool_calls"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 262144
+max_completion_tokens = 73728
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
+[[model."deep-chat".reasoning_efforts]]
+id = "low"
+value = "low"
+label = "Low"
+description = "Fastest responses. Best for simple tasks."
+default = false
+
+[[model."deep-chat".reasoning_efforts]]
+id = "medium"
+value = "medium"
+label = "Medium"
+description = "Strong quality with a faster turnaround."
+default = true
+
+[[model."deep-chat".reasoning_efforts]]
+id = "xhigh"
+value = "xhigh"
+label = "Extra High"
+description = "Maximum reasoning for the hardest tasks."
+default = false
+
 [model."bench"]
 model = "bench"
 base_url = "${litellm_url}"
