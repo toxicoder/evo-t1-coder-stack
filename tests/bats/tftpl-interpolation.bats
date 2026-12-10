@@ -50,11 +50,12 @@ one_pair() {
 # copies. The two role lanes stay out because [subagents.models] pins them rather than a
 # person choosing them, and compaction-fast stays out because no client names it - see
 # docs/coder-templates.md and the "Where an alias edit lands" list in
-# docs/litellm-routing.md. The four turbo/bench entries are the third tier beside Spark
-# and Arc, and compaction-turbo stays out for the same reason as its Arc twin: the
-# compaction router serves it, no session starts on it.
+# docs/litellm-routing.md. The five turbo/bench entries (agent-turbo, deep-chat, bench,
+# bench-1, bench-2) are the third tier beside Spark and Arc, and compaction-turbo and
+# compaction-spark stay out for the same reason as their Arc twin: the compaction router
+# serves them, no session starts on them.
 FORM_MODEL_CHOICES=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast
-  agent-swarm agent-swarm-fast agent-turbo bench bench-1 bench-2
+  agent-swarm agent-swarm-fast agent-turbo deep-chat bench bench-1 bench-2
   coder coder-fast chat)
 
 # The list's own region: model_options appends a synthetic Custom (<key>) entry to a
