@@ -938,12 +938,12 @@ alias (`templates/workspace/coder.tf:19-22`).
   `bench-1`, `bench-2` at 131072, the windows those boxes answer with - are in the
   catalog (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:446`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
-  `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `bench`, `bench-1`,
-  `bench-2`, `coder`, `coder-fast`, `chat`. That list is a hand-typed copy of the two
-  local.model_choices blocks above, so tests/bats/docs-alias.bats reads it against both twins
-  in each direction, and an entry that joins or leaves the form without moving this sentence
-  fails there. Keep this bullet free of any other backticked token: the gate reads every
-  backticked word in it as a served entry.
+  `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`,
+  `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`. That list is a hand-typed copy of the
+  two local.model_choices blocks above, so tests/bats/docs-alias.bats reads it against both
+  twins in each direction, and an entry that joins or leaves the form without moving this
+  sentence fails there. Keep this bullet free of any other backticked token: the gate reads
+  every backticked word in it as a served entry.
 - Three aliases the proxy declares are deliberately not options on that dropdown, so their
   absence above is not a gap: `agent-explore` and `agent-review` are parent-selected role
   lanes no one starts a workspace on, and `compaction-turbo` is the router's compaction

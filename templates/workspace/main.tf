@@ -125,14 +125,20 @@ locals {
     # descriptions are the ones the [model.*] blocks in grok-config.toml.tftpl
     # carry, so the dropdown row and the Grok catalog row say the same thing.
     # The bench entries name no model family on purpose: those boxes reply with
-    # whichever GGUF is loaded. compaction-turbo stays out of this list exactly
-    # as it stays out of CHAT_MODEL_ROSTER in scripts/coder-agents.sh: it is a
-    # summarisation target the LiteLLM compaction router serves for
-    # EVO_T1_FAST_COMPACTION_TARGET, so a workspace never starts a session on it.
+    # whichever GGUF is loaded. compaction-turbo and compaction-spark stay out
+    # of this list exactly as they stay out of CHAT_MODEL_ROSTER in
+    # scripts/coder-agents.sh: they are summarisation targets the LiteLLM
+    # compaction router serves for EVO_T1_FAST_COMPACTION_TARGET, so a workspace
+    # never starts a session on either.
     {
       value       = "agent-turbo"
       name        = "Agent (Turbo vLLM box)"
       description = "Turbo box agent lane; emits reasoning and native tool_calls"
+    },
+    {
+      value       = "deep-chat"
+      name        = "Deep chat (turbo vLLM)"
+      description = "Turbo box deep chat lane; emits reasoning and native tool_calls"
     },
     {
       value       = "bench"
