@@ -934,9 +934,10 @@ alias (`templates/workspace/coder.tf:19-22`).
   model tier therefore reaches a workspace in two moves - the `[model.*]` block makes it
   selectable in every session, and joining `local.model_choices` is what puts it in the
   form. A value outside that list still gets there through the **Custom** entry described
-  below. The new tier's four selectable entries - `agent-turbo` at 262144 and `bench`,
-  `bench-1`, `bench-2` at 131072, the windows those boxes answer with - are in the
-  catalog (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:446`).
+  below. The new tier's five selectable entries - `agent-turbo` and `deep-chat` at
+  262144 and `bench`, `bench-1`, `bench-2` at 131072, the windows those boxes answer
+  with - are in the catalog (`templates/workspace/grok-config.toml.tftpl:372`, `:415`,
+  `:452`, `:469`, `:486`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
   `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`,
   `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`. That list is a hand-typed copy of the
@@ -944,14 +945,17 @@ alias (`templates/workspace/coder.tf:19-22`).
   twins in each direction, and an entry that joins or leaves the form without moving this
   sentence fails there. Keep this bullet free of any other backticked token: the gate reads
   every backticked word in it as a served entry.
-- Three aliases the proxy declares are deliberately not options on that dropdown, so their
+- Four aliases the proxy declares are deliberately not options on that dropdown, so their
   absence above is not a gap: `agent-explore` and `agent-review` are parent-selected role
-  lanes no one starts a workspace on, and `compaction-turbo` is the router's compaction
-  target, chosen by `EVO_T1_FAST_COMPACTION_TARGET` rather than by a person.
+  lanes no one starts a workspace on, and `compaction-turbo` and `compaction-spark` are
+  the router's compaction targets, chosen by `EVO_T1_FAST_COMPACTION_TARGET` rather than
+  by a person.
 - The two `-fast` entries are the Spark lane each is named after, unchanged, with one call
-  moved: the proxy re-serves that session's conversation summary from the Arc group
-  `compaction-fast`, which is the whole difference, because the CLI has no compaction-model
-  key of its own.
+  moved: the proxy re-serves that session's conversation summary from the Spark group
+  `compaction-spark`, the same model family the session arrived on, which is the whole
+  difference, because the CLI has no compaction-model key of its own. The turbo lanes
+  (`agent-turbo`, `deep-chat`) compact on `compaction-turbo` the same way, and a session
+  on any other alias compacts as it always has.
 - The provider requires a parameter default to be one of its options, which is why a
   custom `--var` value is injected as its own option instead of being dropped.
 - A `github_mcp` of `true` with no GitHub account connected gives that workspace a server
