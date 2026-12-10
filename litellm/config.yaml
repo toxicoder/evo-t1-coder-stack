@@ -589,6 +589,56 @@ model_list:
       supports_tool_choice: true
       max_input_tokens: 262144
 
+  # The Spark family's compaction target - the SAME three boxes the lanes above
+  # use, one group of three with low baked. This is where litellm/compaction_router.py
+  # moves the summary call of a session riding a Spark lane: a summary answered at the
+  # level the conversation thinks at is the cost the fast-compaction pair above exists
+  # to stop paying, and this group answers that one call at low instead.
+  #
+  # No tool-calling flags, for the reason `compaction-fast` gives below: the router
+  # strips `tools` and `tool_choice` from the call it moves, and a summary wants the
+  # plain text. 73728 is the same output ceiling every Spark group carries, and 262144
+  # the window the boxes actually hold.
+  #
+  # No `disable_background_health_check`, unlike the solo groups: with three
+  # deployments the health filter has somewhere to put the request, so a mark here is
+  # what drops a dead box and keeps the other two answering - the same reading the
+  # bench group gives below. The affinity map lifts this group's pin for the same
+  # reason the fan-out lanes lift theirs: a summary is one shot with no warm prefix to
+  # keep, and three deployments must spread.
+  - model_name: compaction-spark
+    litellm_params:
+      model: openai/qwen4-35b-a3b-nvfp4
+      api_base: os.environ/SPARK1_OPENAI_URL
+      api_key: os.environ/SPARK_1_API_KEY
+      reasoning_effort: low
+      max_tokens: 73728
+    model_info:
+      # Unique id per deployment for the same reason as every group above: health
+      # checks, cooldowns and the least-busy counters attribute per deployment.
+      id: compaction-spark-spark-1
+      max_input_tokens: 262144
+  - model_name: compaction-spark
+    litellm_params:
+      model: openai/qwen4-35b-a3b-nvfp4
+      api_base: os.environ/SPARK2_OPENAI_URL
+      api_key: os.environ/SPARK_2_API_KEY
+      reasoning_effort: low
+      max_tokens: 73728
+    model_info:
+      id: compaction-spark-spark-2
+      max_input_tokens: 262144
+  - model_name: compaction-spark
+    litellm_params:
+      model: openai/qwen4-35b-a3b-nvfp4
+      api_base: os.environ/SPARK3_OPENAI_URL
+      api_key: os.environ/SPARK_3_API_KEY
+      reasoning_effort: low
+      max_tokens: 73728
+    model_info:
+      id: compaction-spark-spark-3
+      max_input_tokens: 262144
+
   # The compaction target - the Arc's Ollama, reached the same way `coder-fast` is. One
   # deployment because the Arc is one box, so no pin and no least-busy decision to make.
   #
@@ -1027,7 +1077,7 @@ router_settings:
   # setting it also self-arms the affinity callback. The valid flag names are
   # deployment_affinity, responses_api_deployment_check, session_affinity and
   # encrypted_content_affinity; an entry here REPLACES the global flag list for the
-  # group it names instead of adding to it. So the five `[]` entries below mean
+  # group it names instead of adding to it. So the six `[]` entries below mean
   # "no affinity check of any kind for these groups": no session pin resolves, and
   # every request is placed by the least-busy picker above. Every group absent from
   # this map keeps falling back to the global ["session_affinity"], which is why the
@@ -1052,6 +1102,12 @@ router_settings:
     # is absent from this map on purpose - it is the pinned conversation lane, so it keeps
     # falling back to the global ["session_affinity"] exactly like agent-xhigh does.
     agent-swarm-fast: []
+    # The Spark summary target lifts the pin from the summary side: the hop's call
+    # carries the session's id, so a kept pin would send every summary of one
+    # workspace to the one box that answered its last one, and a summary is one
+    # shot with no warm prefix to keep. Three deployments must spread, and
+    # least-busy is the picker that spreads them.
+    compaction-spark: []
     # `bench` is the one group outside the Spark fleet that asks for the lift, and it asks
     # for what the swarm lane asks for: a fan-out over two boxes should land on both. There
     # is no warm prefix here to keep -- each box answers with whatever GGUF it has loaded,
@@ -1116,9 +1172,9 @@ router_settings:
   # is the only field that can reach this error, which is why it is set here; do
   # not "clean it up" into a status-coded field.
   #
-  # Scoped to the nine Spark lanes plus the five turbo and bench groups below, so
+  # Scoped to the ten Spark lanes plus the five turbo and bench groups below, so
   # coder (Arc) and chat keep the plain num_retries path. No group inherits another's
-  # entry here, so each of the fourteen needs its own six keys. The four unpinned
+  # entry here, so each of the fifteen needs its own six keys. The five unpinned
   # lanes need their own
   # for the same reason the five pinned ones do - their NoRoom refusals arrive
   # status-less too, and an unpinned group relocates better than a pinned one only
@@ -1237,6 +1293,16 @@ router_settings:
       BadRequestErrorRetries: 0
       AuthenticationErrorRetries: 0
       ContentPolicyViolationErrorRetries: 0
+    # The Spark summary target rides the same TensorFold boxes as the lanes above, so
+    # it meets the same status-less NoRoom refusal, and a group inherits nothing from
+    # its siblings: it owes the same six keys.
+    compaction-spark:
+      DefaultRetries: 2
+      InternalServerErrorRetries: 2
+      ServiceUnavailableErrorRetries: 0
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
     # The three new tiers carry their own six keys for the reason the fast lanes above do
     # - a group picks up nothing from its siblings, so leaving these out silently hands
     # the group the plain num_retries path on the day its box is down. The zeros are the
@@ -1319,6 +1385,10 @@ router_settings:
     # already down; agent-low is the quickest answer the fleet has, which is what a summary
     # was after here in the first place. Acyclic: compaction-fast -> agent-low -> coder.
     - compaction-fast: ["agent-low", "coder"]
+    # The Spark summary lane degrades the same way, from the Spark side: agent-low is
+    # the quickest answer the fleet has, which is what a summary was after here too.
+    # Acyclic: compaction-spark -> agent-low -> coder.
+    - compaction-spark: ["agent-low", "coder"]
     # Each turbo lane degrades to the Spark fleet, the only other thing here that answers
     # at conversation speed. A hop between the two turbo groups is refused for the reason
     # the block above refuses one inside the Arc: they are the SAME box, so it would be a
