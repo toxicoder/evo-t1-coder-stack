@@ -775,6 +775,10 @@ fleet_width_vars() {
   return 0
 }
 
+# The recipe lib answers both factors off this checkout, and shellcheck's unused
+# pass does not read across the source line below, so the reader the assignment
+# exists for is named where the assignment stands.
+# shellcheck disable=SC2034 # recipe_parallel and fleet_stream_count read it there
 REPO_ROOT_RESOLVED="${root}"
 SPARK_RECIPE="${SPARK_RECIPE:-${root}/scripts/spark-configure.sh}"
 DEFAULT_PARALLEL=8
