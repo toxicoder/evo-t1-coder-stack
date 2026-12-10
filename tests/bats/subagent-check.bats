@@ -327,11 +327,12 @@ load_cli_functions() {
   # The remedy has to bind. grok_subagent_max_concurrent is a plain Terraform
   # variable in templates/workspace/coder.tf, not a coder_parameter, so --var on
   # the push is the only flag that reaches it and a coder_parameter flag would
-  # name nothing. The push half of the advice stays sound because
-  # //scripts:push-template never names this variable itself, which is what it
-  # re-pushes the coder.tf default for.
-  assert_match "and the template-level route to the shipped default" \
-    'bazelisk run //scripts:push-template, which passes no fan-out width of its own' "${output}"
+  # name nothing. The push half of the advice names what the push now does: it
+  # re-derives the width off the host and forwards the derived pair when both
+  # factors are measured, so the re-push moves the number instead of re-pushing
+  # the coder.tf default.
+  assert_match "and the template-level route that re-derives the pair" \
+    'bazelisk run //scripts:push-template, which re-derives the width off this host' "${output}"
   assert_match "and makes the next run the proof" 'Re-run this check after the restart' "${output}"
   assert_not_match "no --var is ever handed to coder start" 'coder start [^ ]* --var' "${output}"
   assert_match "the number moving is what it asks to be shown" 'the number moving is the proof' "${output}"
