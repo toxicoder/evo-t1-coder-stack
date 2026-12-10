@@ -1389,6 +1389,32 @@ sibling_parallel() {
   assert_eq "and the fleet's own width beside it" "15" "${derived}"
 }
 
+@test "subagent-check: the conservative stale warning carries the re-push remedy itself" {
+  # The lane remedy at the foot of pinned_family_finding names the command that
+  # lifts the pin beside the finding it prints; the conservative warning names the
+  # command that re-derives the width line the same way, because the comment is
+  # written from the fleet at push time and only a push reads the fleet again. The
+  # remedy rides the warning line, not only the note beside it: the warning is the
+  # verdict an operator reads first.
+  local cfg="${BATS_TEST_TMPDIR}/remedy.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
+  local warning=""
+  write_profile "${cfg}" 10 10 agent-swarm 1 2
+  write_proxy "${proxy}" 3
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  run_check "${cfg}"
+  assert_eq "the remedy moves no verdict: the run is still the clean warning" "0" "${status}"
+  warning="$(printf '%s\n' "${output}" | grep '^warning: ' | head -n 1)"
+  assert_match "the warning itself carries the re-push remedy" \
+    'the width line is push-derived, and bazelisk run //scripts:push-template on the host re-derives it' \
+    "${warning}"
+  assert_eq "and the remedy adds no finding to the tally" \
+    "summary: 2 ok, 1 warnings, 0 failed" \
+    "$(printf '%s\n' "${output}" | grep '^summary: ')"
+}
+
 @test "subagent-check: an assumed per-box figure makes no staleness claim at all" {
   # Both figures have to be ones this run read before a comment may be called stale.
   # Two states used to convict a correct comment of being wrong with exit 1: the
@@ -2847,6 +2873,43 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
 
   CONFIG="${cfg}/absent"
   assert_eq "an absent profile has no fleet width either" "" "$(profile_fleet_width)"
+}
+
+@test "subagent-check: a fleet-width line carrying the render's parenthetical reads its number" {
+  # The render appends its derivation note to the fleet-width line once the fleet
+  # figure is fully derived: `# fleet-width: 24 (3 boxes x PARALLEL 8)`. The digit
+  # reader skips the note and keeps matching the leading integer, so a profile the
+  # render wrote healthy is never answered with nothing - and nothing there was the
+  # unreadable error, on a line the render itself had written.
+  local cfg="${BATS_TEST_TMPDIR}/paren.toml"
+  load_cli_functions profile_table profile_has_table profile_fleet_width \
+    profile_fleet_width_line profile_fleet_width_comment_state
+  write_profile "${cfg}" 10 "15 (3 boxes x PARALLEL 5)" agent-swarm 1 2
+  CONFIG="${cfg}"
+
+  assert_eq "the line reader carries the raw render line, note and all" \
+    "# fleet-width: 15 (3 boxes x PARALLEL 5)" "$(profile_fleet_width_line)"
+  assert_eq "and the state reader still calls it the render's own comment" \
+    "present" "$(profile_fleet_width_comment_state)"
+  assert_eq "the note does not hide the number: the leading integer is the width" \
+    "15" "$(profile_fleet_width)"
+
+  # End to end: three boxes at the recipe's 5 are the fleet the comment names, so
+  # the parenthetical profile is the shipped state the comparison has to reach, and
+  # the width below it is the ordinary below-width warning - not the error a line
+  # this reader once answered nothing for.
+  local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
+  write_proxy "${proxy}" 3
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  run_check "${cfg}"
+  assert_eq "a parenthetical the fleet agrees with is a clean run" "0" "${status}"
+  assert_match "the comment is read as its number and prices the width below it" \
+    "warning: max_concurrent = 10 is below the fleet width 15" "${output}"
+  assert_not_match "and the line is never called unreadable" \
+    "carries no width this CLI can read" "${output}"
+  assert_not_match "nor called stale" "is stale" "${output}"
 }
 
 @test "subagent-check: both width readers call a quoted key the width line it is" {

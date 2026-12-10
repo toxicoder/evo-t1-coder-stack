@@ -811,7 +811,7 @@ profile_fleet_width_line() {
 profile_fleet_width() {
   local value=""
   value="$(profile_fleet_width_line |
-    sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p')" || value=""
+    sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*\([^)]*\))?([[:space:]]*#.*)?[[:space:]]*$/\1/p')" || value=""
   value="$(printf '%s' "${value}" | sed 's/^0*\([0-9]\)/\1/')"
   printf '%s' "${value}"
 }
@@ -1237,7 +1237,7 @@ stale_fleet_width_finding() {
   case "${kind}" in
     conservative)
       sev="warning"
-      tail="${label} is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry"
+      tail="${label} is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry; the width line is push-derived, and bazelisk run //scripts:push-template on the host re-derives it"
       ;;
     unreadable)
       if profile_carries_marker; then sev="error"; else sev="warning"; fi
