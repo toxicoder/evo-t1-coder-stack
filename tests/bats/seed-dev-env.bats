@@ -591,6 +591,61 @@ EVO_RENDER_REPO_BODY
     'SEARXNG_URL = "http://host.docker.internal:8181"'
 }
 
+@test "seed-dev-env: a gate shape the stripper does not know aborts the seed loudly" {
+  # The newest gate in the template is the one a future twin edit is likeliest
+  # to re-spell. An else the stripper does not recognize eats the file from
+  # that line on, so a seeded home loses its width and its whole [subagents]
+  # table; a gate no rule knows keeps its directives, which a laptop parser
+  # would meet. The render fails the seed on either drift rather than
+  # shipping it.
+  load_seed_api
+  local scratch out tpl
+  scratch="$(make_scratch)"
+  out="${scratch}/config.toml"
+  tpl="${scratch}/grok-config.toml.tftpl"
+
+  # The truncated shape: the fleet gate's else carries no tilde, so the
+  # strip's else rule never fires and everything from the if line on is eaten.
+  printf '%s\n' \
+    '[subagents]' \
+    'enabled = true' \
+    '%{if grok_fleet_note != ""~}' \
+    '# fleet-width: ${grok_subagent_fleet_width} (${grok_fleet_note})' \
+    '%{else}' \
+    '# fleet-width: ${grok_subagent_fleet_width}' \
+    '%{endif~}' \
+    'max_concurrent = ${grok_subagent_max_concurrent}' >"${tpl}"
+  if seed_render_grok_config "${tpl}" "${out}"; then
+    echo "the mis-spelled gate seeded a config the strip truncated" >&2
+    [ -f "${out}" ] && sed -n '1,20p' "${out}" >&2
+    return 1
+  fi
+  [ ! -f "${out}" ] || {
+    echo "the aborted seed left a partial config at ${out}" >&2
+    return 1
+  }
+
+  # The leaked shape: the fleet gate strips clean, but a gate no rule knows
+  # keeps its directives beside the width line the render must carry.
+  printf '%s\n' \
+    '[subagents]' \
+    'enabled = true' \
+    '%{if grok_fleet_note != ""~}' \
+    '# fleet-width: ${grok_subagent_fleet_width} (${grok_fleet_note})' \
+    '%{else~}' \
+    '# fleet-width: ${grok_subagent_fleet_width}' \
+    '%{endif~}' \
+    '%{if unknown_gate~}' \
+    'x = 1' \
+    '%{endif~}' \
+    'max_concurrent = ${grok_subagent_max_concurrent}' >"${tpl}"
+  if seed_render_grok_config "${tpl}" "${out}"; then
+    echo "the unrecognized gate seeded a config with its directives behind" >&2
+    [ -f "${out}" ] && grep -n '%{' "${out}" >&2
+    return 1
+  fi
+}
+
 @test "seed-dev-env: the fan-out width ships its own 24 and the fleet key only echoes" {
   load_seed_api
   local scratch out tpl notes
