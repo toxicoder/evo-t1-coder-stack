@@ -8,7 +8,8 @@ litellm/config.yaml registers ``compaction_router.proxy_handler_instance``, so t
 contract under test is the one the proxy sees: the four arguments it hands the hook,
 the model it rewrites, the three keys the hop drops, and the None that means "carry on
 exactly as the caller sent it". tests/bats/litellm-config.bats pins the routing payload
-around this; nothing here opens that config or reaches the network.
+around this; nothing here reaches the network, and the one file a case opens is that
+config, read for the group declarations the shipped defaults name.
 
 Two things about the import are load-bearing:
 
@@ -64,12 +65,51 @@ MANUAL_ASK: Final = (
     "</summary_request>"
 )
 MANUAL_MARKER: Final = "summarize the conversation so far"
+# The Arc group, and the group an operator points a tier at to get the cross-family
+# policy back: every summary to one Ollama weight on one box.
 TARGET: Final = "compaction-fast"
 # The second tier: the Spark group an oversized summary goes to, so it keeps a window
 # wide enough to read the whole conversation and only loses the thinking level.
 SPARK_TARGET: Final = "agent-low"
+# The two family defaults the shipped lane list resolves to: one compaction alias per
+# base-model family, so a Spark conversation compacts on the Spark boxes and a turbo
+# conversation on the turbo box.
+SPARK_COMPACTION: Final = "compaction-spark"
+TURBO_COMPACTION: Final = "compaction-turbo"
+# The dense conversational alias served from the turbo box.
+DEEP_CHAT: Final = "deep-chat"
+# The two families the map splits, pinned here rather than read back out of the module:
+# the shipped pair first, then the rest of the family an operator can arm in the lane list.
+SPARK_FAMILY: Final = (
+    "agent-xhigh-fast",
+    "agent-swarm-fast",
+    "agent",
+    "agent-low",
+    "agent-medium",
+    "agent-xhigh",
+    "agent-swarm",
+    "agent-explore",
+    "agent-review",
+)
+TURBO_FAMILY: Final = ("agent-turbo", DEEP_CHAT)
+# The lanes the family map holds no entry for. An operator can arm one in the lane list,
+# and it still has no default target to move to, so its summary stays where it was sent.
+NO_DEFAULT_LANES: Final = (
+    "coder",
+    "coder-fast",
+    "chat",
+    "compaction-fast",
+    "bench",
+    "bench-1",
+    "bench-2",
+)
+# The two groups the shipped family defaults name and litellm/config.yaml does not
+# declare yet: compaction-spark joins the Spark section and deep-chat the turbo tier in
+# the routing change this lane is written against. A case that needs one of them declares
+# it here rather than depend on that file having landed.
+UNLANDED: Final = {SPARK_COMPACTION: 262144, DEEP_CHAT: 262144}
 DROPPED_KEYS: Final = ("tools", "tool_choice", "reasoning_effort")
-FAST_LANES: Final = ("agent-xhigh-fast", "agent-swarm-fast")
+FAST_LANES: Final = ("agent-xhigh-fast", "agent-swarm-fast", "agent-turbo", DEEP_CHAT)
 ORDINARY_LANES: Final = ("agent-xhigh", "agent-swarm", "agent", "coder", "chat")
 DISABLED_VALUES: Final = ("0", "false", "off", "no")
 # Every knob the module reads, so one case cannot inherit a developer's export and
@@ -232,11 +272,39 @@ def padded_summary_body(model: str, prose_chars: int) -> dict[str, object]:
 class RouterCase(unittest.TestCase):
     """Shared harness: a known environment per case, and the proxy's own call shape."""
 
+    # The groups every case of this class needs declared before the router will move a
+    # summary to one of them. Empty where a case sets the override instead or reads the
+    # routing file itself.
+    declares: tuple[str, ...] = ()
+
     def setUp(self) -> None:
         saved = {name: os.environ.get(name) for name in KNOBS}
         for name in KNOBS:
             os.environ.pop(name, None)
         self.addCleanup(self._restore, saved)
+        if self.declares:
+            self.declare_groups(*self.declares)
+
+    def declare_groups(self, *names: str) -> None:
+        """Declare *names* in the routing config the router reads, for this case only.
+
+        The router reads config.yaml as text rather than as YAML, so an appended
+        ``model_name:`` entry is the declaration it sees. The two groups the shipped
+        family defaults name are not in that file yet, and a case that waited for the
+        routing change to land would fail in the tree it was written in.
+        """
+        real = (REPO_ROOT / "litellm" / "config.yaml").read_text(encoding="utf-8")
+        extra = "".join(
+            "  - model_name: %s\n"
+            "    litellm_params:\n"
+            "      model: openai/declared-by-the-case\n"
+            "      max_input_tokens: %d\n" % (name, window)
+            for name, window in UNLANDED.items()
+            if name in names
+        )
+        patcher = mock.patch.object(ROUTER, "_read_config_text", lambda: real + extra)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     @staticmethod
     def _restore(saved: dict[str, str | None]) -> None:
@@ -276,7 +344,7 @@ class RouterCase(unittest.TestCase):
         )
 
     def assert_hops(
-        self, body: dict[str, object], target: str = TARGET
+        self, body: dict[str, object], target: str = SPARK_COMPACTION
     ) -> dict[str, object]:
         """The call must move: the same dict back, retargeted, with the extras dropped."""
         for key in DROPPED_KEYS:
@@ -303,6 +371,8 @@ class RouterCase(unittest.TestCase):
 
 class ShouldRetargetTest(RouterCase):
     """should_retarget() is the whole decision, kept apart from the mutation."""
+
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
 
     def test_a_summary_on_each_fast_lane_hops(self) -> None:
         for lane in FAST_LANES:
@@ -441,7 +511,7 @@ class ShouldRetargetTest(RouterCase):
         self.assertIs(True, should_retarget(body))
         handed, result = self.call(body)
         self.assertIs(result, handed)
-        self.assertEqual(TARGET, handed.get("model"))
+        self.assertEqual(SPARK_COMPACTION, handed.get("model"))
         for key in DROPPED_KEYS:
             self.assertNotIn(key, handed)
 
@@ -485,12 +555,12 @@ class ShouldRetargetTest(RouterCase):
         self.assertGreater(estimate_input_tokens(body), 24000)
         self.assertEqual(SPARK_TARGET, retarget_target(body))
 
-    def test_an_estimate_exactly_at_the_ceiling_stays_on_the_arc_tier(self) -> None:
+    def test_an_estimate_exactly_at_the_ceiling_stays_on_its_family_tier(self) -> None:
         body = summary_body("agent-swarm-fast")
         self.set_knobs(
             EVO_T1_FAST_COMPACTION_INPUT_LIMIT=str(estimate_input_tokens(body))
         )
-        self.assertEqual(TARGET, retarget_target(body))
+        self.assertEqual(SPARK_COMPACTION, retarget_target(body))
 
     def test_an_estimate_one_above_the_ceiling_crosses_to_the_spark_tier(
         self,
@@ -518,6 +588,8 @@ class ShouldRetargetTest(RouterCase):
 class FastCompactionFlagTest(RouterCase):
     """EVO_T1_FAST_COMPACTION is the kill switch, and it defaults to armed."""
 
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
+
     def test_the_unset_default_arms_the_hop(self) -> None:
         # setUp cleared every knob, so this is the position a fresh container boots in.
         self.assertIs(True, should_retarget(summary_body("agent-xhigh-fast")))
@@ -534,6 +606,8 @@ class FastCompactionFlagTest(RouterCase):
 class FastCompactionLanesFlagTest(RouterCase):
     """EVO_T1_FAST_COMPACTION_LANES decides which lanes may leave, and only those."""
 
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
+
     def test_a_custom_lane_list_moves_which_lane_hops(self) -> None:
         # Padded and empty entries: the list is operator input, so the split has to
         # forgive the whitespace a comma-separated env value always carries.
@@ -545,7 +619,9 @@ class FastCompactionLanesFlagTest(RouterCase):
 
 
 class HookRetargetTest(RouterCase):
-    """The mutation itself, on each of the two lanes the config offers."""
+    """The mutation itself, on the lanes the shipped list offers."""
+
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
 
     def test_a_summary_on_agent_xhigh_fast_moves_and_loses_the_extras(self) -> None:
         self.assert_hops(summary_body("agent-xhigh-fast"))
@@ -575,6 +651,8 @@ class HookRetargetTest(RouterCase):
 class TierFlagTest(RouterCase):
     """Each tier's target is an operator knob, and a tier with nowhere to go is off."""
 
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
+
     def test_a_custom_arc_target_moves_the_small_summary_there(self) -> None:
         self.set_knobs(EVO_T1_FAST_COMPACTION_TARGET="chat")
         self.assert_hops(summary_body("agent-xhigh-fast"), "chat")
@@ -585,13 +663,12 @@ class TierFlagTest(RouterCase):
         self.set_knobs(EVO_T1_FAST_COMPACTION_INPUT_LIMIT="10")
         self.assert_hops(body, "agent-medium")
 
-    def test_a_blank_arc_target_leaves_a_small_summary_on_its_lane(self) -> None:
-        # Blank is a position an operator can choose, not a mistake: it means "the Arc
-        # never answers a summary", and the safe answer is to keep the caller's own lane.
+    def test_a_blank_arc_target_leaves_the_choice_to_the_family_map(self) -> None:
+        # Blank is the shipped position for this knob, not a parked tier: it is what an
+        # unset knob reads as, and it means the arriving model's own family decides. The
+        # tier that a blank really parks is the Spark one, two cases below.
         self.set_knobs(EVO_T1_FAST_COMPACTION_TARGET="")
-        body = summary_body("agent-xhigh-fast")
-        self.assertIs("", retarget_target(body))
-        self.assert_stays_put(body)
+        self.assert_hops(summary_body("agent-xhigh-fast"), SPARK_COMPACTION)
 
     def test_a_blank_spark_target_leaves_an_oversized_summary_on_its_lane(self) -> None:
         self.set_knobs(
@@ -652,17 +729,65 @@ class TierFlagTest(RouterCase):
         # default policy would be refusing its own tiers.
         declared = declared_model_groups()
         self.assertTrue(declared, "the guard read no groups at all from config.yaml")
-        for name in (TARGET, SPARK_TARGET, *FAST_LANES, *ORDINARY_LANES):
+        for name in (
+            TARGET,
+            SPARK_TARGET,
+            SPARK_COMPACTION,
+            TURBO_COMPACTION,
+            *FAST_LANES,
+            *ORDINARY_LANES,
+        ):
             self.assertIn(name, declared)
 
-    def test_the_shipped_arc_target_still_moves(self) -> None:
+    def test_the_shipped_family_target_still_moves(self) -> None:
         # A declared group moves, which is what makes the typo cases above about the name
         # rather than about the hook refusing to run at all.
-        self.assert_hops(summary_body("agent-xhigh-fast"), TARGET)
+        self.assert_hops(summary_body("agent-xhigh-fast"), SPARK_COMPACTION)
+
+
+class FamilyTargetTest(RouterCase):
+    """With no override, a lane compacts with the alias of its own model family."""
+
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
+
+    def test_a_turbo_lane_compacts_on_the_turbo_alias(self) -> None:
+        for lane in TURBO_FAMILY:
+            with self.subTest(model=lane):
+                self.assert_hops(summary_body(lane), TURBO_COMPACTION)
+
+    def test_a_spark_lane_compacts_on_the_spark_alias(self) -> None:
+        # The two -fast lanes are the shipped pair; the rest of the family is here because
+        # the map is what decides, and an operator who arms one of them in the lane list
+        # has to land on the same alias rather than on nobody's.
+        self.set_knobs(EVO_T1_FAST_COMPACTION_LANES=",".join(SPARK_FAMILY))
+        for lane in SPARK_FAMILY:
+            with self.subTest(model=lane):
+                self.assert_hops(summary_body(lane), SPARK_COMPACTION)
+
+    def test_a_named_target_overrides_the_family_map_on_every_lane(self) -> None:
+        # The override is whole rather than per family: naming the Arc group is how the
+        # cross-family policy of every summary landing on one box stays reachable.
+        self.set_knobs(EVO_T1_FAST_COMPACTION_TARGET=TARGET)
+        for lane in (*TURBO_FAMILY, "agent-xhigh-fast"):
+            with self.subTest(model=lane):
+                self.assert_hops(summary_body(lane), TARGET)
+
+    def test_a_lane_no_family_names_stays_put_whatever_the_lane_list_says(self) -> None:
+        # Arming a lane is not the same as giving it a default. The Arc and bench groups
+        # summarize their own conversations, so an operator who widens the lane list to
+        # include one still gets its call left exactly where it was sent.
+        for lane in NO_DEFAULT_LANES:
+            with self.subTest(model=lane):
+                self.set_knobs(EVO_T1_FAST_COMPACTION_LANES=lane)
+                body = summary_body(lane)
+                self.assertIs(False, should_retarget(body))
+                self.assert_stays_put(body)
 
 
 class SwitchValueTest(RouterCase):
     """The kill switch means one thing per value, and an unparseable one means off."""
+
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
 
     def test_each_enabled_value_arms_the_hop(self) -> None:
         for value in sorted(ROUTER.ENABLED_VALUES):
@@ -710,7 +835,7 @@ class ConfigGuardTest(RouterCase):
             self.assertEqual(frozenset({TARGET, SPARK_TARGET}), declared_model_groups())
 
     def test_a_quoted_config_still_hops(self) -> None:
-        quoted = self._config_text(TARGET, SPARK_TARGET, *FAST_LANES)
+        quoted = self._config_text(TARGET, SPARK_TARGET, SPARK_COMPACTION, *FAST_LANES)
         with mock.patch.object(ROUTER, "_read_config_text", return_value=quoted):
             self.assert_hops(summary_body("agent-swarm-fast"))
 
@@ -829,15 +954,23 @@ class ArcWindowTest(RouterCase):
     ) -> None:
         # The hole: EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000 alone would hand a ~50k
         # token summary to a 32,768-token model, and Ollama answers a too-long input from
-        # a truncated reading rather than failing. The declared window closes it.
-        self.set_knobs(EVO_T1_FAST_COMPACTION_INPUT_LIMIT="100000")
+        # a truncated reading rather than failing. The declared window closes it. The tier
+        # is pointed at the Arc group here, because that 32,768 window is the one that is
+        # tight enough for the clamp to have anything to say.
+        self.set_knobs(
+            EVO_T1_FAST_COMPACTION_TARGET=TARGET,
+            EVO_T1_FAST_COMPACTION_INPUT_LIMIT="100000",
+        )
         self.assert_hops(padded_summary_body("agent-xhigh-fast", 200_000), SPARK_TARGET)
 
     def test_the_clamp_says_which_two_numbers_it_compared(self) -> None:
         cached = ROUTER._warn_clamped_ceilings
         cached.cache_clear()
         self.addCleanup(cached.cache_clear)
-        self.set_knobs(EVO_T1_FAST_COMPACTION_INPUT_LIMIT="100000")
+        self.set_knobs(
+            EVO_T1_FAST_COMPACTION_TARGET=TARGET,
+            EVO_T1_FAST_COMPACTION_INPUT_LIMIT="100000",
+        )
         with self.assertLogs("LiteLLM", level="WARNING") as caught:
             retarget_target(padded_summary_body("agent-xhigh-fast", 200_000))
         message = caught.records[0].getMessage()
@@ -849,7 +982,10 @@ class ArcWindowTest(RouterCase):
         # something: the clamp has no business second-guessing it or filling the log, and
         # this body (~26,100 tokens) only reaches the Arc because the knob did its job --
         # the shipped 24,000 guard would have forked it to the Spark tier.
-        self.set_knobs(EVO_T1_FAST_COMPACTION_INPUT_LIMIT="30000")
+        self.set_knobs(
+            EVO_T1_FAST_COMPACTION_TARGET=TARGET,
+            EVO_T1_FAST_COMPACTION_INPUT_LIMIT="30000",
+        )
         with self.assertNoLogs("LiteLLM", level="WARNING"):
             self.assert_hops(padded_summary_body("agent-swarm-fast", 104_000), TARGET)
 
@@ -864,7 +1000,10 @@ class ArcWindowTest(RouterCase):
             "_read_config_text",
             return_value=self._config({TARGET: "", SPARK_TARGET: "262144"}),
         ):
-            self.set_knobs(EVO_T1_FAST_COMPACTION_INPUT_LIMIT="100000")
+            self.set_knobs(
+                EVO_T1_FAST_COMPACTION_TARGET=TARGET,
+                EVO_T1_FAST_COMPACTION_INPUT_LIMIT="100000",
+            )
             with self.assertLogs("LiteLLM", level="WARNING") as caught:
                 self.assert_hops(
                     padded_summary_body("agent-xhigh-fast", 200_000), TARGET
@@ -943,7 +1082,9 @@ class ArcWindowTest(RouterCase):
         with mock.patch.object(
             ROUTER,
             "_read_config_text",
-            return_value=self._config({TARGET: "262144", SPARK_TARGET: "262144"}),
+            return_value=self._config(
+                {TARGET: "262144", SPARK_TARGET: "262144", SPARK_COMPACTION: "262144"}
+            ),
         ):
             with self.assertNoLogs("LiteLLM", level="WARNING"):
                 self.assert_hops(
@@ -1054,6 +1195,8 @@ class ArcWindowTest(RouterCase):
 class RoleGateTest(RouterCase):
     """Only the roles the CLI asks from can arm the hop."""
 
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
+
     def test_a_tool_result_that_quotes_the_ask_does_not_hop(self) -> None:
         # The repo quotes the marker verbatim in its docs and in this suite, so reading
         # one of those files back is an everyday turn on these lanes. Hopping it would
@@ -1091,7 +1234,7 @@ class RoleGateTest(RouterCase):
             {"role": "user", "content": "Read tests/python and add the suite."},
             {"role": "system", "content": "Task: %s." % MARKER},
         ]
-        self.assertEqual(TARGET, retarget_target(body))
+        self.assertEqual(SPARK_COMPACTION, retarget_target(body))
 
     def test_an_uppercase_role_still_asks(self) -> None:
         # The role on the wire is caller-supplied, so the gate compares it folded rather
@@ -1099,7 +1242,7 @@ class RoleGateTest(RouterCase):
         body = chat_body("agent-swarm-fast")
         messages = cast("list[dict[str, object]]", body["messages"])
         messages.append({"role": "User", "content": "%s, then stop." % MARKER})
-        self.assertEqual(TARGET, retarget_target(body))
+        self.assertEqual(SPARK_COMPACTION, retarget_target(body))
 
     def test_the_marker_in_a_middle_turn_does_not_hop(self) -> None:
         body = chat_body("agent-xhigh-fast")
@@ -1112,6 +1255,8 @@ class RoleGateTest(RouterCase):
 
 class EstimateCompletenessTest(RouterCase):
     """The estimate has to see everything the backend will prefill."""
+
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
 
     def test_an_image_part_is_counted_by_its_payload(self) -> None:
         # 400,000 characters of base64 are one token to a text-only flattener, and are
@@ -1222,7 +1367,7 @@ class EstimateCompletenessTest(RouterCase):
         messages = cast("list[dict[str, object]]", body["messages"])
         messages.insert(-1, {"role": "user", "content": "a" * 60_000})
         self.assertLessEqual(estimate_input_tokens(body), 24000)
-        self.assertEqual(TARGET, retarget_target(body))
+        self.assertEqual(SPARK_COMPACTION, retarget_target(body))
 
     def test_a_run_under_the_floor_is_no_payload(self) -> None:
         # The floor is what keeps a long identifier out of the blob rate, so it has to be
@@ -1342,6 +1487,8 @@ class MalformedBodyTest(RouterCase):
     The hook runs in front of every request the proxy serves, so any shape the CLI
     might send has to answer None rather than cost the request.
     """
+
+    declares = (SPARK_COMPACTION, DEEP_CHAT)
 
     def test_messages_that_is_not_a_list_returns_none(self) -> None:
         body = summary_body("agent-xhigh-fast")
