@@ -1805,8 +1805,9 @@ trusting a `path:line` the map hands you; a stale map is a fresh `rg`.
 procedure an agent follows by hand: **Map** puts one read-only explorer per survey angle on
 `agent-explore`, **Implement** puts one writer on `agent-swarm`, and **Verify** is the panel -
 three skeptics (requirements, proof, adversary) dispatched together on `agent-review`, each
-re-running the producer's own command and returning a structured verdict of `kept`, `broken`
-or `mixed` with the evidence behind each finding. `{ goal, question, angles, limit }` are what
+fanning its angle out to read-only mappers of its own, re-running the producer's own
+command and returning a structured verdict of `kept`, `broken` or `mixed` with the evidence
+behind each finding. `{ goal, question, angles, limit }` are what
 parameterise it: `angles` is the list of survey questions the map wave splits over, and it
 defaults to the two questions `where it lives in the code` and `how it is tested and gated`;
 `limit` caps that wave and defaults to 24, the workflow's own fallback in

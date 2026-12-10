@@ -141,17 +141,22 @@ edited the diff cannot judge it:
 ### What each skeptic gets
 
 Each skeptic gets the diff, the tests, and the acceptance list -- never the author's summary --
-and one question, and returns kept or broken per criterion with `path:line` and the command
-that shows it. A delegated result is still a claim: you re-run what a skeptic reports broken.
+and one question, and the units of its angle, which it runs through read-only mappers of its
+own -- three at the floor -- instead of grinding the angle serially. It verifies what each
+mapper reports and re-runs itself what comes back broken, and returns kept or broken per
+criterion with `path:line` and the command that shows it. A delegated result is still a claim:
+you re-run what a skeptic reports broken.
 
-### How wide the panel may go
+### How each angle runs
 
 Each skeptic spawns read-only mappers of its own, named with `subagent_type: "explorer"` -- a
 value from the seven seeded definitions, never a role left to the prompt text, because
 `[subagents.models]` matches on that value and an unnamed spawn lands a `general-purpose` child
 on that key's own pin -- and the skeptic that spawns them ships no file of its own. Three
-mappers is the floor, not the ceiling: send as many more as the tree budget leaves free, so an
-evidence request stops costing a round trip to you. Decide the panel's width at that point
+mappers is the floor, not the ceiling: send as many more as the tree budget leaves free, so the
+angle's own work -- one mapper per acceptance check, per `done:` command, per surface --
+stops costing the skeptic a serial pass, and an evidence request stops costing a round trip
+to you. Decide the panel's width at that point
 against the whole tree: sum the in-flight `1 + spawns` over every task and keep that total at or
 below the fleet's stream count. Do not remember that count: `fleet:` in the plan carries the
 figure the `# fleet-width:` line beside `[subagents]` in the rendered profile holds, whose

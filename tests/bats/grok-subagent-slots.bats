@@ -712,7 +712,11 @@ subagents_block() {
     'at or below the fleet' \
     'panel of three angles sent in one turn' \
     'who may spawn at all' \
-    'holds a spawner to shipping nothing'; do
+    'holds a spawner to shipping nothing' \
+    'splits the angle into units' \
+    'one per acceptance check for requirements' \
+    're-runs itself what comes back broken' \
+    'carries `spawns:` for the mappers it runs'; do
     run grep -F -- "${phrase}" "${RULEBOOK}"
     [ "${status}" -eq 0 ] || {
       echo "the seed dropped: ${phrase}" >&2

@@ -44,8 +44,9 @@ Never copy a store count into a rule, a plan or a note: its denominator is the n
   producer's report, and it reports each claim kept or broken with `path:line`.
 
   - That reviewer is a panel, not one task: dispatch the three default angles together in one
-    turn, each on `agent-review`, each owning no file, each running read-only mappers up to the
-    streams the tree budget leaves free, three being a floor not a ceiling: a spawner is not
+    turn, each on `agent-review`, each owning no file, each running its angle through
+    read-only mappers of its own - one per unit of that angle, three per angle as the floor,
+    as many more as the tree budget leaves free: a spawner is not
     free, so the panel's `1 + spawns` must fit the fleet's stream count - the figure
     `bazelisk run //scripts:subagent-check` derives and weighs against the `# fleet-width:`
     line beside `[subagents]` - and the parent's own seat ceiling beside it, because the
@@ -220,6 +221,14 @@ That refuses two live tasks sharing a path, a dependency cycle or unknown id, a 
   owns nothing and needs every task that owns a file, so the panel runs once the tree has
   settled and sees the whole change rather than its own slice. Send all three in one turn: they
   are parallel by construction, and one at a time pays three serial waits for one verdict.
+  Each panel agent runs its angle as a fan-out of its own: it splits the angle into units -
+  one per acceptance check for requirements, one per `done:` command for proof, one per
+  surface or edge-state family for adversary - and spawns a read-only mapper per unit, three
+  per angle as the floor and as many more as the tree budget leaves free. The skeptic
+  verifies what each mapper reports - a delegated result is still a claim -
+  re-runs itself what comes back broken, and files the angle's verdict. The
+  review task carries `spawns:` for the mappers it runs, so the checker prices
+  the panel's tree with every other `1 + spawns`.
   Never fold the review into the implementer's own report, and never mark the change done while
   a review task is still `ready`.
 - Independent test and review children run in parallel; dependent ones serialize by dependency order. A failing suite goes back to the owner of the failing area, never to another writer under an active writer.

@@ -977,7 +977,7 @@ lets a child spawn read-only mappers of its own, so a skeptic scopes out its own
 and the parent skips a round trip; 1 keeps nesting off, which is the rollback, and 3 is
 the operator's experiment ceiling.
 
-Only `reviewer`, `security-auditor` and `tester` name
+Only `reviewer`, `security-auditor`, `tester` and `documenter` name
 `spawn_subagent` in their `tools`, so a deeper wave is read-only work.
 
 Every in-flight
