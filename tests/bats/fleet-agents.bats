@@ -101,7 +101,7 @@ SKILL_KEYS=(feature_implementation_skill skeptical_review_skill
 # for (docs/litellm-routing.md).
 LOCAL_ROSTER=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast
   agent-swarm agent-swarm-fast agent-explore agent-review coder coder-fast
-  chat)
+  chat compaction-spark deep-chat)
 
 # The four families the rendered [subagents.models] block is built from, each with
 # the one --var its lane comes from and the profile keys that ride it. Every family
