@@ -772,6 +772,135 @@ logs_absent() {
   done
 }
 
+# --- the derived fleet width vars -------------------------------------------
+#
+# The fleet's own width rides the push as a --var pair (grok_swarm_width and
+# grok_fleet_note), derived from the recipe's PARALLEL and the deployment count in
+# litellm/config.yaml, and only when both factors are measured. These cases pin the
+# three states the derivation can land in: fully measured (the pair rides), not
+# measured because the recipe is unreachable, not measured because the deployment
+# list cannot be read. grok_subagent_max_concurrent is the operator override and is
+# never forwarded by the script in any state, so every case below asserts its absence.
+
+# write_fleet_fixture <root> <recipe|none> <config|none> -- lay the two factors the
+# derivation reads under a fake root, so a case names the state it wants instead of
+# rebuilding the fixture inline.
+write_fleet_fixture() {
+  local root="$1" recipe="$2" config="$3"
+  if [ "${recipe}" != "none" ]; then
+    printf '%s\n' 'keys="PARALLEL=8 CONTEXT=262144 PORT=8888 PROFILE=fast-plus \' \
+      'SERVED_NAME=qwen4-35b-a3b-nvfp4 UNIT=qwen4-tensorfold"' \
+      >"${root}/scripts/spark-configure.sh"
+  fi
+  if [ "${config}" != "none" ]; then
+    # The deployment lines match the real config's shape, which is what
+    # fleet_stream_count counts: `id: agent-swarm-spark-<n>` as a line's first
+    # key under model_info, so the leading spaces plus id: is the grep's anchor.
+    mkdir -p "${root}/litellm"
+    printf '%s\n' 'model_list:' \
+      '    model_info:' \
+      '      id: agent-swarm-spark-1' \
+      '      id: agent-swarm-spark-2' \
+      '      id: agent-swarm-spark-3' \
+      >"${root}/litellm/config.yaml"
+  fi
+}
+
+@test "push-template: a fully derived fleet width rides the push as a --var pair on both templates" {
+  root="$(fake_root push-template.sh)"
+  write_fleet_fixture "${root}" recipe config
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ] || fail "push failed: ${stderr}"
+  [[ ${output} == *"grok_swarm_width=24 and grok_fleet_note passed from the fleet derivation"* ]]
+  grep -Fq -- '--var grok_swarm_width=24' "${STUB_LOG}/docker.log"
+  grep -Fq -- '--var grok_fleet_note=3 boxes x PARALLEL 8' "${STUB_LOG}/docker.log"
+  # One vars array serves both pushes, so the pair rides both templates.
+  [ "$(grep -cF -- '--var grok_swarm_width=24' "${STUB_LOG}/docker.log")" -eq 2 ]
+  [ "$(grep -cF -- '--var grok_fleet_note=3 boxes x PARALLEL 8' "${STUB_LOG}/docker.log")" -eq 2 ]
+  # The operator override is never forwarded by the script, derived or not.
+  logs_absent 'grok_subagent_max_concurrent' "${STUB_LOG}/docker.log" "${STUB_LOG}/coder.log"
+}
+
+@test "push-template: an undetermined fleet width forwards no pair and says so" {
+  # Two ways the figure stops being fully derived: the recipe is unreachable, so
+  # PARALLEL would be assumed; or the recipe is read but the deployment list cannot
+  # be counted, so the box count has no honest default. Either way no --var pair
+  # rides and one note line says the typed defaults stand.
+  local state
+  for state in no-recipe no-config; do
+    rm -rf "${BATS_TEST_TMPDIR}/root"
+    root="$(fake_root push-template.sh)"
+    case "${state}" in
+      no-recipe) write_fleet_fixture "${root}" none config ;;
+      no-config) write_fleet_fixture "${root}" recipe none ;;
+    esac
+    running_stack
+    psql_token_variant
+    versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+    run --separate-stderr bash "${root}/scripts/push-template.sh"
+    if [ "${status}" -ne 0 ]; then
+      printf 'FAIL: %s exited %s: %s\n' "${state}" "${status}" "${stderr}" >&2
+      return 1
+    fi
+    [[ ${output} == *"fleet width not forwarded"* ]] ||
+      fail "${state}: the run never said the width was not forwarded: ${output}"
+    # A push did happen, so the absence below proves the script passed no pair.
+    grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+    logs_absent 'grok_swarm_width|grok_fleet_note|grok_subagent_max_concurrent' \
+      "${STUB_LOG}/docker.log" "${STUB_LOG}/coder.log"
+  done
+}
+
+@test "push-template: fleet_width_vars appends the derived pair and never the override" {
+  # Driven at the seam rather than through the whole script: the derivation appends
+  # exactly the two pairs and nothing else, and the fallback state appends nothing.
+  source_libs
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/spark_recipe.sh"
+  load_shell_function "${REPO_ROOT}/scripts/push-template.sh" fleet_width_vars
+
+  local root="${BATS_TEST_TMPDIR}/fleet-root"
+  mkdir -p "${root}/scripts" "${root}/litellm"
+  printf '%s\n' 'keys="PARALLEL=8 CONTEXT=262144 PORT=8888 PROFILE=fast-plus \' \
+    'SERVED_NAME=qwen4-35b-a3b-nvfp4 UNIT=qwen4-tensorfold"' \
+    >"${root}/scripts/spark-configure.sh"
+  printf '%s\n' 'model_list:' \
+    '    model_info:' \
+    '      id: agent-swarm-spark-1' \
+    '      id: agent-swarm-spark-2' \
+    '      id: agent-swarm-spark-3' \
+    >"${root}/litellm/config.yaml"
+
+  REPO_ROOT_RESOLVED="${root}"
+  SPARK_RECIPE="${root}/scripts/spark-configure.sh"
+  DEFAULT_PARALLEL=8
+  vars=()
+  fleet_width_vars >"${BATS_TEST_TMPDIR}/fleet-derived.out"
+
+  # Two pairs, four words, and the override is not among them.
+  [ "${#vars[@]}" -eq 4 ] || fail "expected 4 --var words, got ${#vars[@]}: ${vars[*]}"
+  [ "${vars[0]}" = "--var" ] || fail "word 0 is '${vars[0]}' where --var belongs"
+  [ "${vars[1]}" = "grok_swarm_width=24" ] || fail "word 1 is '${vars[1]}'"
+  [ "${vars[2]}" = "--var" ] || fail "word 2 is '${vars[2]}' where --var belongs"
+  [ "${vars[3]}" = "grok_fleet_note=3 boxes x PARALLEL 8" ] || fail "word 3 is '${vars[3]}'"
+  [[ ${vars[*]} != *grok_subagent_max_concurrent* ]] || fail "the override rode the pair"
+  [[ $(cat "${BATS_TEST_TMPDIR}/fleet-derived.out") == *"grok_swarm_width=24 and grok_fleet_note passed"* ]]
+
+  # The fallback state appends nothing and says so.
+  local empty="${BATS_TEST_TMPDIR}/fleet-empty"
+  mkdir -p "${empty}/scripts"
+  REPO_ROOT_RESOLVED="${empty}"
+  SPARK_RECIPE="${empty}/scripts/spark-configure.sh"
+  DEFAULT_PARALLEL=8
+  vars=()
+  fleet_width_vars >"${BATS_TEST_TMPDIR}/fleet-fallback.out"
+  [ "${#vars[@]}" -eq 0 ] || fail "the fallback appended ${#vars[@]} words: ${vars[*]}"
+  [[ $(cat "${BATS_TEST_TMPDIR}/fleet-fallback.out") == *"fleet width not forwarded"* ]]
+}
+
 @test "push-template: GITHUB_MCP=false passes --var github_mcp=false for both templates" {
   # Default-ON polarity, same shape as SEARCH_MCP: the templates declare
   # github_mcp = true, so only an explicit false has to say anything.

@@ -717,6 +717,75 @@ if grep -q '^TZ=' .env 2>/dev/null; then
   fi
 fi
 
+# The fleet's own width rides the push as a derived pair -- grok_swarm_width and
+# grok_fleet_note -- and only when both of its factors are measured rather than
+# remembered: the deployment count comes off this checkout's litellm/config.yaml
+# and the per-box PARALLEL off the recipe that decides it, through
+# fleet_stream_count and recipe_parallel in scripts/lib/spark_recipe.sh, the one
+# reader of both that scripts/subagent-check.sh and scripts/seed-dev-env.sh price
+# their own verdicts on. A fallback PARALLEL is an assumption, not a measurement,
+# so a run that cannot reach the recipe forwards neither var and says so; the
+# templates' typed defaults stand. The session's own width knob (max_concurrent)
+# is never forwarded by this script under any circumstance -- the operator
+# override stays an explicit push-time --var choice, not something .env can set.
+
+# @function fleet_width_vars
+# Forward the derived fleet width as a --var pair, or note why it cannot be derived.
+# Both factors are asked of the one reader that owns them (fleet_stream_count and
+# recipe_parallel in scripts/lib/spark_recipe.sh, sourced by the caller): the
+# deployment count off litellm/config.yaml and the per-box PARALLEL off the recipe
+# that decides it. A PARALLEL the recipe cannot state comes back as the caller's
+# DEFAULT_PARALLEL, which is an assumption and not a measurement, so it is detected
+# by asking recipe_parallel with a fallback no recipe line can carry (the pattern
+# scripts/spark-configure.sh's parallel_drift_note uses); a deployment count that
+# cannot be read answers empty for the same reason. Either way nothing is appended
+# and one note line says so, leaving the templates' typed defaults standing.
+# Globals:
+#   vars, DEFAULT_PARALLEL, SPARK_RECIPE, REPO_ROOT_RESOLVED, note, log,
+#   recipe_parallel, fleet_stream_count
+# Arguments:
+#   None
+# Outputs:
+#   Two --var pairs appended to vars (grok_swarm_width then grok_fleet_note) and a
+#   log line when the figure is fully derived; one note line and nothing appended
+#   when it is not
+# Returns:
+#   0, always
+fleet_width_vars() {
+  local probe="" saved="${DEFAULT_PARALLEL:-}" width="" boxes=""
+  # A measured PARALLEL and a fallback one are told apart by asking with a
+  # fallback figure no recipe line can carry: the recipe's sed only ever yields
+  # [1-9][0-9]*, so anything that comes back as 0 was assumed, not read.
+  DEFAULT_PARALLEL=0
+  probe="$(recipe_parallel)"
+  DEFAULT_PARALLEL="${saved}"
+  if [ "${probe}" = "0" ]; then
+    note "fleet width not forwarded - the box recipe at ${SPARK_RECIPE:-scripts/spark-configure.sh} cannot be read, so the per-box PARALLEL would be assumed rather than measured; the templates' typed defaults stand"
+    return 0
+  fi
+  width="$(fleet_stream_count)"
+  if ! [[ ${width} =~ ^[1-9][0-9]*$ ]]; then
+    note "fleet width not forwarded - litellm/config.yaml holds no countable agent-swarm-spark- deployment, so the fleet width has no measured value; the templates' typed defaults stand"
+    return 0
+  fi
+  boxes=$((width / probe))
+  vars+=(--var "grok_swarm_width=${width}")
+  vars+=(--var "grok_fleet_note=${boxes} boxes x PARALLEL ${probe}")
+  log "grok_swarm_width=${width} and grok_fleet_note passed from the fleet derivation (${boxes} boxes x PARALLEL ${probe}, measured off litellm/config.yaml and the box recipe)"
+  return 0
+}
+
+# The recipe lib answers both factors off this checkout, and shellcheck's unused
+# pass does not read across the source line below, so the reader the assignment
+# exists for is named where the assignment stands.
+# shellcheck disable=SC2034 # recipe_parallel and fleet_stream_count read it there
+REPO_ROOT_RESOLVED="${root}"
+SPARK_RECIPE="${SPARK_RECIPE:-${root}/scripts/spark-configure.sh}"
+DEFAULT_PARALLEL=8
+# shellcheck source=lib/spark_recipe.sh disable=SC1091
+source "${SELF_DIR}/lib/spark_recipe.sh"
+fleet_width_vars
+
 # infisical_enabled is the vault's switch and it is the deliberate inverse of
 # OBSERVABILITY_ENABLED: off is the shipped state, so an absent, blank or non-truthy
 # INFISICAL_ENABLED must pass no --var at all and let each template's own

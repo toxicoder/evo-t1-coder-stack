@@ -28,6 +28,10 @@
 #
 # Invariants:
 #   - The github_mcp and grok_config_extra blocks are always dropped whole.
+#   - The fleet-note gate resolves to its bare line: the note is a push-time
+#     artifact a seeded home never carries, so the if, the parenthesized body,
+#     and the else drop, and the bare line under the else is what the caller's
+#     sed then substitutes the derived width into.
 #   - The search_mcp block loses its own if/endif lines but keeps its body; a
 #     kept context7_mcp block is handled exactly the same way.
 #   - Every %{endif~} is consumed, so a kept block never leaves a directive
@@ -53,6 +57,14 @@ BEGIN { skip = 0; drop_ns = 0 }
 }
 /%\{if grok_config_extra != ""~\}/ { skip = 1; next }
 /%\{if search_mcp~\}/ { next }
+# The fleet-width note gate resolves to its bare line for a contributor seed:
+# the note is a push-time artifact (push-template forwards it beside the
+# derived width) and a seeded laptop home never carries one. The if line, the
+# parenthesized body, and the else line drop; the bare line under the else is
+# the one the caller's sed substitutes the derived width into.
+/%\{if grok_fleet_note != ""~\}/ { fleet_else = 1; next }
+fleet_else && /%\{else~\}/ { fleet_else = 0; next }
+fleet_else { next }
 /%\{endif~\}/ {
   if (skip) { skip = 0; next }
   next

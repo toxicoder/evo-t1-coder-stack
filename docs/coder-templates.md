@@ -315,9 +315,9 @@ missing one fails the push before the CLI runs.
   `${coder_github_app_install_url}` interpolate.
 - `infisical-secrets.sh.tftpl` is the `coder_script "infisical_secrets"` body that fetches
   that workspace's own copy of the stack's credentials from the self-hosted vault on start
-  (`templates/workspace/main.tf:771-786`).
+  (`templates/workspace/main.tf:872-887`).
 
-  Its map is a single key, **`boot_log_lib`** (`templates/workspace/main.tf:783-785`): it
+  Its map is a single key, **`boot_log_lib`** (`templates/workspace/main.tf:884-886`): it
   declares no Terraform variable of its own, so the rendered text is identical for every
   workspace and carries no secret, because Coder stores a rendered `coder_script.script`
   as text on the server, and the one value it does take is the same library text
@@ -695,29 +695,29 @@ Nothing else about GitHub travels in a `--var`.
 #### The vault keys and their two gates
 
 - The five values the boot reads the vault with are forwarded **whether or not the flag is
-  on** (`scripts/push-template.sh:712-746`), so adopting the vault later is a re-push of one
+  on** (`scripts/push-template.sh:840-896`), so adopting the vault later is a re-push of one
   word rather than a re-config of five, and a stack that never adopted Infisical pushes none
   of them.
 
   None of the five is echoed either: a project id and a machine identity id both end up
   transcribed into whoever's CI log this output lands in, so the log line names only the
-  key a value came from (`scripts/push-template.sh:712-716`).
+  key a value came from (`scripts/push-template.sh:848-850`).
 
   The sixth value, the instance URL, is the one a workspace cannot do without and the one
   this script composes rather than forwards, inside the flag gate
-  (`scripts/push-template.sh:668-677`): `.env`'s `INFISICAL_URL` is the address the *host*
+  (`scripts/push-template.sh:806-827`): `.env`'s `INFISICAL_URL` is the address the *host*
   dials, and a container handed that spelling reaches its own loopback, where nothing
   listens.
 - Both gates are read with this script's own `env_get`, not with `infisical_enabled` from
   `scripts/lib/infisical.sh`: no push variable there reads the process environment, so a
   stray exported `INFISICAL_ENABLED` cannot change what gets pushed
-  (`scripts/push-template.sh:648-651`).
+  (`scripts/push-template.sh:798-801`).
 - The name shift on the Universal Auth pair is deliberate: the templates name the variables
   after what the values *are* (`infisical_client_id`, `infisical_client_secret`), `.env`
   names its keys after how the Infisical CLI reads them
   (`INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`, `..._SECRET`), and `bazelisk run //scripts:infisical
   -- check` is the reader that keeps the `.env` spelling honest
-  (`scripts/push-template.sh:702-705`, `:725-730`, `:741-746`).
+  (`scripts/push-template.sh:852-855`, `:875-880`, `:891-896`).
 - The vault itself is not this page's subject: the three compose services, the operator CLI,
   the managed key inventory, the outage bounds and rotation are
   [operate/secrets.md](operate/secrets.md). What the templates do with what these keys
@@ -901,9 +901,10 @@ alias (`templates/workspace/coder.tf:19-22`).
 | `grok_explore_lane` | `agent-explore` | The Grok catalog key the read-only mappers run on: `[subagents.models]` for the built-in `explore` type and for the seeded `explorer` definition. `agent-explore` is the second Spark group with no LiteLLM session pin, thinking baked to `low`, so a wave of one-shot mappers is placed across all three boxes instead of queueing behind one box's streams - and the pin was never protecting anything here, because a mapper gets one turn and never re-reads its own prompt, which is what a warm prefix would have paid for. `--var grok_explore_lane=agent-low` keeps `low` with the pin back on; `=agent` sends mapping work at the parent's full depth. A validation block keeps the value one bare catalog key (`templates/workspace/coder.tf:28-31`). |
 | `grok_plan_lane` | `agent` | The Grok catalog key the planner runs on: `[subagents.models]` for the built-in `plan` type and for the seeded `architect` definition. The one role lane that ships **pinned**, deliberately - a planner is a single conversation that re-reads what it just read and whose answer steers every wave after it, so stickiness and depth both pay where spreading would only re-prefill the same history. `--var grok_plan_lane=agent-medium` trades depth for turnaround on a busy fleet; `agent-xhigh` is the other way. Same bare-key validation (`templates/workspace/coder.tf:38-41`). |
 | `grok_review_lane` | `agent-review` | The Grok catalog key the skeptics run on: `[subagents.models]` for `reviewer` and `security-auditor`, the two seeded definitions the mandatory independent-review phase of a multi-file change runs as. `agent-review` bakes thinking to `xhigh` and lifts the session pin the way `agent-swarm` does, so a wave of reviewers spreads over the fleet and each one thinks as hard as the parent session it reports to. It is also the single seam for the cost of that phase: `--var grok_review_lane=agent-medium`, with the alias in `litellm/config.yaml` moved with it, makes every review cheaper without touching the writers, the mappers or the planner. Same bare-key validation (`templates/workspace/coder.tf:48-51`). |
-| `grok_swarm_width` | `24` | The fleet's own ceiling, and the width a workspace gets only when it sets `grok_subagent_max_concurrent = null` on purpose; the width itself is the other variable's own shipped 24, so the cap is 24 on every lane, pinned or unpinned. That 24 is the variable's own `default = 24` (`templates/workspace/coder.tf:57`), and the fleet it is priced against is derived here rather than remembered: `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads the per-box figure off the `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` writes onto a box with `--apply`, that same script enumerates the box count (the `SPARKn_HOST` keys in `.env`, or `SPARK_HOSTS`), and `bazelisk run //scripts:subagent-check` multiplies the two and prints the product (`fleet_stream_count`). It is a plain default rather than a lane-conditional number because `agent-swarm` is always selectable - the `[model."agent-swarm"]` block ships ungated in `grok-config.toml.tftpl`, so a session whose default lane is pinned can still name it on any subagent - and a config sized at one box's `PARALLEL` would cap a swarm the operator had only to ask for. Same 1..32 validation, and above the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity (`templates/workspace/coder.tf:54-62`). It also travels into the rendered profile on its own, as the `# fleet-width: 24` line directly above `max_concurrent` inside `[subagents]` (`# fleet-width: ${grok_subagent_fleet_width}` in `templates/workspace/grok-config.toml.tftpl`, fed by `grok_subagent_fleet_width = var.grok_swarm_width` at `templates/workspace/main.tf:644`), so a profile that a `--var` narrowed still shows the count the fleet was sized at. Shrinking a shared fleet is two knobs now: dropping this one moves that ceiling line alone, so set `grok_subagent_max_concurrent` with it, or the width outruns the fleet and the box refuses the extra streams with `NoRoom`. |
-| `grok_subagent_max_concurrent` | `24` | `[subagents] max_concurrent`: how many subagents one session may have in flight. The variable ships its own 24 outright (`default = 24` at `templates/workspace/coder.tf:67`) - so the width is this variable's own number and tracks no other knob, and the cap is 24 on every lane. The count it is priced against is derived, not remembered: the per-box figure is what `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes, the box count is the fleet that script enumerates, and `bazelisk run //scripts:subagent-check` prints their product. `null` is the opt-in that hands the width to `grok_swarm_width` above: `main.tf` renders it as exactly `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width` (`templates/workspace/main.tf:639`), with no lane test anywhere in that expression, so that `:` arm answers only a caller that passes null on purpose. An explicit `--var` still overrides the shipped 24, and a validation keeps any explicit value between 1 and 32 (`templates/workspace/coder.tf:64-72`); past the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity. An explicit value travels on the template version, because this knob is a plain Terraform `variable` (`templates/workspace/coder.tf:64-72`) and not a `coder_parameter`: `--var` is a `coder templates push` flag alone (on Coder v2.36.6 `coder start --help` lists no `--var`), while `coder start --parameter`, `coder update --parameter` and the Variables tab act only on `coder_parameter` fields, so a `--parameter` line run against this knob binds nothing and still exits 0. The one route that moves it is a re-push carrying the value - `coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=<n>` on the stack host, or `bazelisk run //scripts:push-template`, which passes no fan-out width of its own and so re-pushes the `coder.tf` default, the literal 24 rather than a sentinel that resolves through another variable - then a build of the workspace on that template version and a restart, because the value is baked into the workspace's startup script at push time. Which template version a workspace runs is not visible from inside the container: that record lives in the Coder database, on the host, and never answers the agent token. The check that reads the pair asks to be run again after the restart, because the number moving is the only proof the re-push had an effect. The render keeps the pair legible from in there - the `# fleet-width:` line, which the shipped default renders as `# fleet-width: 24`, sits directly above `max_concurrent` in `[subagents]`, and `bazelisk run //scripts:subagent-check` compares them and prints what it found - and stage 6 of `templates/workspace/startup.sh.tftpl` prints the same mismatch on the startup log as it re-renders the file ([Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)). This is also the knob a pinned lane narrows, and the rule there needs a number rather than a remembered one: `agent` only ever reaches the one box its session key resolves to, so the useful width on a pinned lane is that box's `PARALLEL`, which `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes onto a box with `--apply`. The check that answers both halves is `bazelisk run //scripts:subagent-check`: it names the lane this session's `[subagents.models]` pins actually give the writers, and the severity of that verdict is graded by who wrote the file. On a profile the render still owns - one carrying a stack marker - a writer set whose every key names a session-pinned alias, while the declared width sits past that box's own figure, is an `error:` counted in the summary and a non-zero exit, because it is a state this render cannot leave: its own default for this family names `agent-swarm`. The failing line carries the width, the reason, and the remedy in one sentence - `max_concurrent = 24 cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default` - and the per-box figure it measured against is `recipe_parallel`'s reading above, printed rather than quoted here. The same finding on a profile no stack marker claims is a `warning:` instead, because nothing rendered that file, so a pinned writer set there is an operator's own edit rather than drift. Set the number from what the check reports and keep it inside the box's streams rather than queueing behind them - an operator's choice, never the shipped default. Overflow is held, not failed (`limit_behavior = "queue"`), so overshoot costs a subagent latency rather than its life, and `sampling_limit` is left unset because it defaults to `max_concurrent`. The depth phase of `bazelisk run //scripts:subagent-check` reads both overflow keys with the width: a profile the render owns that lost the `limit_behavior` line, or carries the other value of the pair, is a finding, because an over-wide wave that is refused rather than held takes the widest wave a plan can prove with it. |
-| `grok_subagent_max_depth` | `2` | `[subagents] max_depth`: how deep the subagent tree may go (`default = 2` at `templates/workspace/coder.tf:77`). `1` keeps nesting off - only the top-level session spawns - and that is the rollback. `2` is the shipped default: a child may spawn read-only mappers of its own, so a skeptic scopes out its own evidence and the parent skips a round trip. `3` is the operator's experiment ceiling. Nesting is bounded by the role definitions: only `reviewer`, `security-auditor`, `tester` and `documenter` name `spawn_subagent` in `tools`, so a depth-2 wave is read-only work and a mapper has no spawner to recurse with - each of those four fans out nothing but read-only mappers, and writes only its own deliverable (a test, a review, a page). Every in-flight child holds one of the fleet's streams, and the total the fleet can admit is derived rather than quoted here - the per-box figure from `recipe_parallel` in `scripts/lib/spark_recipe.sh`, the box count from the fleet `scripts/spark-configure.sh` enumerates, their product printed by `bazelisk run //scripts:subagent-check` - so a parent sums `1 + spawns` over its in-flight tasks and keeps that total at or below the fleet's stream count - the `fleet:` figure a micro-plan states, which is a separate figure from the session's `slots`. An over-admitted stream is refused by the box. `--var grok_subagent_max_depth=N` sets it for one workspace; same bounded-knob shape as the width above, and the same rendering pass. The key is never simply absent from a rendered profile, and the manual gives it two defaults by route - deep on one, one on the other, where a child never receives the spawn tool at all - so `bazelisk run //scripts:subagent-check` refuses a stack-managed profile that lost the line and warns on an `1` it did not render, which is the state where a skeptic pays the parent for every read (`templates/workspace/coder.tf:74-82`). |
+| `grok_swarm_width` | `24` | The fleet's own ceiling, and the width a workspace gets only when it sets `grok_subagent_max_concurrent = null` on purpose; the width itself is the other variable's own shipped 24, so the cap is 24 on every lane, pinned or unpinned. That 24 is the variable's own `default = 24` (`templates/workspace/coder.tf:57`), and the fleet it is priced against is derived here rather than remembered: `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads the per-box figure off the `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` writes onto a box with `--apply`, that same script enumerates the box count (the `SPARKn_HOST` keys in `.env`, or `SPARK_HOSTS`), and `bazelisk run //scripts:subagent-check` multiplies the two and prints the product (`fleet_stream_count`). It is a plain default rather than a lane-conditional number because `agent-swarm` is always selectable - the `[model."agent-swarm"]` block ships ungated in `grok-config.toml.tftpl`, so a session whose default lane is pinned can still name it on any subagent - and a config sized at one box's `PARALLEL` would cap a swarm the operator had only to ask for. Same 1..64 validation, and above the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity (`templates/workspace/coder.tf:54-62`). It also travels into the rendered profile on its own, as the `# fleet-width: 24` line directly above `max_concurrent` inside `[subagents]` (the `# fleet-width:` comment in `templates/workspace/grok-config.toml.tftpl`, fed by `grok_subagent_fleet_width = var.grok_swarm_width` beside `grok_fleet_note = var.grok_fleet_note` in `templates/workspace/main.tf`), so a profile that a `--var` narrowed still shows the count the fleet was sized at - and a push that measured the recipe renders the derivation note onto that line in parentheses, the `grok_fleet_note` row below. Shrinking a shared fleet is two knobs now: dropping this one moves that ceiling line alone, so set `grok_subagent_max_concurrent` with it, or the width outruns the fleet and the box refuses the extra streams with `NoRoom`. |
+| `grok_fleet_note` | `""` | The derivation note that rides the fleet's own ceiling: a plain `string` variable in both `coder.tf` twins, fed through `templates/workspace/main.tf` beside the existing `grok_subagent_fleet_width` feed. `bazelisk run //scripts:push-template` pushes it with the measured width as a pair - `--var grok_swarm_width=<boxes x PARALLEL>` beside `--var grok_fleet_note="<N> boxes x PARALLEL <M>"` - and only when the fleet figure is fully derived, the recipe reachable and measured rather than a fallback; when it is not, the push forwards neither and logs a note line, and the typed `grok_swarm_width` default stands. It is the parenthetical of the rendered ceiling line: empty leaves `# fleet-width: 24`, and a note renders `# fleet-width: 24 (3 boxes x PARALLEL 8)`. Each workspace boot then probes the live fleet after writing the profile, counting the live `agent-swarm-spark-` deployments against the box count baked in that parenthetical, and prints exactly one `warning: fleet moved since push: baked <w> (<note>), live <n> boxes - re-push the template and restart (host: bazelisk run //scripts:push-template)` line on drift; a match prints nothing, and an unreachable proxy, a missing key, or a missing note prints exactly one `note: fleet probe skipped (<reason>)` line. The probe is fail-open and never fails the boot, and `grok_subagent_max_concurrent` is never forwarded by any script, so the operator override stays an explicit push-time choice. |
+| `grok_subagent_max_concurrent` | `24` | `[subagents] max_concurrent`: how many subagents one session may have in flight. The variable ships its own 24 outright (`default = 24` at `templates/workspace/coder.tf:67`) - so the width is this variable's own number and tracks no other knob, and the cap is 24 on every lane. The count it is priced against is derived, not remembered: the per-box figure is what `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes, the box count is the fleet that script enumerates, and `bazelisk run //scripts:subagent-check` prints their product. `null` is the opt-in that hands the width to `grok_swarm_width` above: `main.tf` renders it as exactly `grok_subagent_max_concurrent = var.grok_subagent_max_concurrent != null ? var.grok_subagent_max_concurrent : var.grok_swarm_width` (`templates/workspace/main.tf:639`), with no lane test anywhere in that expression, so that `:` arm answers only a caller that passes null on purpose. An explicit `--var` still overrides the shipped 24, and a validation keeps any explicit value between 1 and 64 (`templates/workspace/coder.tf:64-72`); past the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity. An explicit value travels on the template version, because this knob is a plain Terraform `variable` (`templates/workspace/coder.tf:64-72`) and not a `coder_parameter`: `--var` is a `coder templates push` flag alone (on Coder v2.36.6 `coder start --help` lists no `--var`), while `coder start --parameter`, `coder update --parameter` and the Variables tab act only on `coder_parameter` fields, so a `--parameter` line run against this knob binds nothing and still exits 0. The one route that moves it is a re-push carrying the value - `coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=<n>` on the stack host, or `bazelisk run //scripts:push-template`, which forwards the fleet's own ceiling (the measured `grok_swarm_width` plus the `grok_fleet_note` derivation, only when the recipe is reachable so the figure is measured) and never forwards this knob, so a plain re-push still re-pushes the `coder.tf` default, the literal 24 rather than a sentinel that resolves through another variable - then a build of the workspace on that template version and a restart, because the value is baked into the workspace's startup script at push time. Which template version a workspace runs is not visible from inside the container: that record lives in the Coder database, on the host, and never answers the agent token. The check that reads the pair asks to be run again after the restart, because the number moving is the only proof the re-push had an effect. The render keeps the pair legible from in there - the `# fleet-width:` line, which the shipped default renders as `# fleet-width: 24`, sits directly above `max_concurrent` in `[subagents]`, and `bazelisk run //scripts:subagent-check` compares them and prints what it found - and stage 6 of `templates/workspace/startup.sh.tftpl` prints the same mismatch on the startup log as it re-renders the file ([Marker ownership of the seeded files](#marker-ownership-of-the-seeded-files)). This is also the knob a pinned lane narrows, and the rule there needs a number rather than a remembered one: `agent` only ever reaches the one box its session key resolves to, so the useful width on a pinned lane is that box's `PARALLEL`, which `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes onto a box with `--apply`. The check that answers both halves is `bazelisk run //scripts:subagent-check`: it names the lane this session's `[subagents.models]` pins actually give the writers, and the severity of that verdict is graded by who wrote the file. On a profile the render still owns - one carrying a stack marker - a writer set whose every key names a session-pinned alias, while the declared width sits past that box's own figure, is an `error:` counted in the summary and a non-zero exit, because it is a state this render cannot leave: its own default for this family names `agent-swarm`. The failing line carries the width, the reason, and the remedy in one sentence - `max_concurrent = 24 cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default` - and the per-box figure it measured against is `recipe_parallel`'s reading above, printed rather than quoted here. The same finding on a profile no stack marker claims is a `warning:` instead, because nothing rendered that file, so a pinned writer set there is an operator's own edit rather than drift. Set the number from what the check reports and keep it inside the box's streams rather than queueing behind them - an operator's choice, never the shipped default. Overflow is held, not failed (`limit_behavior = "queue"`), so overshoot costs a subagent latency rather than its life, and `sampling_limit` is left unset because it defaults to `max_concurrent`. The depth phase of `bazelisk run //scripts:subagent-check` reads both overflow keys with the width: a profile the render owns that lost the `limit_behavior` line, or carries the other value of the pair, is a finding, because an over-wide wave that is refused rather than held takes the widest wave a plan can prove with it. |
+| `grok_subagent_max_depth` | `2` | `[subagents] max_depth`: how deep the subagent tree may go (`default = 2` at `templates/workspace/coder.tf:83`). `1` keeps nesting off - only the top-level session spawns - and that is the rollback. `2` is the shipped default: a child may spawn read-only mappers of its own, so a skeptic scopes out its own evidence and the parent skips a round trip. `3` is the operator's experiment ceiling. Nesting is bounded by the role definitions: only `reviewer`, `security-auditor`, `tester` and `documenter` name `spawn_subagent` in `tools`, so a depth-2 wave is read-only work and a mapper has no spawner to recurse with - each of those four fans out nothing but read-only mappers, and writes only its own deliverable (a test, a review, a page). Every in-flight child holds one of the fleet's streams, and the total the fleet can admit is derived rather than quoted here - the per-box figure from `recipe_parallel` in `scripts/lib/spark_recipe.sh`, the box count from the fleet `scripts/spark-configure.sh` enumerates, their product printed by `bazelisk run //scripts:subagent-check` - so a parent sums `1 + spawns` over its in-flight tasks and keeps that total at or below the fleet's stream count - the `fleet:` figure a micro-plan states, which is a separate figure from the session's `slots`. An over-admitted stream is refused by the box. `--var grok_subagent_max_depth=N` sets it for one workspace; same bounded-knob shape as the width above, and the same rendering pass. The key is never simply absent from a rendered profile, and the manual gives it two defaults by route - deep on one, one on the other, where a child never receives the spawn tool at all - so `bazelisk run //scripts:subagent-check` refuses a stack-managed profile that lost the line and warns on an `1` it did not render, which is the state where a skeptic pays the parent for every read (`templates/workspace/coder.tf:80-88`). |
 | `docker_socket` | `""` | Optional Docker socket URI; empty means the provider default. |
 | `coder_agent_url` | `http://host.docker.internal:3002` | The URL the agent dials. Kept on the local plain listener so a public `CODER_ACCESS_URL` does not hairpin agent traffic through the reverse proxy. Empty keeps the provider-rendered access URL. |
 | `dind` | `false` | Turns on the per-workspace privileged daemon described below. Does not exist in `devcontainer`. |
@@ -915,14 +916,14 @@ alias (`templates/workspace/coder.tf:19-22`).
 | `context7_mcp` | `true` | Wires the cached `context7` MCP stdio server into Grok's rendered `config.toml`. The key is optional, so it ships without one. Set `CONTEXT7_MCP=false` and re-push to drop the block. |
 | `context7_api_key` | `""`, `sensitive` | Handed to the workspace as `CONTEXT7_API_KEY`. The rendered file names the variable. |
 | `grok_config_extra` | `""` | The **Grok config extras** textarea: free-form TOML appended verbatim, under a comment header, to that workspace's rendered `~/.grok/config.toml`. |
-| `infisical_enabled` | `false` | The vault's switch, and the first of two gates. Off means the workspace cannot tell Infisical exists: no `INFISICAL_*` key in the agent env, no `coder_script.infisical_secrets` at all (`templates/workspace/main.tf:720-721`), no boot log line. Forwarded only as `--var infisical_enabled=true` for a truthy `.env` `INFISICAL_ENABLED` (`scripts/push-template.sh:652-654`), which is the deliberate inverse of `OBSERVABILITY_ENABLED` - that bundle ships on, so here an absent key is off (`scripts/push-template.sh:639-646`). All eight `infisical_*` variables exist in both twins (`templates/workspace/coder.tf:207-274`, `templates/devcontainer/coder.tf:194-261`). |
-| `infisical_url` | `""` | Handed to the boot fetch as `INFISICAL_DOMAIN`: the base URL of the self-hosted instance, e.g. `http://host.docker.internal:8182`. The CLI dials Infisical Cloud when handed no domain, so an empty value disables the fetch rather than guessing one, and a self-hosted vault nobody names is a wrong-server bug (`templates/workspace/coder.tf:215-219`). `//scripts:push-template` composes the value as `http://host.docker.internal:<INFISICAL_PORT>` rather than forwarding `.env`'s `INFISICAL_URL`, because that key is the address the stack host dials and a workspace has to reach the host gateway instead (`scripts/push-template.sh:668-677`). |
-| `infisical_project_id` | `""` | → `INFISICAL_PROJECT_ID`. The project the export reads. Not a credential, but no read works without it, so an empty value disables the fetch the way an empty URL does (`templates/workspace/coder.tf:221-227`). |
-| `infisical_machine_identity_id` | `""` | → `INFISICAL_MACHINE_IDENTITY_ID`. The machine identity the boot authenticates as - the id, never the token. It has no slot in any CLI argv, since the client id/secret are the credential, so it gates the fetch and records which identity the stack means (`templates/common/infisical-secrets.sh.tftpl:10-13`). |
-| `infisical_client_id` | `""` | → `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`. The Universal Auth client id; **not** sensitive, because it identifies the identity but cannot authenticate alone. `.env` spells this key the way the Infisical CLI reads it, which is the one name pair here that differs (`scripts/push-template.sh:725-730`). |
-| `infisical_client_secret` | `""`, `sensitive` | → `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`, and only when non-empty: it keeps its own conditional so an empty secret omits the key rather than handing the boot script a credential it would try to authenticate with (`templates/workspace/main.tf:654-657`). Never printed, and never interpolated into the body, which only names the variable (`templates/workspace/coder.tf:244-252`). |
-| `infisical_environment` | `prod` | → `INFISICAL_ENVIRONMENT`. Which Infisical environment the export reads; the CLI takes `--env` on every read, so a fork that keeps another environment slug has no default that fits it (`templates/workspace/coder.tf:254-261`). |
-| `infisical_pull_on_start` | `false` | The second gate, under `infisical_enabled`, and it decides only whether a start *waits* on the vault. Forwarded only when both `.env` keys are truthy (`scripts/push-template.sh:652`, `:684-687`). Off leaves the script present but idle: one log line naming the gate and exit 0 (`templates/common/infisical-secrets.sh.tftpl:27-30`). Handed over as the string `"true"`/`"false"`, because a `coder_agent` env value has to be a string and the body compares it against a literal (`templates/workspace/main.tf:649-652`). |
+| `infisical_enabled` | `false` | The vault's switch, and the first of two gates. Off means the workspace cannot tell Infisical exists: no `INFISICAL_*` key in the agent env, no `coder_script.infisical_secrets` at all (`templates/workspace/main.tf:872-873`), no boot log line. Forwarded only as `--var infisical_enabled=true` for a truthy `.env` `INFISICAL_ENABLED` (`scripts/push-template.sh:802-804`), which is the deliberate inverse of `OBSERVABILITY_ENABLED` - that bundle ships on, so here an absent key is off (`scripts/push-template.sh:789-796`). All eight `infisical_*` variables exist in both twins (`templates/workspace/coder.tf:273-340`, `templates/devcontainer/coder.tf:255-322`). |
+| `infisical_url` | `""` | Handed to the boot fetch as `INFISICAL_DOMAIN`: the base URL of the self-hosted instance, e.g. `http://host.docker.internal:8182`. The CLI dials Infisical Cloud when handed no domain, so an empty value disables the fetch rather than guessing one, and a self-hosted vault nobody names is a wrong-server bug (`templates/workspace/coder.tf:281-285`). `//scripts:push-template` composes the value as `http://host.docker.internal:<INFISICAL_PORT>` rather than forwarding `.env`'s `INFISICAL_URL`, because that key is the address the stack host dials and a workspace has to reach the host gateway instead (`scripts/push-template.sh:806-827`). |
+| `infisical_project_id` | `""` | → `INFISICAL_PROJECT_ID`. The project the export reads. Not a credential, but no read works without it, so an empty value disables the fetch the way an empty URL does (`templates/workspace/coder.tf:289-293`). |
+| `infisical_machine_identity_id` | `""` | → `INFISICAL_MACHINE_IDENTITY_ID`. The machine identity the boot authenticates as - the id, never the token. It has no slot in any CLI argv, since the client id/secret are the credential, so it gates the fetch and records which identity the stack means (`templates/common/infisical-secrets.sh.tftpl:28-31`). |
+| `infisical_client_id` | `""` | → `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`. The Universal Auth client id; **not** sensitive, because it identifies the identity but cannot authenticate alone. `.env` spells this key the way the Infisical CLI reads it, which is the one name pair here that differs (`scripts/push-template.sh:875-880`). |
+| `infisical_client_secret` | `""`, `sensitive` | → `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`. The push forwards the var only when non-empty, so an unset secret arrives as an empty value inside the enabled gate rather than an omitted key, and the boot body's six-name guard reads the empty value as vault-not-configured, prints one error line and exits 0 - the workspace boots without the vault (`templates/workspace/main.tf:803-806`, `scripts/push-template.sh:891-896`, `templates/common/infisical-secrets.sh.tftpl:32-38`). Never printed, and never interpolated into the body, which only names the variable (`templates/workspace/coder.tf:313-318`). |
+| `infisical_environment` | `prod` | → `INFISICAL_ENVIRONMENT`. Which Infisical environment the export reads; the CLI takes `--env` on every read, so a fork that keeps another environment slug has no default that fits it (`templates/workspace/coder.tf:320-327`). |
+| `infisical_pull_on_start` | `false` | The second gate, under `infisical_enabled`, and it decides only whether a start *waits* on the vault. Forwarded only when both `.env` keys are truthy (`scripts/push-template.sh:802`, `:834-837`). Off leaves the script present but idle: one log line naming the gate and exit 0 (`templates/common/infisical-secrets.sh.tftpl:45-48`). Handed over as the string `"true"`/`"false"`, because a `coder_agent` env value has to be a string and the body compares it against a literal (`templates/workspace/main.tf:798-801`). |
 
 ### Notes on the two dropdowns that take a custom value
 
@@ -1627,14 +1628,14 @@ workspace restart.
   comment or the top-level `__evoT1Stack = true` key.
 - That render is also what puts the fleet's own ceiling inside the file, as
   `# fleet-width: 24` directly above `max_concurrent` in `[subagents]`
-  (`templates/workspace/grok-config.toml.tftpl:443`, fed from `var.grok_swarm_width` at
+  (`templates/workspace/grok-config.toml.tftpl:565-570`, fed from `var.grok_swarm_width` at
   `templates/workspace/main.tf:644`), while `max_concurrent` carries the width variable's
   own shipped 24 - two variables, so a `--var` that narrows the width never erases the
   number the fleet was sized at.
 
   - Stage 6 reads the pair the moment the render
   lands: right after `boot_ok "config.toml re-materialized with the stack markers"`
-  (`templates/workspace/startup.sh.tftpl:258`) it compares them and, when the width is the
+  (`templates/workspace/startup.sh.tftpl:276`) it compares them and, when the width is the
   narrower of the two, prints one `note:` line naming the gap through `boot_note`
   (`templates/common/boot-log.lib.sh:51`, the verb that carries no counter), pointing at
   [the rendered width is below fleet-width](troubleshooting.md#the-rendered-width-is-below-fleet-width).
@@ -1682,7 +1683,7 @@ argument, which [one byte gate](#the-one-argument-ceiling) holds to 122880 bytes
   - The `[ui]` carry-over is filtered, not copied: the render owns `theme` and
   `permission_mode` in that table, so the startup drops those keys - the alternation
   `(theme|auto_dark_theme|auto_light_theme|ui_theme|permission_mode)` at
-  `templates/workspace/startup.sh.tftpl:238` - from what it carries across.
+  `templates/workspace/startup.sh.tftpl:243` - from what it carries across.
 
   - The strip is what makes the render's answer the only one in the file: an operator's
   `permission_mode` left beside the render's own line gives one `[ui]` table two identical
@@ -1695,7 +1696,7 @@ argument, which [one byte gate](#the-one-argument-ceiling) holds to 122880 bytes
   - The drop
   leaves a trace: when the strip removes a `permission_mode` the body prints one
   `warning:` line naming the value it dropped
-  (`templates/workspace/startup.sh.tftpl:248`), and `boot_warn` counts it into the
+  (`templates/workspace/startup.sh.tftpl:253`), and `boot_warn` counts it into the
   closing summary (`templates/common/boot-log.lib.sh:45`), so a workspace that starts,
   or stops, prompting after a restart leaves a line an operator can read.
 - The unmanaged case is announced rather than silent, because the render is the only place
@@ -1780,7 +1781,7 @@ marker.
 
 It does not lean on running after
 the `startup_script`: a `coder_script` runs in no promised order with it
-(`templates/workspace/coder.tf:272`), so the argument is the marker itself.
+(`templates/workspace/coder.tf:338`), so the argument is the marker itself.
 
 A
 `config.toml` that still carries the marker is one every start replaces from
@@ -1930,7 +1931,7 @@ vocabulary covers the host CLIs and the workspace boot.
 - The verbs live in one payload, `templates/common/boot-log.lib.sh`, and both twins hand it
   to every exec'd body as the `boot_log_lib` key of that body's `templatefile()` map: the
   startup body plus seventeen `coder_script`s in `workspace`
-  (`templates/workspace/main.tf:558-559`), and eighteen in the `devcontainer` twin, which
+  (`templates/workspace/main.tf:588-589`), and eighteen in the `devcontainer` twin, which
   adds one body, `dind-bootstrap.sh.tftpl`.
 
   The two bodies nothing execs, `settings.json.tftpl` and
@@ -2037,7 +2038,7 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
   command. The unbraced form (`$name`) needs no escape.
 
   - `infisical-secrets.sh.tftpl` is the sparsest body: its map is the single `boot_log_lib`
-  key (`templates/workspace/main.tf:783-785`), so apart from the one line that takes it every
+  key (`templates/workspace/main.tf:884-886`), so apart from the one line that takes it every
   braced expansion in it is shell text, none of it interpolates, and the rendered bytes are
   the same for every workspace.
 
@@ -2164,63 +2165,63 @@ What the vault is, how to adopt it, and how to rotate a key in it is
 
 - Two gates, both `default = false`: `infisical_enabled` decides whether the vault is part
   of the workspace at all, `infisical_pull_on_start` only whether a start waits on it
-  (`templates/workspace/coder.tf:207-274`).
+  (`templates/workspace/coder.tf:273-340`).
 
   Neither is inferred from absence the way
   `OBSERVABILITY_ENABLED` is: that bundle ships on and an explicit `false` drops it, while
   here an absent key is off, and `push-template.sh` therefore passes no `--var` at all
-  rather than passing `false` (`scripts/push-template.sh:639-646`).
+  rather than passing `false` (`scripts/push-template.sh:789-796`).
 - With the first gate off the `coder_script` is not merely idle - its `count` is `0`, so the
   template renders no script, no boot log line, and no `INFISICAL_*` agent-env key, and a
   workspace whose stack never adopted Infisical cannot tell the difference
-  (`templates/workspace/main.tf:708-721`). With the first on and the second off the resource
-  exists and does nothing but name its gate (`templates/common/infisical-secrets.sh.tftpl:27-30`).
+  (`templates/workspace/main.tf:858-871`). With the first on and the second off the resource
+  exists and does nothing but name its gate (`templates/common/infisical-secrets.sh.tftpl:45-48`).
 - Every credential rides the **agent environment** rather than the script body, for the
   reason every credential in `main.tf` rides it: Coder stores a rendered
   `coder_script.script` as text on the server, so a value interpolated into one would sit in
   Coder's database in plain sight, while an agent-env value is rendered per start and never
-  written to disk (`templates/workspace/main.tf:687-691`).
+  written to disk (`templates/workspace/main.tf:788-792`).
 
   The body accordingly declares no
   Terraform variable of its own - its `templatefile()` map is the single `boot_log_lib` key
   - and the seven keys the
   `env = merge({...})` block hands it are its whole interface
-  (`templates/workspace/main.tf:692-706`, `:778-780`).
+  (`templates/workspace/main.tf:793-807`, `:884-886`).
 
 #### The body's steps, in order
 
 - The body runs in this order, and every step that cannot proceed prints what it needs and
   exits 0:
 
-  1. no `infisical` binary in the image (`templates/common/infisical-secrets.sh.tftpl:8` -
+  1. no `infisical` binary in the image (`templates/common/infisical-secrets.sh.tftpl:15` -
      the golden image bakes the pinned release, so that is an image older than
      `INFISICAL_CLI_VERSION`)
-  2. the six-name not-configured guard (`:14-20`)
-  3. the `INFISICAL_PULL_ON_START` gate (`:27-30`)
-  4. no `HOME` to write into (`:32-36`)
-  5. the Universal Auth login as the machine identity (`:61-65`)
-  6. the dotenv export into a `mktemp` dump (`:45`, `:67`)
-  7. the publish (`:245`)
+  2. the six-name not-configured guard (`:32-38`)
+  3. the `INFISICAL_PULL_ON_START` gate (`:45-48`)
+  4. no `HOME` to write into (`:51-55`)
+  5. the Universal Auth login as the machine identity (`:82-87`)
+  6. the dotenv export into a `mktemp` dump (`:64`, `:90`)
+  7. the publish (`:270`)
 
   Both temp files die in the `EXIT` trap whatever happens between the `mktemp` and the
-  `mv` (`:45-52`).
+  `mv` (`:66-71`).
 - A CLI error is scrubbed before it is printed. The CLI can echo the bearer token back in an
   error line, and that line lands in the workspace's script log, so both the token and the
   client secret are replaced with `<token>` / `<secret>` on their way to stderr
-  (`templates/common/infisical-secrets.sh.tftpl:68-77`).
+  (`templates/common/infisical-secrets.sh.tftpl:92-99`).
 
 #### What a successful fetch writes
 
 - `~/.infisical/agent.env` is what a successful fetch produces: mode `0600` inside a `0700`
-  `~/.infisical` (`templates/common/infisical-secrets.sh.tftpl:37-40`, `:92`, `:244-246`), written by nobody
+  `~/.infisical` (`templates/common/infisical-secrets.sh.tftpl:56-59`, `:117`, `:270-271`), written by nobody
   else, staged as `~/.infisical/.agent.env.XXXXXX` in that same directory and `mv`'d in, so
   a reader never sees a half-written file - the same write-then-rename discipline
   `~/.grok/notes-setup.sh` uses above.
 
   Its one reader is `~/.bashrc`, which sources it under
-  `set -a` (`templates/workspace/startup.sh.tftpl:76-80`), and that login shell is what every
+  `set -a` (`templates/workspace/startup.sh.tftpl:83-87`), and that login shell is what every
   terminal, tmux pane and command in the workspace inherits from. The file sits on the
-  workspace's own home volume (`templates/workspace/main.tf:1379-1382`), where every shell
+  workspace's own home volume (`templates/common/infisical-secrets.sh.tftpl:111-114`), where every shell
   that workspace runs can read it.
 
 #### Re-emitting the export
@@ -2228,33 +2229,33 @@ What the vault is, how to adopt it, and how to rotate a key in it is
 - Nothing is copied out of the export line by line: each value is taken apart and re-emitted
   as `export KEY='value'` under quoting with no escape hatch, because the CLI's own dotenv
   writer leaves an embedded single quote raw, which makes its output either unsources or
-  runnable (`templates/common/infisical-secrets.sh.tftpl:99-107`, `:217`). That is what makes the
+  runnable (`templates/common/infisical-secrets.sh.tftpl:124-130`, `:242`). That is what makes the
   `.bashrc` source above safe, and it is why the reader and the publish step are one pair -
   the startup comment says to read the publish step before changing either side
-  (`templates/workspace/startup.sh.tftpl:71-72`).
+  (`templates/workspace/startup.sh.tftpl:78-79`).
 - Every `INFISICAL_` name is filtered out of that file, and that filter is the load-bearing
-  line (`templates/common/infisical-secrets.sh.tftpl:180`): the vault's own address and
+  line (`templates/common/infisical-secrets.sh.tftpl:205`): the vault's own address and
   Universal Auth pair are plausible keys in the very project being exported, and they must
   not be republished as workspace environment through a file, when the agent environment is
-  the place Coder renders them per start (`:86-87`).
+  the place Coder renders them per start (`:111-112`).
 
   The log line that follows reports a key
-  *count*, never a value, and counts what the publish loop actually wrote (`:249-251`).
+  *count*, never a value, and counts what the publish loop actually wrote (`:272-276`).
 - The `[ -f ... ]` test for that file lives **inside** the appended `.bashrc` line rather
   than around it, because the startup script and the fetch are two `coder_script`s with no
   promised order (`coder_script_order` needs Coder >= v2.39, see
   [The one-argument ceiling](#the-one-argument-ceiling)): a first boot whose startup script
   wins the race still ends up with a working hook, and the leading `grep -qs` keeps a later
-  start from appending the block twice (`templates/workspace/startup.sh.tftpl:64-80`).
+  start from appending the block twice (`templates/workspace/startup.sh.tftpl:71-87`).
 
 #### Best-effort, and bounded
 
 - The fetch is best-effort and cannot fail a workspace start. `timeout = 120`
-  (`templates/workspace/main.tf:730`) bounds the realistic slow case, a vault container
+  (`templates/workspace/main.tf:882`) bounds the realistic slow case, a vault container
   still coming up, and every failure path - a refused login, an export that came back empty,
   an `mv` that did not land - prints one line, exits 0, and leaves the boot running on
   whatever `agent.env` the previous start wrote
-  (`templates/common/infisical-secrets.sh.tftpl:62-65`, `:68-77`, `:252-254`).
+  (`templates/common/infisical-secrets.sh.tftpl:84-87`, `:92-99`, `:277-279`).
 
   [operate/secrets.md](operate/secrets.md) states the same bound from the other side.
 
@@ -2262,7 +2263,7 @@ What the vault is, how to adopt it, and how to rotate a key in it is
 
 - To change the body, edit `templates/common/infisical-secrets.sh.tftpl` and re-materialise
   it with `bazelisk run //scripts:push-template`. It is not one of the twins:
-  `scripts/lib/template-push.sh:188` stages the common copy beside each `main.tf` and
+  `scripts/lib/template-push.sh:274-277` stages the common copy beside each `main.tf` and
   overwrites any same-named file a template dir still carries, and what a running workspace
   holds is Coder's Filestore row for its template version, which the next push replaces too.
   Nothing here is fixed from inside a workspace.

@@ -562,7 +562,11 @@ auto_compact_threshold_percent = 70
 # //scripts:subagent-check and the boot advisory compare the two numbers.
 [subagents]
 enabled = true
+%{if grok_fleet_note != ""~}
+# fleet-width: ${grok_subagent_fleet_width} (${grok_fleet_note})
+%{else~}
 # fleet-width: ${grok_subagent_fleet_width}
+%{endif~}
 max_concurrent = ${grok_subagent_max_concurrent}
 max_depth = ${grok_subagent_max_depth}
 limit_behavior = "queue"

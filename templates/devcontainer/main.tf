@@ -664,6 +664,7 @@ resource "coder_agent" "main" {
       # operator's own setting and is never overridden, so the pair is what turns a
       # width that outlived the template which set it into a visible mismatch.
       grok_subagent_fleet_width = var.grok_swarm_width
+      grok_fleet_note           = var.grok_fleet_note
       grok_explore_lane         = var.grok_explore_lane
       grok_plan_lane            = var.grok_plan_lane
       grok_review_lane          = var.grok_review_lane
@@ -841,9 +842,9 @@ resource "coder_agent" "main" {
       # has to be a string, and the body compares it against the literal "true".
       INFISICAL_PULL_ON_START            = var.infisical_pull_on_start ? "true" : "false",
       INFISICAL_UNIVERSAL_AUTH_CLIENT_ID = var.infisical_client_id,
-      # Named separately from the map above so the one sensitive variable keeps its own
-      # conditional: an empty secret must omit the key rather than hand the boot script
-      # an empty credential it would try to authenticate with.
+      # Named separately from the map above so the one sensitive variable is legible
+      # on its own. The push side forwards it only when non-empty, so an unset secret
+      # arrives empty here; the boot body's six-name guard reads it as unconfigured.
       INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET = var.infisical_client_secret,
     } : {},
   )

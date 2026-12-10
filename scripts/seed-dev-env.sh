@@ -75,7 +75,7 @@ DEFAULT_FLEET_WIDTH=24
 # constant never reads as a measurement. tests/bats/seed-dev-env.bats holds both against
 # the template's own text, so a retune there moves this pair in the same commit.
 DEFAULT_TEMPLATE_WIDTH=24
-DEFAULT_TEMPLATE_WIDTH_BOUND=32
+DEFAULT_TEMPLATE_WIDTH_BOUND=64
 
 # @function usage
 # Print the flag list on stdout, so a typo prints something readable.
@@ -419,6 +419,22 @@ seed_render_grok_config() {
     >"${rendered}"; then
     rm -f "${rendered}"
     note "${src}: rendering the grok config failed - skipped"
+    return 1
+  fi
+  # The gate stripper only knows the gates it was written against: a gate shape it
+  # does not recognize eats the render from that line on, and a gate it leaks
+  # leaves its directives behind. Either leaves a seeded home worse than no seed,
+  # so the render fails the seed instead of shipping: the width line the sed just
+  # filled in must have survived the strip, and no terraform directive may reach
+  # the laptop home's parser.
+  if ! grep -q '^[[:space:]]*#[[:space:]]*fleet-width:' "${rendered}"; then
+    rm -f "${rendered}"
+    note "${src}: the fleet-width line did not survive the gate strip - skipped"
+    return 1
+  fi
+  if grep -q "%${lbrace}" "${rendered}"; then
+    rm -f "${rendered}"
+    note "${src}: a terraform directive survived the gate strip - skipped"
     return 1
   fi
   mv "${rendered}" "${dest}"

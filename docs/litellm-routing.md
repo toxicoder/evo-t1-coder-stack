@@ -243,6 +243,24 @@ The two levers that actually move load off a shedding box:
      `grok_subagent_max_concurrent` moves the width. Drop the first alone and the session
      still ships its own `max_concurrent` width, and a width past the fleet's stream count
      is refused by the box with `NoRoom`.
+   - The ceiling line is push-derived. `bazelisk run //scripts:push-template` derives the
+     width from the live fleet - the box count times the per-box `PARALLEL` that
+     `recipe_parallel` (`scripts/lib/spark_recipe.sh`) reads - and when that number is
+     fully derived, the recipe reachable and measured rather than a fallback, it forwards
+     both `--var grok_swarm_width=<boxes x PARALLEL>` and
+     `--var grok_fleet_note="<N> boxes x PARALLEL <M>"` as a pair, so the rendered
+     `# fleet-width:` line carries the derivation: it reads
+     `# fleet-width: 24 (3 boxes x PARALLEL 8)` instead of the bare `# fleet-width: 24`.
+     Otherwise the push forwards neither and logs a note line, and the typed default stands.
+     Both knobs are validated 1..64 in both template twins.
+   - Each workspace boot re-checks that line against the live fleet. After writing the
+     profile it counts the live `agent-swarm-spark-` deployments and compares the count
+     with the box count baked in the parenthetical of the rendered `~/.grok/config.toml`
+     fleet-width line. Drift prints exactly one line, `warning: fleet moved since push:
+     baked <w> (<note>), live <n> boxes - re-push the template and restart (host:
+     bazelisk run //scripts:push-template)`; a match prints nothing, and an unreachable
+     proxy, a missing key, or a missing note prints exactly one `note: fleet probe skipped
+     (<reason>)` line. The probe is fail-open and never fails the boot.
    - The two reader lanes spread the same way, and each group counts its own in-flight
      requests, but the box's `PARALLEL` streams are one pool that every alias arriving on it
      shares. Past the fleet's stream count the boxes have no streams left to give, whatever
@@ -641,7 +659,9 @@ and the `: var.grok_swarm_width` arm of the ternary answers only a caller that p
 on purpose - the quote is the opt-in, not the source of the width.
 
 - `grok_swarm_width` (its own `default = 24` at `templates/workspace/coder.tf:57`) is the fleet's own ceiling, rendered as the
-  `# fleet-width:` line beside `max_concurrent`.
+  `# fleet-width:` line beside `max_concurrent`. A push that measured the recipe forwards
+  `grok_fleet_note` with the width as a pair, and the rendered line then carries the
+  derivation in parentheses; both width knobs are validated 1..64 in both template twins.
 - The lane decides placement, not width - what a pinned lane changes is where those requests
   land, and one box only ever admits its `PARALLEL` of them, the figure `recipe_parallel`
   (`scripts/lib/spark_recipe.sh`) reads off the recipe line `scripts/spark-configure.sh`

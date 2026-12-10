@@ -327,11 +327,12 @@ load_cli_functions() {
   # The remedy has to bind. grok_subagent_max_concurrent is a plain Terraform
   # variable in templates/workspace/coder.tf, not a coder_parameter, so --var on
   # the push is the only flag that reaches it and a coder_parameter flag would
-  # name nothing. The push half of the advice stays sound because
-  # //scripts:push-template never names this variable itself, which is what it
-  # re-pushes the coder.tf default for.
-  assert_match "and the template-level route to the shipped default" \
-    'bazelisk run //scripts:push-template, which passes no fan-out width of its own' "${output}"
+  # name nothing. The push half of the advice names what the push now does: it
+  # re-derives the width off the host and forwards the derived pair when both
+  # factors are measured, so the re-push moves the number instead of re-pushing
+  # the coder.tf default.
+  assert_match "and the template-level route that re-derives the pair" \
+    'bazelisk run //scripts:push-template, which re-derives the width off this host' "${output}"
   assert_match "and makes the next run the proof" 'Re-run this check after the restart' "${output}"
   assert_not_match "no --var is ever handed to coder start" 'coder start [^ ]* --var' "${output}"
   assert_match "the number moving is what it asks to be shown" 'the number moving is the proof' "${output}"
@@ -1387,6 +1388,32 @@ sibling_parallel() {
   assert_eq "the machine channel keeps both figures apart, as the over-claim does" \
     "10" "${declared}"
   assert_eq "and the fleet's own width beside it" "15" "${derived}"
+}
+
+@test "subagent-check: the conservative stale warning carries the re-push remedy itself" {
+  # The lane remedy at the foot of pinned_family_finding names the command that
+  # lifts the pin beside the finding it prints; the conservative warning names the
+  # command that re-derives the width line the same way, because the comment is
+  # written from the fleet at push time and only a push reads the fleet again. The
+  # remedy rides the warning line, not only the note beside it: the warning is the
+  # verdict an operator reads first.
+  local cfg="${BATS_TEST_TMPDIR}/remedy.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
+  local warning=""
+  write_profile "${cfg}" 10 10 agent-swarm 1 2
+  write_proxy "${proxy}" 3
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  run_check "${cfg}"
+  assert_eq "the remedy moves no verdict: the run is still the clean warning" "0" "${status}"
+  warning="$(printf '%s\n' "${output}" | grep '^warning: ' | head -n 1)"
+  assert_match "the warning itself carries the re-push remedy" \
+    'the width line is push-derived, and bazelisk run //scripts:push-template on the host re-derives it' \
+    "${warning}"
+  assert_eq "and the remedy adds no finding to the tally" \
+    "summary: 2 ok, 1 warnings, 0 failed" \
+    "$(printf '%s\n' "${output}" | grep '^summary: ')"
 }
 
 @test "subagent-check: an assumed per-box figure makes no staleness claim at all" {
@@ -2849,6 +2876,43 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   assert_eq "an absent profile has no fleet width either" "" "$(profile_fleet_width)"
 }
 
+@test "subagent-check: a fleet-width line carrying the render's parenthetical reads its number" {
+  # The render appends its derivation note to the fleet-width line once the fleet
+  # figure is fully derived: `# fleet-width: 24 (3 boxes x PARALLEL 8)`. The digit
+  # reader skips the note and keeps matching the leading integer, so a profile the
+  # render wrote healthy is never answered with nothing - and nothing there was the
+  # unreadable error, on a line the render itself had written.
+  local cfg="${BATS_TEST_TMPDIR}/paren.toml"
+  load_cli_functions profile_table profile_has_table profile_fleet_width \
+    profile_fleet_width_line profile_fleet_width_comment_state
+  write_profile "${cfg}" 10 "15 (3 boxes x PARALLEL 5)" agent-swarm 1 2
+  CONFIG="${cfg}"
+
+  assert_eq "the line reader carries the raw render line, note and all" \
+    "# fleet-width: 15 (3 boxes x PARALLEL 5)" "$(profile_fleet_width_line)"
+  assert_eq "and the state reader still calls it the render's own comment" \
+    "present" "$(profile_fleet_width_comment_state)"
+  assert_eq "the note does not hide the number: the leading integer is the width" \
+    "15" "$(profile_fleet_width)"
+
+  # End to end: three boxes at the recipe's 5 are the fleet the comment names, so
+  # the parenthetical profile is the shipped state the comparison has to reach, and
+  # the width below it is the ordinary below-width warning - not the error a line
+  # this reader once answered nothing for.
+  local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
+  write_proxy "${proxy}" 3
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  run_check "${cfg}"
+  assert_eq "a parenthetical the fleet agrees with is a clean run" "0" "${status}"
+  assert_match "the comment is read as its number and prices the width below it" \
+    "warning: max_concurrent = 10 is below the fleet width 15" "${output}"
+  assert_not_match "and the line is never called unreadable" \
+    "carries no width this CLI can read" "${output}"
+  assert_not_match "nor called stale" "is stale" "${output}"
+}
+
 @test "subagent-check: both width readers call a quoted key the width line it is" {
   # profile_line has always accepted the quotes a CLI rewrite leaves around a key, and
   # profile_fleet_width used to anchor on the bare word, so one profile read as a width
@@ -3620,7 +3684,7 @@ general-purpose = "agent-swarm"
   assert_eq "a real width still parses" "0" "${status}"
 }
 
-@test "subagent-check: the re-push remedy stands on push-template never naming the width" {
+@test "subagent-check: the re-push remedy stands on push-template never sending the session width" {
   local hits
   # The note tells an operator to re-push the template to drop a template-level
   # width. That is sound only while the pushing script never sends that parameter
@@ -3629,8 +3693,13 @@ general-purpose = "agent-swarm"
   # reddens this suite instead of quietly making the printed command wrong.
   hits="$(grep -c 'grok_subagent_max_concurrent' "${REPO_ROOT}/scripts/push-template.sh" || true)"
   assert_eq "push-template.sh never names the width parameter" "0" "${hits}"
+  # The fleet width is the derived pair's other half: since the push-time
+  # derivation landed, push-template forwards it when both factors are measured,
+  # so the script names it by design - the pair's own contract (forwarded only
+  # when fully derived, never from a dotenv key) is pinned in
+  # tests/bats/push-template.bats.
   hits="$(grep -c 'grok_swarm_width' "${REPO_ROOT}/scripts/push-template.sh" || true)"
-  assert_eq "and it never names the fleet width either" "0" "${hits}"
+  assert_match "and it names the fleet width for the derived pair" "^[1-9][0-9]*$" "${hits}"
 }
 
 # -- the host sweep: --all, on a daemon made of stubs ------------------------------
@@ -4885,7 +4954,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
 @test "subagent-check: --all and --config give one absurd width the very same verdict" {
   local rows cfg sweep_a sweep_b solo_a solo_b stdout rc=0
   use_sweep_stubs
-  # The parameter is capped at 32, so a digit run of twenty is a typo or a corrupted
+  # The parameter is capped at 64, so a digit run of twenty is a typo or a corrupted
   # file - and it is not comparable either: bash errors on the arithmetic test and lets
   # both branches fall through, which reported a corrupted profile as the shipped state.
   # Clearing the digits instead was worse, because the missing-line branch then told the
@@ -4902,10 +4971,10 @@ print(json.loads(sys.stdin.read())["remedy"])')"
   sweep_a="$(printf '%s\n' "${output}" | grep '^warning: ' | head -n 1)"
   sweep_b="$(printf '%s\n' "${output}" | grep '^warning: ' | tail -n 1)"
   assert_eq "a ceiling this long gets its own verdict, verbatim, on the sweep" \
-    'warning: max_concurrent = 4 against fleet-width = 99999999999999999999 is not a width this stack can mean (the parameter is capped at 32)' \
+    'warning: max_concurrent = 4 against fleet-width = 99999999999999999999 is not a width this stack can mean (the parameter is capped at 64)' \
     "${sweep_a}"
   assert_eq "and so does a max_concurrent this long" \
-    'warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a width this stack can mean (the parameter is capped at 32)' \
+    'warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a width this stack can mean (the parameter is capped at 64)' \
     "${sweep_b}"
   assert_not_match "a line that is present is not reported as absent" \
     "carries no 'max_concurrent' line" "${output}"

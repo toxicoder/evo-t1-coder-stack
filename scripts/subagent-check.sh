@@ -178,7 +178,7 @@
 # to call its max_concurrent the fleet's own width anyway. That pair is a failure under
 # the render's marker and a warning in a file it does not own, and the lanes and depth
 # phases say what their verdicts are worth while nothing spawns instead of certifying a
-# 15-wide session nothing in it can start. A value that is neither true nor false is
+# a full-width session nothing in it can start. A value that is neither true nor false is
 # refused the same way, because a run that cannot tell whether subagents spawn at all has
 # no business printing an ok about how many of them fit.
 #
@@ -811,7 +811,7 @@ profile_fleet_width_line() {
 profile_fleet_width() {
   local value=""
   value="$(profile_fleet_width_line |
-    sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p')" || value=""
+    sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*\([^)]*\))?([[:space:]]*#.*)?[[:space:]]*$/\1/p')" || value=""
   value="$(printf '%s' "${value}" | sed 's/^0*\([0-9]\)/\1/')"
   printf '%s' "${value}"
 }
@@ -1237,7 +1237,7 @@ stale_fleet_width_finding() {
   case "${kind}" in
     conservative)
       sev="warning"
-      tail="${label} is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry"
+      tail="${label} is priced against the comment, not against the fleet there is now - claiming fewer streams than the fleet holds queues nothing, so this stays a warning whoever owns the file, but the fan-out is narrower than the fleet could carry; the width line is push-derived, and bazelisk run //scripts:push-template on the host re-derives it"
       ;;
     unreadable)
       if profile_carries_marker; then sev="error"; else sev="warning"; fi
@@ -1433,11 +1433,11 @@ check_width() {
     return 0
   fi
   # Both numbers go straight into an arithmetic test. The template caps the
-  # parameter at 32, so digits this long are a typo or a corrupted file, and bash
+  # parameter at 64, so digits this long are a typo or a corrupted file, and bash
   # would print an error and let both comparisons fall through to the ok branch -
   # reporting an absurd width as the state a fleet should ship with.
   if [ "${#width}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
-    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
+    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 64)"
     return 0
   fi
   # The render's own line is a record of the fleet as of the push that wrote it, and
@@ -1455,7 +1455,7 @@ check_width() {
   FLEET_WIDTH_DERIVED="$(derive_fleet_width)"
   [ "${FLEET_WIDTH_DERIVED}" = "unreachable" ] && FLEET_WIDTH_DERIVED=""
   # A count this run did not read, or one too long to be a width the parameter could
-  # ever carry (the template caps it at 32), is not a figure to convict a comment with.
+  # ever carry (the template caps it at 64), is not a figure to convict a comment with.
   # It still rides the machine channel, because the operator can read what the
   # deployments say even where this run declines to judge against it.
   if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#FLEET_WIDTH_DERIVED}" -le 4 ] &&
@@ -1493,7 +1493,7 @@ check_width() {
     # default or an earlier --var - is not visible from inside the container, so the
     # note says where to look and makes the next run of this check the proof, rather
     # than promising an effect it cannot observe.
-    note "a rendered width below fleet-width is a value that outlived its template - the route that moves it is a re-push carrying it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=${fleet_ref}, or bazelisk run //scripts:push-template, which passes no fan-out width of its own and so re-pushes the coder.tf default. Then build the workspace on that template version and restart it, because the value is baked into the startup script at push time. Re-run this check after the restart - the number moving is the proof."
+    note "a rendered width below fleet-width is a value that outlived its template - the route that moves it is a re-push carrying it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=${fleet_ref}, or bazelisk run //scripts:push-template, which re-derives the width off this host and forwards the grok_swarm_width and grok_fleet_note pair when both factors are measured. Then build the workspace on that template version and restart it, because the value is baked into the startup script at push time. Re-run this check after the restart - the number moving is the proof."
   elif [ "${width}" -gt "${fleet_ref}" ]; then
     over_fleet_finding "${label}" "${fleet_ref}" "${fleet_src}"
   else
@@ -1880,7 +1880,7 @@ report_by_severity() {
 # The depth phase: whether a child may spawn at all, and whether an over-wide wave
 # is held or refused. These two keys decide how much of the fleet a session can
 # reach, and they sit off the width path this CLI was written for, so a profile
-# whose max_depth is gone or set to 1 still reads as a healthy 15-wide session
+# whose max_depth is gone or set to 1 still reads as a healthy full-width session
 # while no child can run a mapper of its own and every read pays a parent round
 # trip. The manual gives max_depth two defaults by route, deep on one and one on
 # the other, so an absent key is a finding rather than a pass, and its severity
@@ -2272,7 +2272,7 @@ judge_width() {
     return 0
   fi
   # An unreadably long digit run is not a width this stack can mean (the
-  # parameter is capped at 32) and it is not comparable either: bash errors on
+  # parameter is capped at 64) and it is not comparable either: bash errors on
   # it and lets both tests fall through, which would report a corrupted file as
   # the shipped state. It gets its own verdict here rather than clearing
   # MAX_CONCURRENT, because falling into the missing-line branch would tell the
@@ -2280,7 +2280,7 @@ judge_width() {
   # exact misdiagnosis this function exists to avoid, and the same words the
   # single-profile path prints at the check above.
   if [ "${#width}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
-    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
+    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 64)"
     MAX_CONCURRENT=""
     FLEET_WIDTH=""
     SWEEP_VERDICT="warning"

@@ -277,7 +277,7 @@ GROK_CONFIG_EOF
   # fleet-width advisory: the rendered width against the ceiling the same render
   sub_prog='/^[[:space:]]*\[/{h=$0;sub(/[[:space:]]*#.*$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);sub(/^\[/,"",h);sub(/\]$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);inside=(h==want);next} inside{print}'
   sub_w="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | sed -nE 's/^[[:space:]]*"?max_concurrent"?[[:space:]]*=[[:space:]]*\+?([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
-  sub_f="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | awk '/^[[:space:]]*$/{next} /^[[:space:]]*max_concurrent[[:space:]]*=/{print prev;exit} {prev=$0}' | sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
+  sub_f="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | awk '/^[[:space:]]*$/{next} /^[[:space:]]*max_concurrent[[:space:]]*=/{print prev;exit} {prev=$0}' | sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9]+).*/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
   sub_narrow="$(awk -v w="$sub_w" -v f="$sub_f" 'BEGIN{if (w ~ /^[0-9]+$/ && f ~ /^[0-9]+$/ && w+0 <= 9999 && f+0 <= 9999 && w+0 < f+0) print "y"}')"
   # width repair: sub_narrow means this file's own width sits below the ceiling the
   # same render echoes, so the value outlived its template. The rewrite goes through a
@@ -321,6 +321,53 @@ else
     "the model catalog never reach it. Delete the file and restart, or" \
     "re-materialize it with 'bazelisk run //scripts:seed-dev-env -- --force'." >&2
 fi
+
+# --- Fleet drift probe (advisory) ---------------------------------------------
+# Compares the box count the rendered fleet-width line bakes into its
+# parenthetical against the deployments LiteLLM serves now: a push that moved
+# boxes without re-pushing the template leaves the rendered width stale, and
+# this is the one boot line that says so. Fail-open throughout - a missing key,
+# a missing config, a missing parenthetical, or any curl or parse failure prints
+# one skip note and returns clean; the probe never fails a boot. The live count
+# reads /v1/model/info, the one endpoint that carries deployment identities
+# (each deployment's model_info.id; the group-level /model_group/info answers
+# groups and carries none of them), and counts the served deployments whose
+# identity contains agent-swarm-spark-.
+fleet_probe() {
+  local cfg="$HOME/.grok/config.toml" note baked body live rc url
+  [ -n "$${LITELLM_API_KEY:-}" ] || { boot_note "fleet probe skipped (no key)"; return 0; }
+  [ -f "$cfg" ] || { boot_note "fleet probe skipped (no config file)"; return 0; }
+  note="$(sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*[0-9]+[[:space:]]*\(([^)]+)\).*/\1/p' "$cfg" 2>/dev/null | head -1)"
+  [ -n "$note" ] || { boot_note "fleet probe skipped (no note)"; return 0; }
+  baked="$${note%% *}"
+  case "$baked" in
+    ''|*[!0-9]*) boot_note "fleet probe skipped (no note)"; return 0 ;;
+  esac
+  url="$(printf '%s' "$${LITELLM_BASE_URL:-}" | sed 's|/v1$||')/v1/model/info"
+  rc=0
+  body="$(curl -fsSL --max-time 5 -H "Authorization: Bearer $${LITELLM_API_KEY}" "$url" 2>/dev/null)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$rc" in
+      6|7) boot_note "fleet probe skipped (proxy unreachable)" ;;
+      *) boot_note "fleet probe skipped (curl failed)" ;;
+    esac
+    return 0
+  fi
+  live=""
+  if command -v jq >/dev/null 2>&1; then
+    live="$(printf '%s' "$body" | jq '[(.data // [])[] | select((.model_info.id // "") | contains("agent-swarm-spark-"))] | length' 2>/dev/null)" || live=""
+  elif command -v python3 >/dev/null 2>&1; then
+    live="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sum(1 for r in (d.get("data") or []) if "agent-swarm-spark-" in str((r.get("model_info") or {}).get("id") or "")))' 2>/dev/null)" || live=""
+  fi
+  case "$live" in
+    ''|*[!0-9]*) boot_note "fleet probe skipped (cannot parse reply)"; return 0 ;;
+  esac
+  if [ "$live" -ne "$baked" ]; then
+    boot_warn "fleet moved since push: baked $baked ($note), live $live boxes - re-push the template and restart (host: bazelisk run //scripts:push-template)"
+  fi
+  return 0
+}
+fleet_probe || true
 
 # --- MCP command reachability (advisory) --------------------------------------
 # docs/coder-templates.md#mcp-command-reachability-advisory

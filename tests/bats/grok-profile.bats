@@ -633,6 +633,49 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: the fleet-width echo renders both shapes with the note as a token" {
+  # The [subagents] table echoes the fleet's ceiling beside max_concurrent in two
+  # shapes - bare when the derivation note is empty, parenthetical when it is set -
+  # and the note is what push-template forwards beside the width, so it enters the
+  # render only as ${grok_fleet_note}. A sentence baked into the template would
+  # outlive the push that derived it, the same failure a literal width has, and the
+  # bare shape has to stay reachable whenever the note is empty.
+  local twin tf grp
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    # The echo carries the fleet's width as a token and never a figure of its own.
+    require_line "${twin} twin echoes the fleet width as a token" \
+      '^# fleet-width: [$][{]grok_subagent_fleet_width[}]' "${tf}" || return 1
+    require_absent "${twin} twin's fleet-width echo never restates a figure" \
+      '^# fleet-width: .*[0-9]' "${tf}" || return 1
+    # The parenthetical shape is reachable, and its parentheses carry the note
+    # token and nothing else.
+    require_line "${twin} twin's echo can carry the note" \
+      '^# fleet-width: .*[$][{]grok_fleet_note[}]' "${tf}" || return 1
+    while IFS= read -r grp; do
+      [ -n "${grp}" ] || continue
+      [ "${grp}" = '(${grok_fleet_note})' ] || {
+        printf 'FAIL: %s: the fleet-width echo parenthesizes [%s], not the note token\n' \
+          "${tf}" "${grp}" >&2
+        return 1
+      }
+    done < <(grep -E '^# fleet-width:' "${tf}" | grep -oE '\([^)]*\)' || true)
+    # The bare shape: the workspace twin's %{else} line is the bare form itself,
+    # and the devcontainer twin appends the note only through its empty-branch
+    # conditional, so an empty note still renders the bare line.
+    case "${twin}" in
+      workspace)
+        require_count "${twin} twin ships the bare fleet-width line" 1 \
+          '^# fleet-width: [$][{]grok_subagent_fleet_width[}]$' "${tf}" || return 1
+        ;;
+      devcontainer)
+        require_fixed "${twin} twin's echo appends the note only when set" \
+          'grok_fleet_note == "" ? "" :' "${tf}" || return 1
+        ;;
+    esac
+  done
+}
+
 @test "grok_profile: both config twins pin all ten routed definition keys" {
   # spawn_subagent routes on subagent_type, and that value is the key the CLI matches in
   # [subagents.models] -- so a key absent from this table rides the parent's own model,
@@ -1030,6 +1073,41 @@ boot_width_repair() {
       return 1
     fi
 
+    # The two-shape render: the template now appends the derivation note in
+    # parentheses when one is set, and the repair has to read the leading integer
+    # off that line too - the width is still the figure the echo carries, and the
+    # file is still the fixture with its one width changed.
+    home="${BATS_TEST_TMPDIR}/${twin}-parenthetical"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      '# fleet-width: 15 (3 boxes x PARALLEL 8)' 'max_concurrent = 4' '' '[subagents.models]' \
+      'general-purpose = "agent-swarm"' >"${home}/.grok/config.toml"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      '# fleet-width: 15 (3 boxes x PARALLEL 8)' 'max_concurrent = 15' '' '[subagents.models]' \
+      'general-purpose = "agent-swarm"' >"${home}/want"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    if ! diff -u "${home}/want" "${home}/.grok/config.toml" >&2; then
+      printf 'FAIL: %s: the parenthetical echo did not repair to its own width\n' \
+        "${sf}" >&2
+      return 1
+    fi
+    if [[ "${out}" != "${want}" ]]; then
+      printf 'FAIL: %s: the parenthetical repair printed [%s], not the one warning it owes\n' \
+        "${sf}" "${out}" >&2
+      return 1
+    fi
+
+    # Bonus: the old parse also tolerated a trailing comment after the figure, and
+    # the leading-integer read keeps that form feeding the repair.
+    home="${BATS_TEST_TMPDIR}/${twin}-trailing"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '[subagents]' '# fleet-width: 15 # a comment after the figure' \
+      'max_concurrent = 4' >"${home}/.grok/config.toml"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    require_fixed "the trailing-comment form still feeds the repair" \
+      'max_concurrent = 15' "${home}/.grok/config.toml" || return 1
+    require_in "and still warns" '^warning: subagents width 4 was below' "${out}" || return 1
+
     # The CLI reads the first width of the table, so the first is the one rewritten:
     # a duplicate below it is a second number nobody reads, and healing that one would
     # leave the stuck width in place while the boot claimed the repair ran.
@@ -1056,6 +1134,121 @@ boot_width_repair() {
     require_fixed "a commented header still selects the table" \
       'max_concurrent = 15' "${home}/.grok/config.toml" || return 1
     require_in "and still warns" '^warning: subagents width 4 was below' "${out}" || return 1
+  done
+}
+
+# fleet_probe_block <startup> - the drift probe alone, lifted out of the shipped
+# twin: from the function opener to the first line that closes it. The template
+# spells a literal dollar as a doubled one, so the lift unescapes it the way the
+# render does, and the bytes that run at boot are the bytes this suite executes.
+fleet_probe_block() {
+  awk '/^fleet_probe\(\) \{/ { f = 1 } f { print } f && /^\}/ { exit }' "$1" |
+    sed 's|\$\$|$|g'
+}
+
+# boot_fleet_probe <startup> <scratch> <body-file|- > <curl-rc> <key|- > - run
+# the lifted probe with <scratch> as $HOME over the config the test laid there,
+# with curl stubbed to answer from <body-file> or to exit <curl-rc>, and print
+# the boot line the probe leaves. A key of - unsets LITELLM_API_KEY for the
+# no-key path; the base URL is a stub, since the curl it builds never reaches
+# the network.
+boot_fleet_probe() {
+  local driver="${BATS_TEST_TMPDIR}/fleet-probe.sh"
+  {
+    printf 'boot_note() { printf "note: %%s\\n" "$1"; }\n'
+    printf 'boot_warn() { printf "warning: %%s\\n" "$1"; }\n'
+    printf 'curl() { if [ -f "${FLEET_PROBE_BODY:-}" ]; then cat "${FLEET_PROBE_BODY}"; else exit "${FLEET_PROBE_RC:-7}"; fi; }\n'
+    fleet_probe_block "$1"
+    printf 'fleet_probe\n'
+  } >"${driver}"
+  if [ "${5:-}" = "-" ]; then
+    (
+      unset LITELLM_API_KEY
+      HOME="$2" FLEET_PROBE_BODY="${3}" FLEET_PROBE_RC="${4}" \
+        LITELLM_BASE_URL='http://stub.example' bash "${driver}"
+    )
+  else
+    (
+      HOME="$2" FLEET_PROBE_BODY="${3}" FLEET_PROBE_RC="${4}" \
+        LITELLM_BASE_URL='http://stub.example' LITELLM_API_KEY='probe-key' \
+        bash "${driver}"
+    )
+  fi
+}
+
+# expect_probe <label> <want-line|-> <startup> <home> <body> <curl-rc> <key> -
+# run the probe once and hold it to the fail-open contract as a pair: the one
+# boot line it owes (nothing, where the line is -) and a clean exit.
+expect_probe() {
+  local label="$1" want="$2" sf="$3" home="$4" out
+  if ! out="$(boot_fleet_probe "${sf}" "${home}" "${5}" "${6}" "${7}")"; then
+    printf 'FAIL: %s: the probe did not exit clean\n' "${label}" >&2
+    return 1
+  fi
+  if [[ "${want}" = "-" ]]; then
+    [[ -z "${out}" ]] || {
+      printf 'FAIL: %s: printed [%s], owed nothing\n' "${label}" "${out}" >&2
+      return 1
+    }
+  elif [[ "${out}" != "${want}" ]]; then
+    printf 'FAIL: %s: printed [%s], owed [%s]\n' "${label}" "${out}" "${want}" >&2
+    return 1
+  fi
+  return 0
+}
+
+@test "grok_profile: the boot probe prices the live fleet against the baked note" {
+  # The push bakes the box count into the fleet-width line's parenthetical, and
+  # the probe is the one boot line that says when the fleet moved since: it
+  # counts the agent-swarm-spark- deployments the proxy serves and compares the
+  # count to the baked figure. Fail-open is the contract, so every path answers
+  # one boot line and a clean exit, and the bytes that run at boot are the bytes
+  # this suite executes off the twin.
+  local twin sf block home body5 body3 junk
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+    block="$(fleet_probe_block "${sf}")"
+    require_in "the endpoint is the one that carries deployment identities" \
+      '/v1/model/info' "${block}" || return 1
+    require_in "the predicate is the swarm deployment's own identity" \
+      'agent-swarm-spark-' "${block}" || return 1
+
+    home="${BATS_TEST_TMPDIR}/${twin}-probe"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '[subagents]' 'enabled = true' \
+      '# fleet-width: 24 (3 boxes x PARALLEL 8)' 'max_concurrent = 15' \
+      >"${home}/.grok/config.toml"
+    body5="${BATS_TEST_TMPDIR}/${twin}-live5.json"
+    body3="${BATS_TEST_TMPDIR}/${twin}-live3.json"
+    junk="${BATS_TEST_TMPDIR}/${twin}-junk"
+    printf '%s\n' '{"data":[' \
+      '{"model_info":{"id":"agent-swarm-spark-0"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-1"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-2"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-3"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-4"}}' \
+      ']}' >"${body5}"
+    printf '%s\n' '{"data":[' \
+      '{"model_info":{"id":"agent-swarm-spark-0"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-1"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-2"}},' \
+      '{"model_info":{"id":"other-model"}}' \
+      ']}' >"${body3}"
+    printf 'not json\n' >"${junk}"
+
+    expect_probe "drift says so on one warning line" \
+      'warning: fleet moved since push: baked 3 (3 boxes x PARALLEL 8), live 5 boxes - re-push the template and restart (host: bazelisk run //scripts:push-template)' \
+      "${sf}" "${home}" "${body5}" 0 probe-key || return 1
+    expect_probe "a match prints nothing" \
+      '-' "${sf}" "${home}" "${body3}" 0 probe-key || return 1
+    expect_probe "no key skips on one note line" \
+      'note: fleet probe skipped (no key)' "${sf}" "${home}" "-" 7 - || return 1
+    expect_probe "an unreachable proxy skips on one note line" \
+      'note: fleet probe skipped (proxy unreachable)' \
+      "${sf}" "${home}" "-" 7 probe-key || return 1
+    expect_probe "an unparseable reply skips on one note line" \
+      'note: fleet probe skipped (cannot parse reply)' \
+      "${sf}" "${home}" "${junk}" 0 probe-key || return 1
   done
 }
 
