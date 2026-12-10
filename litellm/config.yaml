@@ -724,6 +724,40 @@ model_list:
       # above, and the same reason it matters here: this group hops to `agent`.
       disable_background_health_check: true
 
+  # The dense conversational alias: the SAME fast vLLM box and the SAME served id as
+  # `agent-turbo` above, and a different conversation. `agent-turbo` is the pinned
+  # lane that bakes xhigh; this one bakes medium. On this box the bake is a label,
+  # not a dial -- measured 59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh on the
+  # same prompt, under `agent-turbo` -- so what the level fixes is the answer's
+  # shape for a caller that never asked for one, and medium is the shape this
+  # alias stands for.
+  #
+  # The leading-slash served id is the same deliberate string as `agent-turbo`'s,
+  # for the reason measured under that group: this backend validates the requested
+  # id and answers 200 only to it verbatim. No `max_tokens` line, matching
+  # `agent-turbo` and `compaction-turbo` below: this group sets no output ceiling
+  # of its own.
+  #
+  # The tool flags are declaration, not hope, for the measured reason under
+  # `agent-turbo`: the box returns a real tool_calls array. This group keeps the
+  # session pin like every other single-deployment group -- no affinity entry --
+  # and its fallback below hops to the Spark fleet rather than to the box it
+  # already shares.
+  - model_name: deep-chat
+    litellm_params:
+      model: openai//models/Qwen3.8-27B-NVFP4
+      api_base: os.environ/TURBO_OPENAI_URL
+      api_key: os.environ/TURBO_API_KEY
+      reasoning_effort: medium
+    model_info:
+      id: deep-chat-1
+      supports_function_calling: true
+      supports_tool_choice: true
+      # The box's measured window, same as the two groups above.
+      max_input_tokens: 262144
+      # Single deployment again; see `agent-turbo` above.
+      disable_background_health_check: true
+
   # The opt-in fast compaction target: the SAME box as `agent-turbo`, without the
   # baked thinking level, so a summary call shares no routing state with a
   # conversation on that box. This is the pair to
@@ -1172,9 +1206,9 @@ router_settings:
   # is the only field that can reach this error, which is why it is set here; do
   # not "clean it up" into a status-coded field.
   #
-  # Scoped to the ten Spark lanes plus the five turbo and bench groups below, so
+  # Scoped to the ten Spark lanes plus the six turbo and bench groups below, so
   # coder (Arc) and chat keep the plain num_retries path. No group inherits another's
-  # entry here, so each of the fifteen needs its own six keys. The five unpinned
+  # entry here, so each of the sixteen needs its own six keys. The five unpinned
   # lanes need their own
   # for the same reason the five pinned ones do - their NoRoom refusals arrive
   # status-less too, and an unpinned group relocates better than a pinned one only
@@ -1323,6 +1357,16 @@ router_settings:
       BadRequestErrorRetries: 0
       AuthenticationErrorRetries: 0
       ContentPolicyViolationErrorRetries: 0
+    # The dense conversational alias rides the same box as the other two turbo
+    # groups, so it meets the same failures, and a group inherits nothing from
+    # its siblings: it owes the same six keys.
+    deep-chat:
+      DefaultRetries: 2
+      InternalServerErrorRetries: 2
+      ServiceUnavailableErrorRetries: 0
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
     compaction-turbo:
       DefaultRetries: 2
       InternalServerErrorRetries: 2
@@ -1390,13 +1434,14 @@ router_settings:
     # Acyclic: compaction-spark -> agent-low -> coder.
     - compaction-spark: ["agent-low", "coder"]
     # Each turbo lane degrades to the Spark fleet, the only other thing here that answers
-    # at conversation speed. A hop between the two turbo groups is refused for the reason
+    # at conversation speed. A hop between the turbo groups is refused for the reason
     # the block above refuses one inside the Arc: they are the SAME box, so it would be a
     # hop to whatever is already down. Each chain ends at coder, which declares no hop of
-    # its own. Acyclic: agent-turbo -> agent -> coder, and compaction-turbo -> agent-low ->
-    # coder, the summary lane hopping to the level a summary was after, as compaction-fast
-    # does above.
+    # its own. Acyclic: agent-turbo -> agent -> coder, deep-chat -> agent -> coder, and
+    # compaction-turbo -> agent-low -> coder, the summary lane hopping to the level a
+    # summary was after, as compaction-fast does above.
     - agent-turbo: ["agent", "coder"]
+    - deep-chat: ["agent", "coder"]
     - compaction-turbo: ["agent-low", "coder"]
     # `bench` degrades inside its own tier rather than to a Spark: a caller that asked for
     # a bench answer wants a bench answer, not the fleet's, and the two boxes are the

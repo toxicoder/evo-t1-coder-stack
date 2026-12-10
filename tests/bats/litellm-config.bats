@@ -80,14 +80,14 @@
 # the sentence that dropped it has to name where it is kept instead of leaving the next
 # reader to re-derive it by hand.
 #
-# And it pins the new tier: agent-turbo and compaction-turbo share the fast vLLM box,
-# bench carries both EVO-X2 llama.cpp boxes as one group, and bench-1 / bench-2 pin each
-# box alone. None of the five is a box the recipe writes, so none runs through the Spark
-# shape helper above; what they owe instead is read here -- one deployment per solo group
-# each carrying the probe opt-out while bench, at two, never carries it, no admission cap
-# on any of the six entries, both tool flags on the four that were measured answering with
-# a real tool_calls array and neither on the summary lane, the measured 131072 window on
-# every entry, each group's own six-field retry policy, and the three new hops.
+# And it pins the new tier: agent-turbo, deep-chat and compaction-turbo share the fast
+# vLLM box, bench carries both EVO-X2 llama.cpp boxes as one group, and bench-1 / bench-2
+# pin each box alone. None of the six is a box the recipe writes, so none runs through the
+# Spark shape helper above; what they owe instead is read here -- one deployment per solo
+# group each carrying the probe opt-out while bench, at two, never carries it, no admission
+# cap on any of the seven entries, both tool flags on the five that were measured answering
+# with a real tool_calls array and neither on the summary lane, the measured 131072 window
+# on every entry, each group's own six-field retry policy, and the four new hops.
 #
 # Usage: bazelisk test //tests:bats_litellm_config_test   (from any cwd)
 # Safety: reads litellm/config.yaml, litellm/compaction_router.py, docker-compose.yml
@@ -342,9 +342,10 @@ unpinned_lanes() {
   # box with the fewest in flight. Both halves matter: a flag name pasted into that
   # list would quietly restore the pin, and a group left out of the map keeps the
   # global pin, which is exactly what the five conversation lanes want -- including
-  # agent-xhigh-fast, the fast twin that asks for no lift. The four single-deployment
-  # new-tier groups (agent-turbo, compaction-turbo, bench-1, bench-2) stay absent for
-  # a different reason: one deployment leaves a flag list nothing to choose between.
+  # agent-xhigh-fast, the fast twin that asks for no lift. The five single-deployment
+  # new-tier groups (agent-turbo, deep-chat, compaction-turbo, bench-1, bench-2) stay
+  # absent for a different reason: one deployment leaves a flag list nothing to choose
+  # between.
   local block groups group expected
   block="$(affinity_config_block)"
   [ -n "${block}" ] || { echo "router_settings declares no model_group_affinity_config" >&2; return 1; }
@@ -897,13 +898,14 @@ spark_lane_groups() {
     agent-explore agent-review agent-xhigh-fast agent-swarm-fast compaction-spark
 }
 
-# new_tier_groups - the five groups outside the Spark fleet, one per line, in the order
+# new_tier_groups - the six groups outside the Spark fleet, one per line, in the order
 # the config declares them. They are not Spark lanes: no box the recipe
 # scripts/spark-configure.sh writes serves them, so they belong neither in
 # spark_lane_groups nor in the Spark shape helper above. They do each owe their own
 # model_group_retry_policy key, because a group inherits no policy from its siblings.
 new_tier_groups() {
-  printf '%s\n' agent-turbo compaction-turbo bench bench-1 bench-2
+  printf '%s\n' agent-turbo deep-chat compaction-turbo \
+    bench bench-1 bench-2
 }
 
 # assert_retry_policy_fields <group> -- the six fields one group's policy entry owes,
@@ -1175,7 +1177,7 @@ require_compose() {
   # Every key in the two sections above is dead weight without this one:
   # _async_filter_health_check_unhealthy_deployments returns the candidate list
   # untouched unless enable_health_check_routing is true (router.py:14153). A config
-  # that kept the cadence but lost this flag would still probe all 40 deployments,
+  # that kept the cadence but lost this flag would still probe all 41 deployments,
   # still log every dead box, and still route to it -- the failure is invisible
   # because the probes look like they are working.
   local block hits
@@ -1301,7 +1303,7 @@ require_compose() {
   # (interval 30 s, timeout 30 s, retries 3) and the timeout can end up LONGER than the
   # interval, so probes stack on a stalled proxy instead of waiting it out. start_period
   # is the one that keeps a boot from reading as an outage: the proxy imports the config,
-  # builds 40 deployments and mounts the two custom callbacks before uvicorn binds.
+  # builds 41 deployments and mounts the two custom callbacks before uvicorn binds.
   local hc interval timeout retries start_period
   require_compose || return 1
   hc="$(litellm_healthcheck_block)"
@@ -1507,11 +1509,11 @@ fallback_chain_acyclic() {
 
 # --- the new tier: one fast vLLM box and two EVO-X2 llama.cpp boxes ---------------
 #
-# agent-turbo and compaction-turbo share the vLLM box on :8000; bench carries both
-# EVO-X2 boxes as one group and bench-1 / bench-2 pin each box on its own. None of the
-# five is a box scripts/spark-configure.sh writes, so none runs through
+# agent-turbo, deep-chat and compaction-turbo share the vLLM box on :8000; bench carries
+# both EVO-X2 boxes as one group and bench-1 / bench-2 pin each box on its own. None of
+# the six is a box scripts/spark-configure.sh writes, so none runs through
 # assert_spark_group_shape above: that helper's "exactly three" figures are the three
-# Spark boxes, and these six entries sit on three boxes of a different fleet. What they
+# Spark boxes, and these seven entries sit on three boxes of a different fleet. What they
 # still owe the router is per-deployment honesty, since health marks, cooldowns and the
 # least-busy counters all attribute by model_info.id. Each test below reads one thing
 # that can be wrong on those six entries and silently cost an operator a live box.
@@ -1521,7 +1523,7 @@ fallback_chain_acyclic() {
   # entry added to a solo group makes the filter able to empty it, and an entry dropped
   # from bench leaves a group of one whose only box can still be marked away.
   local spec group want deps
-  for spec in "agent-turbo 1" "compaction-turbo 1" "bench 2" "bench-1 1" "bench-2 1"; do
+  for spec in "agent-turbo 1" "deep-chat 1" "compaction-turbo 1" "bench 2" "bench-1 1" "bench-2 1"; do
     group="${spec%% *}"
     want="${spec##* }"
     deps="$(entries_for "${group}" | grep -Ec "^[[:space:]]*-[[:space:]]+model_name: ${group}$" || true)"
@@ -1539,7 +1541,7 @@ fallback_chain_acyclic() {
   # dropping its only candidate is the fail-open (router.py:14177), so its mark buys no
   # routing at all and the opt-out is what the Arc groups do for the same reason.
   local spec group want opted
-  for spec in "agent-turbo 1" "compaction-turbo 1" "bench 0" "bench-1 1" "bench-2 1"; do
+  for spec in "agent-turbo 1" "deep-chat 1" "compaction-turbo 1" "bench 0" "bench-1 1" "bench-2 1"; do
     group="${spec%% *}"
     want="${spec##* }"
     opted="$(entries_for "${group}" |
@@ -1575,7 +1577,7 @@ fallback_chain_acyclic() {
   # moves and a summary wants plain text, so a flag there would advertise a capability
   # nobody asks it to use.
   local spec group want body flags none effort
-  for spec in "agent-turbo 1" "bench 2" "bench-1 1" "bench-2 1"; do
+  for spec in "agent-turbo 1" "deep-chat 1" "bench 2" "bench-1 1" "bench-2 1"; do
     group="${spec%% *}"
     want="${spec##* }"
     body="$(entries_for "${group}")"
@@ -1589,13 +1591,14 @@ fallback_chain_acyclic() {
     grep -Ec '^[[:space:]]+supports_(function_calling|tool_choice):' || true)"
   assert_eq "compaction-turbo carries neither tool flag on any entry" "0" "${none}"
   # The thinking level splits the same way, and nothing else in this suite reads it for
-  # these five: the contract puts reasoning_effort on every agent-turbo entry and on
-  # none of the other four. On the summary lane a baked level is the exact cost the
-  # fast-compaction pair exists to stop paying -- why the Arc summary lane asserts its
-  # own absence above. On a bench group it would be a dial nobody measured: the effort
-  # figure (59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh) was taken on the vLLM box
-  # alone, and the bench boxes are launched with their sampling flags fixed by the unit.
-  for spec in "agent-turbo 1" "compaction-turbo 0" "bench 0" "bench-1 0" "bench-2 0"; do
+  # these six: the contract puts reasoning_effort on every agent-turbo entry and on
+  # deep-chat's, and on none of the other four. On the summary lane a baked level is the
+  # exact cost the fast-compaction pair exists to stop paying -- why the Arc summary lane
+  # asserts its own absence above. On a bench group it would be a dial nobody measured:
+  # the effort figure (59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh) was taken on the
+  # vLLM box alone, and the bench boxes are launched with their sampling flags fixed by
+  # the unit.
+  for spec in "agent-turbo 1" "deep-chat 1" "compaction-turbo 0" "bench 0" "bench-1 0" "bench-2 0"; do
     group="${spec%% *}"
     want="${spec##* }"
     effort="$(entries_for "${group}" | grep -Ec '^[[:space:]]+reasoning_effort:' || true)"
@@ -1603,19 +1606,21 @@ fallback_chain_acyclic() {
   done
   assert_match "agent-turbo bakes the level its Spark twin bakes" \
     '^[[:space:]]+reasoning_effort: xhigh$' "$(entries_for agent-turbo)"
+  assert_match "deep-chat bakes the medium level its alias stands for" \
+    '^[[:space:]]+reasoning_effort: medium$' "$(entries_for deep-chat)"
 }
 
 @test "tier: every new entry declares its box's measured window" {
-  # 262144 is the turbo box's measured window and both entries on it carry it, one vLLM
-  # process serving `agent-turbo` and `compaction-turbo`; 131072 is the launch contract's
-  # -c the bench boxes answer with. The turbo window is the denominator the documented
-  # compaction pairing is a fraction of, so an entry that dropped the key, or carried the
-  # Arc's 32768 or the other tier's number, would leave
+  # 262144 is the turbo box's measured window and all three entries on it carry it, one
+  # vLLM process serving `agent-turbo`, `deep-chat` and `compaction-turbo`; 131072 is the
+  # launch contract's -c the bench boxes answer with. The turbo window is the denominator
+  # the documented compaction pairing is a fraction of, so an entry that dropped the key,
+  # or carried the Arc's 32768 or the other tier's number, would leave
   # EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304 resting on a window nothing declares.
   # Two counts rather than one grep: a key that drifted to another value still has to
   # show up in the first, so a drifted window fails instead of reading as merely absent.
   local spec group want window body lines exact
-  for spec in "agent-turbo 1 262144" "compaction-turbo 1 262144" \
+  for spec in "agent-turbo 1 262144" "deep-chat 1 262144" "compaction-turbo 1 262144" \
     "bench 2 131072" "bench-1 1 131072" "bench-2 1 131072"; do
     group="${spec%% *}"
     want="${spec#* }"
@@ -1643,17 +1648,17 @@ fallback_chain_acyclic() {
   done <<<"$(new_tier_groups)"
 }
 
-@test "tier: the three new chains name the hops the tier was built with" {
+@test "tier: the four new chains name the hops the tier was built with" {
   # Which alias a caller lands on is the contract, not merely that it lands somewhere, so
-  # the chains are spelled out here the way the baked aliases' hops are above. Both turbo
-  # lanes degrade to the Spark fleet, the only other thing in this file that answers at
-  # conversation speed, and a hop between the two turbo groups would be a hop to the same
+  # the chains are spelled out here the way the baked aliases' hops are above. The three
+  # turbo lanes degrade to the Spark fleet, the only other thing in this file that answers
+  # at conversation speed, and a hop between the turbo groups would be a hop to the same
   # box that is already down -- the reason the Arc summary lane refuses its own fleet.
   # `bench` degrades inside its own tier, because a caller that asked for a bench answer
   # wants a bench answer and the pair is the point of the group.
   local spec group chain
-  for spec in 'agent-turbo ["agent", "coder"]' 'compaction-turbo ["agent-low", "coder"]' \
-    'bench ["bench-1", "bench-2"]'; do
+  for spec in 'agent-turbo ["agent", "coder"]' 'deep-chat ["agent", "coder"]' \
+    'compaction-turbo ["agent-low", "coder"]' 'bench ["bench-1", "bench-2"]'; do
     group="${spec%% *}"
     chain="${spec#* }"
     run grep -F -- "- ${group}: ${chain}" "${CONFIG}"
