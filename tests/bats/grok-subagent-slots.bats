@@ -143,13 +143,26 @@ subagents_block() {
   # advisory both read the two numbers as a pair, so that is the shape asserted:
   # the comment as the width's own preceding line, inside [subagents], once each.
   # A line parked anywhere else in the file is prose nothing compares.
-  local file pair
+  #
+  # The comment renders in two shapes - bare when the derivation note is empty,
+  # parenthetical when it is set - and the twins reach them by different template
+  # syntax: the workspace twin switches between two lines with %{if}/%{else}, the
+  # devcontainer twin appends the note inline. Both shapes and the note as a
+  # rendered value are pinned per twin below; the bare line stays the note-empty
+  # render, so the echo still precedes max_concurrent in what the file renders.
+  local file pair expected
   for file in "${CONFIG_TWINS[@]}"; do
     pair="$(sed -n '/^\[subagents\]/,/^\[mcp_servers\./p' "${file}" \
       | grep -E '^(# fleet-width:|max_concurrent =)' || true)"
-    assert_eq "${file} fleet-width echo" \
-      $'# fleet-width: ${grok_subagent_fleet_width}\nmax_concurrent = ${grok_subagent_max_concurrent}' \
-      "${pair}"
+    case "${file}" in
+      */templates/workspace/*)
+        expected=$'# fleet-width: ${grok_subagent_fleet_width} (${grok_fleet_note})\n# fleet-width: ${grok_subagent_fleet_width}\nmax_concurrent = ${grok_subagent_max_concurrent}'
+        ;;
+      *)
+        expected=$'# fleet-width: ${grok_subagent_fleet_width}${grok_fleet_note == "" ? "" : " (${grok_fleet_note})"}\nmax_concurrent = ${grok_subagent_max_concurrent}'
+        ;;
+    esac
+    assert_eq "${file} fleet-width echo" "${expected}" "${pair}"
   done
 }
 
@@ -199,9 +212,13 @@ subagents_block() {
 }
 
 @test "subagents config: the two twins agree on the block byte for byte" {
+  # Template syntax is not rendered text: the workspace twin switches the
+  # fleet-width echo's two shapes with %{if}/%{else} while the devcontainer twin
+  # appends the note inline, so the directive-only lines are dropped beside the
+  # comments and the comparison stays on what the two templates render.
   local left right
-  left="$(subagents_block "${CONFIG_TWINS[0]}")"
-  right="$(subagents_block "${CONFIG_TWINS[1]}")"
+  left="$(subagents_block "${CONFIG_TWINS[0]}" | grep -v '^%{')"
+  right="$(subagents_block "${CONFIG_TWINS[1]}" | grep -v '^%{')"
   assert_eq "twins agree on [subagents]" "${left}" "${right}"
 }
 
@@ -285,7 +302,7 @@ subagents_block() {
       "$(tf_subagent_width_default "${file}")" "${shipped}" || return 1
     # The == null arm is the explicit-null opt-in: it is what makes passing null
     # legal, which is the one case that hands the width to grok_swarm_width. The
-    # rest of the condition is the 1..32 bound on every explicit value.
+    # rest of the condition is the 1..64 bound on every explicit value.
     run grep -F 'var.grok_subagent_max_concurrent == null ||' "${file}"
     [ "${status}" -eq 0 ] || {
       echo "${file} lost the == null validation arm, so an explicit null cannot take the fleet ceiling" >&2
@@ -454,11 +471,35 @@ subagents_block() {
       echo "${file} does not default grok_swarm_width to the fleet's 24 streams" >&2
       return 1
     }
-    [[ "${block}" == *'var.grok_swarm_width >= 1 && var.grok_swarm_width <= 32'* ]] || {
+    [[ "${block}" == *'var.grok_swarm_width >= 1 && var.grok_swarm_width <= 64'* ]] || {
       echo "${file} renders grok_swarm_width without validating the count" >&2
       return 1
     }
     width_message_figures_ok "${file}" 'grok_swarm_width' || return 1
+  done
+}
+
+@test "subagent width: both coder.tf twins declare the fleet note as a string with an empty default" {
+  # The note rides the same render as the width: push-template forwards a derived
+  # sentence into it, and the `# fleet-width:` line parenthesizes it when set. A
+  # twin that dropped the variable, or typed a non-empty default, renders a note
+  # no push can reach or never renders the bare shape; the empty default is what
+  # keeps the bare line the note-less render.
+  local file block
+  for file in "${CODER_TWINS[@]}"; do
+    block="$(awk '/^variable "grok_fleet_note" \{/,/^\}/' "${file}")"
+    [[ -n "${block}" ]] || {
+      echo "${file} has no grok_fleet_note variable, so the fleet-width note cannot be fed" >&2
+      return 1
+    }
+    [[ "${block}" == *'type        = string'* ]] || {
+      echo "${file} declares grok_fleet_note without a string type" >&2
+      return 1
+    }
+    [[ "${block}" == *'default     = ""'* ]] || {
+      echo "${file} does not default grok_fleet_note to empty, so the bare shape never renders" >&2
+      return 1
+    }
   done
 }
 
@@ -1684,9 +1725,11 @@ tf_variable_alias_default() {
 # config_fleet_width_token <twin> - the token the "# fleet-width:" echo renders, read off
 # that comment line itself: the ceiling is legible from inside a workspace only because
 # that line sits beside max_concurrent, so the token it carries is the one main.tf has to
-# feed from the fleet's own variable.
+# feed from the fleet's own variable. The echo renders in two shapes - bare, and the
+# parenthetical carrying the derivation note - so the token is read off the leading
+# `${token}` of either and the tail after it is dropped rather than required.
 config_fleet_width_token() {
-  sed -n 's/^# fleet-width: \${\([a-z_]*\)}$/\1/p' "${1}" | head -n 1
+  sed -n 's/^# fleet-width: \${\([a-z_]*\)}.*$/\1/p' "${1}" | head -n 1
 }
 
 # subagents_token <twin> <key> - the token a [subagents] key renders from, and nothing

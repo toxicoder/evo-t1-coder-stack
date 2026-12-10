@@ -633,6 +633,49 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: the fleet-width echo renders both shapes with the note as a token" {
+  # The [subagents] table echoes the fleet's ceiling beside max_concurrent in two
+  # shapes - bare when the derivation note is empty, parenthetical when it is set -
+  # and the note is what push-template forwards beside the width, so it enters the
+  # render only as ${grok_fleet_note}. A sentence baked into the template would
+  # outlive the push that derived it, the same failure a literal width has, and the
+  # bare shape has to stay reachable whenever the note is empty.
+  local twin tf grp
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    # The echo carries the fleet's width as a token and never a figure of its own.
+    require_line "${twin} twin echoes the fleet width as a token" \
+      '^# fleet-width: [$][{]grok_subagent_fleet_width[}]' "${tf}" || return 1
+    require_absent "${twin} twin's fleet-width echo never restates a figure" \
+      '^# fleet-width: .*[0-9]' "${tf}" || return 1
+    # The parenthetical shape is reachable, and its parentheses carry the note
+    # token and nothing else.
+    require_line "${twin} twin's echo can carry the note" \
+      '^# fleet-width: .*[$][{]grok_fleet_note[}]' "${tf}" || return 1
+    while IFS= read -r grp; do
+      [ -n "${grp}" ] || continue
+      [ "${grp}" = '(${grok_fleet_note})' ] || {
+        printf 'FAIL: %s: the fleet-width echo parenthesizes [%s], not the note token\n' \
+          "${tf}" "${grp}" >&2
+        return 1
+      }
+    done < <(grep -E '^# fleet-width:' "${tf}" | grep -oE '\([^)]*\)' || true)
+    # The bare shape: the workspace twin's %{else} line is the bare form itself,
+    # and the devcontainer twin appends the note only through its empty-branch
+    # conditional, so an empty note still renders the bare line.
+    case "${twin}" in
+      workspace)
+        require_count "${twin} twin ships the bare fleet-width line" 1 \
+          '^# fleet-width: [$][{]grok_subagent_fleet_width[}]$' "${tf}" || return 1
+        ;;
+      devcontainer)
+        require_fixed "${twin} twin's echo appends the note only when set" \
+          'grok_fleet_note == "" ? "" :' "${tf}" || return 1
+        ;;
+    esac
+  done
+}
+
 @test "grok_profile: both config twins pin all ten routed definition keys" {
   # spawn_subagent routes on subagent_type, and that value is the key the CLI matches in
   # [subagents.models] -- so a key absent from this table rides the parent's own model,
@@ -1029,6 +1072,41 @@ boot_width_repair() {
         "${sf}" "${out}" >&2
       return 1
     fi
+
+    # The two-shape render: the template now appends the derivation note in
+    # parentheses when one is set, and the repair has to read the leading integer
+    # off that line too - the width is still the figure the echo carries, and the
+    # file is still the fixture with its one width changed.
+    home="${BATS_TEST_TMPDIR}/${twin}-parenthetical"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      '# fleet-width: 15 (3 boxes x PARALLEL 8)' 'max_concurrent = 4' '' '[subagents.models]' \
+      'general-purpose = "agent-swarm"' >"${home}/.grok/config.toml"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      '# fleet-width: 15 (3 boxes x PARALLEL 8)' 'max_concurrent = 15' '' '[subagents.models]' \
+      'general-purpose = "agent-swarm"' >"${home}/want"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    if ! diff -u "${home}/want" "${home}/.grok/config.toml" >&2; then
+      printf 'FAIL: %s: the parenthetical echo did not repair to its own width\n' \
+        "${sf}" >&2
+      return 1
+    fi
+    if [[ "${out}" != "${want}" ]]; then
+      printf 'FAIL: %s: the parenthetical repair printed [%s], not the one warning it owes\n' \
+        "${sf}" "${out}" >&2
+      return 1
+    fi
+
+    # Bonus: the old parse also tolerated a trailing comment after the figure, and
+    # the leading-integer read keeps that form feeding the repair.
+    home="${BATS_TEST_TMPDIR}/${twin}-trailing"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '[subagents]' '# fleet-width: 15 # a comment after the figure' \
+      'max_concurrent = 4' >"${home}/.grok/config.toml"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    require_fixed "the trailing-comment form still feeds the repair" \
+      'max_concurrent = 15' "${home}/.grok/config.toml" || return 1
+    require_in "and still warns" '^warning: subagents width 4 was below' "${out}" || return 1
 
     # The CLI reads the first width of the table, so the first is the one rewritten:
     # a duplicate below it is a second number nobody reads, and healing that one would

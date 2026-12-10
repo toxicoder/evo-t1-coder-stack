@@ -197,6 +197,49 @@ composed_bytes() {
   [ "${total}" -lt "${ARG_LIMIT}" ]
 }
 
+@test "startup budget: the fleet probe rides the startup body it was measured in" {
+  # The drift probe is advisory and fail-open, but its bytes ride the startup body
+  # the agent execs, so the gate that weighs that body has to see the call it is
+  # protecting: a twin that lost the guarded call lost the probe, and the probe's
+  # own growth has to stay inside the bound the size tests above hold.
+  local dir sf n_calls n_write n_probe total
+  for dir in workspace devcontainer; do
+    sf="${MEASURE_ROOT}/templates/${dir}/startup.sh.tftpl"
+    [ -f "${sf}" ] || {
+      echo "${sf} is gone" >&2
+      return 1
+    }
+    # The single guarded call: the probe never fails a boot, so the call has to be
+    # the `|| true` form, and exactly one of them.
+    n_calls="$(grep -cxF 'fleet_probe || true' "${sf}")"
+    [ "${n_calls}" -eq 1 ] || {
+      echo "${sf} carries ${n_calls} guarded fleet_probe calls, expected 1" >&2
+      return 1
+    }
+    # After the config write: the probe reads the config.toml this boot
+    # re-materialized, so a call above the write would probe the previous boot's
+    # file.
+    n_write="$(grep -nF 'boot_ok "config.toml re-materialized with the stack markers"' "${sf}" | cut -d: -f1)"
+    n_probe="$(grep -nxF 'fleet_probe || true' "${sf}" | cut -d: -f1)"
+    [ -n "${n_write}" ] && [ -n "${n_probe}" ] || {
+      echo "${sf} has no config-write marker or no fleet_probe call to place it after" >&2
+      return 1
+    }
+    [ "${n_probe}" -gt "${n_write}" ] || {
+      echo "${sf} calls fleet_probe at line ${n_probe}, above the config write at ${n_write}" >&2
+      return 1
+    }
+    # And the body that carries it still composes under the bound.
+    composed_bytes "${dir}" >/dev/null
+    total="$(cat "${BATS_TEST_TMPDIR}/total-${dir}-startup.sh.tftpl")"
+    [ -n "${total}" ] || return 1
+    [ "${total}" -le "${BOUND}" ] || {
+      echo "templates/${dir} startup_script composes to ${total} bytes with the fleet probe; the budget is ${BOUND}" >&2
+      return 1
+    }
+  done
+}
+
 @test "startup budget: both twins say the limit out loud where the script is composed" {
   local dir
   for dir in workspace devcontainer; do
