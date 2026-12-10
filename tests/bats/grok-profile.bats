@@ -1137,6 +1137,121 @@ boot_width_repair() {
   done
 }
 
+# fleet_probe_block <startup> - the drift probe alone, lifted out of the shipped
+# twin: from the function opener to the first line that closes it. The template
+# spells a literal dollar as a doubled one, so the lift unescapes it the way the
+# render does, and the bytes that run at boot are the bytes this suite executes.
+fleet_probe_block() {
+  awk '/^fleet_probe\(\) \{/ { f = 1 } f { print } f && /^\}/ { exit }' "$1" |
+    sed 's|\$\$|$|g'
+}
+
+# boot_fleet_probe <startup> <scratch> <body-file|- > <curl-rc> <key|- > - run
+# the lifted probe with <scratch> as $HOME over the config the test laid there,
+# with curl stubbed to answer from <body-file> or to exit <curl-rc>, and print
+# the boot line the probe leaves. A key of - unsets LITELLM_API_KEY for the
+# no-key path; the base URL is a stub, since the curl it builds never reaches
+# the network.
+boot_fleet_probe() {
+  local driver="${BATS_TEST_TMPDIR}/fleet-probe.sh"
+  {
+    printf 'boot_note() { printf "note: %%s\\n" "$1"; }\n'
+    printf 'boot_warn() { printf "warning: %%s\\n" "$1"; }\n'
+    printf 'curl() { if [ -f "${FLEET_PROBE_BODY:-}" ]; then cat "${FLEET_PROBE_BODY}"; else exit "${FLEET_PROBE_RC:-7}"; fi; }\n'
+    fleet_probe_block "$1"
+    printf 'fleet_probe\n'
+  } >"${driver}"
+  if [ "${5:-}" = "-" ]; then
+    (
+      unset LITELLM_API_KEY
+      HOME="$2" FLEET_PROBE_BODY="${3}" FLEET_PROBE_RC="${4}" \
+        LITELLM_BASE_URL='http://stub.example' bash "${driver}"
+    )
+  else
+    (
+      HOME="$2" FLEET_PROBE_BODY="${3}" FLEET_PROBE_RC="${4}" \
+        LITELLM_BASE_URL='http://stub.example' LITELLM_API_KEY='probe-key' \
+        bash "${driver}"
+    )
+  fi
+}
+
+# expect_probe <label> <want-line|-> <startup> <home> <body> <curl-rc> <key> -
+# run the probe once and hold it to the fail-open contract as a pair: the one
+# boot line it owes (nothing, where the line is -) and a clean exit.
+expect_probe() {
+  local label="$1" want="$2" sf="$3" home="$4" out
+  if ! out="$(boot_fleet_probe "${sf}" "${home}" "${5}" "${6}" "${7}")"; then
+    printf 'FAIL: %s: the probe did not exit clean\n' "${label}" >&2
+    return 1
+  fi
+  if [[ "${want}" = "-" ]]; then
+    [[ -z "${out}" ]] || {
+      printf 'FAIL: %s: printed [%s], owed nothing\n' "${label}" "${out}" >&2
+      return 1
+    }
+  elif [[ "${out}" != "${want}" ]]; then
+    printf 'FAIL: %s: printed [%s], owed [%s]\n' "${label}" "${out}" "${want}" >&2
+    return 1
+  fi
+  return 0
+}
+
+@test "grok_profile: the boot probe prices the live fleet against the baked note" {
+  # The push bakes the box count into the fleet-width line's parenthetical, and
+  # the probe is the one boot line that says when the fleet moved since: it
+  # counts the agent-swarm-spark- deployments the proxy serves and compares the
+  # count to the baked figure. Fail-open is the contract, so every path answers
+  # one boot line and a clean exit, and the bytes that run at boot are the bytes
+  # this suite executes off the twin.
+  local twin sf block home body5 body3 junk
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+    block="$(fleet_probe_block "${sf}")"
+    require_in "the endpoint is the one that carries deployment identities" \
+      '/v1/model/info' "${block}" || return 1
+    require_in "the predicate is the swarm deployment's own identity" \
+      'agent-swarm-spark-' "${block}" || return 1
+
+    home="${BATS_TEST_TMPDIR}/${twin}-probe"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '[subagents]' 'enabled = true' \
+      '# fleet-width: 24 (3 boxes x PARALLEL 8)' 'max_concurrent = 15' \
+      >"${home}/.grok/config.toml"
+    body5="${BATS_TEST_TMPDIR}/${twin}-live5.json"
+    body3="${BATS_TEST_TMPDIR}/${twin}-live3.json"
+    junk="${BATS_TEST_TMPDIR}/${twin}-junk"
+    printf '%s\n' '{"data":[' \
+      '{"model_info":{"id":"agent-swarm-spark-0"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-1"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-2"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-3"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-4"}}' \
+      ']}' >"${body5}"
+    printf '%s\n' '{"data":[' \
+      '{"model_info":{"id":"agent-swarm-spark-0"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-1"}},' \
+      '{"model_info":{"id":"agent-swarm-spark-2"}},' \
+      '{"model_info":{"id":"other-model"}}' \
+      ']}' >"${body3}"
+    printf 'not json\n' >"${junk}"
+
+    expect_probe "drift says so on one warning line" \
+      'warning: fleet moved since push: baked 3 (3 boxes x PARALLEL 8), live 5 boxes - re-push the template and restart (host: bazelisk run //scripts:push-template)' \
+      "${sf}" "${home}" "${body5}" 0 probe-key || return 1
+    expect_probe "a match prints nothing" \
+      '-' "${sf}" "${home}" "${body3}" 0 probe-key || return 1
+    expect_probe "no key skips on one note line" \
+      'note: fleet probe skipped (no key)' "${sf}" "${home}" "-" 7 - || return 1
+    expect_probe "an unreachable proxy skips on one note line" \
+      'note: fleet probe skipped (proxy unreachable)' \
+      "${sf}" "${home}" "-" 7 probe-key || return 1
+    expect_probe "an unparseable reply skips on one note line" \
+      'note: fleet probe skipped (cannot parse reply)' \
+      "${sf}" "${home}" "${junk}" 0 probe-key || return 1
+  done
+}
+
 @test "grok_profile: the boot's width repair keeps a CRLF profile's line endings" {
   # An operator who edited the profile on a Windows host hands the boot a file whose
   # lines end in CRLF, and the repair emits a line of its own: the byte that closes it

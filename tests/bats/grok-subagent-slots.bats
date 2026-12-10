@@ -77,7 +77,12 @@ setup() {
     # the operator CLI that walks every Spark box and holds it to the recipe's streams
     # figure, so it is exactly where a box count gets typed out by someone who just read
     # a terminal.
-    "${REPO_ROOT}/scripts/spark-verify.sh")
+    "${REPO_ROOT}/scripts/spark-verify.sh"
+    # Named by hand like the rulebook, because it is one file rather than a kind: this
+    # is the operator CLI that reads the rendered width and prices the profile against
+    # it, so its own comments are where a retired figure or an outlived cap gets typed
+    # out by someone who just read the code.
+    "${REPO_ROOT}/scripts/subagent-check.sh")
   local file
   # The rest of the set is globbed rather than listed, because these are the files a
   # remembered figure gets written back into. Both main.tf twins and both grok-config
@@ -308,6 +313,14 @@ subagents_block() {
       echo "${file} lost the == null validation arm, so an explicit null cannot take the fleet ceiling" >&2
       return 1
     }
+    # The 1..64 bound beside the null arm. width_message_figures_ok compares
+    # the message to this condition, so a joint regression of both to the old
+    # ceiling would pass that check; the condition itself is held here.
+    run grep -F 'var.grok_subagent_max_concurrent >= 1 && var.grok_subagent_max_concurrent <= 64' "${file}"
+    [ "${status}" -eq 0 ] || {
+      echo "${file} lost the 1..64 bound on an explicit grok_subagent_max_concurrent, so the render accepts a width beyond the template's ceiling" >&2
+      return 1
+    }
     # The writer lane has to name the types it routes, or the description is the only
     # place a reader learns which four keys it moves. Asserted by key name rather than
     # by a quoted sentence: the prose is the template's to reword and the four keys are
@@ -442,6 +455,14 @@ subagents_block() {
       echo "${file} feeds the echo the override, so width and fleet can never disagree" >&2
       return 1
     }
+    # The note rides the same map: a push-derived note that never reaches the
+    # render cannot parenthesize the width line, and the boot probe reads its
+    # box count off that parenthetical, so the feed is the probe's own input.
+    if ! printf '%s\n' "${block}" |
+      grep -Eq 'grok_fleet_note[[:space:]]+=[[:space:]]+var\.grok_fleet_note'; then
+      echo "${file} does not feed the fleet note from the operator's variable, so a push-derived note renders no parenthetical" >&2
+      return 1
+    fi
   done
 }
 
@@ -2064,6 +2085,13 @@ retired_width_rows() {
   printf '%s\t%s\t%s\n' 'bare-total-alias-count' \
     '(^|[^0-9A-Za-z])(nine|ten|[1-9][0-9]?)[[:space:]]+Spark[[:space:]]+aliases([^0-9]|$)' \
     'There are nine Spark aliases in all'
+  # The cap form: the ceiling the template puts on the width parameter, retired with
+  # the 32 it used to be. A page or a comment that still teaches the old ceiling tells
+  # an operator the knob stops where it no longer does. The 32k context window is the
+  # decoy beside it, and the k tail is what the pattern refuses.
+  printf '%s\t%s\t%s\n' 'stale-cap-32' \
+    '(cap|capped|caps)[^.0-9]{0,12}32([^0-9kK]|$)' \
+    'the template caps it at 32'
 }
 
 # @function retired_width_reader_re
@@ -2292,6 +2320,10 @@ retired_width_planted_finding() {
 
 @test "retired fleet width: 15 named as the fleet is refused and its reader is legal" {
   retired_width_case 'fifteen-is-the-fleet'
+}
+
+@test "retired fleet width: a stale 32 cap is refused and its reader is legal" {
+  retired_width_case 'stale-cap-32'
 }
 
 @test "retired fleet width: a PARALLEL quoted as 5 by default is refused and its reader is legal" {
