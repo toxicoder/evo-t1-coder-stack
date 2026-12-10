@@ -725,9 +725,9 @@ fi
 # reader of both that scripts/subagent-check.sh and scripts/seed-dev-env.sh price
 # their own verdicts on. A fallback PARALLEL is an assumption, not a measurement,
 # so a run that cannot reach the recipe forwards neither var and says so; the
-# templates' typed defaults stand. grok_subagent_max_concurrent is never forwarded
-# by this script under any circumstance -- the operator override stays an explicit
-# push-time --var choice, not something .env can set.
+# templates' typed defaults stand. The session's own width knob (max_concurrent)
+# is never forwarded by this script under any circumstance -- the operator
+# override stays an explicit push-time --var choice, not something .env can set.
 
 # @function fleet_width_vars
 # Forward the derived fleet width as a --var pair, or note why it cannot be derived.

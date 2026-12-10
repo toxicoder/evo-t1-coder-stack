@@ -75,7 +75,7 @@ DEFAULT_FLEET_WIDTH=24
 # constant never reads as a measurement. tests/bats/seed-dev-env.bats holds both against
 # the template's own text, so a retune there moves this pair in the same commit.
 DEFAULT_TEMPLATE_WIDTH=24
-DEFAULT_TEMPLATE_WIDTH_BOUND=32
+DEFAULT_TEMPLATE_WIDTH_BOUND=64
 
 # @function usage
 # Print the flag list on stdout, so a typo prints something readable.

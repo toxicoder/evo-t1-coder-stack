@@ -2874,7 +2874,7 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
   single-profile check):
 
 ```text
-warning: max_concurrent = 99999999999999999999 against fleet-width = 24 is not a width this stack can mean (the parameter is capped at 32)
+warning: max_concurrent = 99999999999999999999 against fleet-width = 24 is not a width this stack can mean (the parameter is capped at 64)
 ```
 
   It counts as the row's one warning and both JSON fields come back `null`, because there is

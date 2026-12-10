@@ -785,7 +785,7 @@ while the managed block is intact.
   the parent's pinned box and leaves that width alone, and an explicit
   `--var grok_subagent_max_concurrent=N` always wins.
 
-  - The variable's own validation accepts any whole number 1..32 it is given, plus that
+  - The variable's own validation accepts any whole number 1..64 it is given, plus that
   explicit null,
   because past the fleet's ceiling a bigger number is only a longer queue.
 
@@ -1174,7 +1174,7 @@ sized for the old ceiling meets `NoRoom` on a 10-stream fleet.
 decides placement, not size: the in-flight width comes from
 `grok_subagent_max_concurrent` (its own `default`, `templates/workspace/coder.tf:67`) on every lane, and only a
 workspace that sets it to `null` on purpose takes the width from `grok_swarm_width` instead
-(its validation accepts any whole number 1..32 plus that explicit null).
+(its validation accepts any whole number 1..64 plus that explicit null).
 
 That width is the fleet's arithmetic rather than taste, and `scripts/lib/spark_recipe.sh`
 prints it as `fleet_stream_count`.
@@ -1284,7 +1284,7 @@ the default goes in, so a typo is a line in the output rather than a broken key 
 
 ```text
 note: GROK_SUBAGENTS_LANE='not a model id' is not a model id - using agent-swarm
-note: GROK_SUBAGENT_MAX_CONCURRENT='99' is past the fleet's ceiling - using 32
+note: GROK_SUBAGENT_MAX_CONCURRENT='99' is past the fleet's ceiling - using 64
 ```
 
 ### Cutting the plan and dispatching the wave

@@ -1433,11 +1433,11 @@ check_width() {
     return 0
   fi
   # Both numbers go straight into an arithmetic test. The template caps the
-  # parameter at 32, so digits this long are a typo or a corrupted file, and bash
+  # parameter at 64, so digits this long are a typo or a corrupted file, and bash
   # would print an error and let both comparisons fall through to the ok branch -
   # reporting an absurd width as the state a fleet should ship with.
   if [ "${#width}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
-    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
+    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 64)"
     return 0
   fi
   # The render's own line is a record of the fleet as of the push that wrote it, and
@@ -2272,7 +2272,7 @@ judge_width() {
     return 0
   fi
   # An unreadably long digit run is not a width this stack can mean (the
-  # parameter is capped at 32) and it is not comparable either: bash errors on
+  # parameter is capped at 64) and it is not comparable either: bash errors on
   # it and lets both tests fall through, which would report a corrupted file as
   # the shipped state. It gets its own verdict here rather than clearing
   # MAX_CONCURRENT, because falling into the missing-line branch would tell the
@@ -2280,7 +2280,7 @@ judge_width() {
   # exact misdiagnosis this function exists to avoid, and the same words the
   # single-profile path prints at the check above.
   if [ "${#width}" -gt 4 ] || [ "${#FLEET_WIDTH}" -gt 4 ]; then
-    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 32)"
+    warn "${key} = ${width} against fleet-width = ${FLEET_WIDTH} is not a width this stack can mean (the parameter is capped at 64)"
     MAX_CONCURRENT=""
     FLEET_WIDTH=""
     SWEEP_VERDICT="warning"

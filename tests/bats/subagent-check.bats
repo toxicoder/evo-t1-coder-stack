@@ -3683,7 +3683,7 @@ general-purpose = "agent-swarm"
   assert_eq "a real width still parses" "0" "${status}"
 }
 
-@test "subagent-check: the re-push remedy stands on push-template never naming the width" {
+@test "subagent-check: the re-push remedy stands on push-template never sending the session width" {
   local hits
   # The note tells an operator to re-push the template to drop a template-level
   # width. That is sound only while the pushing script never sends that parameter
@@ -3692,8 +3692,13 @@ general-purpose = "agent-swarm"
   # reddens this suite instead of quietly making the printed command wrong.
   hits="$(grep -c 'grok_subagent_max_concurrent' "${REPO_ROOT}/scripts/push-template.sh" || true)"
   assert_eq "push-template.sh never names the width parameter" "0" "${hits}"
+  # The fleet width is the derived pair's other half: since the push-time
+  # derivation landed, push-template forwards it when both factors are measured,
+  # so the script names it by design - the pair's own contract (forwarded only
+  # when fully derived, never from a dotenv key) is pinned in
+  # tests/bats/push-template.bats.
   hits="$(grep -c 'grok_swarm_width' "${REPO_ROOT}/scripts/push-template.sh" || true)"
-  assert_eq "and it never names the fleet width either" "0" "${hits}"
+  assert_match "and it names the fleet width for the derived pair" "^[1-9][0-9]*$" "${hits}"
 }
 
 # -- the host sweep: --all, on a daemon made of stubs ------------------------------
@@ -4948,7 +4953,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
 @test "subagent-check: --all and --config give one absurd width the very same verdict" {
   local rows cfg sweep_a sweep_b solo_a solo_b stdout rc=0
   use_sweep_stubs
-  # The parameter is capped at 32, so a digit run of twenty is a typo or a corrupted
+  # The parameter is capped at 64, so a digit run of twenty is a typo or a corrupted
   # file - and it is not comparable either: bash errors on the arithmetic test and lets
   # both branches fall through, which reported a corrupted profile as the shipped state.
   # Clearing the digits instead was worse, because the missing-line branch then told the
@@ -4965,10 +4970,10 @@ print(json.loads(sys.stdin.read())["remedy"])')"
   sweep_a="$(printf '%s\n' "${output}" | grep '^warning: ' | head -n 1)"
   sweep_b="$(printf '%s\n' "${output}" | grep '^warning: ' | tail -n 1)"
   assert_eq "a ceiling this long gets its own verdict, verbatim, on the sweep" \
-    'warning: max_concurrent = 4 against fleet-width = 99999999999999999999 is not a width this stack can mean (the parameter is capped at 32)' \
+    'warning: max_concurrent = 4 against fleet-width = 99999999999999999999 is not a width this stack can mean (the parameter is capped at 64)' \
     "${sweep_a}"
   assert_eq "and so does a max_concurrent this long" \
-    'warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a width this stack can mean (the parameter is capped at 32)' \
+    'warning: max_concurrent = 99999999999999999999 against fleet-width = 15 is not a width this stack can mean (the parameter is capped at 64)' \
     "${sweep_b}"
   assert_not_match "a line that is present is not reported as absent" \
     "carries no 'max_concurrent' line" "${output}"

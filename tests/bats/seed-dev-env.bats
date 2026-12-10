@@ -713,7 +713,7 @@ EVO_RENDER_REPO_BODY
   notes="$(GROK_SUBAGENT_MAX_CONCURRENT='9999' \
     seed_render_grok_config "${tpl}" "${out}" 2>&1)"
   assert_match "width clamped" 'past the fleet' "${notes}"
-  assert_fixed "clamped width" "${out}" 'max_concurrent = 32'
+  assert_fixed "clamped width" "${out}" 'max_concurrent = 64'
 }
 
 @test "seed-dev-env: the fleet-width echo is derived when a fleet is reachable" {

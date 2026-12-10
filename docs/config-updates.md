@@ -365,7 +365,7 @@ you read rather than as an unusable key in the rendered `~/.grok/config.toml`. I
 use:
 
 - a lane that is not a bare model id
-- a width that is not a count or sits past 32
+- a width that is not a count or sits past 64
 - a depth that is not a count or sits past 3
 - an approval mode outside `default` / `ask` / `auto` / `always-approve`
 
