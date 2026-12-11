@@ -39,7 +39,8 @@ One compaction alias per base-model family, so a summary is answered by the fami
 arrived on rather than by whichever box the shipped default happened to name: the Spark
 lanes compact on ``compaction-spark``, the two turbo lanes on ``compaction-turbo``, and a
 lane the family map holds no entry for -- the Arc and bench groups -- has no default at
-all and stays where it was sent. ``EVO_T1_FAST_COMPACTION_TARGET`` overrides the whole
+all and stays where it was sent until the ceiling fork below moves it.
+``EVO_T1_FAST_COMPACTION_TARGET`` overrides the whole
 map when it names a group, which is how the cross-family policy of every summary going to
 ``compaction-fast``, the small Ollama-served coding weight on the Arc, stays reachable.
 
