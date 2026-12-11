@@ -945,11 +945,11 @@ alias (`templates/workspace/coder.tf:19-22`).
   twins in each direction, and an entry that joins or leaves the form without moving this
   sentence fails there. Keep this bullet free of any other backticked token: the gate reads
   every backticked word in it as a served entry.
-- Four aliases the proxy declares are deliberately not options on that dropdown, so their
+- Five aliases the proxy declares are deliberately not options on that dropdown, so their
   absence above is not a gap: `agent-explore` and `agent-review` are parent-selected role
-  lanes no one starts a workspace on, and `compaction-turbo` and `compaction-spark` are
-  the router's compaction targets, chosen by `EVO_T1_FAST_COMPACTION_TARGET` rather than
-  by a person.
+  lanes no one starts a workspace on, and `compaction-turbo`, `compaction-spark` and
+  `compaction-fast` are the router's compaction targets, chosen by
+  `EVO_T1_FAST_COMPACTION_TARGET` rather than by a person.
 - The two `-fast` entries are the Spark lane each is named after, unchanged, with one call
   moved: the proxy re-serves that session's conversation summary from the Spark group
   `compaction-spark`, the same model family the session arrived on, which is the whole
