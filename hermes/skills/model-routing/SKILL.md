@@ -43,7 +43,7 @@ behind that one base URL — never bypass it.
 | `compaction-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | not this session: the cross-family override -- naming it in `EVO_T1_FAST_COMPACTION_TARGET` sends every hopping lane to the Arc |
 | `agent-turbo` | turbo box, vLLM `/v1` (1 deployment), effort baked to `xhigh` | real `tool_calls` | one conversation that wants the fast box: roughly 60 tok/s, roughly one stream |
 | `deep-chat` | same turbo box, own group, effort baked to `medium` | real `tool_calls` | the same fast box at a medium shape: a conversation, not a fan-out, and it compacts on `compaction-turbo` |
-| `compaction-turbo` | same turbo box, own group, no baked effort | real `tool_calls` | not this session: the turbo family's compaction group, where `agent-turbo` and `deep-chat` compact by default |
+| `compaction-turbo` | same turbo box, own group, no baked effort | **plain text** | not this session: the turbo family's compaction group, where `agent-turbo` and `deep-chat` compact by default |
 | `bench` | the two bench boxes, llama.cpp `/v1` (2 deployments) | real `tool_calls` | trying a GGUF: whichever model each box has loaded right now |
 | `bench-1` | bench box 1 only, llama.cpp `/v1` (1 deployment) | real `tool_calls` | the same, naming that box |
 | `bench-2` | bench box 2 only, llama.cpp `/v1` (1 deployment) | real `tool_calls` | the same, naming the other box |
@@ -55,6 +55,14 @@ Notes that matter:
   drive an agent loop, because Qwen2.5-Coder returns tool calls as text.
 - So the working degraded mode is `chat`, not the fallback. If the Sparks are
   unreachable, say so and offer `chat`.
+- The `Tool calls` column says what you may drive through the alias. The three
+  compaction groups take one call shape each, a summary, and a summary carries
+  no tools, so their rows read **plain text**. `compaction-turbo` keeps that
+  cell as the prescription: the Turbo box answers tool calls through it too --
+  measured 2026-12-11 through the live proxy, a tools-enabled request to
+  `compaction-turbo` came back `finish_reason: tool_calls` with the tool call
+  intact -- and the group's own declaration in `litellm/config.yaml` carries no
+  tool flags, the declaration the cell records.
 
 ### Thinking levels and per-group routing
 
