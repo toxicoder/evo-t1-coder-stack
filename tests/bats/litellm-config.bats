@@ -669,7 +669,7 @@ lane_param_lines() {
     echo ".env.example is not reachable from ${REPO_ROOT}" >&2
     return 1
   }
-  local names name line arg shipped want form carried
+  local names name line arg shipped want form
   names="$(grep -oE '_setting\("EVO_T1_FAST_COMPACTION[A-Z_]*"' "${mod}" \
     | sed -E 's/.*\("([^"]*)".*/\1/' | LC_ALL=C sort -u)"
   # Five, because a fourth tier would be a third target nobody declared, and because a
@@ -680,9 +680,11 @@ lane_param_lines() {
     line="$(grep -E "^[[:space:]]+${name}: " "${compose}" || true)"
     [ -n "${line}" ] || { echo "compose passes no ${name}" >&2; return 1; }
     # Which reader a knob has decides the substitution it needs. _setting treats a blank
-    # as unset, so the colon form is right. _target_setting reads a blank as "this tier
-    # has nowhere to send the call" -- the one way an operator parks a tier -- and the
-    # colon form substitutes its default for an empty value too, which would undo that.
+    # as unset, so the colon form is right. _target_setting keeps a blank a blank, and
+    # the two knobs read that blank differently: a blank shipped destination hands the
+    # choice to the arriving lane's family, a blank Spark destination parks the tier --
+    # and the colon form substitutes its default for an empty value either way, which
+    # would undo both positions.
     if grep -qE "_target_setting\(\"${name}\"" "${mod}"; then
       form="-"
       want='${'"${name}"'-'
@@ -710,22 +712,21 @@ lane_param_lines() {
       shipped="${arg}"
     fi
     [ -n "${shipped}" ] || [ "${form}" = "-" ] || { echo "the module gives ${name} no readable default" >&2; return 1; }
-    # Carrying the default has three shapes: the exact value, the bare ${NAME-} form
-    # when the module ships a blank default -- a target knob handing the choice to
-    # the arriving lane's family -- or the module's value carried as the prefix of
-    # the set compose ships. A compose default matching none of the three is drift.
-    carried=0
+    # The default rides in the substitution itself: the exact value with its closing
+    # brace, or -- a target knob whose module ships a blank, the one that hands the
+    # choice to the arriving lane's family -- the bare ${NAME-} form. Anything else is
+    # drift: a wider or narrower default boots a policy the module does not name.
     if [ -z "${shipped}" ]; then
-      [[ "${line}" == *"${want}}"* ]] && carried=1
-    elif [[ "${line}" == *"${want}${shipped}"* ]]; then
-      carried=1
-    elif [ "${form}" = "-" ] && [[ "${line}" == *"${want}}"* ]]; then
-      carried=1
+      [[ "${line}" == *"${want}}"* ]] || {
+        echo "${name}: compose must ship the bare \${${name}-} when the module ships a blank" >&2
+        return 1
+      }
+    else
+      [[ "${line}" == *"${want}${shipped}}"* ]] || {
+        echo "${name}: compose defaults away from the module's ${shipped}" >&2
+        return 1
+      }
     fi
-    [ "${carried}" -eq 1 ] || {
-      echo "${name}: compose defaults away from the module's ${shipped}" >&2
-      return 1
-    }
     # The dotenv twin is billed for the value and not just for the key's existence: the
     # line an operator copies is the policy they get, and a key sitting there with a
     # stale value reads as the shipped default while booting something else.
