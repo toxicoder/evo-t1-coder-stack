@@ -104,6 +104,8 @@ boxes, the Arc, or the Turbo vLLM box:
 - `agent-turbo` (the Turbo vLLM box, roughly one stream: the default session lane,
   `grok_default_model` in both templates - the orchestrator conversation keeps its warm
   prefix there while the subagent waves ride the Spark lanes)
+- `deep-chat` (the same Turbo vLLM box at a baked medium thinking level: the dense
+  conversational alias)
 - `agent` (xhigh, session-pinned)
 - `agent-low` / `agent-medium` / `agent-xhigh` (that group at a baked thinking level)
 - `agent-swarm` (xhigh, pin lifted: the fan-out lane)
@@ -114,9 +116,13 @@ plus the two role lanes:
 - `agent-review` (xhigh, pin lifted: the mandatory independent-review phase)
 
 The two `-fast` aliases, `agent-xhigh-fast` and `agent-swarm-fast`, are their namesake lane
-deployment for deployment and differ in one call: the LiteLLM proxy answers that session's
-conversation summary from the Arc group `compaction-fast`, because the Grok CLI has no
-compaction-model key of its own.
+deployment for deployment and differ in one call: the Grok CLI has no compaction-model key
+of its own, so the LiteLLM proxy answers that session's conversation summary from a summary
+group instead of the session model. That summary follows the family map - content produced
+by the Spark lanes compacts on `compaction-spark` (the three Spark boxes at a baked low
+thinking level), content from the turbo lanes (`agent-turbo` and `deep-chat`) on
+`compaction-turbo` (the Turbo vLLM box) - and a set `EVO_T1_FAST_COMPACTION_TARGET`
+overrides the map for every lane.
 
 They are operator-selected session models, so nothing pins a subagent role to them. No cloud
 model id belongs anywhere in this repo. Alias detail and the routing arithmetic:
