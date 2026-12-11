@@ -1205,7 +1205,7 @@ require_compose() {
   # wide enough to admit 300 s cannot tell this config from the one before it, and
   # the interval is the dial the whole section argues about. Floor 120: the period is
   # one sweep plus the interval, because the loop sleeps health_check_interval AFTER a
-  # sweep finishes (proxy_server.py:4234), and a sweep is the 29 deployments that did
+  # sweep finishes (proxy_server.py:4234), and a sweep is the 32 deployments that did
   # not opt out through the concurrency-2 gate -- below this the fleet spends more on
   # probing than on serving. Ceiling 180: each probe is a real completion
   # (ahealth_check into acompletion with the default 16 health_check_max_tokens) on a

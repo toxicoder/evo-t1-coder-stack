@@ -487,7 +487,7 @@ box:
     (`proxy_server.py:3971-3974`, `:4002-4006`), but the probes still cost a
     prompt-cache state each, so nothing goes lower.
   - Read the period as one sweep *plus* the interval, not as the interval: the loop sleeps
-    after a sweep finishes, and a sweep is the 27 deployments that did not opt out through
+    after a sweep finishes, and a sweep is the 32 deployments that did not opt out through
     the concurrency-2 gate. If the warnings come back every few seconds, that interval is
     the first key to look at.
   - What the filter those probes feed actually excludes, and what to check when it stops
@@ -624,8 +624,8 @@ curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
     `health_check_interval` -- it appeared in a measurement run with the interval at 15
     s.
   - Nothing in this repo measures the sweep at the shipped 120 s, so read the line as
-    arithmetic rather than a settled all-clear: the sweep covers the 27 deployments that
-    did not opt out, pushed through the concurrency-2 gate, so roughly 14 sequential
+    arithmetic rather than a settled all-clear: the sweep covers the 32 deployments that
+    did not opt out, pushed through the concurrency-2 gate, so roughly 16 sequential
     rounds, and a mean probe over about 8 s crosses the interval.
   - Treat it as a reason to raise the interval, not to chase the box. What 120 s does buy
     is that cycles cannot stack: the sleep sits after the sweep (`proxy_server.py:4234`)
@@ -635,7 +635,7 @@ curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
   is the grep worth typing; the loop's own lines need the proxy started with
   `--detailed_debug`.
 
-- `/v1/models` is not the read people try first: it lists the 13 model *aliases*, not the
+- `/v1/models` is not the read people try first: it lists the 20 model *aliases*, not the
   deployments under them, so a box that has been filtered out is invisible there and the
   alias still appears.
 
@@ -658,7 +658,7 @@ Then separate a sick proxy from a sick box, because each has its own fix.
 The `litellm` service carries a compose `healthcheck:` that dials the proxy's own
 unprotected `/health/liveliness` with the image's interpreter -- the image ships no
 `curl` and no `wget` -- every 30 s, with `retries: 3` and a `start_period: 60s` that
-covers the config import and the 31 deployments built before uvicorn binds:
+covers the config import and the 41 deployments built before uvicorn binds:
 
 ```sh
 bazelisk run //scripts:prod-stack -- status

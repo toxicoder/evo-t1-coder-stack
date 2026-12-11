@@ -1035,10 +1035,10 @@ Detection is one sweep plus the interval, not the interval alone: the probe loop
 `health_check_interval` *after* a sweep finishes (`proxy_server.py:4234`) rather than
 firing on a clock.
 
-A sweep is the 29 deployments that did not opt out pushed through
+A sweep is the 32 deployments that did not opt out pushed through
 the `health_check_concurrency: 2` gate - the sweep drops every deployment carrying
 `model_info.disable_background_health_check` (`proxy_server.py:4116-4118`), which is
-eight of the 37 - so the wait before a box is re-probed is one full sweep plus 120 s.
+nine of the 41 - so the wait before a box is re-probed is one full sweep plus 120 s.
 
 Recovery needs no operator and no restart.
 
@@ -1102,7 +1102,7 @@ Its `test:` is the JSON-array form invoking the image's own `/app/.venv/bin/pyth
 the image ships no `curl` and no `wget` - at a one-line `urllib` request to
 `http://127.0.0.1:4000/health/liveliness` with `timeout=5`, exiting 0 only on a 200,
 with `interval: 30s`, `timeout: 10s`, `retries: 3`, and `start_period: 60s` to cover the
-boot that imports the config and builds 37 deployments before uvicorn binds.
+boot that imports the config and builds 41 deployments before uvicorn binds.
 
 `/health/liveliness` is the endpoint because it is unprotected and answers `I'm alive!`,
 while `/health` sits behind `user_api_key_auth`
