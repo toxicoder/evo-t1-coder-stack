@@ -51,8 +51,11 @@ Run these four and record the answers. Do not re-derive them later.
 
     cd <repo> && git rev-parse --show-toplevel && git ls-files | wc -l
     bazelisk --version
-    bazelisk query '//...' --output=label_kind 2>&1 | head -40
-    bazelisk query 'kind("source file", deps(//...))' --output=label 2>/dev/null | wc -l
+    bazelisk query '//...' --output=label_kind > /tmp/label-kinds.log 2>&1; echo "exit: $?"
+    head -40 /tmp/label-kinds.log
+    bazelisk query 'kind("source file", deps(//...))' --output=label > /tmp/source-files.log 2>/dev/null
+    echo "exit: $?"
+    wc -l < /tmp/source-files.log
 
 ### What the repo already has
 

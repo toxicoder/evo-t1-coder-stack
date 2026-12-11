@@ -58,9 +58,12 @@ Five hard rules, none bendable:
 ### Quote the real command and its real output
 
 Run the failing thing on the current tree and quote the command and the output it really produced
--- not a paraphrase, not "it fails sometimes":
+-- not a paraphrase, not "it fails sometimes". Write it to a log and read the exit code: a
+pipeline reports the tail's status, so a failing run piped to `tail` reads green.
 
-    <the reported command> 2>&1 | tail -30
+    <the reported command> > /tmp/repro-debug.log 2>&1
+    echo "exit: $?"
+    tail -30 /tmp/repro-debug.log
 
 ### Take the symptom in their words
 

@@ -143,9 +143,13 @@ wrote none of it, never the producer, the rule
 Its one job is to execute every command a doc tells a reader to run and report each kept
 or broken with its `path:line`.
 
-Then you fix what broke and it re-runs it:
+Then you fix what broke and it re-runs it, into a log whose echoed `exit:` line is the
+verdict: a pipeline reports the tail's status, so the piped form reads green on a failing
+run.
 
-    <the exact line the doc gives the reader> 2>&1 | tail -20
+    <the exact line the doc gives the reader> > /tmp/recheck.log 2>&1
+    echo "exit: $?"
+    tail -20 /tmp/recheck.log
 
 ## Hard rules
 

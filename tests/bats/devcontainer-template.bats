@@ -595,6 +595,23 @@ setup() {
   [ "${status}" -ne 0 ]
 }
 
+@test "research lanes: a fetched 404 sends the lane back to search, not to a URL variant" {
+  # Measured across this store: 98 of 416 fetch_content calls across 29 sessions came
+  # back as an HTTP error, led by constructed raw-source paths - a tag or path that does
+  # not exist - retried as variants after the first 404. The seed has to name the remedy
+  # where it names the tool: fetch what a search result handed you, and read a 404 as a
+  # wrong path to replace, never a guessed URL to retry.
+  local common_md="${REPO_ROOT}/templates/common/GROK_BUILD_AGENTS.md"
+  [ -f "${common_md}" ] ||
+    skip "no common GROK_BUILD_AGENTS.md payload under ${REPO_ROOT}/templates/common"
+  run grep -F 'A URL you composed yourself is a guess' "${common_md}"
+  [ "${status}" -eq 0 ]
+  run grep -F 'means the path is wrong, not the host dead' "${common_md}"
+  [ "${status}" -eq 0 ]
+  run grep -F 'never retry a variant of a URL you composed' "${common_md}"
+  [ "${status}" -eq 0 ]
+}
+
 @test "git policy: both twins pre-allow the local commit verbs and keep the push gated" {
   # The seed tells an agent to cut a branch before the first edit and commit each
   # unit as it lands. A grant it cannot get turns that into a task that ends with

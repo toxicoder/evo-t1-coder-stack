@@ -58,10 +58,13 @@ It reports per-language file counts, explicit `Any`, `# type: ignore`, unannotat
 `def`, `@ts-ignore`, missing `set -euo pipefail`, and `eval`.
 
 Record the checker's own error count and the per-file split too, since that is what a
-writer needs:
+writer needs. The exit code is echoed into the log first: a pipeline reports the last
+stage's status, so a failing checker piped onward reads green.
 
-    <checker> 2>&1 | tail -5
-    <checker> 2>&1 | grep -oE '^[^:]+' | sort | uniq -c | sort -rn | head -20
+    <checker> > /tmp/checker.log 2>&1
+    echo "exit: $?"
+    tail -5 /tmp/checker.log
+    grep -oE '^[^:]+' /tmp/checker.log | sort | uniq -c | sort -rn | head -20
 
 ### Delegate the sweep
 
