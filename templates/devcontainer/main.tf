@@ -389,7 +389,7 @@ locals {
     {
       value       = "deep-chat"
       name        = "Deep chat (turbo vLLM)"
-      description = "Turbo box deep chat lane; emits reasoning and native tool_calls"
+      description = "Turbo box chat lane; emits reasoning and native tool_calls"
     },
     {
       value       = "bench"
