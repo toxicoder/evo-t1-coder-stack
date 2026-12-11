@@ -998,7 +998,7 @@ general_settings:
   # then hops to `coder` in seconds, so the exposure users feel is detection latency.
   # Read the period as one sweep plus this number, not as this number: the loop sleeps
   # health_check_interval AFTER a sweep finishes (proxy_server.py:4234), and a sweep is
-  # the 27 deployments that did not opt out above, through the concurrency-2 gate
+  # the 32 deployments that did not opt out above, through the concurrency-2 gate
   # below. It is also why nothing here goes lower: at 30 s the probe queue itself
   # becomes the traffic, which is a cost, not a verdict. A merely busy box is not
   # punished for a slow probe -- health_check_ignore_transient_errors below drops the
