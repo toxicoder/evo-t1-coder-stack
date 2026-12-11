@@ -95,7 +95,7 @@ providers:
       agent-xhigh-fast: {}
       agent-swarm-fast: {}
       compaction-spark: {}
-      # All five new aliases are pickable, not the agent one alone: each answers a
+      # All six new aliases are pickable, not the agent one alone: each answers a
       # real tool_calls array, so the reason `compaction-fast` stays out above (no
       # tool support, no business driving a session) does not reach `compaction-turbo`
       # on vLLM. `bench` names a pair of boxes, not a model family, because llama.cpp
