@@ -4,10 +4,11 @@
 The Grok Build CLI has no compaction-model setting. The summary call it makes when a
 session nears its context window rides the session model, and on a Spark lane that means
 qwen4-35b-a3b-nvfp4 answering at extra-high thinking -- which is most of what a summary
-costs, because a summary needs no thinking at all. The two fast-compaction lanes
-(``agent-xhigh-fast`` and ``agent-swarm-fast``) therefore ask this callback to move that
-one call off the thinking level it was billed at, onto a target chosen by how much the
-summary has to read, and every other call of the same conversation stays where it was.
+costs, because a summary needs no thinking at all. The four compaction lanes
+(``agent-xhigh-fast``, ``agent-swarm-fast``, ``agent-turbo`` and ``deep-chat``) therefore
+ask this callback to move that one call off the thinking level it was billed at, onto a
+target chosen by the arriving model's own family and by how much the summary has to
+read, and every other call of the same conversation stays where it was.
 Both of the CLI's two asks are recognised: the one it appends at the auto-compaction
 threshold and the one ``/compact`` appends inside a ``<summary_request>`` tag.
 
@@ -24,8 +25,8 @@ one ``docker compose up`` view shows the whole policy:
 variable                                     default
 ===========================================  =========================================
 ``EVO_T1_FAST_COMPACTION``                   on (``0``/``false``/``off``/``no`` off)
-``EVO_T1_FAST_COMPACTION_LANES``             ``agent-xhigh-fast,agent-swarm-fast``
-``EVO_T1_FAST_COMPACTION_TARGET``            ``compaction-fast``
+``EVO_T1_FAST_COMPACTION_LANES``             the four lanes named above
+``EVO_T1_FAST_COMPACTION_TARGET``            blank -- the family map decides
 ``EVO_T1_FAST_COMPACTION_SPARK_TARGET``      ``agent-low``
 ``EVO_T1_FAST_COMPACTION_INPUT_LIMIT``       ``24000``
 ===========================================  =========================================
@@ -34,15 +35,25 @@ A switch value that is neither of those two sets leaves the hop off and says so 
 operator who wrote something the module cannot parse meant something, and the safe reading
 of "meant something I cannot tell" is the request staying where it was sent.
 
-Two targets, split by what the summary has to read. A summary within the ceiling goes to
-``compaction-fast``, the small Ollama-served coding weight on the Arc, which is where the
-speed comes from. One above it cannot go there: the Arc weights answer inside a 32k
-window, so a bigger input would be truncated into a useless summary of the very history it
-exists to preserve. That one goes to ``EVO_T1_FAST_COMPACTION_SPARK_TARGET`` instead --
-the same three Spark boxes, the same warm prefix cache, ``low`` baked into its thinking
-level rather than ``xhigh``, because a summary is prose and needs no reasoning at all.
-Ollama accepts a per-request ``num_ctx``; it is deliberately not raised here, because a
-window above what the weights were trained on silently degrades the answer.
+One compaction alias per base-model family, so a summary is answered by the family it
+arrived on rather than by whichever box the shipped default happened to name: the Spark
+lanes compact on ``compaction-spark``, the two turbo lanes on ``compaction-turbo``, and a
+lane the family map holds no entry for -- the Arc and bench groups -- has no default at
+all and stays where it was sent until the ceiling fork below moves it.
+``EVO_T1_FAST_COMPACTION_TARGET`` overrides the whole
+map when it names a group, which is how the cross-family policy of every summary going to
+``compaction-fast``, the small Ollama-served coding weight on the Arc, stays reachable.
+
+The ceiling still forks, and it splits by what the summary has to read. A summary within
+it goes to the family target, which is the group whose box the conversation is already
+on. One above it cannot: a model answers inside the window it declares, and a bigger
+input would be truncated into a useless summary of the very history it exists to preserve
+-- the Arc weights answer inside a 32k window, which is the tightest of them. That one
+goes to ``EVO_T1_FAST_COMPACTION_SPARK_TARGET`` instead -- the same three Spark boxes,
+the same warm prefix cache, ``low`` baked into its thinking level rather than ``xhigh``,
+because a summary is prose and needs no reasoning at all. Ollama accepts a per-request
+``num_ctx``; it is deliberately not raised here, because a window above what the weights
+were trained on silently degrades the answer.
 
 A tier whose target reads blank, or names the group the call arrived on, has nowhere to
 send the call, and the call stays exactly where its caller put it. A tier whose target names
@@ -118,10 +129,33 @@ ASKING_ROLES: Final = frozenset({"user", "system"})
 # and defaults to chat_completions, so ``input`` is the arm that keeps the hop alive if
 # an operator ever points a fast alias at the Responses protocol.
 REQUEST_TURN_KEYS: Final = ("messages", "input")
-DEFAULT_LANES: Final = "agent-xhigh-fast,agent-swarm-fast"
-DEFAULT_TARGET: Final = "compaction-fast"
+DEFAULT_LANES: Final = "agent-xhigh-fast,agent-swarm-fast,agent-turbo,deep-chat"
+# Blank is the shipped position for the override: an unset or cleared knob leaves the
+# family map below to decide, and a named group overrides it for every default lane.
+DEFAULT_TARGET: Final = ""
 DEFAULT_SPARK_TARGET: Final = "agent-low"
 DEFAULT_INPUT_LIMIT: Final = 24000
+# One compaction alias per base-model family, so a summary is answered by the family it
+# arrived on. A lane with no entry here has no default target and its summary stays where
+# it was sent: coder, coder-fast, chat, compaction-fast, bench, bench-1 and bench-2 all
+# summarize their own conversations rather than pay a summary target they share nobody.
+SPARK_COMPACTION_TARGET: Final = "compaction-spark"
+TURBO_COMPACTION_TARGET: Final = "compaction-turbo"
+FAMILY_COMPACTION_TARGETS: Final = {
+    # The three Spark boxes, at every thinking level and role the CLI routes a session to.
+    "agent": SPARK_COMPACTION_TARGET,
+    "agent-low": SPARK_COMPACTION_TARGET,
+    "agent-medium": SPARK_COMPACTION_TARGET,
+    "agent-xhigh": SPARK_COMPACTION_TARGET,
+    "agent-xhigh-fast": SPARK_COMPACTION_TARGET,
+    "agent-swarm": SPARK_COMPACTION_TARGET,
+    "agent-explore": SPARK_COMPACTION_TARGET,
+    "agent-review": SPARK_COMPACTION_TARGET,
+    "agent-swarm-fast": SPARK_COMPACTION_TARGET,
+    # The turbo vLLM box and the dense conversational alias served from it.
+    "agent-turbo": TURBO_COMPACTION_TARGET,
+    "deep-chat": TURBO_COMPACTION_TARGET,
+}
 # Characters per token, per class of character. English prose fits about four; a base64
 # payload fits about two and a CJK reply about one, and a real conversation is full of
 # the first and regularly full of the second. Charging all three the prose rate read a
@@ -328,9 +362,11 @@ def _setting(name: str, default: str) -> str:
 def _target_setting(name: str, default: str) -> str:
     """Read one target knob, keeping a blank blank.
 
-    An unset destination means the shipped one; a destination the operator cleared means
-    this tier has nowhere to send the call. Reading either as the default would move the
-    call they were parking, and a rewritten ``model`` cannot be undone from here.
+    A blank is a position rather than a mistake, and the two knobs read it differently:
+    the shipped destination is blank, so a blank there means the family map decides, while
+    a blank Spark destination means that tier has nowhere to send the call. Reading either
+    as the other's default would move a call the operator was parking, and a rewritten
+    ``model`` cannot be undone from here.
     """
     value = os.environ.get(name)
     return default if value is None else value.strip()
@@ -385,12 +421,28 @@ def fast_compaction_lanes() -> frozenset[str]:
 
 
 def fast_compaction_target() -> str:
-    """The Arc model group a summary small enough to read whole is moved to."""
+    """The group ``EVO_T1_FAST_COMPACTION_TARGET`` names, or "" when it names none.
+
+    The override is whole: naming a group moves every default lane there, which is how
+    the cross-family policy of every summary landing on ``compaction-fast`` on the Arc is
+    still reachable. Blank is the shipped position and means the caller falls back to the
+    arriving model's own family.
+    """
     return _target_setting("EVO_T1_FAST_COMPACTION_TARGET", DEFAULT_TARGET)
 
 
+def family_compaction_target(model: str) -> str:
+    """The compaction group *model*'s own family ships with, or "" when it names none.
+
+    Absence is an answer, not a gap: the Arc and bench groups summarize their own
+    conversations, so the family map holds no entry for them and "" is what "this family
+    has no default" reads as both here and in the fork below.
+    """
+    return FAMILY_COMPACTION_TARGETS.get(model, "")
+
+
 def fast_compaction_spark_target() -> str:
-    """The Spark model group a summary too big for the Arc is moved to."""
+    """The Spark model group a summary too big for its family target is moved to."""
     return _target_setting("EVO_T1_FAST_COMPACTION_SPARK_TARGET", DEFAULT_SPARK_TARGET)
 
 
@@ -445,7 +497,7 @@ def _warn_window_undeclared(target: str) -> None:
 
 
 def arc_input_ceiling(target: str) -> int:
-    """The largest input the Arc tier may actually be handed.
+    """The largest input a summary may carry and still go to *target*.
 
     The operator's guard is the policy and the group's declared ``max_input_tokens`` is
     the physics, so the smaller of the two forks the tier. Reading the guard alone let
@@ -665,12 +717,13 @@ def estimate_input_tokens(data: dict[str, object]) -> int:
 def retarget_target(data: dict[str, object]) -> str:
     """The group a recognised summary moves to, or "" when it stays where it is.
 
-    The ceiling is a fork rather than a wall. Within it the Arc reads the conversation
-    whole and answers fastest; above it no 32k model can, so the summary goes to a Spark
-    group that keeps the window and drops the thinking level. The Arc side of that fork
-    is the operator's guard clamped to the window the Arc group itself declares, so no
-    value of ``EVO_T1_FAST_COMPACTION_INPUT_LIMIT`` can park a summary inside a model too
-    small to read it. A tier whose target is
+    The override decides first when the operator named a group, and the arriving model's
+    own family decides otherwise. The ceiling is a fork rather than a wall: within it the
+    family target reads the conversation whole and answers fastest, above it no model of
+    that window can, so the summary goes to a Spark group that keeps the window and drops
+    the thinking level. That fork is the operator's guard clamped to the window the target
+    itself declares, so no value of ``EVO_T1_FAST_COMPACTION_INPUT_LIMIT`` can park a
+    summary inside a model too small to read it. A tier whose target is
     blank, or is the group the call already arrived on, has nowhere to send the call, and
     the "" answer leaves the request exactly as its caller sent it.
     """
@@ -683,9 +736,9 @@ def retarget_target(data: dict[str, object]) -> str:
         return ""
     if not is_compaction_request(data):
         return ""
-    arc_target = fast_compaction_target()
-    if estimate_input_tokens(data) <= arc_input_ceiling(arc_target):
-        target = arc_target
+    family_target = fast_compaction_target() or family_compaction_target(model)
+    if estimate_input_tokens(data) <= arc_input_ceiling(family_target):
+        target = family_target
     else:
         target = fast_compaction_spark_target()
     if not target or target == model:

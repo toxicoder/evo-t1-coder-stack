@@ -682,15 +682,15 @@ while the managed block is intact.
 
 #### The alias set and the reasoning levels
 
-- The sixteen aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
+- The seventeen aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
   `agent-explore`, `agent-review`, `agent-xhigh-fast`, `agent-swarm-fast`, `agent-turbo`,
-  `bench`, `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`) are defined with
+  `deep-chat`, `bench`, `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`) are defined with
   `base_url` set to `litellm_url` and
   `env_key = "LITELLM_API_KEY"`. The key is injected as an environment variable, so
   it never appears in a file.
 
   `agent` carries four `[[model."agent".reasoning_efforts]]` tables (`xhigh` is
-  the default), and `agent-turbo` carries three below it. The
+  the default), and `agent-turbo` and `deep-chat` carry three each below it. The
   `agent-low` / `agent-medium` / `agent-xhigh` / `agent-swarm` /
   `agent-explore` / `agent-review` / `agent-xhigh-fast` / `agent-swarm-fast` aliases
   set `supports_reasoning_effort = false` because LiteLLM bakes the level for
@@ -698,20 +698,25 @@ while the managed block is intact.
 
 #### The turbo and the bench entries
 
-- Four more `[model.*]` blocks join the twelve above, for the two machines outside the
-  Spark fleet: `agent-turbo` on the vLLM turbo box, and `bench`, `bench-1`, `bench-2` on
-  the pair of EVO-X2 boxes running llama.cpp
-  (`templates/workspace/grok-config.toml.tftpl:372`, `:412`, `:429`, `:446`). Each is a
-  selectable session model like any other key - nameable with `-m` and `/model`.
-  `agent-turbo` carries `context_window = 262144`, the window the box launches with,
-  and `max_completion_tokens = 73728`, the output budget the Spark lanes carry;
-  the three bench entries carry `context_window = 131072`, the window those boxes were
-  launched with, where every Spark entry sits at 262144 and every Arc one at 32768.
-- `agent-turbo` is the only entry outside `agent` that advertises levels: three
-  `[[model."agent-turbo".reasoning_efforts]]` tables (`low` / `medium` / `xhigh`,
-  `xhigh` the default). The picker is offering a choice that does not change the answer:
-  that box runs at the same speed at every level and emits its `reasoning` field whatever
-  the request asks (measured 2026-12-06), so the level there is not a throughput switch.
+- Five more `[model.*]` blocks join the twelve above, for the two machines outside the
+  Spark fleet: `agent-turbo` and `deep-chat` on the vLLM turbo box, and `bench`,
+  `bench-1`, `bench-2` on the pair of EVO-X2 boxes running llama.cpp
+  (`templates/workspace/grok-config.toml.tftpl:372`, `:415`, `:452`, `:469`, `:486`).
+  Each is a selectable session model like any other key - nameable with `-m` and
+  `/model`. `agent-turbo` and `deep-chat` carry `context_window = 262144`, the window
+  the box launches with, and `max_completion_tokens = 73728`, the output budget the
+  Spark lanes carry; the three bench entries carry `context_window = 131072`, the
+  window those boxes were launched with, where every Spark entry sits at 262144 and
+  every Arc one at 32768.
+- `agent-turbo` and `deep-chat` are the only entries outside `agent` that advertise
+  levels: three `[[model.*.reasoning_efforts]]` tables each (`low` / `medium` /
+  `xhigh`), `xhigh` the default for the former and `medium` for the latter. `deep-chat`
+  is the dense conversational alias for interactive surfaces: the same Turbo vLLM box
+  and the same served id as `agent-turbo`, under its own alias, the level a new session
+  starts on being `medium` rather than `xhigh`. The picker is offering a choice that does
+  not change the answer: that box runs at the same speed at every level and emits its
+  `reasoning` field whatever the request asks (measured 2026-12-06), so the level there
+  is not a throughput switch.
   The figures sit in
   [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
 - The three bench entries set `supports_reasoning_effort = false`, and those three
@@ -720,12 +725,16 @@ while the managed block is intact.
   `[models] default_reasoning_effort = "xhigh"` is rendered into the profile whichever
   model a session runs on, and a reader who takes that line as what the session gets
   will believe a bench session is thinking hard when nothing asked it to.
-- `compaction-turbo` is absent from the catalog on purpose. It is the group the
-  fast-compaction hop can move a summary to, chosen by `EVO_T1_FAST_COMPACTION_TARGET`
-  on the proxy side, and the CLI has no compaction-model key of its own - the same shape
-  as `compaction-fast`, which no `[model.*]` block names either. What the two tiers are
-  for, why a bench alias names boxes rather than a model family, and why neither tier
-  joins a fan-out lane are in
+- `compaction-spark` and `compaction-turbo` are absent from the catalog on purpose.
+  They are the groups the fast-compaction hop can move a summary to, and the CLI has no
+  compaction-model key of its own - the same shape as `compaction-fast`, which no
+  `[model.*]` block names either. `compaction-spark` is the Spark family's target: one
+  deployment per Spark box answering the same `qwen4-35b-a3b-nvfp4` the Spark lanes run,
+  `reasoning_effort` `low`, a 262144-token window; `compaction-turbo` is the turbo
+  family's, the turbo box under its own alias. The router's family map picks one per
+  arriving model's family by default, and `EVO_T1_FAST_COMPACTION_TARGET` on the proxy
+  side overrides it. What the two tiers are for, why a bench alias names boxes rather
+  than a model family, and why neither tier joins a fan-out lane are in
   [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
 
 #### The reader lane and the skeptic lane
@@ -740,17 +749,21 @@ while the managed block is intact.
 #### The fast compaction pair
 
 - The `agent-xhigh-fast` / `agent-swarm-fast` pair is their parent lane with one call of the
-  conversation answered elsewhere: on those two aliases only, the proxy callback
-  `litellm/compaction_router.py` re-serves the CLI's conversation-summary call from the Arc
-  group `compaction-fast` and leaves every other call of the session on its Spark box.
-  Nothing in either `[model.*]` block names that target, because no client key could - the
+  conversation answered elsewhere: on those two aliases - and on `agent-turbo` and
+  `deep-chat`, the hop's other two default lanes - the proxy callback
+  `litellm/compaction_router.py` re-serves the CLI's conversation-summary call onto a
+  compaction group and leaves every other call of the session where it was. The target
+  is the arriving model's own family by default: the Spark lanes, this pair included,
+  compact on `compaction-spark`, the two turbo lanes on `compaction-turbo`, and
+  `EVO_T1_FAST_COMPACTION_TARGET` overrides the whole map when it names a group.
+  Nothing in any `[model.*]` block names that target, because no client key could - the
   hop is server-side, and it forks on `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000 tokens
-  estimated):
+  estimated) clamped to the target's own declared window:
 
-  - within it the summary goes to the Arc group
+  - within it the summary goes to the family target
   - above it to the Spark group `EVO_T1_FAST_COMPACTION_SPARK_TARGET` (default `agent-low`)
 
-  because the Arc weights answer inside a 32768-token window and a bigger input would be
+  because a model answers inside the window it declares, and a bigger input would be
   truncated into a useless summary of the history the call exists to preserve.
 
   Both are selectable as `grok_default_model` and neither is a Coder Agents chat model. The
@@ -2723,9 +2736,9 @@ store, so it decides which alias serves *that* agent's summariser and title call
 
 It never reaches a Grok Build CLI: the CLI reads no Coder table, and its compaction
 summary is an **in-session call on the session model** - the `[models] default` alias,
-`agent` here - which is why the summary inherits that lane's output ceiling (73728 on
-the Spark lanes, measured on the wire as `max_tokens`) instead of a cheap helper
-lane's.
+`agent-turbo` here - which is why the summary inherits that lane's output ceiling (73728
+on the Spark and turbo lanes, measured on the wire as `max_tokens`) instead of a cheap
+helper lane's.
 
 `[models] session_summary` is not that call either; the key serves titles and the
 session recap.
@@ -2751,16 +2764,25 @@ for the other:
 That is still the shape on the two fast-compaction lanes, and it is why the remedy is
 server-side rather than a client setting: a session on `agent-xhigh-fast` or
 `agent-swarm-fast` sends the same in-session summary call on its session model, and
-`litellm/compaction_router.py` moves that one request onto the Arc group
-`compaction-fast` before the proxy picks a deployment. Nothing in `~/.grok/config.toml`
-asks for it, every other call of that session still rides the Spark lane, and a session on
-any other alias compacts as it always has.
+`litellm/compaction_router.py` moves that one request onto a compaction group before the
+proxy picks a deployment. The target is the arriving model's own family: the pair rides
+the Spark family and therefore defaults to `compaction-spark`, `agent-turbo` and
+`deep-chat` - the hop's other two default lanes - compact on `compaction-turbo`, and a
+lane the family map holds no entry for, the Arc and bench groups, has no default and
+summarizes its own conversations. `EVO_T1_FAST_COMPACTION_TARGET` ships blank, which
+leaves the choice to that map; naming a group overrides it for every default lane, which
+is how the cross-family policy of every summary going to `compaction-fast` stays
+reachable. `EVO_T1_FAST_COMPACTION` is the kill switch: `0` stops the hop and leaves
+every summary where it was sent. Nothing in `~/.grok/config.toml` asks for any of it,
+every other call of that session still rides the Spark lane, and a session on any other
+alias compacts as it always has.
 
-The limit is the Arc's own 32768-token window:
-above `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000 estimated tokens) the summary goes to
-`agent-low` instead, which keeps the 262144-token window and drops the baked `xhigh`,
-because a slow summary beats one Ollama silently clamped. The key cannot raise that limit:
-the target group's declared `max_input_tokens` caps it and logs one line when it does.
+The limit forks on `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000 estimated tokens) clamped
+to the target group's own declared window: above it the summary goes to `agent-low`
+instead, which keeps the 262144-token window and drops the baked `xhigh`, because a slow
+summary beats one answered from a truncated reading of the history. The key cannot raise
+that limit past the window the target declares: the group's `max_input_tokens` caps it
+and logs one line when it does.
 
 ### The delegation sketch
 

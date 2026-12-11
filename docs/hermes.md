@@ -407,24 +407,27 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 
   The two `-fast` aliases, that one and its pinned twin **`agent-xhigh-fast`**, differ
   from their parents in one call only: the proxy, not the client, re-serves that
-  session's conversation summary from the Arc group `compaction-fast`, and every other
-  turn still runs on a Spark.
+  session's conversation summary on **`compaction-spark`** - the Spark family's
+  compaction target, the same three boxes with `low` baked in - and every other turn
+  still runs on a Spark.
 
   See [litellm-routing.md](litellm-routing.md#the-swarm-lane-agent-swarm).
 
 ### The turbo and the bench aliases
 
-- Five more aliases sit behind the same door, on the two machines neither the Spark
-  fleet nor the Arc covers: **`agent-turbo`** and **`compaction-turbo`** on the vLLM
-  turbo box, and **`bench`**, **`bench-1`**, **`bench-2`** on the pair of EVO-X2 boxes
-  running llama.cpp. The `litellm` row declares all five
-  (`hermes/config.yaml:102-106`), so each is as pickable as a Spark alias:
+- Six more aliases sit behind the same door, on the two machines neither the Spark
+  fleet nor the Arc covers: **`agent-turbo`**, **`deep-chat`** and **`compaction-turbo`**
+  on the vLLM turbo box, and **`bench`**, **`bench-1`**, **`bench-2`** on the pair of
+  EVO-X2 boxes running llama.cpp. The `litellm` row declares all six
+  (`hermes/config.yaml:103-108`), so each is as pickable as a Spark alias:
   `/model agent-turbo` inside a session,
   `bazelisk run //scripts:hermes-shell -- -m bench-1` from the host,
-  `hermes config set model.default bench` to keep it. What each routes to, and what
+  `hermes config set model.default bench` to keep it. `deep-chat` is the dense
+  conversational alias of the turbo box: the same served id as `agent-turbo`, with
+  `medium` baked instead of `xhigh`. What each routes to, and what
   each was measured doing, is
   [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
-- Two facts decide which of the five a session should sit on, and both are about the
+- Two facts decide which of the six a session should sit on, and both are about the
   box rather than the weights:
 
   - A bench box loads one GGUF at a time, gets that file swapped for whatever someone
@@ -441,9 +444,11 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 - `compaction-turbo` is declared where `compaction-fast` is not, and the difference is
   exactly the reason that one was hidden: these weights answer a real `tool_calls`
   array, so nothing about them makes a session that drives itself with them wrong. It
-  exists as the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET` - the group the two
-  `-fast` lanes can hand their summary to - and `agent` stays the default for a
-  session. That key is in
+  is the turbo family's compaction target: `EVO_T1_FAST_COMPACTION_TARGET` ships
+  blank, which leaves the choice to the router's family map, so a session riding
+  `agent-turbo` or `deep-chat` compacts here by default - the two `-fast` lanes hop
+  to `compaction-spark` instead - and naming a group in that key overrides the map
+  for every default lane. `agent` stays the default for a session. The key is in
   [config-updates.md](config-updates.md#opting-the-compaction-hop-onto-the-fast-box).
 
 ### The key and the fallbacks
@@ -550,9 +555,10 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 ### What the picker hides
 
 - Two parts of that list are deliberate. `compaction-fast` is served by the proxy and
-  kept out of the picker on purpose: it is the Arc summariser the two `-fast` lanes hop
-  to for one conversation summary, it carries no tool support, and a session must not
-  drive itself with it.
+  kept out of the picker on purpose: it carries no tool support, and a session must not
+  drive itself with it. It is not where the hop lands by default either - the router's
+  family map sends each lane's summary to its own family's compaction group - but
+  naming it in `EVO_T1_FAST_COMPACTION_TARGET` still parks every summary there.
 
   `discover_models: false` on the `litellm` row is what keeps it out of the list - left
   on, Hermes probes the proxy's `/v1/models` and adopts whatever it advertises.

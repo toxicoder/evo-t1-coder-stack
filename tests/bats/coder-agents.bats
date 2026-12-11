@@ -695,9 +695,9 @@ provider_json() {
   provider_json "${BATS_TEST_TMPDIR}/providers.json"
   export STUB_CURL_OUT="${BATS_TEST_TMPDIR}/providers.json"
   export STUB_CURL_LOG_BODY=1
-  # Every alias live, so the health gate lets all ten rows through. Nothing reads
+  # Every alias live, so the health gate lets all eleven rows through. Nothing reads
   # back after the create, so the run still stops at the pins.
-  export CODER_AGENTS_LIVE_ALIASES='agent agent-low agent-medium agent-xhigh agent-swarm agent-turbo bench bench-1 bench-2 chat'
+  export CODER_AGENTS_LIVE_ALIASES='agent agent-low agent-medium agent-xhigh agent-swarm agent-turbo deep-chat bench bench-1 bench-2 chat'
   run --separate-stderr bash "${root}/scripts/coder-agents.sh"
   [ "${status}" -eq 1 ]
   [[ ${stderr} == *"no chat model config could be registered or found"* ]]
@@ -706,7 +706,7 @@ provider_json() {
   local url body alias ctx display want seen seen_list=" "
   while IFS=$'\t' read -r alias ctx display; do
     case "${alias}" in
-      agent-turbo | bench | bench-1 | bench-2) ;;
+      agent-turbo | bench | bench-1 | bench-2 | deep-chat) ;;
       *) continue ;;
     esac
     seen_list+="${alias} "
@@ -734,8 +734,8 @@ provider_json() {
     fi
   done <"${BATS_TEST_TMPDIR}/roster"
   # The roster drives this loop, so a row that left it would take its POST with
-  # it and leave nothing to check: name the four, or their absence passes.
-  for want in agent-turbo bench bench-1 bench-2; do
+  # it and leave nothing to check: name the five, or their absence passes.
+  for want in agent-turbo bench bench-1 bench-2 deep-chat; do
     case "${seen_list}" in
       *" ${want} "*) ;;
       *)
@@ -744,11 +744,13 @@ provider_json() {
         ;;
     esac
   done
-  # compaction-turbo stays out of CHAT_MODEL_ROSTER on purpose: it is what
-  # EVO_T1_FAST_COMPACTION_TARGET aims the LiteLLM compaction router at, a
-  # summarisation call the CLI makes, not a chat anybody selects in the dropdown.
-  # A POST for it would mean somebody "completed" the roster.
+  # compaction-turbo and compaction-spark stay out of CHAT_MODEL_ROSTER on
+  # purpose: they are what EVO_T1_FAST_COMPACTION_TARGET aims the LiteLLM
+  # compaction router at, summarisation calls the CLI makes, not chats anybody
+  # selects in the dropdown. A POST for either would mean somebody "completed"
+  # the roster.
   logs_absent 'compaction-turbo' "${STUB_LOG}/curl-in.log"
+  logs_absent 'compaction-spark' "${STUB_LOG}/curl-in.log"
 }
 
 @test "coder-agents: a run that reads every id global never aborts on an unset one" {
@@ -756,7 +758,7 @@ provider_json() {
   running_stack
   psql_token_variant
   provider_json "${BATS_TEST_TMPDIR}/providers.json"
-  # All ten rows already exist, so each roster row writes its id global and the
+  # All eleven rows already exist, so each roster row writes its id global and the
   # pin sweep runs: dead_config_ids and stack_config_ids each name the six id
   # globals by hand, and under set -euo pipefail one of them left unset by the
   # roster loop aborts the run with "unbound variable" instead of reporting a

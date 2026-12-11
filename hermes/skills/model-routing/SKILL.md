@@ -32,16 +32,18 @@ behind that one base URL — never bypass it.
 | `agent-medium` | same Spark boxes, own group, effort baked to `medium` | real `tool_calls` | an explicit medium thinking level |
 | `agent-xhigh` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | an explicit xhigh level -- what `agent` already bakes |
 | `agent-swarm` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | a fan-out that should spread over all three boxes at once |
-| `agent-xhigh-fast` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | not this session: a Grok Build thread on xhigh whose summary the proxy answers on the Arc |
-| `agent-swarm-fast` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out whose summary the proxy answers on the Arc |
+| `agent-xhigh-fast` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | not this session: a Grok Build thread on xhigh whose summary the proxy answers on `compaction-spark` |
+| `agent-swarm-fast` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out whose summary the proxy answers on `compaction-spark` |
 | `agent-explore` | same Spark boxes, own group, effort baked to `low`, no session pin | real `tool_calls` | not this session: the read-only mapper lane of a Grok Build fleet |
 | `agent-review` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: the independent-review lane of a Grok Build fleet |
+| `compaction-spark` | same Spark boxes, own group, effort baked to `low`, no session pin | **plain text** | not this session: the Spark family's compaction group, the default target of a Spark lane that hops |
 | `coder` | Arc, `qwen2.5-coder:32b` | **plain text** | chat about code, summarising diffs |
 | `coder-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | cheap and quick, same limit |
 | `chat` | Arc, `qwen2.5:7b` | real `tool_calls` | agent work while the Sparks are down |
-| `compaction-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | not this session: the group the two fast lanes hand their summary to |
+| `compaction-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | not this session: the cross-family override -- naming it in `EVO_T1_FAST_COMPACTION_TARGET` sends every hopping lane to the Arc |
 | `agent-turbo` | turbo box, vLLM `/v1` (1 deployment), effort baked to `xhigh` | real `tool_calls` | one conversation that wants the fast box: roughly 60 tok/s, roughly one stream |
-| `compaction-turbo` | same turbo box, own group, no baked effort | real `tool_calls` | not this session: the opt-in group the two fast lanes can hand their summary to |
+| `deep-chat` | same turbo box, own group, effort baked to `medium` | real `tool_calls` | the same fast box at a medium shape: a conversation, not a fan-out, and it compacts on `compaction-turbo` |
+| `compaction-turbo` | same turbo box, own group, no baked effort | real `tool_calls` | not this session: the turbo family's compaction group, where `agent-turbo` and `deep-chat` compact by default |
 | `bench` | the two bench boxes, llama.cpp `/v1` (2 deployments) | real `tool_calls` | trying a GGUF: whichever model each box has loaded right now |
 | `bench-1` | bench box 1 only, llama.cpp `/v1` (1 deployment) | real `tool_calls` | the same, naming that box |
 | `bench-2` | bench box 2 only, llama.cpp `/v1` (1 deployment) | real `tool_calls` | the same, naming the other box |
@@ -104,20 +106,27 @@ Notes that matter:
 
   When a session on one of those two aliases sends the Grok CLI's summary request -
   either of the two asks the CLI appends, read in the turn that asks and never in the
-  rulebook that rides every turn - the LiteLLM proxy re-targets that one call to
-  `compaction-fast` before the router picks a Spark box: the Arc's `qwen2.5-coder:14b`,
-  the same weights `coder-fast` serves, held as its own group so a summary shares no
-  routing state with that alias.
+  rulebook that rides every turn - the LiteLLM proxy re-targets that one call to a
+  family-matched compaction group, `compaction-spark` for a Spark lane, before the router
+  picks a box. Four lanes hop by default: those two plus `agent-turbo` and `deep-chat`,
+  and each lands on the group its own family ships.
 
-  Every other call of that conversation still runs on a Spark at `xhigh`.
+  Every other call of that conversation still runs where it ran.
+- The family map is the shipped default and it is structural: the Spark lanes compact on
+  `compaction-spark`, the two turbo lanes on `compaction-turbo`, and a lane the map holds
+  no entry for - the Arc and bench groups - has no default target at all and stays where
+  it was sent. `EVO_T1_FAST_COMPACTION_TARGET` overrides the whole map when it names a
+  group, which is the one way to send every hopping lane to one box; by default no summary
+  crosses families.
 - There is nothing to set beside it: the Grok CLI has no compaction-model setting, so
-  picking one of those two aliases is the whole opt-in. A session on `agent`, `agent-xhigh`
-  or `agent-swarm` compacts on its own Spark exactly as it always has.
-- The hop has one guard, and it picks a tier. The Arc weights are a 32768-token model, so
-  a summary whose estimated input is over `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (default
-  24000, kept under that window on purpose) goes to `agent-low` - a Spark group, so it
-  keeps the 262144-token window a full-size summary needs, at thinking baked `low` rather
-  than `xhigh` - instead of being truncated to fit the Arc.
+  picking one of those four aliases is the whole opt-in. A session on `agent`, `agent-xhigh`
+  or `agent-swarm` is not one of the four, so it compacts on its own Spark exactly as it
+  always has.
+- The hop has one guard, and it picks a tier. A summary whose estimated input is over
+  `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (default 24000) goes to `agent-low` - a Spark
+  group, so it keeps the 262144-token window a full-size summary needs, at thinking baked
+  `low` rather than the level the lane bakes - instead of being handed to a group too
+  small to read it.
 
   A slow summary beats a summary of half the conversation.
 
@@ -128,15 +137,16 @@ Notes that matter:
 
   Blank `EVO_T1_FAST_COMPACTION_SPARK_TARGET` and an oversized summary stays where it
   arrived, at the lane's own thinking level.
-- Their degradation hops follow their parents, and the target carries its own:
+- Their degradation hops follow their parents, and each summary group carries its own:
 
   - `agent-xhigh-fast` -> `agent-xhigh` -> `coder`
   - `agent-swarm-fast` -> `agent-swarm` -> `coder`
+  - `compaction-spark` -> `agent-low` -> `coder`
   - `compaction-fast` -> `agent-low` -> `coder`
 
-  That last chain is deliberate: `coder`, `coder-fast` and `chat` all sit on the Arc box
-  this group already shares, so a hop to one of them is a hop to whatever is already down,
-  and `agent-low` is the quickest answer the fleet has.
+  The two summary chains are deliberate: `agent-low` is the quickest answer the fleet has,
+  and for `compaction-fast` it is also the only direction off a box that is already down -
+  `coder`, `coder-fast` and `chat` all sit on the Arc box that group shares.
 
 ### The fleet lanes
 
@@ -162,19 +172,26 @@ Notes that matter:
   stream, so it is a box for one conversation at a time.
 
   A fan-out still goes to `agent-swarm`: a second request to this box queues behind the
-  first rather than spreading. And there is no other level of it to reach for -- the box
-  takes `reasoning_effort` and answers the same length at the same speed (measured
-  59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`), so `agent-turbo` with `xhigh`
-  baked is the only turbo row there is.
+  first rather than spreading. And the level it bakes is a shape rather than a speed --
+  the box takes `reasoning_effort` and answers the same length at the same speed (measured
+  59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`) -- so `agent-turbo` is the row
+  that bakes `xhigh` and `deep-chat` the one that bakes `medium`.
+- `deep-chat` is that same box, that same served id and that same window as `agent-turbo`,
+  with `medium` baked: the dense conversational row, for a conversation that wants the
+  fast box without asking for the xhigh shape. It is one of the four lanes that compact,
+  and it compacts on `compaction-turbo` like its parent.
 - `compaction-turbo` is that same box kept as a summariser, with no baked effort. It is
-  the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`: set that to `compaction-turbo`
-  and the two `*-fast` lanes hand their one summary call to the turbo box instead of the
-  Arc, paired with `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304`. The shipped default stays
-  `24000`. Both of those lanes run their conversation on Spark, so the ordinary cost to
-  this box is one short call; what to watch for is a conversation already on
-  `agent-turbo` when a summary arrives, because the box holds roughly one stream and the
-  two then queue behind each other, making the summary slow rather than cheap. The rule is the guard's: the router forks at the smaller of that key and the
-  declared window of whichever group `_TARGET` names, so what a limit has to leave is room
+  the turbo family's compaction group: a session on `agent-turbo` or `deep-chat` hands its
+  one summary call here by default, and naming `compaction-turbo` in
+  `EVO_T1_FAST_COMPACTION_TARGET` overrides the family map for every hopping lane -- the
+  two `*-fast` ones included, which then leave Spark for this box -- paired with
+  `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304`. The shipped default of that guard stays
+  `24000`. The two lanes that hop here by default run their conversation on this box
+  already, so the ordinary cost is one short call; what to watch for is a conversation
+  already on `agent-turbo` when a summary arrives, because the box holds roughly one
+  stream and the two then queue behind each other, making the summary slow rather than
+  cheap. The rule is the guard's: the router forks at the smaller of that key and the
+  declared window of whichever group the fork names, so what a limit has to leave is room
   for the summary reply - `98304` of the turbo's 262144 leaves 163840 for it, and `24000`
   of the Arc's 32768 leaves 8768.
 - The two bench boxes are llama.cpp, and they ignore the model id you send: one GGUF per
@@ -197,6 +214,7 @@ Notes that matter:
 - Their degradation hops:
 
   - `agent-turbo` -> `agent` -> `coder`
+  - `deep-chat` -> `agent` -> `coder`
   - `compaction-turbo` -> `agent-low` -> `coder`
   - `bench` -> `bench-1` -> `bench-2`
 
@@ -238,8 +256,10 @@ hermes config set model.default chat    # or: agent, agent-medium, agent-swarm
 ### The alias has to be declared
 
 All three take a pickable alias from the table above - every row but `compaction-fast`,
-which no row declares and the picker never offers, for the reason given below. And the
-alias has to be *declared* for any of them to land.
+which no row declares and the picker never offers, for the reason given below.
+`compaction-spark` and `deep-chat` are declared like the rest, so a Hermes surface - the
+picker, a typed `/model <alias>`, `hermes config set model.default` - names either one
+directly. And the alias has to be *declared* for any of them to land.
 
 That is what the seed's `providers:` block in `hermes/config.yaml` is for: Hermes routes
 a typed `/model <alias>` to the provider row that declares that id, and leaves a name no
@@ -287,9 +307,11 @@ config key neither.
 ### The hidden alias
 
 `compaction-fast` is the one alias the proxy serves that no row declares, so the picker
-never offers it. It is the Arc summariser the two `*-fast` lanes hop to for a single
-conversation summary, and it carries no tool support; the seed keeps
-`discover_models: false` so Hermes never adopts it off the proxy's own model list.
+never offers it. It is the Arc summariser the hop reaches only when
+`EVO_T1_FAST_COMPACTION_TARGET` names it - by default a Spark lane compacts on
+`compaction-spark` and a turbo lane on `compaction-turbo` - and it carries no tool
+support; the seed keeps `discover_models: false` so Hermes never adopts it off the
+proxy's own model list.
 
 That is a hide rather than a wall. Typing it lands in the unknown-hidden-model case
 above, which Hermes *accepts*: the turn goes out with `model: compaction-fast` and the

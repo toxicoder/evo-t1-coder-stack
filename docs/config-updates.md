@@ -660,26 +660,32 @@ aliases do emit real calls).
 
 ### The fast-compaction hop
 
-**The fast-compaction hop has five keys of its own.** On `agent-xhigh-fast` and
-`agent-swarm-fast` only, the proxy callback `litellm/compaction_router.py` recognises
-the CLI's conversation-summary call and re-serves it from somewhere cheaper than the
-Spark box it arrived on, in one of two tiers:
+**The fast-compaction hop has five keys of its own.** On the four lanes
+`EVO_T1_FAST_COMPACTION_LANES` names by default - `agent-xhigh-fast`,
+`agent-swarm-fast`, `agent-turbo` and `deep-chat` - the proxy callback
+`litellm/compaction_router.py` recognises the CLI's conversation-summary call and
+re-serves it from somewhere cheaper than the level it arrived at, in one of two tiers:
 
-- the Arc group `compaction-fast` for a summary small enough for that window
+- the compaction group of the arriving lane's own family for a summary small enough for
+  that group's window - `compaction-spark` on the Spark lanes, `compaction-turbo` on the
+  two turbo lanes
 - the Spark group `agent-low` for one too big for it
 
 A summary needs no extra-high thinking, which is what
-the Spark lane charges for it.
+the Spark lane charges for it, and it never crosses families by default: each family
+answers its own summaries, so a Spark conversation is not summarised on the Arc and a
+turbo conversation is not moved off the box it is already on.
 
 The Grok Build CLI has no compaction-model
 setting, so nothing in a client config points that call anywhere and the hop can
-only live in the proxy - with the flag off, both lanes behave exactly like their
-non-fast parents.
+only live in the proxy - with the flag off, all four lanes behave exactly like the
+lanes they are named after.
 
 All five are read in that one module and set in the compose
 litellm service, the three that read a blank as unset as `${KEY:-default}` and the
 two tier targets as `${KEY-default}` so a blanked target stays blank, which is how
-a tier is parked. A dotenv line overrides each one.
+a tier is parked - and, since `_TARGET` ships blank, how the family map is left to
+decide. A dotenv line overrides each one.
 
 [litellm-routing.md](litellm-routing.md) owns the mechanism.
 
@@ -688,27 +694,41 @@ a tier is parked. A dotenv line overrides each one.
 - `EVO_T1_FAST_COMPACTION` (default on) is the kill switch: `0`, `false`, `off` or
   `no` stop the hop outright, and a value that is none of those nor `1`, `true`,
   `on`, `yes` leaves it off too, with one warning line naming what was read.
-- `EVO_T1_FAST_COMPACTION_LANES` (default `agent-xhigh-fast,agent-swarm-fast`)
+- `EVO_T1_FAST_COMPACTION_LANES` (default
+  `agent-xhigh-fast,agent-swarm-fast,agent-turbo,deep-chat`)
   names the model groups that may hop - name one of them to narrow the hop to
-  that lane alone.
-- `EVO_T1_FAST_COMPACTION_TARGET` (default `compaction-fast`) is the tier a
-  summary under the guard is moved to.
+  that lane alone. The four shipped lanes are the two Spark `*-fast` pair and the two
+  turbo rows; naming a lane is what arms its summary call, and the family map below is
+  what decides where that call goes.
+- `EVO_T1_FAST_COMPACTION_TARGET` (default empty) is the tier a
+  summary under the guard is moved to, and empty - the shipped value - is not "nowhere":
+  it leaves the choice to the family map, so Spark lanes compact on `compaction-spark`
+  and the two turbo lanes on `compaction-turbo`.
 
-  - `compaction-turbo` names the vLLM box instead of the Arc, and it is an opt-in
-    that has to be set beside the guard - see
+  - A lane the map holds no entry for - the Arc and bench groups - has no default target
+    and stays where it was sent, which is the pre-hop behaviour for those lanes.
+  - A set value overrides the whole map and sends every default lane, Spark and turbo
+    alike, to the one group named. `compaction-fast`, the Arc's own summariser, is
+    reachable only this way: it is the old cross-family policy of every summary going to
+    the Arc.
+  - Naming `compaction-turbo` as that override sends all four default lanes to the vLLM
+    box instead of the Spark boxes, and it has to be set beside the guard - see
     [Opting the compaction hop onto the fast box](#opting-the-compaction-hop-onto-the-fast-box).
 
 - `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (default `24000`) is the guard, and it
   picks a tier rather than ending the hop.
 
-  - The Arc weights are a 32768-token
-    model and Ollama clamps an over-long input instead of refusing it, so a
-    summary above that estimate is never handed over to be quietly truncated.
-  - The guard is a ceiling the module may lower and never raise: the Arc target
-    group's own `max_input_tokens` in `litellm/config.yaml` caps it, and a value
-    set above that window forks there anyway with one warning line naming both
-    numbers. A group that declares no window leaves the guard whole, and the
-    module logs one line saying the fork runs on this key alone.
+  - It is the line between the family target and `EVO_T1_FAST_COMPACTION_SPARK_TARGET`:
+    a summary at or under it is answered by the group its own family ships, and one above
+    it is not, because a model answers inside the window it declares and Ollama clamps an
+    over-long input instead of refusing it, so a summary above that estimate is never
+    handed over to be quietly truncated.
+  - The guard is a ceiling the module may lower and never raise: the target
+    group's own `max_input_tokens` in `litellm/config.yaml` caps it - `compaction-spark`
+    and `compaction-turbo` both declare 262144, and the Arc's `compaction-fast` declares
+    32768 - and a value set above that window forks to `_SPARK_TARGET` anyway with one
+    warning line naming both numbers. A group that declares no window leaves the guard
+    whole, and the module logs one line saying the fork runs on this key alone.
 
 - `EVO_T1_FAST_COMPACTION_SPARK_TARGET` (default `agent-low`) is where a summary
   above the guard goes instead: a Spark group, so it carries the 262144-token
@@ -719,16 +739,21 @@ a tier is parked. A dotenv line overrides each one.
 
 ### The guard and the client threshold
 
-**Read the guard beside the client threshold: that pairing picks the tier.** Both fast
-aliases declare a `context_window` of 262144 and the shipped `[session]` block sets
-`auto_compact_threshold_percent` to 70, so a session on either one reaches its
-auto-compaction at about 183,500 tokens - over the guard, so the Arc was never going to read
-it and the call goes to the Spark tier instead.
+**Read the guard beside the client threshold: that pairing picks the tier.** All four
+default lanes declare a `context_window` of 262144, and the shipped `[session]` block sets
+`auto_compact_threshold_percent` to 70, so a session on any of them reaches its
+auto-compaction at about 183,500 tokens - over the shipped guard, so the family target is
+not what reads that call and it goes to `EVO_T1_FAST_COMPACTION_SPARK_TARGET` instead.
 
 `agent-low` is what makes that work cheaper
-than its parent: the 262144-token window stays and the baked `xhigh` thinking goes, which is
-the cost the hop exists to stop paying. That is a routing choice with its own trade, not a
-free win - the summary still runs on a Spark box, at a thinking level turned down.
+than the lane it arrived on: the 262144-token window stays and the baked thinking goes,
+which is the cost the hop exists to stop paying. On a Spark lane that is `xhigh` turned
+down on the same boxes the conversation was already on; on a turbo lane it is the summary
+leaving the vLLM box for a Spark. That is a routing choice with its own trade, not a
+free win - the summary still runs somewhere, at a thinking level turned down.
+
+The family target is what a smaller summary reaches, or what a raised guard lets through:
+`compaction-spark` for a Spark lane, `compaction-turbo` for a turbo one.
 
 Neither tier has a timing of its own yet: the hop has not served a summary on a running
 stack, so the only numbers attached to this feature are the 107 s to 1915 s and 18-of-36
@@ -743,8 +768,8 @@ line that shows the hop firing.
 
 Two tiers sit beside Spark: one vLLM box that answers far faster than a Spark box can,
 and two llama.cpp boxes that answer with whatever model someone last loaded onto them.
-Five aliases sit over them - `agent-turbo`, `compaction-turbo`, `bench`, `bench-1`,
-`bench-2` - and these are the keys that fill them.
+Six aliases sit over them - `agent-turbo`, `deep-chat`, `compaction-turbo`, `bench`,
+`bench-1`, `bench-2` - and these are the keys that fill them.
 
 ### The keys that fill the tiers
 
@@ -771,8 +796,8 @@ Five aliases sit over them - `agent-turbo`, `compaction-turbo`, `bench`, `bench-
 
   - Empty is not a working value - LiteLLM v1.102.1 fails every request at client
     construction (`AuthenticationError`, before the box is reached) and the alias takes
-    its fallback: `agent-turbo` to `agent` then `coder`, `compaction-turbo` to
-    `agent-low` then `coder`.
+    its fallback: `agent-turbo` and `deep-chat` to `agent` then `coder`,
+    `compaction-turbo` to `agent-low` then `coder`.
   - The placeholder is not a secret and a keyless backend ignores it.
 
 - `TURBO_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}`) is the box root the
@@ -832,45 +857,51 @@ turbo box never joins a fan-out lane.
 
 ### Opting the compaction hop onto the fast box
 
-The hop that [The fast-compaction hop](#the-fast-compaction-hop) documents serves a
-summary from the Arc by default. Pointing it at the vLLM box is two keys, and they are
-set together or not at all:
+The hop that [The fast-compaction hop](#the-fast-compaction-hop) documents already serves
+a turbo lane's summary from `compaction-turbo` and a Spark lane's from `compaction-spark`.
+What is left to opt into is the other move: every default lane - the two Spark `*-fast`
+pair included - answered on the vLLM box. That is two keys, and they are set together or
+not at all:
 
 ```sh
 EVO_T1_FAST_COMPACTION_TARGET=compaction-turbo
 EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304
 ```
 
-Nothing else moves. `EVO_T1_FAST_COMPACTION` stays on, `_LANES` still names
-`agent-xhigh-fast` and `agent-swarm-fast`, and `_SPARK_TARGET` still catches everything
-over the guard. The shipped default is `compaction-fast` / `24000`; the two lines above
-are the opt-in, and the default stays. Roll back by naming both defaults again.
+Nothing else moves. `EVO_T1_FAST_COMPACTION` stays on, `_LANES` still names the four
+default lanes, and `_SPARK_TARGET` still catches everything over the guard. What moves is
+the family map: naming a group overrides it for every default lane, so the two `*-fast`
+lanes leave Spark for this box, and the Arc's `compaction-fast` stops being reachable at
+all. The shipped default is empty / `24000`; the two lines above are the opt-in, and the
+default stays. Roll back by blanking `_TARGET` and returning the guard to `24000`.
 
 One thing does move, and it is worth knowing before you set it: `compaction-turbo` and
 `agent-turbo` are the same vLLM process, which holds roughly one concurrent stream. The
-two lanes that hop here run their conversation on Spark, so the ordinary cost to the box
-is one short call. What you can get instead is a summary arriving while a conversation
-already occupies `agent-turbo`, and then the two queue behind each other on that single
-stream and the summary comes back slow rather than cheap. Leave the Arc default in place,
-or aim this hop at a Spark group, on a box you keep busy.
+two lanes that hop here by default run their conversation on that box already, so what you
+can get is a summary arriving while a conversation already occupies `agent-turbo`, and then
+the two queue behind each other on that single stream and the summary comes back slow
+rather than cheap. Leave the family map in place, or aim this hop at a Spark group, on a
+box you keep busy.
 
-**The pairing exists to protect one rule: whichever group `_TARGET` names, the limit has
+**The pairing exists to protect one rule: whichever group the fork names, the limit has
 to leave that group room to answer.**
 
 - The reason is the reason the guard exists at all. Neither LiteLLM nor the backend
   checks a request against the target's window before the call, so an input past it
   comes back answered from a clamped reading rather than raising
-  (`litellm/compaction_router.py:259-263`), and a truncated summary is worse than the
+  (`litellm/compaction_router.py:292-297`), and a truncated summary is worse than the
   slow one it replaced.
 - The module caps the guard at the target group's own declared `max_input_tokens` and
-  can only lower it, never raise it (`litellm/compaction_router.py:255-301`,
-  `:413-420`). `compaction-turbo` declares 262144, so a limit above that forks to
+  can only lower it, never raise it (`litellm/compaction_router.py:498-523`,
+  `:464-478`). `compaction-turbo` declares 262144, so a limit above that forks to
   `_SPARK_TARGET` with one warning line naming both numbers. That cap catches a
   mistake; the margin below it is the part you choose.
 - What to choose: the room a summary reply needs on top of the history it summarises.
-  Both shipped pairings reserve room for that reply - `24000` of the Arc's 32768 leaves
-  8768 tokens, `98304` of the turbo's 262144 leaves 163840 - and the
-  effective ceiling is only ever the smaller of the key and the declared window. Raise
+  Every figure the stack ships reserves room for that reply inside the window it is clamped
+  against - `24000` of the family targets' 262144, `98304` of the turbo's 262144 leaves
+  163840 under the override above, and `24000` of the Arc's 32768 leaves 8768 tokens when
+  `_TARGET` names `compaction-fast` - and the effective ceiling is only ever the smaller of
+  the key and the declared window. Raise
   the key and the reserve is what you give up; push it past the window and the cap
   catches you with one warning line, which is why the pairing can be safe at a figure a
   bare fraction-of-window rule would have refused.

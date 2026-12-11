@@ -448,7 +448,9 @@ PY
   # the rows are read as the claim (their own group of three Sparks, xhigh baked, real
   # tool calls, the pin each parent has) and the notes plus the config as the truth. A
   # skill that told the operator to point the CLI at a summary model would be naming a
-  # switch the Grok CLI does not have.
+  # switch the Grok CLI does not have. The hop is family-matched: a Spark lane compacts on
+  # compaction-spark and the two turbo lanes on compaction-turbo, so the table also claims
+  # both target groups and the dense turbo lane that hops with its parent.
   local alias_name row flat
   for alias_name in agent-xhigh-fast agent-swarm-fast; do
     row="$(hs_skill_alias_row "${alias_name}" || true)"
@@ -472,12 +474,47 @@ PY
   row="$(hs_skill_alias_row agent-xhigh-fast || true)"
   [[ ${row} != *'no session pin'* ]] \
     || { printf 'FAIL: the agent-xhigh-fast row advertises a lifted pin the config keeps: %s\n' "${row}" >&2; return 1; }
-  # The notes carry the three things the row cannot: who makes the hop, that the client
-  # has no knob for it, and that an oversized summary goes to the Spark tier rather than
-  # being truncated onto the Arc. Flattened, because this prose is hard-wrapped.
+  # The Spark family target: its own group on the same boxes, at the level a summary is
+  # billed at rather than the level the conversation bakes, with the pin the affinity map
+  # lifts for it.
+  row="$(hs_skill_alias_row compaction-spark || true)"
+  [[ -n ${row} ]] \
+    || { printf 'FAIL: model-routing table has no `compaction-spark` row, so the assistant never names the Spark family target\n' >&2; return 1; }
+  [[ "$(tr -cd '|' <<<"${row}" | wc -c)" -eq 5 ]] \
+    || { printf 'FAIL: the compaction-spark row is not a four-column row: %s\n' "${row}" >&2; return 1; }
+  [[ ${row} == *'same Spark boxes, own group'* ]] \
+    || { printf 'FAIL: the compaction-spark row does not say it is its own group on the Sparks: %s\n' "${row}" >&2; return 1; }
+  [[ ${row} == *'effort baked to `low`'* ]] \
+    || { printf 'FAIL: the compaction-spark row does not name the level it bakes: %s\n' "${row}" >&2; return 1; }
+  [[ ${row} == *'no session pin'* ]] \
+    || { printf 'FAIL: the compaction-spark row does not name the pin lift the config gives it: %s\n' "${row}" >&2; return 1; }
+  # The dense turbo lane, and the group it compacts on: one box each, medium baked on the
+  # lane and nothing baked on the summariser.
+  row="$(hs_skill_alias_row deep-chat || true)"
+  [[ -n ${row} ]] \
+    || { printf 'FAIL: model-routing table has no `deep-chat` row, so the assistant never routes a conversation onto the dense turbo alias\n' >&2; return 1; }
+  [[ "$(tr -cd '|' <<<"${row}" | wc -c)" -eq 5 ]] \
+    || { printf 'FAIL: the deep-chat row is not a four-column row: %s\n' "${row}" >&2; return 1; }
+  [[ ${row} == *'real `tool_calls`'* ]] \
+    || { printf 'FAIL: the deep-chat row does not promise real tool_calls: %s\n' "${row}" >&2; return 1; }
+  [[ ${row} == *'effort baked to `medium`'* ]] \
+    || { printf 'FAIL: the deep-chat row does not name the level it bakes: %s\n' "${row}" >&2; return 1; }
+  row="$(hs_skill_alias_row compaction-turbo || true)"
+  [[ -n ${row} ]] \
+    || { printf 'FAIL: model-routing table has no `compaction-turbo` row, so the assistant never names the turbo family target\n' >&2; return 1; }
+  [[ ${row} == *'same turbo box, own group'* ]] \
+    || { printf 'FAIL: the compaction-turbo row does not say it is its own group on the turbo box: %s\n' "${row}" >&2; return 1; }
+  # The notes carry the four things the row cannot: who makes the hop, which family each
+  # lane lands on, that the client has no knob for it, and that an oversized summary goes
+  # to the Spark tier rather than being truncated. Flattened, because this prose is
+  # hard-wrapped.
   flat="$(tr '\n' ' ' <"${SKILLS}/model-routing/SKILL.md" | tr -s '[:space:]' ' ')"
-  [[ ${flat} == *'the LiteLLM proxy re-targets that one call to `compaction-fast`'* ]] \
+  [[ ${flat} == *'the LiteLLM proxy re-targets that one call to a family-matched compaction group'* ]] \
     || { printf 'FAIL: the notes never say the proxy is what moves the summary call\n' >&2; return 1; }
+  [[ ${flat} == *'the Spark lanes compact on `compaction-spark`'* ]] \
+    || { printf 'FAIL: the notes never say where a Spark lane compacts\n' >&2; return 1; }
+  [[ ${flat} == *'the two turbo lanes on `compaction-turbo`'* ]] \
+    || { printf 'FAIL: the notes never say where a turbo lane compacts\n' >&2; return 1; }
   [[ ${flat} == *'the Grok CLI has no compaction-model setting'* ]] \
     || { printf 'FAIL: the notes do not say the CLI carries no compaction-model setting\n' >&2; return 1; }
   [[ ${flat} == *'goes to `agent-low`'* ]] \
@@ -486,6 +523,8 @@ PY
     || { printf 'FAIL: the notes never say why the Spark tier is the one that can read it\n' >&2; return 1; }
   [[ ${flat} != *'stays on its Spark lane'* ]] \
     || { printf 'FAIL: the notes still describe the pre-tier stay-on-lane answer\n' >&2; return 1; }
+  [[ ${flat} == *'`compaction-spark` -> `agent-low` -> `coder`'* ]] \
+    || { printf 'FAIL: the notes never state the Spark summary group degradation hop\n' >&2; return 1; }
   [[ ${flat} == *'`compaction-fast` -> `agent-low` -> `coder`'* ]] \
     || { printf 'FAIL: the notes never state the summary lane degradation hop\n' >&2; return 1; }
   python3 -c 'import yaml' >/dev/null 2>&1 || skip "PyYAML is not installed"
@@ -507,6 +546,12 @@ if "agent-xhigh-fast" in affinity:
     sys.exit("FAIL: model_group_affinity_config names agent-xhigh-fast (%r), so the "
              "conversation twin lost the pin its row promises it keeps"
              % (affinity["agent-xhigh-fast"],))
+# The Spark summary target lifts the pin from the summary side: the hop's call carries the
+# session id, so a kept pin would send every summary of one workspace to the one box that
+# answered its last one, and three deployments have to spread.
+if affinity.get("compaction-spark") != []:
+    sys.exit("FAIL: model_group_affinity_config gives compaction-spark %r, not the empty "
+             "flag list its row promises" % (affinity.get("compaction-spark"),))
 
 for group in ("agent-xhigh-fast", "agent-swarm-fast"):
     group_deps = [m for m in deployments if m.get("model_name") == group]
@@ -518,7 +563,43 @@ for group in ("agent-xhigh-fast", "agent-swarm-fast"):
         if params.get("reasoning_effort") != "xhigh":
             sys.exit("FAIL: %s is not baked to xhigh: %r" % (group, params.get("model")))
 
-# The target the notes hand the summary to: one Arc deployment, the same Ollama weights
+# The Spark family target: the same three boxes as the lanes that hop to it, at low rather
+# than at the level the conversation bakes, with the 262144 window the guard is measured
+# against and no tool support, which is what its row claims.
+spark_target = [m for m in deployments if m.get("model_name") == "compaction-spark"]
+if len(spark_target) != 3:
+    sys.exit("FAIL: litellm/config.yaml declares %d compaction-spark deployments, not the "
+             "three Spark boxes its row names" % len(spark_target))
+for dep in spark_target:
+    params = dep.get("litellm_params") or {}
+    info = dep.get("model_info") or {}
+    if params.get("reasoning_effort") != "low":
+        sys.exit("FAIL: compaction-spark is not baked to low: %r" % (params.get("model"),))
+    if info.get("max_input_tokens") != 262144:
+        sys.exit("FAIL: compaction-spark declares max_input_tokens %r, not the 262144 "
+                 "window the notes quote for the guard" % (info.get("max_input_tokens"),))
+    if params.get("supports_function_calling"):
+        sys.exit("FAIL: compaction-spark declares tool support its row refuses")
+
+# The turbo family target and the dense lane that hops with it: one deployment each on the
+# vLLM box, the lane baked to medium and the summariser to no level at all.
+turbo_lane = [m for m in deployments if m.get("model_name") == "deep-chat"]
+if len(turbo_lane) != 1:
+    sys.exit("FAIL: litellm/config.yaml declares %d deep-chat deployments, not the one "
+             "box its row names" % len(turbo_lane))
+if (turbo_lane[0].get("litellm_params") or {}).get("reasoning_effort") != "medium":
+    sys.exit("FAIL: deep-chat is not baked to medium: %r"
+             % ((turbo_lane[0].get("litellm_params") or {}).get("model"),))
+turbo_target = [m for m in deployments if m.get("model_name") == "compaction-turbo"]
+if len(turbo_target) != 1:
+    sys.exit("FAIL: litellm/config.yaml declares %d compaction-turbo deployments, not the "
+             "one box its row names" % len(turbo_target))
+if (turbo_target[0].get("litellm_params") or {}).get("reasoning_effort"):
+    sys.exit("FAIL: compaction-turbo bakes a thinking level its row says it does not")
+
+# The Arc summariser is no longer the default target, but the override still names it, so
+# the row and the window the guard is measured against stay true.
+# One Arc deployment, the same Ollama weights
 # coder-fast serves, and the 32768-token window the "leave it on the Spark" guard is
 # measured against.
 target = [m for m in deployments if m.get("model_name") == "compaction-fast"]
@@ -536,6 +617,20 @@ if params.get("api_base") != "http://ollama:11434":
 if info.get("max_input_tokens") != 32768:
     sys.exit("FAIL: compaction-fast declares max_input_tokens %r, not the 32768 window "
              "the notes quote for the guard" % (info.get("max_input_tokens"),))
+
+# Each family target carries the degradation hop the notes state beside it.
+def hop(alias):
+    for item in router.get("fallbacks") or []:
+        if isinstance(item, dict) and alias in item:
+            return item[alias]
+    return None
+
+for alias, want in (("compaction-spark", ["agent-low", "coder"]),
+                    ("compaction-turbo", ["agent-low", "coder"]),
+                    ("deep-chat", ["agent", "coder"])):
+    if hop(alias) != want:
+        sys.exit("FAIL: %s falls back to %r, not the %s chain the notes state"
+                 % (alias, hop(alias), " -> ".join(want)))
 PY
 }
 

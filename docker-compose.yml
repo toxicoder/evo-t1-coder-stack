@@ -440,13 +440,16 @@ services:
       EVOX2_1_API_KEY: ${EVOX2_1_API_KEY:-local-bench}
       EVOX2_2_API_KEY: ${EVOX2_2_API_KEY:-local-bench}
       # The fast-compaction hop (litellm/compaction_router.py, registered under
-      # litellm_settings.callbacks). On by default: the opt-in is a session picking
-      # agent-xhigh-fast or agent-swarm-fast, and these five knobs are the tuning and the
-      # kill switch. EVO_T1_FAST_COMPACTION=0 stops the hop; _LANES names which groups may
-      # hop; _TARGET and _SPARK_TARGET are the two tiers a summary can land on; and
-      # _INPUT_LIMIT is the line between them. A summary whose estimate fits the Arc's 32k
-      # model goes to _TARGET; a bigger one goes to _SPARK_TARGET, which is a Spark group and
-      # so has the window the summary needs, at thinking baked low instead of extra high.
+      # litellm_settings.callbacks). On by default: the opt-in is a session riding one of
+      # the lanes _LANES names -- agent-xhigh-fast, agent-swarm-fast, agent-turbo and
+      # deep-chat by default -- and these five knobs are the tuning and the kill switch.
+      # EVO_T1_FAST_COMPACTION=0 stops the hop; _LANES names which groups may hop;
+      # _INPUT_LIMIT is the line between the two tiers a summary can land on. Shipped
+      # blank, _TARGET lets the arriving lane's family map decide: a summary under the line
+      # goes to its own family group -- compaction-spark on the Spark lanes, compaction-turbo
+      # on the two turbo lanes -- and naming _TARGET overrides that for every default lane. A
+      # summary over the line goes to _SPARK_TARGET, a Spark group, so it has the window the
+      # summary needs, at thinking baked low instead of extra high.
       # Blank _SPARK_TARGET and an oversized summary stays on the lane it arrived on, which
       # is the pre-hop behaviour. That is why the two target lines use ${VAR-default} and
       # not ${VAR:-default}: the colon form substitutes its default for an *empty* value
@@ -454,8 +457,8 @@ services:
       # five are read in that one module and nowhere else, so this block is the whole
       # policy and the module's own docstring is its reference.
       EVO_T1_FAST_COMPACTION: ${EVO_T1_FAST_COMPACTION:-1}
-      EVO_T1_FAST_COMPACTION_LANES: ${EVO_T1_FAST_COMPACTION_LANES:-agent-xhigh-fast,agent-swarm-fast}
-      EVO_T1_FAST_COMPACTION_TARGET: ${EVO_T1_FAST_COMPACTION_TARGET-compaction-fast}
+      EVO_T1_FAST_COMPACTION_LANES: ${EVO_T1_FAST_COMPACTION_LANES:-agent-xhigh-fast,agent-swarm-fast,agent-turbo,deep-chat}
+      EVO_T1_FAST_COMPACTION_TARGET: ${EVO_T1_FAST_COMPACTION_TARGET-}
       EVO_T1_FAST_COMPACTION_INPUT_LIMIT: ${EVO_T1_FAST_COMPACTION_INPUT_LIMIT:-24000}
       EVO_T1_FAST_COMPACTION_SPARK_TARGET: ${EVO_T1_FAST_COMPACTION_SPARK_TARGET-agent-low}
     volumes:
