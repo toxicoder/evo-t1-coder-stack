@@ -758,24 +758,28 @@ model_list:
       # Single deployment again; see `agent-turbo` above.
       disable_background_health_check: true
 
-  # The opt-in fast compaction target: the SAME box as `agent-turbo`, without the
+  # The turbo family's compaction target: the SAME box as `agent-turbo`, without the
   # baked thinking level, so a summary call shares no routing state with a
-  # conversation on that box. This is the pair to
-  # EVO_T1_FAST_COMPACTION_TARGET=compaction-turbo; the shipped default stays
-  # `compaction-fast` and the Arc keeps answering summaries until an operator opts
-  # in, so the pairing rule for EVO_T1_FAST_COMPACTION_INPUT_LIMIT is stated against
-  # THIS window too, in .env.example: the router forks at the smaller of that key and
-  # this group's own max_input_tokens, and the recommended 98304 keeps 163840 tokens of
-  # this 262144 window free for the summary reply.
+  # conversation on that box. EVO_T1_FAST_COMPACTION_TARGET ships blank, which
+  # leaves the choice to the router's family map: a session riding `agent-turbo` or
+  # `deep-chat` compacts here by default. Naming a group overrides the map for
+  # every default lane -- `compaction-turbo` sends them all here, and
+  # `compaction-fast` recovers the old cross-family policy of every summary going
+  # to the Arc. The pairing rule for EVO_T1_FAST_COMPACTION_INPUT_LIMIT is stated
+  # against THIS window too, in .env.example: the router forks at the smaller of
+  # that key and this group's own max_input_tokens, and the recommended 98304 keeps
+  # 163840 tokens of this 262144 window free for the summary reply.
   #
-  # Separate routing state is not a separate box. This group and `agent-turbo` answer
-  # from one vLLM process, and the box caps at 4 concurrent streams on a host-side
-  # knob. The two `*-fast` lanes that hop here run on Spark, so the ordinary case
-  # costs the turbo box one short call; what to watch for is a conversation already on
-  # `agent-turbo` when a summary arrives, because then the two queue behind each other
-  # on that one stream and the summary is slow rather than cheap. Pair it with a Spark
-  # group, or leave the shipped `compaction-fast` on the Arc, when the turbo box is
-  # routinely busy.
+  # Separate routing state is not a separate box. This group and `agent-turbo`
+  # answer from one vLLM process, and the box caps at 4 concurrent streams on a
+  # host-side knob. The lanes that hop here are `agent-turbo` and `deep-chat`,
+  # both served by this same box, so the queueing caveat is theirs directly: what
+  # to watch for is a conversation already running when a summary arrives, because
+  # then the two queue behind each other on one of those streams and the summary
+  # is slow rather than cheap. The two `*-fast` lanes run on Spark and hop to
+  # `compaction-spark` instead. When the turbo box is routinely busy, name
+  # `compaction-fast` in EVO_T1_FAST_COMPACTION_TARGET and the Arc answers
+  # summaries instead.
   #
   # No `reasoning_effort` line, for the reason `compaction-fast` gives above: a
   # thinking level on a summarizer is the exact cost this lane exists to stop

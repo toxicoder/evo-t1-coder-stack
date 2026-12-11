@@ -669,7 +669,7 @@ lane_param_lines() {
     echo ".env.example is not reachable from ${REPO_ROOT}" >&2
     return 1
   }
-  local names name line arg shipped want form
+  local names name line arg shipped want form carried
   names="$(grep -oE '_setting\("EVO_T1_FAST_COMPACTION[A-Z_]*"' "${mod}" \
     | sed -E 's/.*\("([^"]*)".*/\1/' | LC_ALL=C sort -u)"
   # Five, because a fourth tier would be a third target nobody declared, and because a
@@ -709,8 +709,20 @@ lane_param_lines() {
     else
       shipped="${arg}"
     fi
-    [ -n "${shipped}" ] || { echo "the module gives ${name} no readable default" >&2; return 1; }
-    [[ "${line}" == *"${want}${shipped}}"* ]] || {
+    [ -n "${shipped}" ] || [ "${form}" = "-" ] || { echo "the module gives ${name} no readable default" >&2; return 1; }
+    # Carrying the default has three shapes: the exact value, the bare ${NAME-} form
+    # when the module ships a blank default -- a target knob handing the choice to
+    # the arriving lane's family -- or the module's value carried as the prefix of
+    # the set compose ships. A compose default matching none of the three is drift.
+    carried=0
+    if [ -z "${shipped}" ]; then
+      [[ "${line}" == *"${want}}"* ]] && carried=1
+    elif [[ "${line}" == *"${want}${shipped}"* ]]; then
+      carried=1
+    elif [ "${form}" = "-" ] && [[ "${line}" == *"${want}}"* ]]; then
+      carried=1
+    fi
+    [ "${carried}" -eq 1 ] || {
       echo "${name}: compose defaults away from the module's ${shipped}" >&2
       return 1
     }
