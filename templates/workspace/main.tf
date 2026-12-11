@@ -105,7 +105,7 @@ locals {
     {
       value       = "agent-xhigh-fast"
       name        = "Agent (DGX Spark TensorFold, thinking extra high, fast compaction)"
-      description = "Spark agent lane; thinking baked to xhigh, summary call served by the fast Arc lane"
+      description = "Spark agent lane; thinking baked to xhigh, summary call served by compaction-spark"
     },
     # Same three Spark boxes, minus the session pin: the proxy places each
     # request on the least-busy box, so this is the lane a fan-out spreads over.
@@ -117,7 +117,7 @@ locals {
     {
       value       = "agent-swarm-fast"
       name        = "Agent swarm (all DGX Sparks, fast compaction)"
-      description = "Spark agent lane; every request on the least-busy Spark, summary call on the fast Arc lane"
+      description = "Spark agent lane; every request on the least-busy Spark, summary call on compaction-spark"
     },
     # The turbo vLLM box and the two EVO-X2 llama.cpp bench boxes: a third tier
     # beside Spark and Arc; the turbo box answers a 262144-token window, the
