@@ -845,12 +845,12 @@ What it deliberately does not do:
   197k-214k range - so this is a load reduction, not a proven cure. Re-run the first
   command above to measure whether the ratio moved.
 
-### A summary on `agent-xhigh-fast` or `agent-swarm-fast` still takes minutes -> the fast-compaction hop did not fire
+### A summary on `agent-xhigh-fast`, `agent-swarm-fast`, `agent-turbo` or `deep-chat` still takes minutes -> the fast-compaction hop did not fire
 
 Cause: the hop is a proxy behaviour, not a client one, and it needs four things true in the
-same moment. With any one of them false the summary rides a Spark box exactly as it did
-before these two aliases existed - the 107 s to 1915 s measured above - and that is the slow
-path, not a fault.
+same moment. With any one of them false the summary stays on the box the session is on
+exactly as it did before the hop existed - the 107 s to 1915 s measured above - and that
+is the slow path, not a fault.
 
 The Grok Build CLI has no compaction-model key, so there is nothing
 client-side to point elsewhere: the alias the session started on is the whole decision, and
@@ -867,19 +867,22 @@ Start with the proxy's own line for the call:
 bazelisk run //scripts:prod-stack -- logs --tail 200 litellm | grep -m3 'compaction router:'
 ```
 
-`compaction router: moved a summary call from agent-xhigh-fast to compaction-fast` is the
+`compaction router: moved a summary call from agent-xhigh-fast to compaction-spark` is the
 hop firing, once per summary, onto the tier it landed on: `EVO_T1_FAST_COMPACTION_TARGET`
-for a summary within the guard (default `compaction-fast`, which degrades to `agent-low`
-then `coder`) or `EVO_T1_FAST_COMPACTION_SPARK_TARGET` for one above it (default
-`agent-low`).
+when it names a group, otherwise the arriving lane's own family - `compaction-spark` for
+a Spark lane, `compaction-turbo` for a turbo lane, each degrading to `agent-low` then
+`coder` when its own group is down - or `EVO_T1_FAST_COMPACTION_SPARK_TARGET` for one
+above the guard (default `agent-low`).
 
 #### When no line appears at all
 
 No line at all is one of these:
 
-- **Not a fast lane.** The hop is armed by the alias alone, so a session on `agent`,
-  `agent-xhigh` or `agent-swarm` compacts on Spark by design. The groups allowed to hop are
-  `EVO_T1_FAST_COMPACTION_LANES`, default `agent-xhigh-fast,agent-swarm-fast`.
+- **Not a compaction lane.** The hop is armed by the alias alone, so a session on
+  `agent`, `agent-xhigh` or `agent-swarm` compacts on Spark by design, and a lane the
+  family map holds no entry for - the Arc and bench groups - stays where it was sent.
+  The groups allowed to hop are `EVO_T1_FAST_COMPACTION_LANES`, default
+  `agent-xhigh-fast,agent-swarm-fast,agent-turbo,deep-chat`.
 - **The kill switch.** `EVO_T1_FAST_COMPACTION` ships on, and `0`, `false`, `off` or `no`
   stops the hop on every lane at once.
   - A value that is none of those and none of `1`,
@@ -904,16 +907,19 @@ bazelisk run //scripts:prod-stack -- up
   ordinary turn.
   - A request that merely mentions one of the two asks is not a compaction
   call and stays on its lane.
-- **Too big for the Arc, and the Spark tier was blanked.** The estimate covers the whole
+- **Too big for its tier, and the Spark tier was blanked.** The estimate covers the whole
   request, the tool schemas included, and charges a base64 payload and a non-ASCII reply at
   their own denser rates rather than the prose rate; anything above
   `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (default 24000) goes to
-  `EVO_T1_FAST_COMPACTION_SPARK_TARGET` rather than to the Arc: the
-  Arc weights answer inside a 32k window and Ollama would clamp such an input rather than
+  `EVO_T1_FAST_COMPACTION_SPARK_TARGET` (default `agent-low`) instead: a model answers
+  inside the window it declares, and Ollama would clamp an oversized input rather than
   fail it.
-  - Raising that key does not open the Arc tier: the fork takes the smaller of the
-  key and the `max_input_tokens` the target group declares in `litellm/config.yaml`, so
-  `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000` still forks at 32768 and logs one
+  - Raising that key does not push the guard past a group's own window: the fork takes
+  the smaller of the key and the `max_input_tokens` the target group declares in
+  `litellm/config.yaml`, so with `EVO_T1_FAST_COMPACTION_TARGET` blank - both family
+  targets declare 262144 - `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000` becomes the guard
+  with no fork, while naming `compaction-fast`, which declares 32768, still forks at
+  32768 and logs one
   `compaction router: EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000 is above the 32768 tokens
   config.yaml declares for 'compaction-fast'; forking at the declared window instead`.
   - A target group that declares no `max_input_tokens` at all leaves the key whole, and says
@@ -923,7 +929,7 @@ bazelisk run //scripts:prod-stack -- up
   hand an oversized summary to a model that reads it clamped.
   - A shipped auto-compaction arrives near 183,500 tokens, so it is the Spark tier
   that answers it. Blank that key, or name the lane the call arrived on, and an oversized
-  summary stays on its Spark lane at the lane's own thinking level - the pre-hop behaviour,
+  summary stays on its lane at the lane's own thinking level - the pre-hop behaviour,
   and the one case where the 107 s to 1915 s above is the documented limit of the feature.
   - A summary that comes back short of the history it should cover has one remaining path
   that explains it: with all three Sparks cooled, the fallback chains end at `coder` -
