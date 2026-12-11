@@ -215,8 +215,9 @@
                     to: "down"
 
     # The two tiers that sit in front of the Sparks in LiteLLM: `agent-turbo` /
-    # `compaction-turbo` (one vLLM box) and `bench` (two EVO-X2 boxes each running
-    # llama-server). Unconditional like every other card here - a box that is off
+    # `deep-chat` / `compaction-turbo` (one vLLM box) and `bench` (two EVO-X2 boxes
+    # each running llama-server). Unconditional like every other card here - a box
+    # that is off
     # renders in Homepage's own error state, and that is the signal, not a bug to hide.
     # Hosts come from .env through HOMEPAGE_VAR_* because they move with the LAN, and
     # these boxes are off-stack, so the cards reach them over the LAN address the
@@ -224,7 +225,7 @@
     - Turbo:
         icon: mdi-rocket-launch
         href: "{{HOMEPAGE_VAR_TURBO_URL}}"
-        description: vLLM turbo box - the agent-turbo and compaction-turbo groups, about one stream at a time
+        description: vLLM turbo box - the agent-turbo, deep-chat and compaction-turbo groups, about one stream at a time
         siteMonitor: "{{HOMEPAGE_VAR_TURBO_HEALTH}}"
         # vLLM's /health answers 200 with an empty body (measured 2026-12-06: 0 bytes),
         # so it badges the card and can carry no rows of its own; /v1/models is what
