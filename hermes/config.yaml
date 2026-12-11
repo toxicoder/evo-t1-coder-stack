@@ -96,10 +96,11 @@ providers:
       agent-swarm-fast: {}
       compaction-spark: {}
       # All six new aliases are pickable, not the agent one alone: each answers a
-      # real tool_calls array, so the reason `compaction-fast` stays out above (no
-      # tool support, no business driving a session) does not reach `compaction-turbo`
-      # on vLLM. `bench` names a pair of boxes, not a model family, because llama.cpp
-      # answers with whichever GGUF is loaded; `bench-1`/`bench-2` pin one box each.
+      # real tool_calls array, so the reason the two compaction aliases stay out
+      # above (no tool support, no business driving a session) does not reach
+      # `compaction-turbo` on vLLM. `bench` names a pair of boxes, not a model
+      # family, because llama.cpp answers with whichever GGUF is loaded;
+      # `bench-1`/`bench-2` pin one box each.
       agent-turbo: {}
       deep-chat: {}
       compaction-turbo: {}
