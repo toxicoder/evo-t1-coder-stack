@@ -504,10 +504,13 @@ PY
     || { printf 'FAIL: model-routing table has no `compaction-turbo` row, so the assistant never names the turbo family target\n' >&2; return 1; }
   [[ ${row} == *'same turbo box, own group'* ]] \
     || { printf 'FAIL: the compaction-turbo row does not say it is its own group on the turbo box: %s\n' "${row}" >&2; return 1; }
-  # The notes carry the four things the row cannot: who makes the hop, which family each
-  # lane lands on, that the client has no knob for it, and that an oversized summary goes
-  # to the Spark tier rather than being truncated. Flattened, because this prose is
-  # hard-wrapped.
+  [[ ${row} == *'**plain text**'* ]] \
+    || { printf 'FAIL: the compaction-turbo row does not carry the plain-text cell its group prescribes: %s\n' "${row}" >&2; return 1; }
+  # The notes carry the things the row cannot: who makes the hop, which family each
+  # lane lands on, that the client has no knob for it, that an oversized summary goes
+  # to the Spark tier rather than being truncated, and what the Tool calls column
+  # prescribes plus the one measured divergence from it. Flattened, because this
+  # prose is hard-wrapped.
   flat="$(tr '\n' ' ' <"${SKILLS}/model-routing/SKILL.md" | tr -s '[:space:]' ' ')"
   [[ ${flat} == *'the LiteLLM proxy re-targets that one call to a family-matched compaction group'* ]] \
     || { printf 'FAIL: the notes never say the proxy is what moves the summary call\n' >&2; return 1; }
@@ -521,6 +524,10 @@ PY
     || { printf 'FAIL: the notes never send an oversized summary to the Spark tier\n' >&2; return 1; }
   [[ ${flat} == *'262144-token window'* ]] \
     || { printf 'FAIL: the notes never say why the Spark tier is the one that can read it\n' >&2; return 1; }
+  [[ ${flat} == *'The `Tool calls` column says what you may drive through the alias'* ]] \
+    || { printf 'FAIL: the notes never say what the Tool calls column prescribes\n' >&2; return 1; }
+  [[ ${flat} == *'a tools-enabled request to `compaction-turbo` came back `finish_reason: tool_calls`'* ]] \
+    || { printf 'FAIL: the notes never record the measured turbo tool_calls divergence\n' >&2; return 1; }
   [[ ${flat} != *'stays on its Spark lane'* ]] \
     || { printf 'FAIL: the notes still describe the pre-tier stay-on-lane answer\n' >&2; return 1; }
   [[ ${flat} == *'`compaction-spark` -> `agent-low` -> `coder`'* ]] \
@@ -582,7 +589,8 @@ for dep in spark_target:
         sys.exit("FAIL: compaction-spark declares tool support its row refuses")
 
 # The turbo family target and the dense lane that hops with it: one deployment each on the
-# vLLM box, the lane baked to medium and the summariser to no level at all.
+# vLLM box, the lane baked to medium and the summariser to no level at all, and no tool
+# flags on the summariser, which is what its row's plain-text cell prescribes.
 turbo_lane = [m for m in deployments if m.get("model_name") == "deep-chat"]
 if len(turbo_lane) != 1:
     sys.exit("FAIL: litellm/config.yaml declares %d deep-chat deployments, not the one "
@@ -596,6 +604,9 @@ if len(turbo_target) != 1:
              "one box its row names" % len(turbo_target))
 if (turbo_target[0].get("litellm_params") or {}).get("reasoning_effort"):
     sys.exit("FAIL: compaction-turbo bakes a thinking level its row says it does not")
+turbo_info = turbo_target[0].get("model_info") or {}
+if turbo_info.get("supports_function_calling") or turbo_info.get("supports_tool_choice"):
+    sys.exit("FAIL: compaction-turbo declares tool support its row refuses")
 
 # The Arc summariser is no longer the default target, but the override still names it, so
 # the row and the window the guard is measured against stay true.
