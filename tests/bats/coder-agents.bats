@@ -339,6 +339,40 @@ logs_absent() {
   [ "$(grep -c 'returning id' "${STUB_LOG}/psql.log")" -ge 2 ]
 }
 
+@test "coder-agents: a second boundary between the budget reads cannot spend the wait window" {
+  root="$(fake_root)"
+  running_stack
+  # The shape that cost a CI run: the clock crossed a second boundary between
+  # the script's two reads in the first poll decision, so a budget taken from
+  # the first read was already spent when the second read was compared, and
+  # the seeder skipped without ever polling. The stubbed date answers T then
+  # T+1, forcing that boundary; the db must still be asked again before the
+  # skip.
+  cat >"${BATS_TEST_TMPDIR}/bin/date" <<'EOF'
+#!/usr/bin/env bash
+set -u
+d=/usr/bin/date
+[ -x "${d}" ] || d=/bin/date
+c="${STUB_LOG}/date.count"
+n=0
+[ -f "${c}" ] && n="$(cat "${c}")"
+n=$((n + 1))
+printf '%s\n' "${n}" >"${c}"
+t="$(${d} +%s)"
+if [ "${n}" = "1" ]; then
+  printf '%s\n' "${t}"
+else
+  printf '%s\n' "$((t + 1))"
+fi
+EOF
+  chmod 755 "${BATS_TEST_TMPDIR}/bin/date"
+  run --separate-stderr bash "${root}/scripts/coder-agents.sh" --apply --wait=1
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"waiting up to 1s for the first Coder owner"* ]]
+  [[ ${output} == *"skipped: no active Coder account with the site owner role"* ]]
+  [ "$(grep -c 'returning id' "${STUB_LOG}/psql.log")" -ge 2 ]
+}
+
 @test "coder-agents: a query slower than the budget cannot spend the --wait window" {
   root="$(fake_root)"
   running_stack

@@ -440,12 +440,14 @@ while true; do
       # The budget is the operator's registration window, so it starts the moment
       # the db first answers "no owner": the buildinfo probe and this very query
       # cannot spend it, and an operator who asked to wait always sees the note.
+      # One clock read per answer, the budget derived from that read: two reads
+      # would let a second boundary spend the whole window before the first poll.
+      now="$(date +%s)"
       if [ "${WAIT_SECS}" -gt 0 ] && [ "${waited_note}" = "0" ]; then
-        wait_until=$(($(date +%s) + WAIT_SECS))
+        wait_until=$((now + WAIT_SECS))
         log "waiting up to ${WAIT_SECS}s for the first Coder owner — register at the access URL, then this seeder continues"
         waited_note=1
       fi
-      now="$(date +%s)"
       if [ "${WAIT_SECS}" -gt 0 ] && [ "${now}" -lt "${wait_until}" ]; then
         sleep 2
         continue
