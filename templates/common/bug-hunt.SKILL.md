@@ -102,9 +102,13 @@ stays healthy and is never asked. Hence the prefix on every `gh` call, including
 
 ## Step 1 -- reproduce it, or stop (mandatory, 2 to 4 calls)
 
-Run the reported command on the current tree and capture the failure verbatim:
+Run the reported command on the current tree and capture the failure verbatim. The `echo`
+line keeps the exit code beside the output in the log: a pipeline reports the tail's
+status, so a failing run piped to `tail` reads green.
 
-    <the reported command> 2>&1 | tail -20
+    <the reported command> > /tmp/repro.log 2>&1
+    echo "exit: $?"
+    tail -20 /tmp/repro.log
 
 ### No repro is a finding, not a fix
 

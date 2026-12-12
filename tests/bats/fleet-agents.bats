@@ -1238,6 +1238,83 @@ PAIR_SCAN_SKILL_FLOOR=20
   }
 }
 
+# tail_pipeline_offences <file> - print one line per `2>&1 |` recipe the file teaches.
+# A pipeline reports the status of its LAST command, so a failing run piped to tail exits
+# 0 and reads as a pass. The pattern wants a `|` that is not the second half of `||`, so
+# a `2>&1 ||` guard is no recipe. Measured three times on this stack: an invented tally
+# matcher read nine clean rows over a red suite, a backgrounded gate's tail masked its
+# exit code,
+# and a CI poller read a filter that matched nothing as success. The seeded pages taught
+# the same shape as a recipe until this scan landed, on five pages and six lines.
+TAIL_SCAN_PAGE_FLOOR=28
+
+tail_pipeline_offences() {
+  local file="${1}"
+  [[ -e "${file}" ]] || return 0
+  grep -nE '2>&1[[:space:]]*\|[^|]' "${file}" || true
+}
+
+@test "seeded pages: no runbook recipe pipes the run into tail as its verdict" {
+  # The class, not the roster: the recorded defects were six lines on five pages - four
+  # piped to tail, one to a grep pipeline, one to head. Any `2>&1 |` recipe in
+  # seeded prose is a run whose own verdict is swallowed by its output pipe. The scan
+  # walks the directory rather than a hand-typed roster, because a hand-typed roster has
+  # already lost pages in this file's history, and offences accumulate so one run names
+  # every page that slipped, not just the first.
+  local f line
+  local -a offences=()
+  local n_pages=0
+  for f in "${COMMON}"/*.SKILL.md "${COMMON}"/*.AGENT.md "${COMMON}"/*.checklist.md \
+    "${COMMON}/GROK_BUILD_AGENTS.md"; do
+    [[ -e "${f}" ]] || continue
+    n_pages=$((n_pages + 1))
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && offences+=("${f}:${line}")
+    done < <(tail_pipeline_offences "${f}")
+  done
+  (( n_pages >= TAIL_SCAN_PAGE_FLOOR )) || {
+    printf 'FAIL: the tail-pipeline scan held %s pages against the floor %s, so it would be vacuous\n' \
+      "${n_pages}" "${TAIL_SCAN_PAGE_FLOOR}" >&2
+    return 1
+  }
+  if [[ "${#offences[@]}" -gt 0 ]]; then
+    for line in "${offences[@]}"; do
+      printf 'FAIL: %s\n' "${line}" >&2
+    done
+    return 1
+  fi
+}
+
+@test "seeded pages: the tail-pipeline scan convicts a page that re-plants the recipe" {
+  # The non-vacuity half in this file's own shape: the scan above passes on the current
+  # tree because the six recipes were rewritten, and a scan that has never convicted the
+  # defect it exists for will not convict the next one either. The plant is the recorded
+  # recipe itself, re-appended to a copy of a seeded page, beside a `2>&1 ||` guard that is
+  # the one shape the scan must not convict: the scan has to name the recipe alone.
+  local src f offences n_offences
+  src="${COMMON}/reviewer.AGENT.md"
+  assert_file_exists "a seeded role page exists to plant on" "${src}"
+  f="${BATS_TEST_TMPDIR}/planted.AGENT.md"
+  cat "${src}" >"${f}"
+  printf '    <the reported command> 2>&1 | tail -20\n' >>"${f}"
+  printf '    guard: probe >/dev/null 2>&1 || exit 1\n' >>"${f}"
+  offences="$(tail_pipeline_offences "${f}")"
+  [ -n "${offences}" ] || {
+    printf 'FAIL: a page re-planted with the piped-tail recipe passed the scan\n' >&2
+    return 1
+  }
+  printf '%s\n' "${offences}" | grep -qF '2>&1 | tail' || {
+    printf 'FAIL: the planted line was not convicted with its own text:\n%s\n' "${offences}" >&2
+    return 1
+  }
+  n_offences="$(printf '%s\n' "${offences}" | wc -l)"
+  [ "${n_offences}" -eq 1 ] || {
+    printf 'FAIL: the scan named %s lines where only the planted recipe should stand (the guard is convicted or a stray line matched):\n%s\n' \
+      "${n_offences}" "${offences}" >&2
+    return 1
+  }
+}
+
 @test "definitions: the pair scan's page floors are floors and not zeroes" {
   # The floors above are themselves two numbers someone can defuse, and zeroing either one
   # returns the scan to the exact vacuous pass it was written to refuse -- which is the same
