@@ -2450,6 +2450,36 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   it into the seed once (`jq`, falling back to `python3`) and nowhere else.
 - `subdomain = false` everywhere: there is no `CODER_WILDCARD_ACCESS_URL` on this box, so
   the editor is proxied on the path-based access URL.
+- The seed also carries a client-load tuning block, in two tiers, so the tier that
+  changes how the editor looks can be reverted without the invisible tier:
+
+  - Tier 1, no visible change, cuts browser-side load:
+    `workbench.editor.limit.enabled` true, `workbench.editor.limit.value` 20,
+    `workbench.editor.limit.excludeDirty` true - each open editor view is a full
+    client-side DOM plus layout cost in the browser, so the cap holds open views at
+    20 and a dirty editor is never auto-closed.
+    `editor.accessibilitySupport` "off" - auto-detection in a browser can enable the
+    screen-reader accessibility tree with no screen reader present.
+    `editor.unicodeHighlight.ambiguousCharacters` false - stops the per-line
+    ambiguous-unicode scan; zero-width-character highlighting stays on.
+    `files.watcherExclude` gains `**/bazel-*/**` - the bazel output dirs (bazel-bin,
+    bazel-out, bazel-testlogs, bazel-workspace) are symlinks onto a volatile output
+    base, and watching them during builds produces thousands of file events (server
+    CPU, websocket traffic, client tree redraws).
+    `search.exclude` gains `**/node_modules` - restoring the upstream default the
+    override had dropped - and `**/bazel-*/**`.
+  - Tier 2, visible tradeoffs, committed on its own so an operator can revert just
+    these:
+    `editor.stickyScroll.enabled` false - the sticky header rows were per-editor
+    rendering cost.
+    `editor.bracketPairColorization.enabled` false and
+    `editor.guides.bracketPairs` false - bracket color and guide rendering cost.
+    `git.decorations.enabled` false - the M/A letters in the explorer and their
+    update churn; the status bar branch readout is unaffected.
+- Client-load review outcome: the seed installs zero extensions (per-workspace
+  manual installs from Open VSX are the only source); the terminal and tmux layers
+  were reviewed and left as-is on purpose - scrollback 2000, `gpuAcceleration` auto,
+  persistent sessions off, the stale-client sweep, the measured tmux seed.
 
 ## Terminal and editor defaults
 
