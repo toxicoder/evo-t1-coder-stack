@@ -42,6 +42,9 @@
   "workbench.startupEditor": "none",
   "workbench.secondarySideBar.defaultVisibility": "hidden",
   "workbench.enableExperiments": false,
+  "workbench.editor.limit.enabled": true,
+  "workbench.editor.limit.value": 20,
+  "workbench.editor.limit.excludeDirty": true,
   "workbench.diffEditorAssociations": {
     "*.png": "imagePreview.previewEditor"
   },
@@ -57,6 +60,8 @@
   "editor.stickyScroll.enabled": true,
   "editor.detectIndentation": true,
   "editor.renderWhitespace": "boundary",
+  "editor.accessibilitySupport": "off",
+  "editor.unicodeHighlight.ambiguousCharacters": false,
   "explorer.compactFolders": false,
   "diffEditor.renderSideBySide": true,
   "files.insertFinalNewline": true,
@@ -75,11 +80,14 @@
     "**/.venv/**": true,
     "**/__pycache__/**": true,
     "**/.cache/**": true,
-    "**/models/**": true
+    "**/models/**": true,
+    "**/bazel-*/**": true
   },
   "search.exclude": {
     "**/.ipynb_checkpoints": true,
-    "**/.virtual_documents": true
+    "**/.virtual_documents": true,
+    "**/node_modules": true,
+    "**/bazel-*/**": true
   },
   "git.confirmSync": false,
   "git.ignoreRebaseWarning": true,
