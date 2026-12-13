@@ -916,8 +916,9 @@ bazelisk run //scripts:prod-stack -- up
   fail it.
   - Raising that key does not push the guard past a group's own window: the fork takes
   the smaller of the key and the `max_input_tokens` the target group declares in
-  `litellm/config.yaml`, so with `EVO_T1_FAST_COMPACTION_TARGET` blank - both family
-  targets declare 262144 - `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000` becomes the guard
+  `litellm/config.yaml`, so with `EVO_T1_FAST_COMPACTION_TARGET` blank - `compaction-spark`
+  declares 262144 and `compaction-turbo` 131072, both above the key -
+  `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000` becomes the guard
   with no fork, while naming `compaction-fast`, which declares 32768, still forks at
   32768 and logs one
   `compaction router: EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000 is above the 32768 tokens

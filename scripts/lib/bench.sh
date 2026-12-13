@@ -303,7 +303,8 @@ bench_model_id() {
 # Print the serving window a box reports, or nothing when it reports none. The two tiers
 # name it differently, so every body the caller holds is searched in this order:
 # max_context_window and max_context_length (an OpenAI model card), then n_ctx (the
-# llama.cpp /props answer for the -c the server was launched with), then context_length.
+# llama.cpp /props answer for the -c the server was launched with), then vLLM's
+# max_model_len (its /v1/models answer), then context_length.
 # An empty answer means "not reported here" and is not a measurement of zero.
 # Globals:
 #   None
@@ -315,7 +316,7 @@ bench_model_id() {
 #   0
 bench_context_size() {
   local blob="${1:-}" key value=""
-  for key in max_context_window max_context_length n_ctx context_length; do
+  for key in max_context_window max_context_length n_ctx max_model_len context_length; do
     value="$(printf '%s' "${blob}" | sed -n "s|.*\"${key}\": *\([0-9][0-9]*\).*|\1|p" |
       head -n 1)" || value=""
     [ -n "${value}" ] || continue

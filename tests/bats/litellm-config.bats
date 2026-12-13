@@ -56,8 +56,8 @@
 # inference_idle_timeout_secs copy (the global key and each model lane) carries
 # 1800 s, sitting above the proxy's request_timeout of 1200 s so the proxy stays
 # the end that abandons a hung stream, and [session] auto_compact_threshold_percent
-# is 70, the load lever that fires compaction near 183,500 of the CLI's
-# 262144-token window.
+# is 70, the load lever that fires compaction near 91,750 of the CLI's
+# 131072-token window.
 #
 # And it pins the background health-check cadence: a probe is a real thinking generation
 # on a GPU box whose prompt cache runs full, so the interval has a floor and the round
@@ -839,7 +839,7 @@ lane_param_lines() {
   # request_timeout: the proxy stays the end that abandons a stream producing no
   # bytes, and this key only has to stop the client abandoning a slow-but-flowing
   # one. The threshold is the load lever for the compaction path -- at 70 the
-  # summary is generated from about 183,500 of the CLI's 262144-token window.
+  # summary is generated from about 91,750 of the CLI's 131072-token window.
   checked=0
   for tpl in "${REPO_ROOT}"/templates/*/grok-config.toml.tftpl; do
     [[ -f "${tpl}" ]] || continue
@@ -1624,16 +1624,16 @@ fallback_chain_acyclic() {
 }
 
 @test "tier: every new entry declares its box's measured window" {
-  # 262144 is the turbo box's measured window and all three entries on it carry it, one
-  # vLLM process serving `agent-turbo`, `deep-chat` and `compaction-turbo`; 131072 is the
-  # launch contract's -c the bench boxes answer with. The turbo window is the denominator
-  # the documented compaction pairing is a fraction of, so an entry that dropped the key,
-  # or carried the Arc's 32768 or the other tier's number, would leave
+  # 131072 is the turbo box's measured window and all three entries on it carry it, one
+  # vLLM process serving `agent-turbo`, `deep-chat` and `compaction-turbo`; it is the
+  # launch contract's -c the bench boxes answer with too. The turbo window is the
+  # denominator the documented compaction pairing is a fraction of, so an entry that
+  # dropped the key, or carried the Arc's 32768 or the Spark tier's number, would leave
   # EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304 resting on a window nothing declares.
   # Two counts rather than one grep: a key that drifted to another value still has to
   # show up in the first, so a drifted window fails instead of reading as merely absent.
   local spec group want window body lines exact
-  for spec in "agent-turbo 1 262144" "deep-chat 1 262144" "compaction-turbo 1 262144" \
+  for spec in "agent-turbo 1 131072" "deep-chat 1 131072" "compaction-turbo 1 131072" \
     "bench 2 131072" "bench-1 1 131072" "bench-2 1 131072"; do
     group="${spec%% *}"
     want="${spec#* }"

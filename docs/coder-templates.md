@@ -934,8 +934,8 @@ alias (`templates/workspace/coder.tf:19-22`).
   model tier therefore reaches a workspace in two moves - the `[model.*]` block makes it
   selectable in every session, and joining `local.model_choices` is what puts it in the
   form. A value outside that list still gets there through the **Custom** entry described
-  below. The new tier's five selectable entries - `agent-turbo` and `deep-chat` at
-  262144 and `bench`, `bench-1`, `bench-2` at 131072, the windows those boxes answer
+  below. The new tier's five selectable entries - `agent-turbo`, `deep-chat`, `bench`,
+  `bench-1`, `bench-2`, all at 131072, the windows those boxes answer
   with - are in the catalog (`templates/workspace/grok-config.toml.tftpl:372`, `:415`,
   `:452`, `:469`, `:486`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,

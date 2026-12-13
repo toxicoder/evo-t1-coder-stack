@@ -703,9 +703,9 @@ while the managed block is intact.
   `bench-1`, `bench-2` on the pair of EVO-X2 boxes running llama.cpp
   (`templates/workspace/grok-config.toml.tftpl:372`, `:415`, `:452`, `:469`, `:486`).
   Each is a selectable session model like any other key - nameable with `-m` and
-  `/model`. `agent-turbo` and `deep-chat` carry `context_window = 262144`, the window
-  the box launches with, and `max_completion_tokens = 73728`, the output budget the
-  Spark lanes carry; the three bench entries carry `context_window = 131072`, the
+  `/model`. `agent-turbo` and `deep-chat` carry `context_window = 131072`, the window
+  the box launches with, and `max_completion_tokens = 32768`, the output budget the
+  bench entries carry; the three bench entries carry `context_window = 131072`, the
   window those boxes were launched with, where every Spark entry sits at 262144 and
   every Arc one at 32768.
 - `agent-turbo` and `deep-chat` are the only entries outside `agent` that advertise
@@ -2736,9 +2736,9 @@ store, so it decides which alias serves *that* agent's summariser and title call
 
 It never reaches a Grok Build CLI: the CLI reads no Coder table, and its compaction
 summary is an **in-session call on the session model** - the `[models] default` alias,
-`agent-turbo` here - which is why the summary inherits that lane's output ceiling (73728
-on the Spark and turbo lanes, measured on the wire as `max_tokens`) instead of a cheap
-helper lane's.
+`agent-turbo` here - which is why the summary inherits that lane's output ceiling (32768
+on the turbo lane and 73728 on the Spark, measured on the wire as `max_tokens`) instead
+of a cheap helper lane's.
 
 `[models] session_summary` is not that call either; the key serves titles and the
 session recap.
@@ -2757,7 +2757,7 @@ for the other:
   owns the measurement and the retry split that stops one hang being bought three times.
 - The thresholds are separate as well. `context_limit` above is Coder's own compaction
   budget with its 70 per cent default, while the CLI fires at
-  `[session] auto_compact_threshold_percent` (70) of its 262144-token window.
+  `[session] auto_compact_threshold_percent` (70) of its 131072-token window.
 
 #### The two fast-compaction lanes
 
