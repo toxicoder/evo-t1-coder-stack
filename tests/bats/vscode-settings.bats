@@ -122,6 +122,50 @@ lift_python_merge() {
   done
 }
 
+@test "settings: the client-load tuning keys land in both copies" {
+  local a b f need n unfolded val
+  a="${REPO_ROOT}/templates/workspace/settings.json.tftpl"
+  b="${REPO_ROOT}/templates/devcontainer/settings.json.tftpl"
+  for f in "${a}" "${b}"; do
+    for need in \
+      '"workbench.editor.limit.enabled": true' \
+      '"workbench.editor.limit.value": 20' \
+      '"workbench.editor.limit.excludeDirty": true' \
+      '"editor.accessibilitySupport": "off"' \
+      '"**/node_modules": true'; do
+      run grep -F "${need}" "${f}"
+      [ "${status}" -eq 0 ] || { echo "missing ${need} in ${f}" >&2; return 1; }
+    done
+    # The bazel glob is the one spelling both exclude objects share, so presence
+    # alone cannot say which object holds it: the watcher and the search each
+    # carry it once, so the count is two.
+    n="$(grep -c -F '"**/bazel-*/**": true' "${f}")"
+    [ "${n}" -eq 2 ] || { echo "the bazel glob is missing from one exclude object in ${f}" >&2; return 1; }
+    # The [markdown] override already carries the ambiguousCharacters spelling,
+    # so a text pin cannot tell the root default from it; the seed is read as
+    # JSON and the root key checked directly.
+    unfolded="$(sed 's/\$\${/${/g' "${f}")"
+    val="$(printf '%s' "${unfolded}" | jq -r '."editor.unicodeHighlight.ambiguousCharacters"')"
+    [ "${val}" = "false" ] || { echo "root editor.unicodeHighlight.ambiguousCharacters is ${val} in ${f}" >&2; return 1; }
+  done
+}
+
+@test "settings: sticky scroll, bracket colorization, and git decorations are off in both copies" {
+  local a b f need
+  a="${REPO_ROOT}/templates/workspace/settings.json.tftpl"
+  b="${REPO_ROOT}/templates/devcontainer/settings.json.tftpl"
+  for f in "${a}" "${b}"; do
+    for need in \
+      '"editor.stickyScroll.enabled": false' \
+      '"editor.bracketPairColorization.enabled": false' \
+      '"editor.guides.bracketPairs": false' \
+      '"git.decorations.enabled": false'; do
+      run grep -F "${need}" "${f}"
+      [ "${status}" -eq 0 ] || { echo "missing ${need} in ${f}" >&2; return 1; }
+    done
+  done
+}
+
 @test "settings: the model list names every alias the Grok config catalogues" {
   # The editor's model picker reads this array; it has to carry the Spark lane,
   # its three baked-thinking aliases, the unpinned swarm alias and both

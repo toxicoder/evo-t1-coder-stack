@@ -42,6 +42,9 @@
   "workbench.startupEditor": "none",
   "workbench.secondarySideBar.defaultVisibility": "hidden",
   "workbench.enableExperiments": false,
+  "workbench.editor.limit.enabled": true,
+  "workbench.editor.limit.value": 20,
+  "workbench.editor.limit.excludeDirty": true,
   "workbench.diffEditorAssociations": {
     "*.png": "imagePreview.previewEditor"
   },
@@ -51,12 +54,14 @@
   "editor.formatOnSave": true,
   "editor.wordWrap": "on",
   "editor.minimap.enabled": false,
-  "editor.bracketPairColorization.enabled": true,
-  "editor.guides.bracketPairs": true,
+  "editor.bracketPairColorization.enabled": false,
+  "editor.guides.bracketPairs": false,
   "editor.linkedEditing": true,
-  "editor.stickyScroll.enabled": true,
+  "editor.stickyScroll.enabled": false,
   "editor.detectIndentation": true,
   "editor.renderWhitespace": "boundary",
+  "editor.accessibilitySupport": "off",
+  "editor.unicodeHighlight.ambiguousCharacters": false,
   "explorer.compactFolders": false,
   "diffEditor.renderSideBySide": true,
   "files.insertFinalNewline": true,
@@ -75,14 +80,18 @@
     "**/.venv/**": true,
     "**/__pycache__/**": true,
     "**/.cache/**": true,
-    "**/models/**": true
+    "**/models/**": true,
+    "**/bazel-*/**": true
   },
   "search.exclude": {
     "**/.ipynb_checkpoints": true,
-    "**/.virtual_documents": true
+    "**/.virtual_documents": true,
+    "**/node_modules": true,
+    "**/bazel-*/**": true
   },
   "git.confirmSync": false,
   "git.ignoreRebaseWarning": true,
+  "git.decorations.enabled": false,
   "githubPullRequests.remotes": [],
   "remote.autoForwardPortsSource": "hybrid",
   "python.defaultInterpreterPath": "/usr/bin/python3",
