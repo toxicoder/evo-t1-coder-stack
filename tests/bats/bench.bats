@@ -436,6 +436,26 @@ YAML
   assert_match "the consequence is stated" 'comes back truncated rather than refused' "${stderr}"
 }
 
+@test "bench: verify fails when the declared turbo window is not the window vLLM reports" {
+  local root
+  root="$(scratch_checkout)"
+  STUB_CURL_STATUS=200
+  # The turbo box is vLLM: its /v1/models names the window max_model_len and its /props
+  # is not the llama.cpp -c answer, so the window comes from that key alone.
+  printf '{"object":"list","data":[{"id":"%s","object":"model","max_model_len":131072}]}' \
+    "${BENCH_SERVED_ID}" >"${root}/bodies/models.json"
+  printf '{}' >"${root}/bodies/props.json"
+  # The drift this guard exists for: the config declares a window past what the box
+  # serves, so a prompt between the two figures comes back truncated rather than refused.
+  sed -i 's/^\( *max_input_tokens:\) 131072$/\1 262144/' "${root}/litellm/config.yaml"
+  run_bench "${root}" verify turbo
+  [ "${status}" -eq 1 ]
+  assert_match "both figures are printed, config first" \
+    'box turbo: agent-turbo declares max_input_tokens 262144 and the box reports a window of 131072' "${stderr}"
+  assert_match "the consequence is stated" 'comes back truncated rather than refused' "${stderr}"
+  assert_match "the rest of the box still passes" '^summary: 2 ok, 0 warnings, 1 failed$' "${output}"
+}
+
 @test "bench: verify fails when the config declares no deployment for the alias at all" {
   local root
   root="$(scratch_checkout)"
@@ -831,6 +851,14 @@ YAML
   run lib_call "" bench_context_size '{"nothing":"of use"}'
   [ "${status}" -eq 0 ]
   [ "${output}" = "" ]
+}
+
+@test "lib: bench_context_size reads vLLM's max_model_len when the earlier keys are absent" {
+  # The vLLM box names its window max_model_len in /v1/models and carries none of the
+  # keys above it, so the search has to reach that key to have a window to compare.
+  run lib_call "" bench_context_size '{"data":[{"id":"x","max_model_len":131072}]}'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = 131072 ]
 }
 
 @test "lib: bench_deployment_block prints one group and stops at the next" {
