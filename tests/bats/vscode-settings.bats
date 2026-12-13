@@ -150,6 +150,22 @@ lift_python_merge() {
   done
 }
 
+@test "settings: sticky scroll, bracket colorization, and git decorations are off in both copies" {
+  local a b f need
+  a="${REPO_ROOT}/templates/workspace/settings.json.tftpl"
+  b="${REPO_ROOT}/templates/devcontainer/settings.json.tftpl"
+  for f in "${a}" "${b}"; do
+    for need in \
+      '"editor.stickyScroll.enabled": false' \
+      '"editor.bracketPairColorization.enabled": false' \
+      '"editor.guides.bracketPairs": false' \
+      '"git.decorations.enabled": false'; do
+      run grep -F "${need}" "${f}"
+      [ "${status}" -eq 0 ] || { echo "missing ${need} in ${f}" >&2; return 1; }
+    done
+  done
+}
+
 @test "settings: the model list names every alias the Grok config catalogues" {
   # The editor's model picker reads this array; it has to carry the Spark lane,
   # its three baked-thinking aliases, the unpinned swarm alias and both
