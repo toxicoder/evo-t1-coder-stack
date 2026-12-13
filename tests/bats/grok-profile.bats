@@ -542,12 +542,12 @@ dropdown_fields() {
 }
 
 @test "grok_profile: the config templates pin the 73728 output budget on the nine Spark lanes" {
-  # 73728 is the output budget the nine Spark lanes carry, and the turbo
-  # block also declares its 131072-token window (the box's vLLM long-context
-  # contract). Each of the nine Spark blocks is read per-block, and the
-  # figure's count is exactly nine, so a twin that leaves any one lane at
-  # the old 65536, parks the figure in a bench or Arc block, or adds a
-  # tenth, goes red on its own.
+  # 73728 is the output budget the nine Spark lanes carry, and the two turbo
+  # lanes also declare the box's 131072-token window (its vLLM long-context
+  # contract) with the turbo 32768 output budget. Each of the nine Spark
+  # blocks is read per-block, and the figure's count is exactly nine, so a
+  # twin that leaves any one lane at the old 65536, parks the figure in a
+  # bench or Arc block, or adds a tenth, goes red on its own.
   local twin tf block lane hdr
   for twin in workspace devcontainer; do
     tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
@@ -560,9 +560,13 @@ dropdown_fields() {
     done
     require_count "the 73728 figure lands in exactly the nine Spark blocks" 9 \
       '^max_completion_tokens = 73728$' "${tf}" || return 1
-    block="$(awk '/^\[model\."agent-turbo"\][[:space:]]*$/{inturbo=1; next} /^\[model\./{inturbo=0} inturbo' "${tf}")"
-    require_in "agent-turbo declares the turbo box's 131072 window" \
-      '^context_window = 131072$' "${block}" || return 1
+    for lane in agent-turbo deep-chat; do
+      block="$(awk -v hdr="[model.\"${lane}\"]" 'index($0, hdr) == 1 {inturbo=1; next} /^\[model\./{inturbo=0} inturbo' "${tf}")"
+      require_in "lane ${lane} declares the turbo box's 131072 window" \
+        '^context_window = 131072$' "${block}" || return 1
+      require_in "lane ${lane} carries the turbo 32768 output budget" \
+        '^max_completion_tokens = 32768$' "${block}" || return 1
+    done
   done
 }
 
