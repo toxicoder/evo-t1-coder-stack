@@ -680,7 +680,7 @@ model_list:
   # 24.5 tok/s, bench box 2 15.6 tok/s, every one of them answering /health with
   # 200 and returning a real tool_calls array.
   #
-  # The fast vLLM box - one endpoint on :8000, 262144-token window.
+  # The fast vLLM box - one endpoint on :8000, 131072-token window.
   #
   # The leading slash in `model:` is not a typo and must not be "cleaned up": this
   # backend validates the requested id, and only the served id verbatim answers 200.
@@ -716,7 +716,7 @@ model_list:
       supports_tool_choice: true
       # The box's measured window. Inert for routing while enable_pre_call_checks
       # stays off (its default); it records the truth for /model_group/info.
-      max_input_tokens: 262144
+      max_input_tokens: 131072
       # The group's only deployment, so the health filter can never use a mark
       # against it -- dropping the single candidate is the "would leave no
       # candidate" case that makes it fail open -- while the mark still costs the
@@ -754,7 +754,7 @@ model_list:
       supports_function_calling: true
       supports_tool_choice: true
       # The box's measured window, same as the two groups above.
-      max_input_tokens: 262144
+      max_input_tokens: 131072
       # Single deployment again; see `agent-turbo` above.
       disable_background_health_check: true
 
@@ -768,7 +768,7 @@ model_list:
   # to the Arc. The pairing rule for EVO_T1_FAST_COMPACTION_INPUT_LIMIT is stated
   # against THIS window too, in .env.example: the router forks at the smaller of
   # that key and this group's own max_input_tokens, and the recommended 98304 keeps
-  # 163840 tokens of this 262144 window free for the summary reply.
+  # 32768 tokens of this 131072 window free for the summary reply.
   #
   # Separate routing state is not a separate box. This group and `agent-turbo`
   # answer from one vLLM process, and the box caps at 4 concurrent streams on a
@@ -792,9 +792,9 @@ model_list:
       api_key: os.environ/TURBO_API_KEY
     model_info:
       id: compaction-turbo-1
-      # 262144 is this box's measured window, against the Arc's 32768, and it is
+      # 131072 is this box's measured window, against the Arc's 32768, and it is
       # the denominator the compaction input limit is a fraction of.
-      max_input_tokens: 262144
+      max_input_tokens: 131072
       # Single deployment again; see `agent-turbo` above.
       disable_background_health_check: true
 

@@ -1624,16 +1624,16 @@ fallback_chain_acyclic() {
 }
 
 @test "tier: every new entry declares its box's measured window" {
-  # 262144 is the turbo box's measured window and all three entries on it carry it, one
-  # vLLM process serving `agent-turbo`, `deep-chat` and `compaction-turbo`; 131072 is the
-  # launch contract's -c the bench boxes answer with. The turbo window is the denominator
-  # the documented compaction pairing is a fraction of, so an entry that dropped the key,
-  # or carried the Arc's 32768 or the other tier's number, would leave
+  # 131072 is the turbo box's measured window and all three entries on it carry it, one
+  # vLLM process serving `agent-turbo`, `deep-chat` and `compaction-turbo`; it is the
+  # launch contract's -c the bench boxes answer with too. The turbo window is the
+  # denominator the documented compaction pairing is a fraction of, so an entry that
+  # dropped the key, or carried the Arc's 32768 or the Spark tier's number, would leave
   # EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304 resting on a window nothing declares.
   # Two counts rather than one grep: a key that drifted to another value still has to
   # show up in the first, so a drifted window fails instead of reading as merely absent.
   local spec group want window body lines exact
-  for spec in "agent-turbo 1 262144" "deep-chat 1 262144" "compaction-turbo 1 262144" \
+  for spec in "agent-turbo 1 131072" "deep-chat 1 131072" "compaction-turbo 1 131072" \
     "bench 2 131072" "bench-1 1 131072" "bench-2 1 131072"; do
     group="${spec%% *}"
     want="${spec#* }"
