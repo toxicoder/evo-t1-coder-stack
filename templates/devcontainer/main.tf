@@ -713,6 +713,10 @@ resource "coder_agent" "main" {
     # flag off gets no hook line at all rather than an inert one, so a subsystem the
     # operator never turned on leaves a file the operator owns completely alone.
     infisical_hook = var.infisical_enabled
+    # The [ui] permission_mode the render is about to write. Stage 6 warns when
+    # the operator's copy of config.toml carried a different mode, and stays
+    # silent when it carried the same value the render owns.
+    grok_permission_mode = data.coder_parameter.grok_permission_mode.value
   })
 
   # These environment variables allow you to make Git commits right away

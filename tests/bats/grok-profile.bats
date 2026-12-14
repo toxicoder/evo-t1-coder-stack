@@ -528,6 +528,47 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: stage 6 warns only when the dropped mode differs from the render's own" {
+  # The render always writes permission_mode = "${grok_permission_mode}", so a file
+  # that carried that same value loses nothing when the render replaces it: the
+  # warning is earned by a different mode. The guard therefore compares the dropped
+  # value against the parameter the render is about to write, and that comparison
+  # resolves only if the templatefile map that renders the startup body declares the
+  # parameter - both halves are pinned, per twin.
+  local twin sf mf dir assign mode out
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+    mf="$(twin_file "${twin}" main.tf)"
+    require_count "one guard comparing the dropped mode against the render's" 1 \
+      '\[ -n "\$dropped_mode" \] && \[ "\$dropped_mode" != "\$\{grok_permission_mode\}" \]; then' "${sf}" || return 1
+    require_count "the startup body's map declares the permission mode parameter" 1 \
+      '^[[:space:]]*grok_permission_mode = data\.coder_parameter\.grok_permission_mode\.value$' "${mf}" || return 1
+    # The comparison is only as good as its capture: lift the assignment
+    # verbatim and eval it against a fixture config, so the dropped value
+    # comes back bare - quoted, it would never equal the render's own mode
+    # and the warning would fire on every restart with nothing dropped.
+    dir="$(make_scratch)"
+    assign="$(sed -n '/dropped_mode="\$(awk/,/2>\/dev\/null)/p' "${sf}")"
+    if [ -z "${assign}" ]; then
+      printf 'FAIL: %s: no dropped_mode assignment to lift\n' "${sf}" >&2
+      return 1
+    fi
+    mkdir -p "${dir}/.grok"
+    for mode in always-approve ask; do
+      printf '[ui]\npermission_mode = "%s"\n[models]\nagent = "agent"\n' "${mode}" >"${dir}/.grok/config.toml"
+      out="$(
+        HOME="${dir}"
+        eval "${assign}"
+        printf '%s' "${dropped_mode}"
+      )"
+      if [[ "${out}" != "${mode}" ]]; then
+        printf 'FAIL: %s: the dropped-mode capture answers %q for mode %q\n' "${sf}" "${out}" "${mode}" >&2
+        return 1
+      fi
+    done
+  done
+}
+
 @test "grok_profile: the config template emits one [ui] table carrying the theme parameter" {
   local twin tf first
   for twin in workspace devcontainer; do

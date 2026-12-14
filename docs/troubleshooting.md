@@ -1892,8 +1892,8 @@ coder restart <workspace>
   The boot's width repair ([the rendered-width entry](#the-rendered-width-is-below-fleet-width))
   touches the width only - it rewrites `[subagents] max_concurrent` and never
   `[subagents.models]` - so a pinned writer lane keeps its `boot_note`
-  (`templates/workspace/startup.sh.tftpl:313`, the advisory at `:301-314`; the devcontainer
-  twin carries the same advisory at `:301-309`) and the re-push remedy this section names:
+  (`templates/workspace/startup.sh.tftpl:310`, the advisory at `:298-311`; the devcontainer
+  twin carries the same advisory at `:298-306`) and the re-push remedy this section names:
 
 ```text
 subagent writers ride <alias> (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box
@@ -2599,8 +2599,8 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
 - The same finding arrives by itself at every start, and the boot now repairs it instead of
   only reporting it: the profile stage of the boot compares the two numbers right after
   re-materializing the config (`boot_stage 6 "the Grok Build profile"`,
-  `templates/workspace/startup.sh.tftpl:229`, the comparison at `:277-281` and the repair
-  at `:282-300`, same lines in the devcontainer twin), and when `max_concurrent` sits below
+  `templates/workspace/startup.sh.tftpl:229`, the comparison at `:274-278` and the repair
+  at `:279-297`, same lines in the devcontainer twin), and when `max_concurrent` sits below
   the `# fleet-width:` echo this same render just wrote, it rewrites that one line to the
   echo. The rewrite goes through a temp file, so a boot that cannot finish leaves the file
   it was given intact, and the warning it prints through `boot_warn`
