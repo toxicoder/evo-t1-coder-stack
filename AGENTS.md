@@ -47,8 +47,8 @@ workspace's own DinD sidecar). Assume all of this until you prove otherwise:
 - The host's dotenv file is unreadable from a workspace (`**/.env` and `**/.env.*`
   are denied to the agent, and the deny has no exception for a benign read).
 
-  Ask the CLI that owns the value instead — `dev-stack -- status`, `bootstrap -- --check`,
-  `update-configs`, `refresh-configs` — or read `.env.example` for the key's shape.
+  Ask the CLI that owns the value instead - `dev-stack -- status`, `bootstrap -- --check`,
+  `update-configs`, `refresh-configs` - or read `.env.example` for the key's shape.
 
 - The `~/.grok` you see here shares STATE, not configuration.
 
@@ -89,7 +89,7 @@ workspace's own DinD sidecar). Assume all of this until you prove otherwise:
   - same golden image, `github-auth check` runs SELF there too, and
     `bazelisk run //scripts:test-in-image --` is the host ingress that docker-runs the gate
     in `evo-t1-dev:latest`.
-  - Coder workspaces of *this* repo still stay on the `workspace` template —
+  - Coder workspaces of *this* repo still stay on the `workspace` template -
     `.devcontainer/contributor-env` makes `new-workspace`'s probe a miss, so never copy that
     sentinel into another repo.
   - `scripts/setup-host.sh` remains the stack-host bootstrap only.
@@ -116,13 +116,10 @@ plus the two role lanes:
 - `agent-review` (xhigh, pin lifted: the mandatory independent-review phase)
 
 The two `-fast` aliases, `agent-xhigh-fast` and `agent-swarm-fast`, are their namesake lane
-deployment for deployment and differ in one call: the Grok CLI has no compaction-model key
-of its own, so the LiteLLM proxy answers that session's conversation summary from a summary
-group instead of the session model. That summary follows the family map - content produced
-by the Spark lanes compacts on `compaction-spark` (the three Spark boxes at a baked low
-thinking level), content from the turbo lanes (`agent-turbo` and `deep-chat`) on
-`compaction-turbo` (the Turbo vLLM box) - and a set `EVO_T1_FAST_COMPACTION_TARGET`
-overrides the map for every lane.
+deployment for deployment; the compaction family map they ride - `compaction-spark` for the
+Spark lanes, `compaction-turbo` for the turbo lanes, `EVO_T1_FAST_COMPACTION_TARGET`
+overriding both - is the seed's **Role** section
+(`templates/common/GROK_BUILD_AGENTS.md`).
 
 They are operator-selected session models, so nothing pins a subagent role to them. No cloud
 model id belongs anywhere in this repo. Alias detail and the routing arithmetic:
@@ -177,60 +174,22 @@ Read this before you touch a credential. Across 222 past sessions in this worksp
 a GitHub auth error and the worst burned about 30 turns rediscovering one cause. It is
 almost never the grant.
 
-### Why the injected pair goes stale
+The stale injected pair, `bazelisk run //scripts:github-auth -- check <repo-url>` and its
+verdicts, `bazelisk run //scripts:github-auth -- fix <repo-url>`, the `HANDOFF` line, the
+`env -u GH_TOKEN -u GITHUB_TOKEN gh ...` prefix, the never-do list, and the sanctioned
+pasted PAT are the seed's **GitHub auth** section
+(`templates/common/GROK_BUILD_AGENTS.md`), which states them in full. The repo-specific
+parts:
 
-`GH_TOKEN`/`GITHUB_TOKEN` are the copy Coder injected when this workspace **started**. A
-GitHub App user-to-server token expires about an hour later, and no process can rewrite
-another process's environment, so the pair goes stale and stays stale for the life of the
-workspace.
-
-git never reads the pair itself: it asks its credential helpers and sends the first answer,
-and the stack's helper `!gh auth git-credential` echoes the pair. So git
-keeps sending a dead token while the gh auth store beside it, re-minted every 20 minutes by
-`gh_token_refresh`, is healthy and never asked. GitHub answers `remote: Invalid username
-or token. Password authentication is not supported for Git operations.`, which names
-neither the token nor its age, which is why it gets misread as a missing grant.
-
-### The procedure
-
-The procedure, in this order, with a hard budget of about five tool calls:
-
-1. `bazelisk run //scripts:github-auth -- check <repo-url>` - once, before you read any
-   credential file or try any workaround. The **last line** is the answer.
-2. `push would WORK`: auth is not your problem. Stop reading credentials and go re-read
-   the git or gh error you actually got.
-3. `push would FAIL`: run `bazelisk run //scripts:github-auth -- fix <repo-url>`, once. It
-   mints a live token through Coder external-auth, writes the gh auth store, points git's
-   helper at that store so a stale pair cannot shadow it, and re-proves the verdict.
-4. Retry the push once. Still failing: stop, and report the verdict lines you got.
-5. A line beginning `HANDOFF`: a human owes it three clicks in the Coder UI (GitHub
-   reauth, Install GitHub App for private repos, restart the workspace). Pass that on and
-   stop.
-
-For `gh` commands use `env -u GH_TOKEN -u GITHUB_TOKEN gh ...`: gh consults the pair
-directly and `fix` cannot repair an environment you do not own. `git` needs no prefix once
-`fix` has run.
-
-### Never do these
-
-Never do these. Each was tried in a past session here, and each cost turns without fixing
-the auth:
-
-- hand-rolling a `GIT_ASKPASS` script
-- writing a `credential.helper` line by hand
-- running `gh auth login` interactively
-- switching the remote to a `git@github.com:` ssh URL (this stack provisions no ssh key)
-- reading `.env`, which the deny does not except
-
-A successful read proves nothing either - a public repo answers `api.github.com /repos` with
-200 for any authenticated caller, which is why `check` asks the write question instead.
-
-### The sanctioned PAT
-
-`auth <container> -` installs a pasted PAT, from the stack host only, and only once `check`
-has answered `REFUSED-GRANT`, `NOT VISIBLE` or `REJECTED`; everything else is a `fix` away.
-Full usage: `bazelisk run //scripts:github-auth -- -h`. The measured background and the
-per-verdict remedies live in `docs/troubleshooting.md`.
+- `push would WORK`: auth is not your problem. Stop reading credentials and go re-read the
+  git or gh error you actually got.
+- `fix` mints a live token through Coder external-auth, writes the gh auth store, points
+  git's helper at that store so a stale pair cannot shadow it, and re-proves the verdict.
+- git sends the first answer its helpers give: the stack's `!gh auth git-credential` echoes
+  the injected pair, while the store beside it stays healthy because `gh_token_refresh`
+  re-mints it every 20 minutes.
+- Full usage: `bazelisk run //scripts:github-auth -- -h`. The measured background and the
+  per-verdict remedies live in `docs/troubleshooting.md`.
 
 ## Commands
 
@@ -239,7 +198,7 @@ Prefer Bazelisk. Make is a shim.
 ### The gate
 
 - test: `bazelisk test //:test-fast`
-- one suite: `bazelisk test //tests:bats_<stem>_test` (dashes → underscores)
+- one suite: `bazelisk test //tests:bats_<stem>_test` (dashes -> underscores)
 - lint: `bazelisk test //:lint --test_tag_filters=manual`
 - fmt: `bazelisk run //:fix`
 - gate: `bazelisk run //:validate`
@@ -271,7 +230,7 @@ Prefer Bazelisk. Make is a shim.
 
 - branch cleanup (run it before you delete anything, and after a merge round):
   `bazelisk run //scripts:branch-hygiene -- [--repo DIR] [--remote NAME] [--max-age DAYS] [--strict] [--fetch] [--plan]`
-  — the machine check for `docs/branching.md`: an environment-named branch is an
+  - the machine check for `docs/branching.md`: an environment-named branch is an
   error, a merged-but-undeleted or past-lifetime branch a warning, each printed with
   its tip SHA because that is the record a deletion has to leave behind. It reports
   and never deletes;
@@ -283,7 +242,7 @@ Prefer Bazelisk. Make is a shim.
 
 - config refresh: `bazelisk run //scripts:update-configs -- env|workspace|all`
   (`workspace` addresses docker, and inside a workspace the CLI only reaches that
-  workspace's own DinD sidecar — run it in a host shell or name `--container`/`--home`)
+  workspace's own DinD sidecar - run it in a host shell or name `--container`/`--home`)
 
 - contributor seed (laptop/CI home, devcontainer postCreate):
   `bazelisk run //scripts:seed-dev-env -- [--home DIR] [--litellm-url URL] [--context7-mcp] [--devcontainer] [--force] [--dry-run]`
@@ -314,7 +273,7 @@ target.
 
 ### What done means
 
-Done means `//:test-fast` + lint green — inside the contributor container or
+Done means `//:test-fast` + lint green - inside the contributor container or
 `evo-t1-dev:latest` (`//scripts:test-in-image`); a native Darwin run is convenience only.
 
 A Bazel summary reading `Executed 0 out of N tests: N tests pass.` is a cached pass over
@@ -358,7 +317,7 @@ empty query is not proof that nothing depends on a file) see
 
 ### Scripts and libraries
 
-- `scripts/*.sh` — operator CLIs; `scripts/lib/*.sh` — sourced helpers (do not copy log/die helpers). Python programs live in `scripts/lib/*.py`, awk programs in `scripts/lib/*.awk`, and POSIX remote probes in `scripts/lib/probes/`. Import them (`source`, `python3 file.py`, `awk -f`, `cat` + `sh -c` / `ssh`); do not embed a second language in the caller.
+- `scripts/*.sh` - operator CLIs; `scripts/lib/*.sh` - sourced helpers (do not copy log/die helpers). Python programs live in `scripts/lib/*.py`, awk programs in `scripts/lib/*.awk`, and POSIX remote probes in `scripts/lib/probes/`. Import them (`source`, `python3 file.py`, `awk -f`, `cat` + `sh -c` / `ssh`); do not embed a second language in the caller.
 
 - Operator CLIs source `scripts/lib/common.sh` and print `== section ==`, `-> phase`, `ok:`, `warning:`, `note:`, `error:`, and a closing `summary: N ok, W warnings, F failed`. CLIs without `--json` unset `JSON_MODE` after source.
 
@@ -443,7 +402,7 @@ empty query is not proof that nothing depends on a file) see
 
 ### Tests and the contributor container
 
-- `tests/bats/` — hermetic Bats; stubs in `tests/bats/tool_stubs/`.
+- `tests/bats/` - hermetic Bats; stubs in `tests/bats/tool_stubs/`.
 
 - `.devcontainer/` is the contributor entry point and is maintained *with* the project, not
   beside it.
@@ -457,10 +416,10 @@ empty query is not proof that nothing depends on a file) see
   - The editor lint and format pins in
     `customizations.vscode` (`shellcheck.executablePath` + `shellcheck.customArgs`,
     `shellformat.path` + `shellformat.flag`) carry the gate's own flags and must belong
-    to an extension the config installs — `bashIde.*` configures a different shellcheck
+    to an extension the config installs - `bashIde.*` configures a different shellcheck
     extension and is inert.
   - the `mounts` volumes and the block `configure.sh` writes into `~/.bazelrc` move together on
-    the shared `EVO_T1_BAZEL_CACHE_ROOT` — that pairing is the build-efficiency seam, since
+    the shared `EVO_T1_BAZEL_CACHE_ROOT` - that pairing is the build-efficiency seam, since
     Bazel's disk, repository and output caches live in named volumes while `$HOME` dies with
     the container.
   - a new top-level directory of shell joins the
@@ -477,7 +436,7 @@ empty query is not proof that nothing depends on a file) see
 
 ### Mounted payloads and public names
 
-- `searxng/settings.yml`, `homepage/**`, `hermes/**`, `proxy/*.conf` — payloads bind-mounted
+- `searxng/settings.yml`, `homepage/**`, `hermes/**`, `proxy/*.conf` - payloads bind-mounted
 read-only (`hermes/config.yaml` and `SOUL.md` are seeded into the named volume; `hermes/skills/` is
 mounted ro at
 `/opt/stack-skills`).
@@ -495,7 +454,7 @@ mounted ro at
   Edit the naming parts, never a rendered conf.
 
 - A new top-level payload directory is invisible to `test-fast` and `lint` until it is
-  added to `//:stack_data` (a new `scripts/*.sh` needs no filegroup edit — the
+  added to `//:stack_data` (a new `scripts/*.sh` needs no filegroup edit - the
   `shell_sources` glob picks it up, and it instead needs a key in `_SCRIPT_LIBS` or
   `_SCRIPT_PAYLOAD` in `scripts/BUILD.bazel`, or `//scripts` fails analysis rather than
   quietly inheriting the world; `//scripts:doc_sources` is the union of those sources).
@@ -557,14 +516,14 @@ mounted ro at
 
 ## Working rules
 
-- Short-lived branch from tip of `main` (`feat/`, `fix/`, `refactor/`, …), one change per branch,
-  PR into `main`. Cut the branch before the first edit, commit each unit as it lands with that
-  unit's check green, and let the push wait for the pull request.
+- Agent behaviour, the branch / commit / push discipline, and the GitHub auth procedure are
+  the seed's job (`templates/common/GROK_BUILD_AGENTS.md`, sections **Git, Commits, and Pull
+  Requests** and **GitHub auth**); this file states the repo's own rules only.
 - Prefer small focused changes. Default one repository per workspace.
 - Prefer Bazel targets over direct script execution.
-- Never introduce a static GitHub token into the stack. The single exception is the
-  per-workspace PAT that `github-auth auth` installs into one workspace's gh store, on
-  stdin, after `check` proved the minted credential cannot write; see **GitHub auth**.
+- Never introduce a static GitHub token into the stack; the single exception, the
+  per-workspace PAT that `github-auth auth` installs after `check` proved the minted
+  credential cannot write, is the seed's **GitHub auth** section's sanctioned credential.
 
 ## Tests
 
@@ -578,19 +537,16 @@ Ship tests with the shell they cover.
 ## Branching
 
 Trunk-based: `main` is the only long-lived branch. Commits: `feat:`, `fix:`, `docs:`, `test:`, `chore:`, `ci:`, `refactor:` + imperative summary.
+The branch / commit / push discipline - branch before the first edit, one commit per unit with
+its own check green, the push waiting for the pull request - is the seed's **Git, Commits, and
+Pull Requests** section (`templates/common/GROK_BUILD_AGENTS.md`).
 
 Non-negotiables, in this repo and in any repo this agent converts:
 
 - `development` / `staging` / `production` are environments (GitHub Environments, compose
   project names + env files, namespaces, overlays, inventory groups), never git branches.
 - Work branches are short-lived, cut from the tip of `main`, merged by PR, deleted on merge.
-
-  Cut the branch before the first edit, and commit each unit as it lands with that unit's check
-  green: a local commit is free and reversible, so history is written as the work goes. The push is
-  the boundary — it waits for the pull request, and a commit the remote already has is never
-  rewritten.
-
-- Incomplete work lands on `main` behind a flag that defaults off — env var, compose profile,
+- Incomplete work lands on `main` behind a flag that defaults off - env var, compose profile,
   `config/flags.yaml`, template parameter, in that order. No flag service unless asked.
 - Promotion is the same commit/tag applied to another environment; nothing is rebuilt per
   environment.
