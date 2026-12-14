@@ -5,7 +5,7 @@
 These constraints apply to every change in this repository and to any repository this agent is
 asked to convert.
 
-- The full procedure is the `trunk-refactor` skill, whose tracked body is
+- The full procedure is the `trunk-refactor` skill, tracked at
   `templates/common/trunk-refactor.SKILL.md`; this repository reaches it as
   `.grok/skills/trunk-refactor/SKILL.md`, invoked as `/trunk-refactor`
 - The prose is `docs/workflows/trunk-feature-flags-refactor.md`
@@ -13,17 +13,14 @@ asked to convert.
 
 ## Branches, not environments
 
-1. `main` is the only long-lived branch and is always deployable. A merge to `main` is a
-   deployable state.
-2. `development`, `staging`, and `production` are environments: a GitHub Environment with its
-   secrets and protection rules, a compose project name plus env file, a namespace plus overlay,
-   or an inventory group. They are never git branches, and a deploy job never selects an
-   environment by branch name.
+1. `main` is the only long-lived branch; every merge to it is a deployable state.
+2. `development`, `staging`, and `production` are environments: a GitHub Environment, a compose
+   project name plus env file, a namespace plus overlay, or an inventory group. They are never git
+   branches, and a deploy job never selects an environment by branch name.
 3. Work branches are `feat/`, `fix/`, `refactor/`, `docs/`, `chore/`, `ci/`, cut from the tip of
-   `main` **before the first edit**, merged by pull request, deleted on merge. Anything older than
+   `main` **before the first edit**, merged by pull request, deleted on merge. Anything past
    the agreed branch lifetime is a cleanup candidate, not a backlog. Commit each unit as it lands
-   with that unit's check green: a local commit is free, so the history is written while the work
-   happens. The push is the boundary and waits for the pull request.
+   with its check green; the push waits for the pull request.
 
 ## Flags carry the incomplete work
 
