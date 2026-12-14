@@ -315,7 +315,7 @@ missing one fails the push before the CLI runs.
   `${coder_github_app_install_url}` interpolate.
 - `infisical-secrets.sh.tftpl` is the `coder_script "infisical_secrets"` body that fetches
   that workspace's own copy of the stack's credentials from the self-hosted vault on start
-  (`templates/workspace/main.tf:872-887`).
+  (`templates/workspace/main.tf:876-891`).
 
   Its map is a single key, **`boot_log_lib`** (`templates/workspace/main.tf:884-886`): it
   declares no Terraform variable of its own, so the rendered text is identical for every
@@ -1639,7 +1639,7 @@ workspace restart.
 
   - Stage 6 reads the pair the moment the render
   lands: right after `boot_ok "config.toml re-materialized with the stack markers"`
-  (`templates/workspace/startup.sh.tftpl:276`) it compares them and, when the width is the
+  (`templates/workspace/startup.sh.tftpl:273`) it compares them and, when the width is the
   narrower of the two, prints one `note:` line naming the gap through `boot_note`
   (`templates/common/boot-log.lib.sh:51`, the verb that carries no counter), pointing at
   [the rendered width is below fleet-width](troubleshooting.md#the-rendered-width-is-below-fleet-width).
@@ -1698,11 +1698,15 @@ argument, which [one byte gate](#the-one-argument-ceiling) holds to 122880 bytes
   survive a re-render, while every other `[ui]` key the operator set still does.
 
   - The drop
-  leaves a trace: when the strip removes a `permission_mode` the body prints one
-  `warning:` line naming the value it dropped
-  (`templates/workspace/startup.sh.tftpl:253`), and `boot_warn` counts it into the
-  closing summary (`templates/common/boot-log.lib.sh:45`), so a workspace that starts,
-  or stops, prompting after a restart leaves a line an operator can read.
+  leaves a trace, but only when it matters. The body compares the dropped value
+  against the `permission_mode` the render itself is about to write and prints
+  one `warning:` line naming the dropped value only when the two differ
+  (`templates/workspace/startup.sh.tftpl:250`). The equal case is the common
+  one: the file carried what the render was going to write anyway, so the
+  replacement loses nothing, and the boot stays silent. The differing case is
+  how a workspace starts prompting, or stops prompting, with nobody able to say
+  why, and `boot_warn` counts that line into the closing summary
+  (`templates/common/boot-log.lib.sh:45`) so an operator can read what was lost.
 - The unmanaged case is announced rather than silent, because the render is the only place
   a workspace's model catalog and MCP lanes are ever written.
 - `~/.grok/notes-setup.sh` is the exception to the absent-only rule: it is stack-owned code
@@ -2049,9 +2053,11 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
 #### What may interpolate
 
 - Only the variables `main.tf` passes interpolate. The `workspace` startup script gets
-  ten: `boot_log_lib`, `grok_config`, `notes_setup`,
+  eleven: `boot_log_lib`, `grok_config`, `notes_setup`,
   `grok_build_delegation_skill`, `coder_agents`,
-  `mcp_cache_proxy`, `repo_url`, `additional_repos`, `vscode_settings`, `infisical_hook`.
+  `mcp_cache_proxy`, `repo_url`, `additional_repos`, `vscode_settings`,
+  `infisical_hook`, `grok_permission_mode`.
+
   The `devcontainer` twin adds `dc_dir` and `build_devcontainer`.
 
   The `tmux_conf` feed is not among them: `main.tf` hands that payload to
@@ -2178,7 +2184,7 @@ What the vault is, how to adopt it, and how to rotate a key in it is
 - With the first gate off the `coder_script` is not merely idle - its `count` is `0`, so the
   template renders no script, no boot log line, and no `INFISICAL_*` agent-env key, and a
   workspace whose stack never adopted Infisical cannot tell the difference
-  (`templates/workspace/main.tf:858-871`). With the first on and the second off the resource
+  (`templates/workspace/main.tf:862-875`). With the first on and the second off the resource
   exists and does nothing but name its gate (`templates/common/infisical-secrets.sh.tftpl:45-48`).
 - Every credential rides the **agent environment** rather than the script body, for the
   reason every credential in `main.tf` rides it: Coder stores a rendered
@@ -2190,7 +2196,7 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   Terraform variable of its own - its `templatefile()` map is the single `boot_log_lib` key
   - and the seven keys the
   `env = merge({...})` block hands it are its whole interface
-  (`templates/workspace/main.tf:793-807`, `:884-886`).
+  (`templates/workspace/main.tf:797-811`, `:884-886`).
 
 #### The body's steps, in order
 

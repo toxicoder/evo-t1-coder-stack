@@ -20,7 +20,9 @@
 # Usage: bazelisk test //tests:bats_coder_apps_test   (from any cwd)
 # Safety: reads templates/workspace/main.tf, templates/devcontainer/main.tf,
 # both startup.sh.tftpl twins and templates/common/vscode-alt.svg; writes
-# nothing.
+# nothing to the repo. The folder-derivation case also evaluates the shipped
+# locals in a scratch terraform console (no init, no provider) and skips when
+# terraform is not on PATH.
 
 bats_require_minimum_version 1.5.0
 
@@ -510,5 +512,112 @@ code_server_pin() {
       echo "${tpl}: coder_agent.main sets dir; the agent would fail before the clone" >&2
       return 1
     fi
+  done
+}
+
+# Print the repo_leaf / repo_stripped / repo_folder locals of one main.tf twin,
+# with the coder data reference rewritten to a plain variable: the shipped
+# bytes, dedented into a locals block this file can evaluate.
+repo_fold_exprs() {
+  sed -n '/^[[:space:]]*repo_leaf = /,/^[[:space:]]*repo_folder = /p' "$1" |
+    sed -e 's/^[[:space:]]*//' -e 's/data[.]coder_parameter[.]repo_url[.]value/var.url/g'
+}
+
+# Print the clone stage's own leaf/folder derivation from one startup twin,
+# dedented so it evals at top level: the shell ground truth the editor folder
+# has to agree with.
+clone_fold_lines() {
+  sed -n '/repo_leaf="/,/|| repo_folder="repo"/p' "$1" | sed -e 's/^[[:space:]]*//'
+}
+
+# Evaluate one HCL expression the way workspace-tz.bats evaluates its TZ chain:
+# terraform console from a scratch directory, no init and no provider, the
+# expression on stdin. stderr rides along because an unknown function is the
+# error this case is hunting for.
+tf_console() {
+  local dir="$1" expr="$2"
+  shift 2
+  ( cd "${dir}" && printf '%s\n' "${expr}" | terraform console "$@" 2>&1 )
+}
+
+@test "editor: both twins derive the folder the clone stage lands" {
+  # The clone stage writes into <home>/workspace/<leaf> with the .git suffix
+  # and the special characters gone, and code-server waits up to 60 s for
+  # <editor_folder>/.git before it warns and opens an empty folder. The two
+  # derivations are independent (HCL locals vs shell pipeline), so the HCL one
+  # used to render a constant: concat(compact(split(...)), [""]) always ended
+  # in "", element(..., -1) was "" for every non-empty URL, and every
+  # workspace's editor waited on the "repo" fallback while the clone landed
+  # the real name. The leaf is asserted for every URL shape; the folder only
+  # where the sanitization is semantics-neutral, because a gate terraform
+  # whose replace() is a literal substring leaves the .git suffix in place
+  # even though a real terraform strips it.
+  command -v terraform >/dev/null 2>&1 || skip "terraform is not on PATH"
+  local tf cs exprs dir url leaf_hcl leaf_sh folder_hcl folder_sh
+  for tf in "${TEMPLATE_TWINS[@]}"; do
+    exprs="$(repo_fold_exprs "${tf}")"
+    [ -n "${exprs}" ] || {
+      echo "${tf}: no repo_leaf..repo_folder block found, so nothing is derivable" >&2
+      return 1
+    }
+    [[ ${exprs} == *"var.url"* ]] || {
+      echo "${tf}: the folder locals no longer read the repo_url value, so this evaluation is aimed at the wrong source" >&2
+      return 1
+    }
+    dir="${BATS_TEST_TMPDIR}/fold-$(basename "$(dirname "${tf}")")"
+    mkdir -p "${dir}"
+    {
+      printf 'variable "url" {\n  type = string\n}\n\nlocals {\n'
+      printf '%s\n' "${exprs}"
+      printf '}\n'
+    } > "${dir}/fold.tf"
+    # The twin's clone stage, for the same URL shapes: main.tf and its
+    # startup.sh.tftpl are siblings in each template directory.
+    cs="${tf%main.tf}startup.sh.tftpl"
+    [ -f "${cs}" ] || {
+      echo "${cs}: not reachable, so the shell side of the agreement cannot be lifted" >&2
+      return 1
+    }
+    for url in \
+      "https://github.com/org/evo-t1-coder-stack.git" \
+      "  https://example.com/a b/  " \
+      "https://github.com/owner/ezrepo" \
+      "https://example.com/padded  " \
+      ""
+    do
+      run tf_console "${dir}" "local.repo_leaf" -var "url=${url}"
+      [ "${status}" -eq 0 ] || {
+        echo "${tf}: repo_leaf does not evaluate for url='${url}' (exit ${status}): ${output}" >&2
+        return 1
+      }
+      leaf_hcl="${lines[0]//\"/}"
+      (
+        repo_url_raw="${url}"
+        eval "$(clone_fold_lines "${cs}")"
+        printf '%s\n' "${repo_leaf}" "${repo_folder}"
+      ) > "${dir}/shell-fold"
+      leaf_sh="$(sed -n 1p "${dir}/shell-fold")"
+      folder_sh="$(sed -n 2p "${dir}/shell-fold")"
+      if [[ "${leaf_hcl}" != "${leaf_sh}" ]]; then
+        echo "${tf}: repo_leaf answers '${leaf_hcl}' for url='${url}' while the clone stage lands '${leaf_sh}'" >&2
+        return 1
+      fi
+      # The folder agrees only where both sanitizers are no-ops for this URL:
+      # no .git suffix, no special character, or the empty-URL fallback both
+      # sides share. The .git strip and the character fold are regex-only and
+      # a literal-replace terraform evaluates them as no-ops.
+      if [[ -z "${url//[ .]/}" ]] || { [[ ${leaf_hcl} != *".git" ]] && [[ ${leaf_hcl} =~ ^[A-Za-z0-9._-]+$ ]]; }; then
+        run tf_console "${dir}" "local.repo_folder" -var "url=${url}"
+        [ "${status}" -eq 0 ] || {
+          echo "${tf}: repo_folder does not evaluate for url='${url}' (exit ${status}): ${output}" >&2
+          return 1
+        }
+        folder_hcl="${lines[0]//\"/}"
+        if [[ "${folder_hcl}" != "${folder_sh}" ]]; then
+          echo "${tf}: repo_folder answers '${folder_hcl}' for url='${url}' while the clone stage lands '${folder_sh}'" >&2
+          return 1
+        fi
+      fi
+    done
   done
 }

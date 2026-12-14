@@ -185,7 +185,7 @@ locals {
   # [A-Za-z0-9._-] to "-", and fall back to "repo" when that leaves no leading
   # alphanumeric — which also keeps "../" out of a root-owned path the editor,
   # the web terminal and Grok Build all open on.
-  repo_leaf = element(concat(compact(split("/", trimspace(data.coder_parameter.repo_url.value))), [""]), -1)
+  repo_leaf = element(concat([""], compact(split("/", trimspace(data.coder_parameter.repo_url.value)))), -1)
   repo_stripped = replace(
     replace(local.repo_leaf, "\\.git$", ""),
     "[^A-Za-z0-9._-]", "-",
@@ -685,6 +685,10 @@ resource "coder_agent" "main" {
     # flag off gets no hook line at all rather than an inert one, so a subsystem the
     # operator never turned on leaves a file the operator owns completely alone.
     infisical_hook = var.infisical_enabled
+    # The [ui] permission_mode the render is about to write. Stage 6 warns when
+    # the operator's copy of config.toml carried a different mode, and stays
+    # silent when it carried the same value the render owns.
+    grok_permission_mode = data.coder_parameter.grok_permission_mode.value
   })
 
   # These environment variables allow you to make Git commits right away
