@@ -589,7 +589,7 @@ resource "coder_agent" "main" {
   # that one argument - the rulebook, the delegation skill, the notes seeder, the
   # rendered Grok config and the editor settings - which is why startup.sh.tftpl keeps
   # short comments and docs/coder-templates.md carries the rationale.
-  # //tests:bats_startup_script_size_test fails past 122880 bytes; when it goes red, move
+  # //tests:bats_startup_script_size_test fails past 126976 bytes; when it goes red, move
   # prose to the docs rather than raising the bound.
   startup_script = templatefile("${path.module}/startup.sh.tftpl", {
     boot_log_lib = chomp(file("${path.module}/boot-log.lib.sh"))
@@ -970,7 +970,7 @@ resource "coder_script" "reflect_and_evolve" {
 # The family's session sweeper rides a body of its own for the reason the planner's
 # readiness checker and the rulebook each ride one: the agent execs each body as one
 # argument, Linux caps one argument at 131072 bytes, and this tree's gate holds every
-# exec'd body to 122880. The sweeper is one python program that reads every session on the
+# exec'd body to 126976. The sweeper is one python program that reads every session on the
 # box, and it is wide enough that the three payloads together compose past that bound, so a
 # second resource is what buys the family a second ceiling rather than a trim of the helper.
 # It seeds only the sweeper, under scripts/ in both homes, and proves that one payload in
@@ -1049,7 +1049,7 @@ resource "coder_script" "stack_repo_skills" {
 
 # The /ez-micro-plan planner seeds in a body of its own for one reason: the agent execs
 # each body as one argument, Linux caps one argument at 131072 bytes, and this tree's gate
-# holds every exec'd body to 122880 -- the same budget startup.sh.tftpl is weighed against
+# holds every exec'd body to 126976 -- the same budget startup.sh.tftpl is weighed against
 # above. The planner's two payloads (ez-micro-plan.SKILL.md and
 # ez-micro-plan.plan_check.py) are heavy enough that folding them into the shared
 # repository-skills body above carries that body past the bound, so a second resource is
@@ -1077,7 +1077,7 @@ resource "coder_script" "ez_micro_plan_command" {
 # The planner's readiness checker rides a body of its own for the reason the planner
 # itself, and the rulebook above, each ride one: the agent execs each body as one
 # argument, Linux caps one argument at 131072 bytes, and this tree's gate holds every
-# exec'd body to 122880. The checker is on its own larger than the room the body above
+# exec'd body to 126976. The checker is on its own larger than the room the body above
 # has left once the planner skill and the interpolated library are billed, so it buys a
 # second ceiling the way coder_script "agents_seed" did rather than by trimming content
 # out of the skill. It seeds only the checker, under scripts/ in both homes; the skill

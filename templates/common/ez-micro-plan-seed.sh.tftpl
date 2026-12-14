@@ -3,7 +3,7 @@
 # passes, into a quoted here-doc so no shell text inside it is expanded.
 # Why this family rides its own script rather than stack-repo-skills.sh.tftpl: the agent
 # execs every body as one argument, Linux caps one argument at 131072 bytes, and this
-# tree's gate holds every body to 122880 -- BOUND in tests/bats/startup-script-size.bats.
+# tree's gate holds every body to 126976 -- BOUND in tests/bats/startup-script-size.bats.
 # The planner's two payloads are heavy enough that folding them back into the shared
 # repository-skills body carries that body past the bound, which is the whole reason for
 # the second resource. This body carries only the skill: the readiness checker outgrew

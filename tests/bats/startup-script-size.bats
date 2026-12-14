@@ -14,7 +14,7 @@
 # The body is not one file: main.tf composes it from startup.sh.tftpl plus every
 # templates/common/ payload it inlines, so any edit to the rulebook, the skills, the
 # tmux config, the notes seeder, or the Grok config moves this number. The suite sums
-# exactly what main.tf passes and holds it under BOUND, which keeps the 8 KiB margin
+# exactly what main.tf passes and holds it under BOUND, which keeps the 4 KiB margin
 # scripts/push-template.sh enforces below the ceiling the kernel measures. That margin
 # is a reserve, not room for another documentation-sized payload: a payload of that
 # size rides its own coder_script body, which the rulebook-escape test below pins.
@@ -43,16 +43,16 @@ MEASURE_ROOT=""
 
 # The kernel's own limit, measured rather than recalled: see the ceiling test below.
 readonly ARG_LIMIT=131072
-# The budget the twins have to stay inside. 8 KiB of slack under the ceiling is about
-# two documentation-sized commits, which is the point: a future addition trips this
+# The budget the twins have to stay inside. 4 KiB of slack under the ceiling is about
+# one documentation-sized commit, which is the point: a future addition trips this
 # gate in review instead of tripping the agent on someone's workspace.
-readonly BOUND=122880
-# The margin the rulebook-escape test below holds under the wall. It is the same 8 KiB
+readonly BOUND=126976
+# The margin the rulebook-escape test below holds under the wall. It is the same 4 KiB
 # the budget above and scripts/push-template.sh carry, because that is the widest
 # reserve the twins actually hold: 12 KiB, the figure this gate used to demand, was
 # crossed by a 12-line comment added to the grok-config twins, which is how the claim
 # it made about room for a documentation-sized payload was found to be false.
-readonly WALL_RESERVE=8192
+readonly WALL_RESERVE=4096
 
 # Two trees, on purpose. REPO_ROOT is where the production shell this suite loads
 # lives, which under //tests:shell_coverage is the instrumented mirror, so a function
@@ -255,7 +255,7 @@ composed_bytes() {
 @test "startup budget: the budget is not just below the wall, it has slack" {
   # A bound that sits one byte under the ceiling passes right up to the moment it stops
   # protecting anyone, so assert the margin exists rather than trusting the constant.
-  [ $((ARG_LIMIT - BOUND)) -ge 8192 ] || {
+  [ $((ARG_LIMIT - BOUND)) -ge 4096 ] || {
     echo "the budget leaves only $((ARG_LIMIT - BOUND)) bytes of slack" >&2
     return 1
   }

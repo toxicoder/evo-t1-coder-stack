@@ -670,7 +670,7 @@ ascii_gate() {
   # 330 bytes to the seeded templates/common/reflect-and-evolve.checklist.md was billed
   # to the coder_script body inlining that page, which composed to 123149 bytes and
   # tripped //tests:bats_startup_script_size_test -- the kernel execs each body as one
-  # argument and this repo holds every body to 122880 of its 131072 cap. Moving the
+  # argument and this repo holds every body to 126976 of its 131072 cap. Moving the
   # rationale to docs/coder-templates.md#the-one-argument-ceiling and shortening the
   # sentence brought it back to 122188. The row is only a lesson while the reader that
   # bills it, the gate that refuses it, both numbers, and that escape hatch stay named
@@ -683,7 +683,7 @@ ascii_gate() {
     'A prose edit billed to the body that inlines it'
     'scripts/lib/startup_size.awk'
     '//tests:bats_startup_script_size_test'
-    '122880'
+    '126976'
     '131072'
     'docs/coder-templates.md#the-one-argument-ceiling'
   )

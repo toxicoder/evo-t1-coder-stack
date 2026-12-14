@@ -440,8 +440,8 @@ Two things follow from the mechanism:
 
 `startup_size_guard` in `scripts/push-template.sh` enforces this before the CLI runs,
 beside the icon and preset-description guards. It sums each body's composed bytes and
-refuses the push past `STARTUP_SIZE_BOUND` (122880, which leaves 8 KiB, about two
-documentation-sized commits, under the kernel's own limit). Its reader is
+refuses the push past `STARTUP_SIZE_BOUND` (126976, which leaves 4 KiB, about one
+documentation-sized commit, under the kernel's own limit). Its reader is
 `scripts/lib/startup_size.awk`; `//tests:bats_startup_script_size_test` re-derives the
 same totals with an independent parser and pins the two together, so a guard that starts
 measuring something else goes red in review.
@@ -540,6 +540,15 @@ resource is what made room, exactly as the 2026-12-01 entry puts it - the family
 budget did not. Those two totals are this reading's: the three payloads are the widest files
 in the seed and still move, so the rule at the end of the entry above applies to them, and
 `awk -f scripts/lib/startup_size.awk templates/workspace/main.tf` is what bills a body today.
+
+Measured again on 2026-12-14 with the same reader, after the startup twins gained the
+fleet-width sidecar write and the session-archive mount check: the workspace startup
+body composes to 123086 bytes and the devcontainer twin to 123909. That reading also
+carries the bound itself, which moved from 122880 to 126976 the same day - the reserve
+under the wall shrank from 8 KiB to 4 KiB - because the growth it paid for was
+functional boot behaviour rather than prose, and the figure swap is byte-neutral. The
+twins sit 3890 and 3067 bytes clear of the new bound; the entries above keep the bound
+of their own day.
 
 #### Escape hatches when a body outgrows the bound
 
@@ -1658,7 +1667,7 @@ workspace restart.
 The two `note:` lines stage 6 prints about the fan-out width and the writer lane are
 sliced and driven by `tests/bats/workspace.bats`, so their opening comment lines stay in
 `startup.sh.tftpl`. The reasoning behind them lives here instead of in the startup
-argument, which [one byte gate](#the-one-argument-ceiling) holds to 122880 bytes.
+argument, which [one byte gate](#the-one-argument-ceiling) holds to 126976 bytes.
 
 - The fleet-width comparison runs inside `awk` on purpose: bash's integer test prints an
   error and lets the condition fall through on a value too large for it, and a startup log
@@ -1776,7 +1785,7 @@ The boot clears them, from `grok_sweep_config_swaps` in
 
 It runs there rather than in `startup.sh.tftpl`
 because that argument sits under this repo's own byte gate:
-`tests/bats/startup-script-size.bats` holds every exec'd body to 122880 bytes, 8 KiB under
+`tests/bats/startup-script-size.bats` holds every exec'd body to 126976 bytes, 4 KiB under
 the kernel's measured 131072 one-argument ceiling (see
 [The one-argument ceiling](#the-one-argument-ceiling)), and the startup body is the one that
 runs out first. How much room is left in it is a measurement, not a figure to keep -

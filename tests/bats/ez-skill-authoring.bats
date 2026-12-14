@@ -33,7 +33,7 @@
 #
 # The move out of startup.sh.tftpl is the reason this suite exists. main.tf
 # inlines every payload into coder_agent.startup_script and the agent execs that
-# body as one execve argument gated at 122880 bytes; each coder_script.script
+# body as one execve argument gated at 126976 bytes; each coder_script.script
 # gets its own ceiling, which is what bought the headroom three payloads needed
 # (docs/coder-templates.md#the-one-argument-ceiling). So the invariants worth a
 # gate are the ones that make that escape hatch honest: the body is MEASURED
