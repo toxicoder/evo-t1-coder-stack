@@ -185,6 +185,7 @@ parts:
   git or gh error you actually got.
 - `fix` mints a live token through Coder external-auth, writes the gh auth store, points
   git's helper at that store so a stale pair cannot shadow it, and re-proves the verdict.
+- Still failing after the one retry: stop, and report the verdict lines you got.
 - git sends the first answer its helpers give: the stack's `!gh auth git-credential` echoes
   the injected pair, while the store beside it stays healthy because `gh_token_refresh`
   re-mints it every 20 minutes.
