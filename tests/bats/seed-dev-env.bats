@@ -328,8 +328,8 @@ EVO_RENDER_REPO_BODY
   # all: the contract leaves a copy it does not own exactly as it found it.
   printf 'the repository wrote this runbook itself\n' \
     >"${ws}/delta/.grok/skills/ez-bazel-first/SKILL.md"
-  printf 'the repository owns this file\n' >"${ws}/gamma/keep.txt"
-  ln -s "${ws}/gamma/keep.txt" "${ws}/gamma/.grok/skills/ez-bazel-first/SKILL.md"
+  printf 'the repository owns this file\n' >"${scratch}/planted.txt"
+  ln -s "${scratch}/planted.txt" "${ws}/gamma/.grok/skills/ez-bazel-first/SKILL.md"
 
   run env HOME="${scratch}/home" TMPDIR="${scratch}" sh "${body}"
   [ "${status}" -eq 0 ] || { printf '%s\n' "${output}" >&2; return 1; }
@@ -363,14 +363,16 @@ EVO_RENDER_REPO_BODY
     "${ws}/delta/.grok/skills/ez-bazel-first/SKILL.md" \
     'the repository wrote this runbook itself'
 
-  # A planted link is refused, and counted: cp follows links, so writing through
-  # one would replace a file this body does not own. The count is what proves the
-  # guard reported rather than quietly skipped.
+  # A planted link out of the checkout is refused, and counted: cp follows links,
+  # so writing through one would replace a file this body does not own. A link
+  # that resolves back into this checkout carries the note instead, which the
+  # seeder's own suite covers. The count is what proves the guard reported
+  # rather than quietly skipped.
   assert_match "the planted link is refused" \
     'warning: .*sits behind a symlink - left alone' "${output}"
   assert_match "the warning reaches the summary" \
     'summary: .*[1-9][0-9]* warnings, 0 failed' "${output}"
-  assert_contains_file "the linked file is untouched" "${ws}/gamma/keep.txt" \
+  assert_contains_file "the linked file is untouched" "${scratch}/planted.txt" \
     'the repository owns this file'
 
   # The reseed contract, per repository: the copy this body wrote carries the stack
