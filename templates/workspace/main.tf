@@ -185,7 +185,7 @@ locals {
   # [A-Za-z0-9._-] to "-", and fall back to "repo" when that leaves no leading
   # alphanumeric — which also keeps "../" out of a root-owned path the editor,
   # the web terminal and Grok Build all open on.
-  repo_leaf = element(concat(compact(split("/", trimspace(data.coder_parameter.repo_url.value))), [""]), -1)
+  repo_leaf = element(concat([""], compact(split("/", trimspace(data.coder_parameter.repo_url.value)))), -1)
   repo_stripped = replace(
     replace(local.repo_leaf, "\\.git$", ""),
     "[^A-Za-z0-9._-]", "-",

@@ -447,7 +447,7 @@ locals {
   # split on "/", drop empty segments (so a trailing slash is harmless), take
   # the last one, drop a trailing ".git", and map every character outside
   # [A-Za-z0-9._-] to "-" (which also keeps "../" out of a root-owned bind).
-  repo_leaf = element(concat(compact(split("/", trimspace(data.coder_parameter.repo_url.value))), [""]), -1)
+  repo_leaf = element(concat([""], compact(split("/", trimspace(data.coder_parameter.repo_url.value)))), -1)
   repo_stripped = replace(
     replace(local.repo_leaf, "\\.git$", ""),
     "[^A-Za-z0-9._-]", "-",

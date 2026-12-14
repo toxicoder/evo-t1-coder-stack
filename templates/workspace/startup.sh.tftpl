@@ -428,7 +428,8 @@ REPO_URL_EOF
 )"
 
 if [ -n "$repo_url_raw" ]; then
-  repo_leaf="$(printf '%s' "$repo_url_raw" | tr '/' '\n' | grep -v '^$' | tail -n 1)"
+  # Whitespace-only segments too: the HCL side trimspace()s before splitting.
+  repo_leaf="$(printf '%s' "$repo_url_raw" | tr '/' '\n' | grep -v '^[[:space:]]*$' | tail -n 1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   # sed, not the shorter "$${leaf%.git}": a braced shell expansion is a templatefile
   # interpolation and would name a key main.tf does not pass.
   repo_folder="$(printf '%s' "$repo_leaf" | sed 's/\.git$//')"
