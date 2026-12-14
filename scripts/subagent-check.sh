@@ -402,6 +402,12 @@ MAX_CONCURRENT=""
 # disagree - that disagreement is the drift the width phase prices its verdict on.
 SAMPLING_LIMIT=""
 FLEET_WIDTH=""
+# SIDECAR names the fleet-width sidecar: the file the boot parks the same figure in
+# beside config.toml ($HOME/.grok/.fleet-width), because the CLI strips every comment
+# from the profile at session start and the `# fleet-width:` echo vanishes with them.
+# The single-profile and sweep paths point it at their own read; empty is the state
+# profile_fleet_width_sidecar falls back to the boot's own path in.
+SIDECAR=""
 # FLEET_WIDTH_DERIVED carries what the fleet's own facts say its stream count is -
 # fleet_stream_count, the swarm deployments times the PARALLEL this run uses -
 # reported beside FLEET_WIDTH rather than over it, because the pair disagreeing is
@@ -840,6 +846,38 @@ profile_fleet_width_comment_state() {
     printf 'absent'
   fi
   return 0
+}
+
+# @function profile_fleet_width_sidecar
+# Print the integer the boot parked in the fleet-width sidecar, or nothing. The CLI
+# strips every comment from config.toml at session start, so the `# fleet-width:`
+# echo above max_concurrent is gone from every out-of-boot reader of a live
+# workspace; boot writes the same figure to the sidecar - $HOME/.grok/.fleet-width,
+# the sibling it never re-serializes - and this reader is how the width phases still
+# price it. $SIDECAR names the file and falls back to the boot's own path when it is
+# empty, which is the single-profile and sweep paths pointing it at their own read.
+# The figure comes off the echo's own extractor, so an optional ` (note)` tail is
+# tolerated the same way and leading zeros come off. A missing file, or one with no
+# readable figure on the line, prints nothing rather than failing: the caller keeps
+# its "predates it" order for that state, and a reader here never errors.
+# Globals:
+#   SIDECAR, HOME
+# Arguments:
+#   None
+# Outputs:
+#   The integer on stdout, nothing when the sidecar is absent or malformed
+# Returns:
+#   0, always (see profile_int for why a reader here never fails)
+profile_fleet_width_sidecar() {
+  local path="${SIDECAR}" value=""
+  if [ -z "${path}" ]; then
+    path="${HOME:-}/.grok/.fleet-width"
+  fi
+  [ -f "${path}" ] || return 0
+  value="$(sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*\([^)]*\))?([[:space:]]*#.*)?[[:space:]]*$/\1/p' \
+    "${path}")" || value=""
+  value="$(printf '%s' "${value}" | sed 's/^0*\([0-9]\)/\1/')"
+  printf '%s' "${value}"
 }
 
 # @function subagents_enabled_state
@@ -1358,6 +1396,13 @@ check_width() {
   MAX_CONCURRENT="$(profile_int max_concurrent)"
   SAMPLING_LIMIT="$(profile_int sampling_limit)"
   FLEET_WIDTH="$(profile_fleet_width)"
+  # The CLI strips every comment from config.toml at session start, so the echo is
+  # gone from every out-of-boot reader of a live profile. Boot parks the same figure
+  # in the sidecar, and this is where the phase falls back to it - only where the
+  # echo is gone: a present echo always wins, and an unreadable one keeps its finding.
+  if [ -z "${FLEET_WIDTH}" ] && [ "$(profile_fleet_width_comment_state)" = "absent" ]; then
+    FLEET_WIDTH="$(profile_fleet_width_sidecar)"
+  fi
   # A key that sits there and is not a positive integer is a different finding from
   # a table that never carried the line. Zero, a negative, and a stringified value
   # each admit no subagent at all, and each used to fall through into an arithmetic
@@ -2237,6 +2282,11 @@ judge_width() {
   MAX_CONCURRENT="$(profile_int max_concurrent)"
   SAMPLING_LIMIT="$(profile_int sampling_limit)"
   FLEET_WIDTH="$(profile_fleet_width)"
+  # The same fallback the single-profile phase runs, from the same gate: the sidecar
+  # answers only where the echo is gone, and never over a present one.
+  if [ -z "${FLEET_WIDTH}" ] && [ "$(profile_fleet_width_comment_state)" = "absent" ]; then
+    FLEET_WIDTH="$(profile_fleet_width_sidecar)"
+  fi
   # The same three shapes the single-profile phase refuses to call healthy, judged
   # here with the same readers: a cap that is present but is not a positive integer,
   # a session capped twice, and a width above every stream the fleet holds.
@@ -2449,11 +2499,11 @@ sweep_workspaces() {
     fi
     return 0
   fi
-  # One temp per workspace, created mode 600 and removed as each row finishes.
-  # The trap covers the rows that leave the loop before their own cleanup, so an
-  # aborted sweep leaves nothing behind.
+  # Two temps per workspace - the profile and the sidecar read - created mode 600
+  # and removed as each row finishes. The trap covers the rows that leave the loop
+  # before their own cleanup, so an aborted sweep leaves nothing behind.
   SWEEP_TMP=""
-  trap 'rm -f "${SWEEP_TMP:-}"' EXIT
+  trap 'rm -f "${SWEEP_TMP:-}" "${SWEEP_SIDECAR:-}"' EXIT
   while IFS= read -r row; do
     [ -n "${row}" ] || continue
     judged=$((judged + 1))
@@ -2496,6 +2546,18 @@ sweep_workspaces() {
         die "cannot create a sweep temp file under ${TMPDIR:-/tmp}"
       read_profile "${SWEEP_CONTAINER}" >"${SWEEP_TMP}" 2>/dev/null || rc=$?
       CONFIG="${SWEEP_TMP}"
+      # The sidecar read: the same exec shape the profile read runs in, and a
+      # missing file is fine - cat prints nothing, the helper prints nothing for
+      # it, and the row keeps the missing-line order like a single profile whose
+      # echo and sidecar are both gone. Its status is not a finding of its own -
+      # the profile read above is what decides this row - so it never reaches rc.
+      SWEEP_SIDECAR="$(mktemp "${TMPDIR:-/tmp}/subagent-check.$$.XXXXXX")" ||
+        die "cannot create a sweep temp file under ${TMPDIR:-/tmp}"
+      # shellcheck disable=SC2086 # DOCKER_BIN may legitimately hold "sudo docker"
+      stack_timeout "${PROBE_TIMEOUT}" ${DOCKER_BIN} exec -- "${SWEEP_CONTAINER}" \
+        sh -c 'cat "${HOME:-/home/coder}/.grok/.fleet-width" 2>/dev/null' sh \
+        </dev/null >"${SWEEP_SIDECAR}" 2>/dev/null || true
+      SIDECAR="${SWEEP_SIDECAR}"
       # Three different failures, and only one of them is a workspace that has
       # not rendered. docker exec passes cat's status through, so 1 and 2 are
       # "that file is not there"; 124 and 137 are the cap biting; anything else
@@ -2513,7 +2575,7 @@ sweep_workspaces() {
       else
         judge_width "${SWEEP_CONTAINER}"
       fi
-      rm -f "${SWEEP_TMP}"
+      rm -f "${SWEEP_TMP}" "${SWEEP_SIDECAR}"
     fi
     # The remedy is the one field assembled from label text rather than passed
     # through json_escape by the caller, and json_value quotes without escaping,
@@ -2784,6 +2846,9 @@ main() {
     CONFIG=""
   else
     CONFIG="${HOME}/.grok/config.toml"
+    # The sidecar boot parked beside it: the CLI strips the echo from the profile
+    # at session start, and this is the file that survives it.
+    SIDECAR="${HOME}/.grok/.fleet-width"
   fi
   PARALLEL="${parallel:-$(recipe_parallel)}"
   STRICT="${strict}"
