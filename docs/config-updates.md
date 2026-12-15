@@ -147,6 +147,10 @@ list: it is long enough to rot the day a row is added. Among what it holds:
   (two homes each)
 - the sixteen `ez-bazel-first`, `ez-strong-types`, `ez-trunk-based-repo` and
   `ez-micro-plan` copies (four `SKILL.md` and four python helpers, two homes each)
+- the ten `builder-verifier`, `parallel-lanes`, `best-of-n`, `council-of-models` and
+  `team-of-reviewers` `SKILL.md` copies (two homes each, from
+  `templates/common/<stem>.SKILL.md`, the family laid by
+  `templates/common/stack-patterns.sh.tftpl`)
 - `~/.shared/vscode/settings.json` and code-server's per-workspace `User/settings.json`
 - the four `~/.grok/workflows/*.js` modules, `~/.grok/notes-setup.sh`, and the two
   `~/.grok/bin` terminal launchers (as `exec:` rows, so they keep their execute bit)
@@ -203,7 +207,8 @@ To hide one of the slash commands, set `disabled = ["ez-learn"]` (or
 `~/.grok/config.toml`.
 
 An edited copy which keeps its marker is still rewritten
-back to its `templates/common/ez-<name>.SKILL.md` by this tool.
+back to its `templates/common/ez-<name>.SKILL.md` (or, for the five pattern
+skills, its `templates/common/<stem>.SKILL.md`) by this tool.
 
 The pass also retires the two
 `skills/learn/SKILL.md` paths this skill occupied before the rename, and only while
