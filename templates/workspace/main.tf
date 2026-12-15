@@ -1178,6 +1178,29 @@ resource "coder_script" "stack_advisors" {
   })
 }
 
+# The five multi-agent pattern skills, in a body of their own for the same reason every
+# family has one: each coder_script.script is a separate execve with its own
+# single-argument ceiling. Same ownership rule - seed when absent, refresh on marker
+# drift, spare a marker-free copy - and the same two homes.
+resource "coder_script" "stack_patterns" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the pattern skills"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/stack-patterns.sh.tftpl", {
+    boot_log_lib            = chomp(file("${path.module}/boot-log.lib.sh"))
+    builder_verifier_skill  = chomp(file("${path.module}/builder-verifier.SKILL.md"))
+    parallel_lanes_skill    = chomp(file("${path.module}/parallel-lanes.SKILL.md"))
+    best_of_n_skill         = chomp(file("${path.module}/best-of-n.SKILL.md"))
+    council_of_models_skill = chomp(file("${path.module}/council-of-models.SKILL.md"))
+    team_of_reviewers_skill = chomp(file("${path.module}/team-of-reviewers.SKILL.md"))
+  })
+}
+
 # The container's clock, in a body of its own for the reason every family here has one:
 # each coder_script.script is a separate execve with its own single-argument ceiling,
 # and coder_agent.startup_script is the argument that runs out

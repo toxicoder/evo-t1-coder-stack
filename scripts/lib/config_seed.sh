@@ -208,6 +208,16 @@ seed_seed_targets() {
     '~/.agents/skills/ez-code-index/SKILL.md	file:templates/common/ez-code-index.SKILL.md' \
     '~/.coder/skills/ez-code-index/scripts/code_index.py	file:templates/common/ez-code-index.code_index.py' \
     '~/.agents/skills/ez-code-index/scripts/code_index.py	file:templates/common/ez-code-index.code_index.py' \
+    '~/.coder/skills/builder-verifier/SKILL.md	file:templates/common/builder-verifier.SKILL.md' \
+    '~/.agents/skills/builder-verifier/SKILL.md	file:templates/common/builder-verifier.SKILL.md' \
+    '~/.coder/skills/parallel-lanes/SKILL.md	file:templates/common/parallel-lanes.SKILL.md' \
+    '~/.agents/skills/parallel-lanes/SKILL.md	file:templates/common/parallel-lanes.SKILL.md' \
+    '~/.coder/skills/best-of-n/SKILL.md	file:templates/common/best-of-n.SKILL.md' \
+    '~/.agents/skills/best-of-n/SKILL.md	file:templates/common/best-of-n.SKILL.md' \
+    '~/.coder/skills/council-of-models/SKILL.md	file:templates/common/council-of-models.SKILL.md' \
+    '~/.agents/skills/council-of-models/SKILL.md	file:templates/common/council-of-models.SKILL.md' \
+    '~/.coder/skills/team-of-reviewers/SKILL.md	file:templates/common/team-of-reviewers.SKILL.md' \
+    '~/.agents/skills/team-of-reviewers/SKILL.md	file:templates/common/team-of-reviewers.SKILL.md' \
     '~/.grok/mcp-cache-proxy/config.json	file:templates/common/mcp-cache-proxy.json' \
     '~/.grok/notes-setup.sh	file:templates/common/notes-setup.sh' \
     '~/.grok/bin/grok-build-terminal	exec:templates/common/grok-build-terminal.sh' \

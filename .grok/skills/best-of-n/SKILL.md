@@ -1,0 +1,1 @@
+../../../templates/common/best-of-n.SKILL.md

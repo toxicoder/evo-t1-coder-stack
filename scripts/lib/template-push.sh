@@ -46,7 +46,11 @@
 #     advisor runbooks performance-optimizer.SKILL.md, debugger.SKILL.md,
 #     migrator.SKILL.md, ez-code-index.SKILL.md with its
 #     ez-code-index.code_index.py helper) and its stack-advisors.sh.tftpl seed
-#     body, the four hook guards with their manifest and deny list
+#     body, the pattern suite (five independent multi-agent patterns,
+#     builder-verifier.SKILL.md, parallel-lanes.SKILL.md, best-of-n.SKILL.md,
+#     council-of-models.SKILL.md, team-of-reviewers.SKILL.md) and its
+#     stack-patterns.sh.tftpl seed body, the four hook guards with their
+#     manifest and deny list
 #     (hooks.evo-t1-hooks.json, hooks.deny-patterns.txt, hooks.secret-guard.sh,
 #     hooks.dangerous-command-guard.sh, hooks.post-edit-format.sh,
 #     hooks.selective-test-runner.sh) and their stack-hooks.sh.tftpl seed body,
@@ -123,7 +127,9 @@ fi
 # skeptical-review.SKILL.md, security-audit.SKILL.md, bug-hunt.SKILL.md,
 # documenter.AGENT.md, documenter.SKILL.md, performance-optimizer.SKILL.md,
 # debugger.SKILL.md, migrator.SKILL.md, ez-code-index.SKILL.md,
-# ez-code-index.code_index.py, stack-advisors.sh.tftpl,
+# ez-code-index.code_index.py, builder-verifier.SKILL.md,
+# parallel-lanes.SKILL.md, best-of-n.SKILL.md, council-of-models.SKILL.md,
+# team-of-reviewers.SKILL.md, stack-advisors.sh.tftpl, stack-patterns.sh.tftpl,
 # hooks.evo-t1-hooks.json, hooks.deny-patterns.txt, hooks.secret-guard.sh,
 # hooks.dangerous-command-guard.sh, hooks.post-edit-format.sh,
 # hooks.selective-test-runner.sh, stack-hooks.sh.tftpl,
@@ -231,6 +237,11 @@ template_push_one() {
     migrator.SKILL.md \
     ez-code-index.SKILL.md \
     ez-code-index.code_index.py \
+    builder-verifier.SKILL.md \
+    parallel-lanes.SKILL.md \
+    best-of-n.SKILL.md \
+    council-of-models.SKILL.md \
+    team-of-reviewers.SKILL.md \
     hooks.evo-t1-hooks.json \
     hooks.deny-patterns.txt \
     hooks.secret-guard.sh \
@@ -254,6 +265,7 @@ template_push_one() {
     ez-micro-plan-check-seed.sh.tftpl \
     trunk-refactor-seed.sh.tftpl \
     stack-advisors.sh.tftpl \
+    stack-patterns.sh.tftpl \
     stack-hooks.sh.tftpl \
     stack-workflows.sh.tftpl \
     debug-fix.workflow.js \

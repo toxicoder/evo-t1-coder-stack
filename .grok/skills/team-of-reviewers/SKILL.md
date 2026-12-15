@@ -1,0 +1,1 @@
+../../../templates/common/team-of-reviewers.SKILL.md

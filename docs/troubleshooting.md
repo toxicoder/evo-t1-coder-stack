@@ -1297,11 +1297,11 @@ summary: N ok, W warnings, F failed (+Ns, <body>)
 #### Which body, and which stage
 
 - Which body failed: the `== <body>: start ==` header names it, and that name is
-  `boot_begin`'s first argument rather than the file's. The eleven in the shipped `workspace`
+  `boot_begin`'s first argument rather than the file's. The twelve in the shipped `workspace`
   twin are `workspace startup` (`templates/workspace/startup.sh.tftpl:19`), `code-server`,
   `agents seed`, `stack skills`, `repo skills`, `stack fleet`, `stack advisors`,
-  `stack hooks`, `terminal launchers`, `github token refresh`, and `infisical secrets`;
-  `devcontainer` adds `dind bootstrap`.
+  `stack patterns`, `stack hooks`, `terminal launchers`, `github token refresh`, and
+  `infisical secrets`; `devcontainer` adds `dind bootstrap`.
 - Which stage it died in: the last `== <body>: stage i/N: <title> ==` line above the failure.
   On every path that got past its header a body's final act is `boot_summary`, so a body that
   printed a header and no closing `summary:` never reached the end of its own script - it died
@@ -1493,6 +1493,54 @@ ls -d ~/.coder/skills/learn ~/.agents/skills/learn 2>/dev/null
   (`bazelisk run //scripts:build-dev-image`) is the CLI upgrade path - but the seeded skill commands
   work on either CLI, so this symptom alone never justifies an image rebuild.
 - Pin notes and the seeding contract: [grok-build-and-agents.md](grok-build-and-agents.md).
+
+### A pattern skill's `SKILL.md` is absent or stale after a workspace start -> the reseed contract, or a push older than the family
+
+Covers the five pattern skills -- `builder-verifier`, `parallel-lanes`, `best-of-n`,
+`council-of-models` and `team-of-reviewers`, each an independent slash command -- seeded
+into `~/.coder/skills/<stem>/SKILL.md` with a cp twin at
+`~/.agents/skills/<stem>/SKILL.md`. The family is laid by `coder_script "stack_patterns"`
+(`templates/common/stack-patterns.sh.tftpl`, the **Seed the pattern skills** body) at
+every workspace start, so a missing or stale file there means the body skipped that path,
+or the body was not in the templates the workspace booted from.
+
+#### The reseed contract decides, and the start log says which answer ran
+
+The body seeds on the contract every other family here ships
+(`templates/common/stack-patterns.sh.tftpl:17-27`):
+
+- absent gets this boot's bytes;
+- a copy carrying the `managed-by: evo-t1-coder-stack` marker is stack-owned and gets
+  the current payload again, so a marker-carrying copy cannot go stale across boots;
+- a marker-free copy is user-owned and stays untouched;
+- a symlink is refused as well -- the `-L` test runs first, because grep reads a marker
+  straight through a planted link -- and the skipped path is named in the start log with
+  a `note:` line: `<stem> SKILL.md left alone, a link or the operator's own coder copy`,
+  or `agents copy` for the twin.
+
+Read the start log first (`coder logs <workspace>`): the `== stack patterns: start ==`
+header names the body, and the lines under it -- `ok:` for each path written, `note:`
+for each left alone, `warning:` for a twin that did not land -- are the verdict for each
+stem in each home.
+
+#### Fix what the contract left alone
+
+- No `stack patterns` header in the log at all: the workspace booted from templates
+  pushed before the family existed, so the body never ran. Re-push the templates
+  (`bazelisk run //scripts:push-template`) and restart the workspace -- a restart alone
+  is enough when the push already carried the family -- or reseed into the running
+  container from the stack host:
+  `bazelisk run //scripts:refresh-configs -- --container coder-<owner>-<ws>` -- the
+  same two remedies the six-command entry above names.
+- A `note:` line naming a path: the file is a link or a marker-free copy, and the boot
+  left it alone on purpose. Restore the `managed-by: evo-t1-coder-stack` marker line or
+  delete the local file, and the next boot or reseed writes the stack's bytes over the
+  absent or marker-carrying path. A running container can also be reseeded without a
+  restart, from a host shell: `bazelisk run //scripts:update-configs -- workspace`;
+  `--force` on either reseed CLI materializes a user-owned copy too.
+- The same five stems in both homes are rows of the reseed manifest
+  (`scripts/lib/config_seed.sh:211-220`), the list the reseed CLIs write from, so a
+  host-side reseed lands the bytes a boot would.
 
 ### `grok doctor` flags `voice.no-input-device` or `terminal.limited-color` -> a headless container, and where you ran the command
 

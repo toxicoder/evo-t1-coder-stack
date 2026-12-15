@@ -90,6 +90,11 @@ COMMON_PAYLOADS=(
   migrator.SKILL.md
   ez-code-index.SKILL.md
   ez-code-index.code_index.py
+  builder-verifier.SKILL.md
+  parallel-lanes.SKILL.md
+  best-of-n.SKILL.md
+  council-of-models.SKILL.md
+  team-of-reviewers.SKILL.md
   hooks.evo-t1-hooks.json
   hooks.deny-patterns.txt
   hooks.secret-guard.sh
@@ -113,6 +118,7 @@ COMMON_PAYLOADS=(
   ez-micro-plan-check-seed.sh.tftpl
   trunk-refactor-seed.sh.tftpl
   stack-advisors.sh.tftpl
+  stack-patterns.sh.tftpl
   stack-hooks.sh.tftpl
   stack-workflows.sh.tftpl
   debug-fix.workflow.js
@@ -172,6 +178,11 @@ write_common_payloads() {
   printf '%s\n' '# skill' >"${dest}/migrator.SKILL.md"
   printf '%s\n' '# skill' >"${dest}/ez-code-index.SKILL.md"
   printf '%s\n' 'pass' >"${dest}/ez-code-index.code_index.py"
+  printf '%s\n' '# skill' >"${dest}/builder-verifier.SKILL.md"
+  printf '%s\n' '# skill' >"${dest}/parallel-lanes.SKILL.md"
+  printf '%s\n' '# skill' >"${dest}/best-of-n.SKILL.md"
+  printf '%s\n' '# skill' >"${dest}/council-of-models.SKILL.md"
+  printf '%s\n' '# skill' >"${dest}/team-of-reviewers.SKILL.md"
   printf '%s\n' '{}' >"${dest}/hooks.evo-t1-hooks.json"
   printf '%s\n' '# deny list' >"${dest}/hooks.deny-patterns.txt"
   printf '%s\n' '#!/bin/sh' >"${dest}/hooks.secret-guard.sh"
@@ -195,6 +206,7 @@ write_common_payloads() {
   printf '%s\n' '#!/bin/bash' >"${dest}/ez-micro-plan-check-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/trunk-refactor-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-advisors.sh.tftpl"
+  printf '%s\n' '#!/bin/bash' >"${dest}/stack-patterns.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-hooks.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-workflows.sh.tftpl"
   printf '%s\n' '// workflow' >"${dest}/debug-fix.workflow.js"
