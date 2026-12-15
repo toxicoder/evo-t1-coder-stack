@@ -1507,7 +1507,7 @@ or the body was not in the templates the workspace booted from.
 #### The reseed contract decides, and the start log says which answer ran
 
 The body seeds on the contract every other family here ships
-(`templates/common/stack-patterns.sh.tftpl:16-26`):
+(`templates/common/stack-patterns.sh.tftpl:17-27`):
 
 - absent gets this boot's bytes;
 - a copy carrying the `managed-by: evo-t1-coder-stack` marker is stack-owned and gets

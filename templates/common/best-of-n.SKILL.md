@@ -99,8 +99,9 @@ and say which one you routed to and why.
 N is a handful of runs -- enough to sample the solution space, not so many that scoring
 dominates -- and its ceiling is the width the session allows, which you read rather than
 remember: `bazelisk run //scripts:subagent-check` prints the slot ceiling and the fleet's
-stream total, and N stays at or below both. Send the whole wave in one turn so the phase
-costs the slowest run rather than the sum of them. Every run gets the same task prompt byte
+stream total, and N stays at or below both. Send the whole wave in one turn, each run a
+`subagent_type: "implementer"` child, so the phase costs the slowest run rather than the
+sum of them. Every run gets the same task prompt byte
 for byte -- same acceptance criteria, same definition of done, same scoring command named in
 Step 0 -- because the variance between runs must come from the model, not from prompt drift.
 

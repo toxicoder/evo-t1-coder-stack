@@ -69,13 +69,13 @@ produces opinions; a council with one produces a ranking you can act on.
 Note whether a final check exists -- a human reviewer, an automated gate -- because the merge
 pairs with one when possible.
 
-## Step 1 -- spawn the proposal wave, no cross-talk (1 call per proposal, one turn)
+## Step 1 -- the proposal wave, no cross-talk (1 call per proposal, one turn)
 
 ### One complete proposal each
 
-Dispatch several proposal subagents in one turn, each with the identical brief and none able to
-see another's output: the wave is parallel by construction, so no proposal reads a sibling and
-the spread stays real. Fill the wave to the `slot ceiling = <n>` figure
+Dispatch several proposal subagents in one turn, each a `subagent_type: "explorer"` child with
+the identical brief and none able to see another's output: the wave is parallel by construction,
+so no proposal reads a sibling and the spread stays real. Fill the wave to the `slot ceiling = <n>` figure
 `bazelisk run //scripts:subagent-check` prints, and spread it only as far as the fleet's own
 stream total reaches -- that same check's `-> the width` verdict carries the figure, never a
 number typed here. Name `subagent_type` on every spawn; the pin is matched on that value alone.
@@ -91,12 +91,12 @@ Gather every proposal and relabel them Proposal A, Proposal B, and so on. Delete
 names the model or agent that wrote it, and anything that could fingerprint it -- a signature
 style, a header, a self-reference. The judges score the ideas, not the authors.
 
-## Step 3 -- spawn the judge wave, fresh and hidden (1 call per judge, one turn)
+## Step 3 -- the judge wave, fresh and hidden (1 call per judge, one turn)
 
 ### Score and rank against the rubric
 
-Dispatch fresh read-only judges -- subagents that wrote no proposal -- in one turn, each handed
-the anonymised proposals and the rubric, and each owning no file. Require a structured score per
+Dispatch fresh read-only judges in one turn, each a `subagent_type: "explorer"` child that
+wrote no proposal, each handed the anonymised proposals and the rubric, and each owning no file. Require a structured score per
 criterion plus a rationale for every score, and a ranking of the proposals. A judge that returns
 a winner with no reasoning has not judged; send it back or discard it.
 

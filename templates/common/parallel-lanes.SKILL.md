@@ -100,15 +100,15 @@ skill carries the gate that proves it disjoint.
 
 ### Spawn the lanes together
 
-Spawn one general-purpose subagent per lane, in its own worktree where possible, each dispatched
-with `subagent_type: "general-purpose"` and constrained in its prompt:
+Spawn one implementer subagent per lane, in its own worktree where possible, each dispatched
+with `subagent_type: "implementer"` and constrained in its prompt:
 
     Edit only files under <folder>. Do not touch other lanes.
 
-Send the whole wave in one turn, parallel by construction, so the phase costs the slowest lane
-rather than the sum of them. Name the `subagent_type` on every spawn: the pin is matched on that
-value alone, so a writer asked for by role name in the prompt text alone lands as a
-`general-purpose` child on that key's own pin.
+Send the whole wave in one turn, every spawn naming its `subagent_type`, so the phase costs
+the slowest lane rather than the sum of them: the pin is matched on that value alone, so a
+writer asked for by role name in the prompt text alone lands as a `general-purpose` child on
+that key's own pin.
 
 ### What each writer gets
 

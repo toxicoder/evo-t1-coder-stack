@@ -100,7 +100,7 @@ the checklist, and a summary reads its conclusions into the evidence.
 
 Fill the wave to the width the session holds, read rather than remembered: the `slot ceiling
 = <n>` line `bazelisk run //scripts:subagent-check` prints for how many children run at one
-instant, and that same check's width verdict for how many streams the fleet answers at once.
+instant, and that same check's `-> the width` verdict for the fleet's stream total.
 No figure is typed here, because both move with the configuration.
 
 ## Step 2 -- collect the reports (1 to 3 calls)
