@@ -144,16 +144,16 @@ The rest of the suite the same boot seeds is `templates/common/*.AGENT.md` (seve
 definitions: the fleet's six plus the advisor's `documenter`) and
 `templates/common/*.PERSONA.toml` (three overlays) into `~/.grok/agents/` and
 `~/.grok/personas/`, and `templates/common/*.SKILL.md` into `~/.coder/skills/` with a `cp`
-twin in `~/.agents/skills/`. Twenty-one skill seeds ship that way: eighteen through the seven
-seed bodies (the four `stack-*.sh.tftpl` bodies, which lay fifteen of those between them, plus
-`reflect-seed.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` and
+twin in `~/.agents/skills/`. Twenty-six skill seeds ship that way: twenty-three through the
+eight seed bodies (the five `stack-*.sh.tftpl` bodies, which lay twenty of those between
+them, plus `reflect-seed.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` and
 `ez-micro-plan-seed.sh.tftpl`, one each),
 `grok-build-delegation.SKILL.md` through the `config_seed`
 manifest, and the two repo-tier seeds `ez-bazel-first` and `stack-repo-commands`, which
 `stack-repo-skills.sh.tftpl` lays inside the repository it converts rather than in a home
 tree. Each is written by one body and each rides the reseed contract - absent gets this
 boot's bytes, a copy still carrying `managed-by: evo-t1-coder-stack` gets them again, a
-marker-free copy is left alone - and eighteen of the twenty-one are
+marker-free copy is left alone - and twenty-three of the twenty-six are
 named a second time in the `config_seed` manifest beside the bodies that write them -- that
 list is not a second author, it is the same bytes for a host tree or a workspace that missed
 a boot. The per-body list sits
@@ -335,9 +335,9 @@ empty query is not proof that nothing depends on a file) see
     of the startup argument's byte budget)
   - `vscode-alt.svg`, `notes-setup.sh`, `tmux.conf`, `grok-build-terminal.sh`,
     `vscode-terminal-tmux.sh`
-  - The twenty-one skill seeds are the `templates/common/*.SKILL.md` files. Eighteen are
+  - The twenty-six skill seeds are the `templates/common/*.SKILL.md` files. Twenty-three are
     laid by one body into `$HOME/.coder/skills/<name>/SKILL.md` with a `cp` twin in
-    `$HOME/.agents/skills/`, each on the reseed contract, and the same eighteen are named
+    `$HOME/.agents/skills/`, each on the reseed contract, and the same twenty-three are named
     again in the
     `config_seed` manifest so a host tree or a missed boot reaches the same bytes; the
     remaining three are `grok-build-delegation` (manifest only) and the two repo-tier
@@ -364,6 +364,10 @@ empty query is not proof that nothing depends on a file) see
       advisor runbooks: `documenter.SKILL.md`, `performance-optimizer.SKILL.md`,
       `debugger.SKILL.md`, `migrator.SKILL.md`, and `ez-code-index.SKILL.md` with its
       `ez-code-index.code_index.py` helper
+    - `stack-patterns.sh.tftpl` (the `coder_script "stack_patterns"` body) -- the five
+      pattern skills: `builder-verifier.SKILL.md`, `parallel-lanes.SKILL.md`,
+      `best-of-n.SKILL.md`, `council-of-models.SKILL.md`, and
+      `team-of-reviewers.SKILL.md`
     - `reflect-seed.sh.tftpl` (the `coder_script "reflect_and_evolve"` body) -- the
       reflection runbook on its own, `reflect-and-evolve.SKILL.md`, with the working
       checklist into `references/` (`templates/common/reflect-seed.sh.tftpl:60`)
