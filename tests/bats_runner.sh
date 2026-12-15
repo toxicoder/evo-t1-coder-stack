@@ -13,6 +13,14 @@
 # fallback (TEST_SRCDIR names its own tree there), so a data edge a target forgot to
 # declare stays a red build rather than a silent read of the ambient checkout. A miss
 # prints every root it searched.
+#
+# EVO_BATS_JOBS is the parallel knob: an integer >= 2 adds bats' --jobs N to the exec,
+# so the suite files run concurrently. --jobs has two runtime dependencies and the knob
+# is guarded against both: bats-core added --jobs in 1.5.0, so the resolved bats is
+# asked for its version first, and bats runs its parallel path through GNU parallel,
+# which is asked for next. A bats older than 1.5.0, a PATH without parallel -- or a
+# value that is not an integer >= 2 -- gets a warning on stderr and leaves the run
+# serial. Unset or empty, the exec is exactly the serial one this file always made.
 
 set -euo pipefail
 
@@ -288,4 +296,37 @@ if [[ ! -e ${BATS_TEST_FILES[0]} ]]; then
   exit 1
 fi
 
-exec "${BATS_BIN}" --print-output-on-failure "${BATS_TEST_FILES[@]}"
+# EVO_BATS_JOBS is the parallel knob (header): an integer >= 2 earns bats' --jobs, and
+# --jobs has two runtime dependencies, so the knob is guarded twice -- the resolved
+# bats' version first, then the binary bats runs its parallel path through. Anything
+# either ask cannot confirm falls back to serial with a warning on stderr.
+BATS_JOBS_ARGS=()
+if [[ -n ${EVO_BATS_JOBS:-} ]]; then
+  if [[ ! ${EVO_BATS_JOBS} =~ ^(0|[1-9][0-9]*)$ || ${EVO_BATS_JOBS} -lt 2 ]]; then
+    echo "warning: ignoring EVO_BATS_JOBS=${EVO_BATS_JOBS}: --jobs needs an integer >= 2; running the suite serially" >&2
+  else
+    BATS_VERSION="$("${BATS_BIN}" --version 2>/dev/null || true)"
+    BATS_VERSION="${BATS_VERSION#Bats }"
+    if [[ ${BATS_VERSION} =~ ^([0-9]+)\.([0-9]+) ]] &&
+      [[ ${BASH_REMATCH[1]} -gt 1 || (${BASH_REMATCH[1]} -eq 1 && ${BASH_REMATCH[2]} -ge 5) ]]; then
+      # bats-exec-suite runs its --jobs path through GNU parallel, under the name
+      # BATS_PARALLEL_BINARY_NAME overrides; without it bats executes zero tests and
+      # exits 1, so the exec must not carry --jobs when the name is unresolvable.
+      if command -v "${BATS_PARALLEL_BINARY_NAME:-parallel}" >/dev/null 2>&1; then
+        BATS_JOBS_ARGS=(--jobs "${EVO_BATS_JOBS}")
+      else
+        echo "warning: ignoring EVO_BATS_JOBS=${EVO_BATS_JOBS}: bats' --jobs needs GNU parallel on PATH; running the suite serially" >&2
+      fi
+    else
+      echo "warning: ignoring EVO_BATS_JOBS=${EVO_BATS_JOBS}: --jobs needs bats 1.5.0 or newer; running the suite serially" >&2
+    fi
+  fi
+fi
+
+# Two execs so the unset path keeps the byte-identical serial argv; the empty-array
+# guard is the same set -u safe shape find_file's fallback roots use above.
+if [[ -n ${BATS_JOBS_ARGS[*]+set} ]]; then
+  exec "${BATS_BIN}" --print-output-on-failure "${BATS_JOBS_ARGS[@]}" "${BATS_TEST_FILES[@]}"
+else
+  exec "${BATS_BIN}" --print-output-on-failure "${BATS_TEST_FILES[@]}"
+fi

@@ -22,10 +22,18 @@
 # lines into the stderr bats captures per test, which turned output-asserting
 # suites red. The ledger measures less and breaks nothing.
 #
+# The replay runs in parallel by default: EVO_BATS_JOBS, the host's core count unless
+# the operator overrides it, rides through to the runner as bats' --jobs. The ledger
+# appends are single small printf O_APPEND writes and aggregate.py is order-independent,
+# so concurrent suites cannot tear what a serial run records. Where bats cannot honor
+# the knob -- older than 1.5.0, or no GNU parallel on PATH for it to run --jobs through
+# -- the runner warns and the replay stays serial rather than failing red.
+#
 # Usage:
 #   bazelisk test //tests:shell_coverage
 #   bash tests/coverage/shell_cov.sh [bats-suite-name ...]
 #   EVO_COV_MIN_FUNCTIONS=90 bash tests/coverage/shell_cov.sh
+#   EVO_BATS_JOBS=4 bash tests/coverage/shell_cov.sh
 set -euo pipefail
 
 # @function cov_repo_root
@@ -53,7 +61,7 @@ cov_repo_root() {
 # @function main
 # Build the mirror, run the suites against it, and print the coverage verdict.
 # Globals:
-#   EVO_COV_DIR, EVO_COV_MIN_FUNCTIONS, TEST_TMPDIR
+#   EVO_BATS_JOBS, EVO_COV_DIR, EVO_COV_MIN_FUNCTIONS, TEST_TMPDIR
 # Arguments:
 #   "$@" - optional bats suite names
 # Outputs:
@@ -91,6 +99,8 @@ main() {
   # to count the bytes the stack actually ships, and reads this root for that.
   export EVO_COV_SOURCE_ROOT="${root}"
   export EVO_COV_LEDGER="${ledger}"
+  # The replay runs in parallel by default (header); an operator's EVO_BATS_JOBS wins.
+  export EVO_BATS_JOBS="${EVO_BATS_JOBS:-$(nproc)}"
 
   echo "-> running bats against the mirror"
   if [[ $# -gt 0 ]]; then
