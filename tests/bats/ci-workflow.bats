@@ -70,8 +70,11 @@ setup() {
   assert_contains_file "dockerfile" "${CI_YML}" 'file: images/dev/Dockerfile'
   assert_contains_file "local tag" "${CI_YML}" 'evo-t1-dev:latest'
   assert_contains_file "gates via test-in-image" "${CI_YML}" '\./scripts/test-in-image\.sh'
-  assert_contains_file "test-fast gate" "${CI_YML}" 'test //:test-fast --config=ci'
-  assert_contains_file "lint gate" "${CI_YML}" 'test //:lint --config=ci --test_tag_filters=manual'
+  # One invocation names both suites, so every target in them shares one server,
+  # one analysis and one --jobs width; the manual filter is inert for the suites'
+  # non-manual members, which is the shape scripts/pre-commit.sh runs locally.
+  assert_contains_file "fast gate, one call" "${CI_YML}" \
+    'test //:test-fast //:lint --config=ci --test_tag_filters=manual'
   assert_contains_file "validate inner" "${CI_YML}" 'VALIDATE_INNER=1 \./scripts/test-in-image\.sh -- run //:validate'
   assert_contains_file "docs typecheck and unit" "${CI_YML}" '//docs-site:typecheck //docs-site:unit --test_tag_filters=manual'
   assert_contains_file "docs nav test" "${CI_YML}" '//docs-site:nav_test'
@@ -82,7 +85,7 @@ setup() {
   assert_contains_file "full gate" "${CI_YML}" 'test //:test-all --config=ci'
   ci_refute_line "inline docker run" 'docker run'
   ci_refute_line "inline npm ci" 'npm ci --legacy-peer-deps'
-  ci_refute_line "test-fast is not manual-filtered" 'test-fast.*test_tag_filters'
+  ci_refute_line "test-fast runs as its own call" '-- test //:test-fast --config=ci'
   ci_refute_line "nav_test is not manual-filtered" 'nav_test.*test_tag_filters'
   assert_contains_file "packages write" "${CI_YML}" 'packages: write'
 
@@ -99,46 +102,58 @@ setup() {
   assert_contains_file "docs alias script" "${deploy}" 'scripts/ci/docs-alias\.sh'
 }
 
-@test "ci workflow: both jobs carry a Bazel repository cache between runs" {
+@test "ci workflow: both jobs carry the Bazel repository and disk caches between runs" {
   # The gate container is throwaway, so without this every job re-downloads every
   # external archive from GitHub's release endpoint. That endpoint answers 504 for a
   # slice of requests, and one 504 aborts Bazel's analysis, which makes a red run luck.
+  # The disk cache rides beside it under its own key: the action outputs are what
+  # the next run would otherwise re-execute, and the disk cache self-invalidates
+  # by action-input digest, so a restore-keys hit cannot serve a stale action.
   assert_contains_file "cache restore" "${CI_YML}" 'uses: actions/cache/restore@v'
   assert_contains_file "cache save" "${CI_YML}" 'uses: actions/cache/save@v'
   assert_contains_file "the gate is told where the cache is" "${CI_YML}" \
     'export EVO_T1_BAZEL_CACHE="\$\{RUNNER_TEMP\}/bazel-repo-cache"'
+  assert_contains_file "the gate is told where the disk cache is" "${CI_YML}" \
+    'export EVO_T1_BAZEL_DISK_CACHE="\$\{RUNNER_TEMP\}/bazel-disk-cache"'
   assert_contains_file "the cache steps name the runner temp dir" "${CI_YML}" \
     'path: \$\{\{ runner\.temp \}\}/bazel-repo-cache'
+  assert_contains_file "the disk cache steps name the runner temp dir" "${CI_YML}" \
+    'path: \$\{\{ runner\.temp \}\}/bazel-disk-cache'
   assert_contains_file "the key follows the module files" "${CI_YML}" \
     'hashFiles..MODULE\.bazel., .MODULE\.bazel\.lock., ..bazelrc.'
+  assert_contains_file "the disk key is a sibling of the repo key" "${CI_YML}" 'key: bazel-disk-'
   assert_contains_file "a new key still starts warm" "${CI_YML}" 'restore-keys'
-  # Both jobs, not just the first: the docs job is the one whose //docs-site targets
-  # pull rules_python, the archive whose 504 was deciding that job on its own.
-  [ "$(grep -c 'uses: actions/cache/restore@v' "${CI_YML}")" -eq 2 ] || {
-    echo "only one job restores the repository cache" >&2
+  # Both jobs, not just the first, and both caches per job: the docs job is the one
+  # whose //docs-site targets pull rules_python, the archive whose 504 was deciding
+  # that job on its own.
+  [ "$(grep -c 'uses: actions/cache/restore@v' "${CI_YML}")" -eq 4 ] || {
+    echo "a job is missing a cache restore" >&2
     return 1
   }
-  [ "$(grep -c 'uses: actions/cache/save@v' "${CI_YML}")" -eq 2 ] || {
-    echo "only one job saves the repository cache" >&2
+  [ "$(grep -c 'uses: actions/cache/save@v' "${CI_YML}")" -eq 4 ] || {
+    echo "a job is missing a cache save" >&2
     return 1
   }
-  # A red gate still fetched archives the next run would otherwise pay for again.
-  [ "$(grep -B1 'uses: actions/cache/save@v' "${CI_YML}" | grep -c 'if: always()')" -eq 2 ] || {
-    echo "a repository cache save is missing if: always()" >&2
+  # A red gate still fetched archives and executed actions the next run would
+  # otherwise pay for again.
+  [ "$(grep -B1 'uses: actions/cache/save@v' "${CI_YML}" | grep -c 'if: always()')" -eq 4 ] || {
+    echo "a cache save is missing if: always()" >&2
     return 1
   }
 
-  # Every step that runs the gate has to export the variable in its own run block: a
-  # gate step that forgets it runs uncached, which is the silent failure this whole
-  # change exists to prevent. RUNNER_TEMP and runner.temp name the same directory.
+  # Every step that runs the gate has to export both variables in its own run block:
+  # a gate step that forgets one runs that cache uncached, which is the silent
+  # failure this whole change exists to prevent. RUNNER_TEMP and runner.temp name
+  # the same directory.
   local uncached
   uncached="$(
     awk '
-      function flush() { if (gate && !exported) print name; gate = 0; exported = 0 }
+      function flush() { if (gate && !(repo && disk)) print name; gate = 0; repo = 0; disk = 0 }
       /^ *#/ { next }
       /^      - / { flush(); name = $0; sub(/^ +[-] /, "", name); next }
       /test-in-image\.sh/ { gate = 1 }
-      /export EVO_T1_BAZEL_CACHE=/ { exported = 1 }
+      /export EVO_T1_BAZEL_CACHE=/ { repo = 1 }
+      /export EVO_T1_BAZEL_DISK_CACHE=/ { disk = 1 }
       END { flush() }
     ' "${CI_YML}"
   )"
@@ -147,17 +162,25 @@ setup() {
     return 1
   }
   [ "$(grep -c 'export EVO_T1_BAZEL_CACHE=' "${CI_YML}")" -eq 3 ] || {
-    echo "each of the three gate steps should export the cache dir" >&2
+    echo "each of the three gate steps should export the repository cache dir" >&2
+    return 1
+  }
+  [ "$(grep -c 'export EVO_T1_BAZEL_DISK_CACHE=' "${CI_YML}")" -eq 3 ] || {
+    echo "each of the three gate steps should export the disk cache dir" >&2
     return 1
   }
 
   local image_script="${REPO_ROOT}/scripts/test-in-image.sh"
   [[ -f ${image_script} ]] || skip "scripts/test-in-image.sh is not in the tree"
   assert_contains_file "the cache is mounted" "${image_script}" 'cache_mount=\(-v '
+  assert_contains_file "the disk cache has its own mount" "${image_script}" \
+    '\-v "\$\{disk_dir\}:\$\{disk_cache_path\}"'
   # The path is pinned by an option, not left to .bazelrc's ~, which the server expands
   # from its own user.home for a uid the image passwd file does not list.
   assert_contains_file "the same path is given to Bazel" "${image_script}" \
     '--repository_cache=\$\{repo_cache_path\}'
+  assert_contains_file "the disk path is pinned by an option" "${image_script}" \
+    '--disk_cache=\$\{disk_cache_path\}'
 }
 
 @test "ci workflow: no Actions container key and no runner toolchain installers" {
