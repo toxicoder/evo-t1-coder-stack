@@ -715,15 +715,18 @@ gpu_top_power_watts() {
 # lines into it and the exporter scrapes a file that is not valid exposition
 # text. flock is taken on a dot-prefixed path beside the output and held until
 # this process exits, which is also what makes the file's mtime mean "a sample
-# finished". A box with no flock applet samples anyway and says so once: the
-# serialisation is the safety, not the reading. A lock another sampler will not
-# give up is this sample skipped, not two writers in one file.
+# finished". The wait is a non-blocking retry against a deadline rather than the
+# GNU-only -w flag, because the shipped sampler image's busybox flock answers
+# that flag with a usage error and would skip every sample. A box with no flock
+# applet samples anyway and says so once: the serialisation is the safety, not
+# the reading. A lock another sampler will not give up is this sample skipped,
+# not two writers in one file.
 # Globals:
 #   LOCK_WAIT_S
 # Arguments:
 #   $1 - lock path
 # Outputs:
-#   One note: or warning: line when the lock is not held
+#   One note:, warning: or error: line when the lock is not held
 # Returns:
 #   0 when it is safe to write (held, or nothing to hold it with), 1 when another
 #   writer would not release it
@@ -739,9 +742,16 @@ acquire_textfile_lock() {
     return 0
   fi
   exec 9>"${lock_path}"
-  if flock -w "${LOCK_WAIT_S}" 9; then
-    return 0
-  fi
+  deadline=$(($(date +%s) + LOCK_WAIT_S))
+  while :; do
+    if flock -n 9; then
+      return 0
+    fi
+    if [ "$(date +%s)" -ge "${deadline}" ]; then
+      break
+    fi
+    sleep 1
+  done
   note error "another sampler still held ${lock_path} after ${LOCK_WAIT_S}s: this sample is skipped"
   return 1
 }

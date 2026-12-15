@@ -745,6 +745,94 @@ STUB
     "${FX_TEXTFILE}/host_gpu.prom"
 }
 
+# The shipped sampler image runs busybox, whose flock takes the non-blocking FD
+# form only and answers the GNU -w flag with a usage error - the call the old
+# sampler made, and the reason every sample was skipped. The two stubs below
+# replay that applet: one the applet satisfies, one a second sampler would hold.
+
+# stub_flock_busybox - the busybox flock applet: it records its argv, accepts the
+# non-blocking -n form, and refuses any -w argument with the usage error busybox
+# prints. Writing the stub through a quoted here-doc keeps every dollar literal
+# for the stub's own shell.
+stub_flock_busybox() {
+  local stub
+  mkdir -p "${FX_BIN}"
+  stub="${FX_BIN}/flock"
+  cat >"${stub}" <<'STUB'
+#!/bin/sh
+if [ -n "${STUB_LOG:-}" ]; then
+  mkdir -p "${STUB_LOG}"
+  printf '%s\n' "flock $*" >>"${STUB_LOG}/flock.log"
+fi
+for arg in "$@"; do
+  case "${arg}" in
+    -w*)
+      printf 'flock: unrecognized option: w\nBusyBox v1.36.1: usage: flock [-sxun] FD [FILE COMMAND...]\n' >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0
+STUB
+  chmod 755 "${stub}"
+  export PATH="${FX_BIN}:${PATH}"
+}
+
+# stub_flock_contention - a flock that never yields: every call fails, so the
+# probe's retry loop spends its whole deadline and the run skips the sample.
+stub_flock_contention() {
+  local stub
+  mkdir -p "${FX_BIN}"
+  stub="${FX_BIN}/flock"
+  cat >"${stub}" <<'STUB'
+#!/bin/sh
+if [ -n "${STUB_LOG:-}" ]; then
+  mkdir -p "${STUB_LOG}"
+  printf '%s\n' "flock $*" >>"${STUB_LOG}/flock.log"
+fi
+exit 1
+STUB
+  chmod 755 "${stub}"
+  export PATH="${FX_BIN}:${PATH}"
+}
+
+@test "textfile: the busybox flock applet answers the probe's -n form and the sample still publishes" {
+  hide_intel_gpu_top
+  seed_power_baseline 90.00 0
+  stub_flock_busybox
+  # First prove the stub is faithful: the GNU -w flag must be refused, which is
+  # the call the old sampler made and the one that made it skip every sample.
+  run sh -c 'flock -w 5 9'
+  [ "${status}" -ne 0 ]
+  assert_match "the applet refuses the -w flag the way busybox does" \
+    'unrecognized option' "${output}"
+  rm -f "${STUB_LOG}/flock.log"
+  run_sampler
+  [ "${status}" -eq 0 ]
+  assert_eq "the clock gauge is in the drop" "1200" \
+    "$(prom_value evo_t1_host_gpu_clock_mhz)"
+  assert_eq "and the utilisation proxy too" "75.00" \
+    "$(prom_value evo_t1_host_gpu_utilisation_pct)"
+  assert_not_match "a busybox-compatible probe never skips on its own lock" \
+    'this sample is skipped' "${output}"
+  assert_eq "one lock call, and it is the non-blocking -n form" \
+    "1" "$(grep -c '^flock -n 9$' "${STUB_LOG}/flock.log")"
+  assert_eq "no call anywhere used the GNU-only -w flag" \
+    "0" "$(grep -c -- ' -w' "${STUB_LOG}/flock.log" || true)"
+}
+
+@test "textfile: a lock that never frees burns the deadline and skips the sample" {
+  hide_intel_gpu_top
+  seed_power_baseline 90.00 0
+  stub_flock_contention
+  export HOST_GPU_LOCK_WAIT_S=1
+  run_sampler
+  [ "${status}" -eq 0 ]
+  assert_match "the run says it gave up on the lock" 'this sample is skipped' "${output}"
+  assert_file_not_exists "and published nothing rather than a half-written file" \
+    "${FX_TEXTFILE}/host_gpu.prom"
+}
+
 # -- the locale: one comma costs the whole file ------------------------------
 
 @test "units: is_prom_float accepts only what the exposition format parses" {
