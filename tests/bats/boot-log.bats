@@ -802,12 +802,12 @@ boot_wiring_assert() {
   # measures 55 verb call sites today and its workspace twin 53, so the cap is that
   # measured 55 plus a small allowance for the stage a later change legitimately adds
   # -- the way the timezone stage later became coder_script "tz_setup" and now carries
-  # its own 5 call sites. The twenty-one bodies boot_body_list returns make 431 verb
-  # calls between them today: the sixteen both twins hand the library to out of
+  # its own 5 call sites. The twenty-two bodies boot_body_list returns make 462 verb
+  # calls between them today: the seventeen both twins hand the library to out of
   # templates/common, counted once, plus the two the workspace twin owns and the three the
   # devcontainer twin owns. The fleet total is the tripwire on the aggregate: at a
-  # pessimistic 120 bytes a line those 431 calls are 51720 bytes, about a twentieth of
-  # the ceiling, and the 480 the cap allows -- the measured sum plus two calls for every
+  # pessimistic 120 bytes a line those 462 calls are 55440 bytes, about a twentieth of
+  # the ceiling, and the 510 the cap allows -- the measured sum plus two calls for every
   # body, rounded up -- stays a small fraction of it. It exists so the sum cannot drift
   # upward while every member looks fine on its own.
   #
@@ -818,7 +818,7 @@ boot_wiring_assert() {
   # "summary: N ok, 0 warnings, 0 failed" from a real run), so a loop that suddenly emits
   # hundreds of lines shows up there as a count nobody expected.
   local bodies="${BATS_TEST_TMPDIR}/budget" f calls total=0
-  local per_body=57 fleet_total=480
+  local per_body=57 fleet_total=510
   boot_body_list >"${bodies}"
   while IFS= read -r f; do
     calls="$(grep -cE '^[[:space:]]*(boot_begin|boot_stage|boot_phase|boot_ok|boot_warn|boot_note|boot_err|boot_summary)([[:space:]]|$)' "${f}")"
