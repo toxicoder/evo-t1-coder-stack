@@ -79,7 +79,7 @@ setup() {
   # scratch or a run would judge the developer's own profile and print its width.
   export HOME="${BATS_TEST_TMPDIR}"
   # The sweep writes each container's profile with mktemp under TMPDIR as
-  # `subagent-check.<pid>.XXXXXX` (scripts/subagent-check.sh:2105), and one test here
+  # `subagent-check.<pid>.XXXXXX` (scripts/subagent-check.sh:2599), and one test here
   # asserts none of those survives the run. Left at the ambient /tmp that assertion
   # counts every other run on the machine, so a concurrent gate or a leftover an
   # aborted run leaked turns it red on its own. TMPDIR moves into this run's own
@@ -4214,6 +4214,27 @@ sweep_exec_targets() {
     "coder-alice-evo" "$(sweep_exec_targets)"
 }
 
+@test "subagent-check: --all names the in-container sidecar path on an over-fleet row" {
+  # The per-row sidecar read lands in a host scratch file the row removes, so the
+  # wording must name the in-container path the operator can go look at, not the
+  # scratch path that no longer exists.
+  local rows
+  use_sweep_stubs
+  sweep_home coder-alice-evo 20 - 1
+  printf '# fleet-width: 15\n' >"${STUB_EXEC_HOME_DIR}/coder-alice-evo/.grok/.fleet-width"
+  rows="$(sweep_row evo alice coder-alice-evo running)"
+
+  run_sweep "${rows}"
+  [ "${status}" -eq 0 ]
+  assert_eq "the over-fleet row is priced on the sidecar and names its in-container path" \
+    "warning: max_concurrent = 20 is above the fleet width 15 (the fleet-width sidecar ${STUB_EXEC_HOME_DIR}/coder-alice-evo/.grok/.fleet-width that boot parked) - past the fleet's streams the extra spawns queue in LiteLLM" \
+    "$(printf '%s\n' "${output}" | grep '^warning: ')"
+  assert_not_match "the wording never names a host scratch file the row already removed" \
+    'subagent-check\.[0-9]' "${output}"
+  assert_eq "the row is counted as the one warning it is" \
+    'summary: 0 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
+}
+
 @test "subagent-check: --all refuses to sweep from inside a workspace or the dev container" {
   local rows
   use_sweep_stubs
@@ -4763,7 +4784,7 @@ print(json.loads(sys.stdin.read())["remedy"])')"
     'the boot render has not run' "${output}"
   assert_not_match "and no restart is ordered for a render that already ran" \
     'restart the workspace' "${output}"
-  assert_eq "both execs - the profile and the sidecar - were bounded by the same cap it just named" "2" \
+  assert_eq "the profile read was bounded by the cap it just named, and the sidecar read was never issued for a row that did not answer" "1" \
     "$(grep -c '^timeout -k 2 7 docker exec -- coder-alice-hang ' "${STUB_LOG}/timeout.log" || true)"
   assert_eq "counted once, as a warning" 'summary: 0 ok, 1 warnings, 0 failed' \
     "${output##*$'\n'}"
@@ -4810,6 +4831,8 @@ print(json.loads(sys.stdin.read())["remedy"])')"
     "${output##*$'\n'}"
   assert_eq "the sweep asked that container, and only that one" \
     "coder-alice-refused" "$(sweep_exec_targets)"
+  assert_eq "the refused row was asked once - the profile read - and the sidecar read was never issued" \
+    "1" "$(awk -F'\t' '$2 == "exec" && $4 == "coder-alice-refused"' "${STUB_LOG}/docker" | grep -c .)"
 }
 
 @test "subagent-check: --all drops a row that is not four columns instead of guessing at it" {

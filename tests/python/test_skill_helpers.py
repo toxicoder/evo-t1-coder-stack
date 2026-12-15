@@ -1182,7 +1182,7 @@ class PlanCheckTest(HelperTestCase):
     def test_a_profile_carrying_both_width_keys_is_priced_on_the_smaller(self) -> None:
         # The checker and scripts/subagent-check.sh disagreed about one profile that
         # carries both [subagents] widths. That CLI prices its verdict on the smaller
-        # (its session_width, scripts/subagent-check.sh:1129) and says so; this checker
+        # (its session_width, scripts/subagent-check.sh:1135) and says so; this checker
         # took the first key of the pair, so max_concurrent = 15 beside sampling_limit = 1
         # printed "session slots: 15" with 0 errors here while that CLI printed
         # "pricing the verdict on the smaller, sampling_limit = 1". One profile, two
