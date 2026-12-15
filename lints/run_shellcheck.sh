@@ -22,5 +22,5 @@ while IFS= read -r -d '' file; do
 done < <(find "${scan_dirs[@]}" -name '*.sh' -type f \
   ! -path '*/tool_stubs/*' -print0)
 files+=("${ROOT}/fix.sh")
-shellcheck -x --severity=warning "${files[@]}"
+printf '%s\0' "${files[@]}" | xargs -0 -P "$(nproc)" -n 10 shellcheck -x --severity=warning # xargs exits 123 when any run fails, so a dirty tree still fails the test
 echo "Shell lint step finished."

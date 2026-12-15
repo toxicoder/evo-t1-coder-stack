@@ -113,14 +113,23 @@ gate_runner() {
 # gate_flags <runner-file> <tool> - print the flags the gate runs <tool> with.
 # Only the line that passes the file list is the gate: a runner also probes the
 # tool with `--version` and echoes its own name, and neither is the invocation
-# the editor has to match. -d is the gate's check-only diff mode, which has no
-# meaning for a formatter that answers on stdout, so it is dropped; -i keeps its
-# argument. The last match wins, so a runner may lint several sets in turn.
+# the editor has to match. The tool leads the line, or rides an xargs fan-out
+# after the file list, and its flags are the ones after the tool word. -d is
+# the gate's check-only diff mode, which has no meaning for a formatter that
+# answers on stdout, so it is dropped; -i keeps its argument. The last match
+# wins, so a runner may lint several sets in turn.
 gate_flags() {
   awk -v tool="$2" '
-    index($0, tool " ") == 1 && /files\[@\]/ {
+    /files\[@\]/ {
+      start = 0
+      if (index($0, tool " ") == 1) {
+        start = 1
+      } else {
+        for (f = 1; f <= NF; f++) if ($f == tool) { start = f; break }
+      }
+      if (start == 0) next
       flags = ""
-      for (i = 2; i <= NF; i++) {
+      for (i = start + 1; i <= NF; i++) {
         if ($i == "-d") continue
         if ($i ~ /^-/) {
           flags = flags sprintf("%s ", $i)
