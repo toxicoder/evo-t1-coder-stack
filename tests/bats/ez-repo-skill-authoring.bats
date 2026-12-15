@@ -481,6 +481,22 @@ ascii_gate() {
   assert_eq "every repository-tier copy sits behind that guard" "3" "${n}"
 }
 
+@test "stack-repo-skills seed: the repository root is one variable with the shipped default" {
+  # The body discovers repositories under the root the variable names, defaulting to
+  # the literal /home/coder/workspace. The render that carried the hard-coded glob
+  # seeded this machine's own tree, which is why the default is pinned at its one
+  # occurrence, both tiers' loops at the variable, and the literal path in no
+  # loop or dir-test: a re-hard-coded glob fails the negative, a render that
+  # drops the variable fails the loop count.
+  local n
+  n="$(grep -cF -- 'EVO_T1_WORKSPACE_ROOT:-/home/coder/workspace' "${SEED}" || true)"
+  assert_eq "the default root is the shipped literal, once" "1" "${n}"
+  n="$(grep -cE 'for evo_t1_repo in "\$evo_t1_workspace_root"(/\*)*/' "${SEED}" || true)"
+  assert_eq "both tiers loop the variable, not a path" "2" "${n}"
+  n="$(grep -cE 'for evo_t1_repo in /home/coder/workspace|if \[ -d /home/coder/workspace \]' "${SEED}" || true)"
+  assert_eq "the literal root is in no loop or dir-test" "0" "${n}"
+}
+
 # ---------------------------------------------------------------------------
 # The feed: one coder_script block per twin, measured and self-contained.
 # ---------------------------------------------------------------------------

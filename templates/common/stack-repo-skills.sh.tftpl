@@ -56,8 +56,9 @@ boot_stage 1 "the four repository-command skills"
 # Bazel gate to a session working on a project that has none. The tier it goes to is
 # <repo>/.grok/skills/, the repo tier the Grok Build CLI reads and the Coder Agents chat
 # does not (ez-create-skill.SKILL.md lays the homes out), and only for a folder under
-# /home/coder/workspace/ that is already a Bazel repository. A workspace holding no Bazel
-# repository gets no copy of this skill anywhere.
+# the workspace root - EVO_T1_WORKSPACE_ROOT, this build's /home/coder/workspace/ by
+# default - that is already a Bazel repository. A workspace holding no Bazel repository
+# gets no copy of this skill anywhere.
 #
 # Two guards carry over from the home tier, both tested per repository. The marker
 # contract: a copy the repository itself tracks, or one a person took over by deleting
@@ -117,8 +118,12 @@ evo_t1_repo_writable() {
   return 0
 }
 
+# The tier discovers repositories under one root. A test points the variable at a
+# fixture; this build boots with the production path as the default.
+evo_t1_workspace_root="$${EVO_T1_WORKSPACE_ROOT:-/home/coder/workspace}"
+
 bazel_first_stage=""
-if [ -d /home/coder/workspace ]; then
+if [ -d "$evo_t1_workspace_root" ]; then
   bazel_first_stage=$(mktemp -d "$${TMPDIR:-/tmp}/evo-t1-bazel-first.XXXXXX" 2>/dev/null) \
     || bazel_first_stage=""
 fi
@@ -136,7 +141,7 @@ EZ_BAZEL_FIRST_GLOB_BUDGET_PY_EOF
 fi
 
 bazel_first_repos=0
-for evo_t1_repo in /home/coder/workspace/*/; do
+for evo_t1_repo in "$evo_t1_workspace_root"/*/; do
   [ -d "$${evo_t1_repo}" ] || continue
   [ -d "$${evo_t1_repo}.git" ] || continue
 
@@ -183,7 +188,7 @@ for evo_t1_repo in /home/coder/workspace/*/; do
 done
 
 if [ "$bazel_first_repos" -eq 0 ]; then
-  boot_note "no bazel repository under /home/coder/workspace, ez-bazel-first seeded nowhere"
+  boot_note "no bazel repository under $evo_t1_workspace_root, ez-bazel-first seeded nowhere"
 fi
 
 if [ -n "$bazel_first_stage" ]; then
@@ -202,7 +207,7 @@ fi
 boot_phase "seeding the stack-repo-commands recipes into each stack checkout"
 
 stack_cmd_stage=""
-if [ -d /home/coder/workspace ]; then
+if [ -d "$evo_t1_workspace_root" ]; then
   stack_cmd_stage=$(mktemp -d "$${TMPDIR:-/tmp}/evo-t1-stack-repo-commands.XXXXXX" 2>/dev/null) \
     || stack_cmd_stage=""
 fi
@@ -214,7 +219,7 @@ STACK_REPO_COMMANDS_SKILL_MD_EOF
 fi
 
 stack_cmd_repos=0
-for evo_t1_repo in /home/coder/workspace/*/; do
+for evo_t1_repo in "$evo_t1_workspace_root"/*/; do
   [ -d "$${evo_t1_repo}" ] || continue
 
   # Absent sentinel, absent tier: the file is tracked by the stack repository and by no
@@ -246,7 +251,7 @@ for evo_t1_repo in /home/coder/workspace/*/; do
 done
 
 if [ "$stack_cmd_repos" -eq 0 ]; then
-  boot_note "no stack repository checkout under /home/coder/workspace, stack-repo-commands seeded nowhere"
+  boot_note "no stack repository checkout under $evo_t1_workspace_root, stack-repo-commands seeded nowhere"
 fi
 
 if [ -n "$stack_cmd_stage" ]; then

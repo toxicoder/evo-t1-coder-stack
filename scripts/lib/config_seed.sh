@@ -106,7 +106,7 @@ seed_seed_targets() {
   # here. Its six former global-home entries are retired below, so a tree that booted
   # while they were still seeded stops advertising a Bazel gate to a project that has
   # none. stack-repo-commands, the tier's other skill, stays out the same way:
-  # templates/common/stack-repo-skills.sh.tftpl:197 loops /home/coder/workspace/ and
+  # templates/common/stack-repo-skills.sh.tftpl:144 loops the workspace root and
   # seeds one copy per repository, so no single home-relative row can name it.
   #
   # The two rows this list gained name a target a boot writes into the home that

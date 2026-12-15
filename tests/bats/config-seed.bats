@@ -127,7 +127,7 @@ setup() {
   assert_contains_file "the body still seeds the tier for stack-repo-commands" "${body}" \
     '\.grok/skills/stack-repo-commands'
   assert_contains_file "the body discovers the tier per repository" "${body}" \
-    'for evo_t1_repo in /home/coder/workspace/'
+    'for evo_t1_repo in "\$evo_t1_workspace_root"(/\*)*/'
 }
 
 @test "config_seed: the notes library and both launchers have a row naming a payload that exists" {
