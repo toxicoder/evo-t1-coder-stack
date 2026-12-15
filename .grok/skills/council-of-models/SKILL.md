@@ -1,0 +1,1 @@
+../../../templates/common/council-of-models.SKILL.md
