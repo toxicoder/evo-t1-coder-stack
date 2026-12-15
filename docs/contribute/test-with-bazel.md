@@ -160,8 +160,8 @@ The target is the gate. For one suite's figure while you work, or to see what th
 would say at a lower floor, run the same harness directly:
 
 ```bash
-bash tests/coverage/shell_cov.sh tests/bats/coverage-hermetic.bats  # one suite only
-EVO_COV_MIN_FUNCTIONS=90 bash tests/coverage/shell_cov.sh           # floor override
+bash tests/coverage/shell_cov.sh subagent-check                    # one suite only
+EVO_COV_MIN_FUNCTIONS=90 bash tests/coverage/shell_cov.sh          # floor override
 ```
 
 ### Why not xtrace
