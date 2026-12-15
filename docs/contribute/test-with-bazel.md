@@ -100,8 +100,9 @@ bazelisk run //scripts:test-in-image --                        # from any host w
 - On a host that is not that container, `//scripts:test-in-image` docker-runs
   `evo-t1-dev:latest` as this process's uid:gid, with `HOME=/tmp` and `USER` set so
   Bazel can name that uid, and runs them there. `EVO_T1_BAZEL_CACHE=<dir>` keeps the
-  archives Bazel downloads between runs; both CI jobs set it and wrap it in
-  `actions/cache` ([building-with-bazel.md](building-with-bazel.md)).
+  archives Bazel downloads between runs, and `EVO_T1_BAZEL_DISK_CACHE=<dir>` (default
+  `<dir>/disk`) keeps the compiled actions; both CI jobs set both and wrap each in its
+  own `actions/cache` pair ([building-with-bazel.md](building-with-bazel.md)).
 - A native `bazelisk test` on macOS is convenience only: the BSD userland differs from the
   GNU one in the image (`sed`, `date`, `find`, `sort`), so a red run there is not proof of a
   defect and a green one is not the run that unlocks the merge button. CI and branch
@@ -145,6 +146,15 @@ that mirror when `EVO_COV_MIRROR` is set, so the suites execute the instrumented
 copies through whichever access pattern they already use — run the CLI, source the
 lib, or `load_shell_function`. Then `tests/coverage/aggregate.py` names every
 function whose body never ran.
+
+The replay runs the suites in parallel: `tests/coverage/shell_cov.sh` exports
+`EVO_BATS_JOBS` (default `nproc`) and the runner hands it to `bats --jobs`, so wall
+time scales with the box's core count — ~89s on a 16-CPU machine, where the serial
+replay measures 417s on the same box and 758-775s on the CI runner. A box without
+GNU parallel falls back to serial with a warning. In-file parallelism means the tests of one suite run concurrently, so a
+suite's shared helpers must publish any shared state atomically (the
+`dash_facts_dir` cache in `tests/bats/observability-dashboards.bats` is the
+worked example).
 
 The target is the gate. For one suite's figure while you work, or to see what the gate
 would say at a lower floor, run the same harness directly:

@@ -1081,10 +1081,12 @@ exec_shell(
 sh_test(
     name = "shell_coverage",
     size = "medium",
-    # The instrumented Bats replay measured 758-775s across three CI runs, 84-86% of
-    # the 900s long limit, and the slow-runner phase timed it out at that limit; the
-    # replay re-runs every suite against an instrumented mirror and grows with the
-    # repo, so it takes the 3600s eternal tier.
+    # The instrumented Bats replay re-runs every suite against an instrumented
+    # mirror and grows with the repo. It runs in parallel by default
+    # (tests/coverage/shell_cov.sh exports EVO_BATS_JOBS, defaulting to nproc),
+    # which measured ~89s on a 16-CPU box; the serial fallback the runner takes
+    # when GNU parallel is absent measured 417s on that box and 758-775s on the
+    # CI runner, so the replay sits on the eternal tier either way.
     timeout = "eternal",
     srcs = [":shell_cov_exec"],
     data = _COVERAGE_UNION + [
@@ -1123,7 +1125,9 @@ sh_test(
     size = "medium",
     # The branch-traced suite measured ~218s on a normal CI runner against the 300s
     # medium limit, and load spikes have timed the gate out on main before; the
-    # 900s long tier gives it back roughly four times the measured runtime.
+    # 900s long tier gives it back roughly four times the measured runtime. The
+    # shared REPO_ROOT checker run in test_bazel_deps.py is memoized, so the
+    # suites pay for it once instead of once each.
     timeout = "long",
     srcs = [":py_cov_exec"],
     data = [

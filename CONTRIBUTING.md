@@ -75,9 +75,12 @@ GitHub — the same image the Coder workspaces boot. Pick either path; you insta
 
 ### What CI runs
 
-CI builds that same image with buildx and the Actions cache and docker-runs `//:test-fast`,
-`//:lint`, `//:validate` and the docs-site Node checks inside it, so the local and the merge-time
-run are the same run.
+CI builds that same image with buildx and the Actions cache and docker-runs the fast
+gate (`//:test-fast` + `//:lint` in one invocation), the ownership audit, `//:validate`,
+the full `//:test-all` and the docs-site Node checks inside it, so the local and the
+merge-time run are the same run. The Bazel repository and disk caches persist between
+runs under `EVO_T1_BAZEL_CACHE` / `EVO_T1_BAZEL_DISK_CACHE`, each in its own
+`actions/cache` pair.
 
 A native `bazelisk test` on macOS is a convenience, not a merge path (BSD versus GNU userland).
 `docs/contribute/devcontainer.md` is the full page; `bash scripts/setup-host.sh` stays the
@@ -186,7 +189,8 @@ bazelisk test //docs-site:unit_coverage # every docs-site function, and >=95% li
 
 `//tests:shell_coverage` runs the whole Bats suite against an instrumented mirror
 of the production shell (`tests/coverage/instrument.py`) and lists every function
-whose body never ran.
+whose body never ran. The replay runs the suites in parallel (`EVO_BATS_JOBS`,
+default `nproc`), so its wall time scales with the runner's core count.
 
 It exists because `//tests:shell_inventory` can only prove a function NAME appears
 somewhere under `tests/` — a name inside a stub, a fixture or a quoted grep pattern
