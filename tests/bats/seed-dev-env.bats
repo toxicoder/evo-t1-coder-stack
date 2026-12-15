@@ -271,11 +271,12 @@ assert_contributor_home() {
 
 # render_repo_body <dest> - the repository-tier seed body with its payload
 # here-docs filled the way main.tf's interpolation fills them, written to
-# <dest>/body.sh ready to run. The body discovers repositories under the literal
-# /home/coder/workspace, so the fixture repoints that one literal at
-# <dest>/workspace: writing into the real path would test the machine this test
-# happens to run on, not the payload. The shipped literal is pinned by the grep
-# in the test below, so the substitution cannot drift away from what boots.
+# <dest>/body.sh ready to run. The body takes the repository root from
+# EVO_T1_WORKSPACE_ROOT, defaulting to the literal /home/coder/workspace, and
+# the fixture points that variable at <dest>/workspace: writing into the real
+# path would test the machine this test happens to run on, not the payload.
+# The shipped default is pinned by the grep below, so a render that misses the
+# variable fails here instead of seeding the machine.
 render_repo_body() {
   local dest="$1" common="${REPO_ROOT}/templates/common"
   python3 - "${common}" "${dest}" <<'EVO_RENDER_REPO_BODY'
@@ -302,10 +303,9 @@ payloads = {
 for token, name in payloads.items():
     body = body.replace("${" + token + "}", (common / name).read_text().rstrip("\n"))
 body = body.replace(ESCAPED, "${")
-if "/home/coder/workspace/*/" not in body:
-    sys.exit("FAIL: the body no longer discovers repos under the /home/coder/workspace literal")
-(dest / "body.sh").write_text(
-    body.replace("/home/coder/workspace", str(dest / "workspace")))
+if "EVO_T1_WORKSPACE_ROOT:-/home/coder/workspace" not in body:
+    sys.exit("FAIL: the body no longer defaults the repository root to /home/coder/workspace")
+(dest / "body.sh").write_text(body)
 EVO_RENDER_REPO_BODY
 }
 
@@ -331,7 +331,7 @@ EVO_RENDER_REPO_BODY
   printf 'the repository owns this file\n' >"${scratch}/planted.txt"
   ln -s "${scratch}/planted.txt" "${ws}/gamma/.grok/skills/ez-bazel-first/SKILL.md"
 
-  run env HOME="${scratch}/home" TMPDIR="${scratch}" sh "${body}"
+  run env HOME="${scratch}/home" TMPDIR="${scratch}" EVO_T1_WORKSPACE_ROOT="${ws}" sh "${body}"
   [ "${status}" -eq 0 ] || { printf '%s\n' "${output}" >&2; return 1; }
 
   # The Bazel repository gets the skill plus both helpers, nested under the skill
@@ -382,7 +382,7 @@ EVO_RENDER_REPO_BODY
   # which is why this run has to prove the unchanged case stays silent.
   local before="${scratch}/before.sha" after="${scratch}/after.sha"
   ( cd "${ws}" && find . -type f -exec sha256sum {} + | sort ) >"${before}"
-  run env HOME="${scratch}/home" TMPDIR="${scratch}" sh "${body}"
+  run env HOME="${scratch}/home" TMPDIR="${scratch}" EVO_T1_WORKSPACE_ROOT="${ws}" sh "${body}"
   [ "${status}" -eq 0 ] || { printf '%s\n' "${output}" >&2; return 1; }
   ( cd "${ws}" && find . -type f -exec sha256sum {} + | sort ) >"${after}"
   cmp -s "${before}" "${after}" || {
@@ -1363,7 +1363,7 @@ EVO_RENDER_REPO_BODY
   mkdir -p "${ws}/plain/.git" "${ws}/stackrepo/.git" "${scratch}/home"
   : >"${ws}/stackrepo/.evo-t1-stack-repo"
 
-  run env "HOME=${scratch}/home" bash "${body}"
+  run env "HOME=${scratch}/home" "EVO_T1_WORKSPACE_ROOT=${ws}" bash "${body}"
   rc="${status}"
   out="${output}"
   assert_eq "the body exits 0" "0" "${rc}"
@@ -1378,7 +1378,7 @@ EVO_RENDER_REPO_BODY
 
   # Absent-only: a copy the clone tracks itself survives the next boot untouched.
   printf 'the repository owns this copy\n' >"${ws}/stackrepo/.grok/skills/stack-repo-commands/SKILL.md"
-  run env "HOME=${scratch}/home" bash "${body}"
+  run env "HOME=${scratch}/home" "EVO_T1_WORKSPACE_ROOT=${ws}" bash "${body}"
   assert_eq "a second boot exits 0" "0" "${status}"
   assert_contains_file "the repository's own copy is left alone" \
     "${ws}/stackrepo/.grok/skills/stack-repo-commands/SKILL.md" \
