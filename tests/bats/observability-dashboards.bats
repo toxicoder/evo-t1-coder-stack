@@ -87,15 +87,26 @@ setup() {
 
 # dash_facts_dir - print the directory holding one `.facts` file per dashboard,
 # building them once per suite run. Every assertion below reads these lines, so the
-# JSON is parsed exactly once per file rather than once per property.
+# JSON is parsed exactly once per file rather than once per property. The build
+# stages into a private mktemp directory and publishes it with rename(2), so
+# concurrent callers (bats --jobs parallelizes the tests within a file) never read
+# a facts file mid-write: a reader sees either no cache or the complete one.
 dash_facts_dir() {
-  local dir="${BATS_SUITE_TMPDIR}/facts" file
+  local dir="${BATS_SUITE_TMPDIR}/facts" staging
   if [[ ! -f ${dir}/.built ]]; then
-    mkdir -p "${dir}" || return 1
+    staging="$(mktemp -d "${BATS_SUITE_TMPDIR}/facts.building.XXXXXX")" || return 1
+    local file
     for file in "${DASH_FILES[@]}"; do
-      dash_emit_facts "${file}" >"${dir}/$(basename "${file}").facts" || return 1
+      if ! dash_emit_facts "${file}" >"${staging}/$(basename "${file}").facts"; then
+        rm -rf "${staging}"
+        return 1
+      fi
     done
-    : >"${dir}/.built"
+    : >"${staging}/.built"
+    # rename(2) is atomic: the winner's directory wins, and a losing rename finds
+    # a non-empty target, fails, and drops its own staging directory instead.
+    mv "${staging}" "${dir}" 2>/dev/null || rm -rf "${staging}"
+    [[ -d ${dir} && -f ${dir}/.built ]] || return 1
   fi
   printf '%s' "${dir}"
 }
