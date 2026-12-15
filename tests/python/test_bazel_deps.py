@@ -153,15 +153,25 @@ def make_tmp(label: str) -> pathlib.Path:
 
 _tmp_roots: list[tempfile.TemporaryDirectory[str]] = []
 
+# The checker costs ~13s per full-repo pass, so identical REPO_ROOT invocations share
+# one result; fixture roots are rewritten between calls and never reach the memo.
+_repo_root_runs: dict[tuple[str, ...], tuple[int, str]] = {}
+
 
 def run_checker(root: pathlib.Path, *args: str) -> tuple[int, str]:
     """Invoke main(argv) with the output captured, the way the CLI runs."""
+    key = (str(root), *args) if root == REPO_ROOT else None
+    if key is not None and key in _repo_root_runs:
+        return _repo_root_runs[key]
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
         # main(argv) returns the exit status the CLI hands sys.exit; the annotation pins
         # it to int so the tuple below is typed rather than whatever the module gives back.
         status: int = bd.main(["--root", str(root), *args])
-    return status, buffer.getvalue()
+    result = (status, buffer.getvalue())
+    if key is not None:
+        _repo_root_runs[key] = result
+    return result
 
 
 class CheckerTestCase(unittest.TestCase):
