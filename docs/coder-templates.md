@@ -283,6 +283,39 @@ missing one fails the push before the CLI runs.
   guard: a stack copy that drifted gets this boot's bytes again, and a marker-free copy is
   the operator's own and stays untouched.
 
+#### The multi-agent pattern skills and their body
+
+- `builder-verifier.SKILL.md`, `parallel-lanes.SKILL.md`, `best-of-n.SKILL.md`,
+  `council-of-models.SKILL.md` and `team-of-reviewers.SKILL.md` are the stack's five
+  multi-agent pattern commands, each one a skill of its own rather than a mode of another:
+
+  - `/builder-verifier` splits the hand that writes a change from the hand that checks it:
+    one context builds, then a fresh read-only verifier reads the result against the
+    original request;
+  - `/parallel-lanes` splits cleanly divisible work into parallel lanes, one writer per
+    non-overlapping folder, then integrates the parts;
+  - `/best-of-n` runs the identical task N times in parallel and merges the candidate a
+    real scorer - tests, evals, benchmarks - picks;
+  - `/council-of-models` puts one ambiguous decision through a council: independent
+    proposals scored by fresh judges with the authoring identity hidden, the strongest
+    elements merged rather than averaged;
+  - `/team-of-reviewers` puts a finished change through parallel narrow-specialist
+    read-only reviewers, then fixes and re-reviews until every role approves.
+- `stack-patterns.sh.tftpl` is the `coder_script "stack_patterns"` body that seeds those
+  five, under `display_name` "Seed the pattern skills" and `run_on_start = true`, from six
+  `chomp(file())` entries in each twin: `boot_log_lib` plus one `SKILL.md` per command
+  (`templates/workspace/main.tf:1185-1202`, `templates/devcontainer/main.tf:1228-1245`).
+  Each command lands as `~/.coder/skills/<name>/SKILL.md` with its `cp` twin in
+  `~/.agents/skills/<name>/SKILL.md`, and the body runs two stages the way every skill body
+  here does: the five writes into the coder home, then the five `cp` twins, each write named
+  on the log, because that log is what an operator reads when a skill is missing. Its guard
+  is `stack_seed_wanted()`, the same function name and the same reseed contract
+  `stack_skills` uses: absent gets this boot's bytes, a copy still carrying
+  `managed-by: evo-t1-coder-stack` gets them again, and a marker-free copy or a symlink is
+  named once and left alone. It rides a body of its own rather than joining `stack_skills`
+  or `stack_advisors` for the reason that body exists at all: see "The one-argument
+  ceiling".
+
 #### Hooks, the MCP cache proxy, token refresh, and the vault fetch
 
 - `hooks.evo-t1-hooks.json` is the hook manifest Grok Build reads at
@@ -432,6 +465,13 @@ Two things follow from the mechanism:
 
   - `grok-build-delegation.SKILL.md` still rides the startup argument - it predates the
   split, it fits, and its own tests pin it there.
+
+  - The pattern-skills family took the same escape before it ever landed: its five
+  `SKILL.md` payloads ship in `coder_script.stack_patterns` rather than joining
+  `stack_skills` or `stack_advisors`, because five more payloads are five more kilobytes
+  in whichever body takes them, every `coder_script.script` is its own `execve` argument
+  measured against the same wall, and a body that carries only its own family keeps that
+  family's growth out of every other body's argument.
 - **A `#!` line does not help.** The body still becomes
   `execve(env, [env, bash, -c, body])`; the interpreter line is content inside the
   argument.
@@ -1947,8 +1987,8 @@ vocabulary covers the host CLIs and the workspace boot.
 
 - The verbs live in one payload, `templates/common/boot-log.lib.sh`, and both twins hand it
   to every exec'd body as the `boot_log_lib` key of that body's `templatefile()` map: the
-  startup body plus seventeen `coder_script`s in `workspace`
-  (`templates/workspace/main.tf:588-589`), and eighteen in the `devcontainer` twin, which
+  startup body plus eighteen `coder_script`s in `workspace`
+  (`templates/workspace/main.tf:594-595`), and nineteen in the `devcontainer` twin, which
   adds one body, `dind-bootstrap.sh.tftpl`.
 
   The two bodies nothing execs, `settings.json.tftpl` and
@@ -2002,7 +2042,7 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
   bodies that seed the two skill homes under `~/.coder` and `~/.agents` still `mkdir -p`
   directly - neither is a bind-mount parent, so nothing arrives there owned by root.
 - Each body opens with its own `== <body>: start ==` and, on every path that got that far, its
-  final act is `boot_summary`, so the eleven bodies of one agent share a single log and stay
+  final act is `boot_summary`, so all of one agent's bodies share a single log and stay
   tellable apart by the name in those two lines (`boot_begin`'s first argument, echoed again in
   the `summary:`). `note:` is the only verb nothing counts, which is how a gated-off body
   reads: notes, then `summary: 0 ok, 0 warnings, 0 failed`.
@@ -2044,11 +2084,15 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
 #### The bodies and their braced escapes
 
 - Every script the template renders is a `templatefile()` body: the agent's
-  `startup_script` (`startup.sh.tftpl`) and one body per `coder_script` -
-  `agents-seed.sh.tftpl`, `code-server.sh.tftpl`, `gh-token-refresh.sh.tftpl`,
-  `infisical-secrets.sh.tftpl`, `stack-fleet.sh.tftpl`, `stack-advisors.sh.tftpl`,
-  `stack-hooks.sh.tftpl`, the two skill
-  families, and `dind-bootstrap.sh.tftpl` in the devcontainer twin.
+  `startup_script` (`startup.sh.tftpl`), one body per `coder_script` -
+  `agents-seed.sh.tftpl`, `code-server.sh.tftpl`, `ez-micro-plan-check-seed.sh.tftpl`,
+  `ez-micro-plan-seed.sh.tftpl`, `gh-token-refresh.sh.tftpl`, `infisical-secrets.sh.tftpl`,
+  `reflect-seed.sh.tftpl`, `reflect-sweeper-seed.sh.tftpl`, `stack-advisors.sh.tftpl`,
+  `stack-fleet.sh.tftpl`, `stack-hooks.sh.tftpl`, `stack-patterns.sh.tftpl`,
+  `stack-repo-skills.sh.tftpl`, `stack-skills.sh.tftpl`, `stack-workflows.sh.tftpl`,
+  `terminal-launchers.sh.tftpl`, `trunk-refactor-seed.sh.tftpl` and `tz-setup.sh.tftpl` in
+  `workspace`, plus `dind-bootstrap.sh.tftpl` in the devcontainer twin - and the two bodies
+  nothing execs, `settings.json.tftpl` and `grok-config.toml.tftpl`.
 
   - Every braced shell expansion in one has to be written `$${name}`; the one-dollar braced
   form is swallowed as an interpolation, in a comment or a `for` loop as readily as in a
