@@ -226,7 +226,7 @@ script_default_tag() {
   [ "${status}" -ne 0 ]
 }
 
-@test "test-in-image: EVO_T1_BAZEL_CACHE mounts the cache and pins Bazel to it" {
+@test "test-in-image: EVO_T1_BAZEL_CACHE mounts both caches and pins Bazel to them" {
   source_common
   load_shell_function "${SCRIPT}" test_in_image_run
   local cachedir line
@@ -243,20 +243,30 @@ script_default_tag() {
   # expanded from the server's user.home, which an unmapped uid need not resolve to
   # HOME=/tmp, and a mount Bazel never writes looks fine until the next cold run.
   assert_match "the option names the mounted path" '--repository_cache=/tmp/evo-t1-bazel-repo-cache' "${line}"
-  assert_match "the option follows the command word" \
-    'bazelisk test --repository_cache=/tmp/evo-t1-bazel-repo-cache //:test-fast' "${line}"
+  # The disk cache is the same story: .bazelrc's ~/.cache/bazel-disk dies with the
+  # throwaway container, so the host dir nests under the repo cache dir by default.
+  assert_match "the disk cache bind-mounted" "-v ${cachedir}/disk:/tmp/evo-t1-bazel-disk-cache" "${line}"
+  assert_match "the disk option names the mounted path" '--disk_cache=/tmp/evo-t1-bazel-disk-cache' "${line}"
+  assert_match "both options follow the command word" \
+    'bazelisk test --repository_cache=/tmp/evo-t1-bazel-repo-cache --disk_cache=/tmp/evo-t1-bazel-disk-cache //:test-fast' "${line}"
   # The container runs with HOME=/tmp and bazelisk writes its own cache to
   # $HOME/.cache/bazelisk. A mount point under $HOME/.cache makes docker own the parent
   # it creates, and the next bazelisk start then dies on permission denied.
   assert_contains_file "the mount stays clear of the container HOME cache" "${SCRIPT}" \
     'local repo_cache_path=/tmp/evo-t1-bazel-repo-cache'
-  if grep -Eq 'repo_cache_path=/tmp/\.cache' "${SCRIPT}"; then
-    echo "the repository cache mount sits under the container HOME cache" >&2
+  assert_contains_file "the disk mount stays clear of the container HOME cache" "${SCRIPT}" \
+    'local disk_cache_path=/tmp/evo-t1-bazel-disk-cache'
+  if grep -Eq '(repo|disk)_cache_path=/tmp/\.cache' "${SCRIPT}"; then
+    echo "a cache mount sits under the container HOME cache" >&2
     return 1
   fi
   # The container writes here as this uid, so the directory has to exist already.
   [ -d "${cachedir}" ] || {
     echo "the host cache dir was never created; the container could not write to it" >&2
+    return 1
+  }
+  [ -d "${cachedir}/disk" ] || {
+    echo "the host disk cache dir was never created; the container could not write to it" >&2
     return 1
   }
 }
@@ -280,6 +290,46 @@ script_default_tag() {
   [ -d "${base}/rel/repo-cache" ]
 }
 
+@test "test-in-image: EVO_T1_BAZEL_DISK_CACHE overrides the nested disk cache dir" {
+  source_common
+  load_shell_function "${SCRIPT}" test_in_image_run
+  local cachedir diskdir line
+  cachedir="$(make_scratch)/repo-cache"
+  diskdir="$(make_scratch)/disk-cache"
+  export EVO_T1_BAZEL_CACHE="${cachedir}"
+  export EVO_T1_BAZEL_DISK_CACHE="${diskdir}"
+  run test_in_image_run evo-t1-dev:latest "${REPO_ROOT}" coder test //:test-fast
+  [ "${status}" -eq 0 ] || {
+    printf '%s\n' "${output}" >&2
+    return 1
+  }
+  line="$(stub_log_last docker)"
+  assert_match "the override dir is bind-mounted" "-v ${diskdir}:/tmp/evo-t1-bazel-disk-cache" "${line}"
+  assert_not_match "the nested default is gone" "-v ${cachedir}/disk:" "${line}"
+  # The override moves the host dir only: the container path and the injected option
+  # are the same ones the nested default uses.
+  assert_match "the option still names the container path" '--disk_cache=/tmp/evo-t1-bazel-disk-cache' "${line}"
+  # The container writes here as this uid, so the directory has to exist already.
+  [ -d "${diskdir}" ] || {
+    echo "the override disk cache dir was never created; the container could not write to it" >&2
+    return 1
+  }
+
+  # A relative override resolves absolute the same way the repo cache dir does.
+  local basedir
+  basedir="$(make_scratch)"
+  cd "${basedir}" || return 1
+  export EVO_T1_BAZEL_DISK_CACHE=rel/disk-cache
+  run test_in_image_run evo-t1-dev:latest "${REPO_ROOT}" coder test //:test-fast
+  [ "${status}" -eq 0 ] || {
+    printf '%s\n' "${output}" >&2
+    return 1
+  }
+  assert_match "the relative override is absolute" \
+    "-v ${basedir}/rel/disk-cache:/tmp/evo-t1-bazel-disk-cache" "$(stub_log_last docker)"
+  [ -d "${basedir}/rel/disk-cache" ]
+}
+
 @test "test-in-image: no EVO_T1_BAZEL_CACHE leaves the run as it was" {
   source_common
   load_shell_function "${SCRIPT}" test_in_image_run
@@ -289,6 +339,8 @@ script_default_tag() {
   local line
   line="$(stub_log_last docker)"
   assert_not_match "no cache mount" 'bazel-repo' "${line}"
+  assert_not_match "no disk cache mount" 'evo-t1-bazel-disk-cache' "${line}"
+  assert_not_match "no disk cache option" 'disk_cache=' "${line}"
   assert_match "the argv is untouched" 'bazelisk test //:test-fast$' "${line}"
 }
 

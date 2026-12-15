@@ -240,7 +240,9 @@ test_in_image_build() {
 #   VALIDATE_INNER (passed through when the caller exported it)
 #   NEXT_TELEMETRY_DISABLED (passed through when the caller exported it)
 #   USER (passed through when set, else this process's login name)
-#   EVO_T1_BAZEL_CACHE (host directory bind-mounted as Bazel's repository cache)
+#   EVO_T1_BAZEL_CACHE (host directory bind-mounted as Bazel's repository and disk caches)
+#   EVO_T1_BAZEL_DISK_CACHE (optional host directory for the disk cache; defaults to
+#                            "${EVO_T1_BAZEL_CACHE}/disk")
 # Arguments:
 #   $1 - image tag
 #   $2 - proven repo root (the source of the /work bind mount)
@@ -264,20 +266,24 @@ test_in_image_run() {
   if [ -z "${user}" ]; then
     user="$(id -u):$(id -g)"
   fi
-  # .bazelrc points --repository_cache at ~/.cache/bazel-repo, and a throwaway container
-  # throws that cache away with itself, so every run re-downloads every external archive.
+  # .bazelrc points --repository_cache at ~/.cache/bazel-repo and --disk_cache at
+  # ~/.cache/bazel-disk, and a throwaway container throws both caches away with itself,
+  # so every run re-downloads every external archive and redoes every action.
   # GitHub's release endpoint answers 504 for a slice of requests, which is enough to
   # abort a job's analysis. Naming a host directory makes the archives a one-time
-  # download. The in-container path is set by an explicit option rather than by the rc
-  # file: `~` there is expanded from the server's own user.home, and this container runs
-  # as a uid the image passwd file does not list, so the mount could land somewhere
-  # Bazel never writes and look like a working cache for exactly one run. Unset keeps
-  # today's behaviour: nothing mounted, nothing left behind on a contributor machine.
-  # The container path stays clear of $HOME/.cache on purpose: the container runs with
+  # download and the action outputs reusable. The in-container paths are set by explicit
+  # options rather than by the rc file: `~` there is expanded from the server's own
+  # user.home, and HOME=/tmp pins that expansion under the throwaway /tmp, so an rc
+  # path could never outlive the container anyway; and this container runs as a uid the
+  # image passwd file does not list, so the mount could land somewhere Bazel never
+  # writes and look like a working cache for exactly one run. Unset keeps today's
+  # behaviour: nothing mounted, nothing left behind on a contributor machine.
+  # The container paths stay clear of $HOME/.cache on purpose: the container runs with
   # HOME=/tmp, bazelisk keeps its own download cache at $HOME/.cache/bazelisk, and a
   # mount point that makes docker create $HOME/.cache first leaves that directory owned
   # by root, so the very next run cannot create a sibling in it.
   local repo_cache_path=/tmp/evo-t1-bazel-repo-cache
+  local disk_cache_path=/tmp/evo-t1-bazel-disk-cache
   local -a cache_mount=()
   if [ -n "${EVO_T1_BAZEL_CACHE:-}" ]; then
     case "${1:-}" in
@@ -293,8 +299,21 @@ test_in_image_run() {
           err "test_in_image_run: cannot resolve the repository cache dir ${EVO_T1_BAZEL_CACHE}"
           return 1
         }
-        cache_mount=(-v "${cache_dir}:${repo_cache_path}")
-        set -- "${1}" "--repository_cache=${repo_cache_path}" "${@:2}"
+        # The disk cache nests under the repository cache dir by default. CI names its
+        # own host dir through EVO_T1_BAZEL_DISK_CACHE instead, so the disk cache keeps
+        # its own cache key beside the repo cache rather than riding a second tar of
+        # it; the value resolves absolute the same way the repo cache dir does.
+        local disk_dir="${EVO_T1_BAZEL_DISK_CACHE:-${cache_dir}/disk}"
+        mkdir -p "${disk_dir}" || {
+          err "test_in_image_run: cannot create the disk cache dir ${disk_dir}"
+          return 1
+        }
+        disk_dir="$(cd "${disk_dir}" && pwd)" || {
+          err "test_in_image_run: cannot resolve the disk cache dir ${disk_dir}"
+          return 1
+        }
+        cache_mount=(-v "${cache_dir}:${repo_cache_path}" -v "${disk_dir}:${disk_cache_path}")
+        set -- "${1}" "--repository_cache=${repo_cache_path}" "--disk_cache=${disk_cache_path}" "${@:2}"
         ;;
       *)
         warn "EVO_T1_BAZEL_CACHE is set but '$*' opens with no bazelisk command; running without the cache mount"
