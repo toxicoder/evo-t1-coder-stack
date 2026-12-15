@@ -95,6 +95,13 @@ SKILLS=(feature-implementation skeptical-review security-audit bug-hunt)
 SKILL_KEYS=(feature_implementation_skill skeptical_review_skill
   security_audit_skill bug_hunt_skill)
 
+# The five pattern skills. They ride the stack_patterns body and its chomp(file())
+# map rather than the fleet body's key table, so they keep their own array: the
+# fleet loops never see them, and the repo tier gates their links in a loop of
+# their own.
+PATTERN_SKILLS=(builder-verifier parallel-lanes best-of-n council-of-models
+  team-of-reviewers)
+
 # The whole local roster, which is the alias table litellm/config.yaml serves.
 # There is no cloud transport in this stack, so a value outside this list is
 # either a typo or a regression to a provider the routing arithmetic has no box
@@ -2082,7 +2089,7 @@ assert_link_to() {
 }
 
 # ---------------------------------------------------------------------------
-# The repo tier: how the CLI in this checkout sees the same thirteen files.
+# The repo tier: how the CLI in this checkout sees the same eighteen files.
 # ---------------------------------------------------------------------------
 
 @test "repo tier: every .grok entry resolves to the templates/common payload it names" {
@@ -2106,6 +2113,12 @@ assert_link_to() {
 
   for i in "${!SKILLS[@]}"; do
     name="${SKILLS[i]}"
+    link="${REPO_ROOT}/.grok/skills/${name}/SKILL.md"
+    assert_link_to "${link}" "$(skill_path "${name}")" "${name}.SKILL.md"
+  done
+
+  for i in "${!PATTERN_SKILLS[@]}"; do
+    name="${PATTERN_SKILLS[i]}"
     link="${REPO_ROOT}/.grok/skills/${name}/SKILL.md"
     assert_link_to "${link}" "$(skill_path "${name}")" "${name}.SKILL.md"
   done

@@ -40,7 +40,11 @@ if stack_seed_wanted "$HOME/.coder/skills/builder-verifier/SKILL.md"; then
   cat >"$HOME/.coder/skills/builder-verifier/SKILL.md" <<'BUILDER_VERIFIER_SKILL_MD_EOF'
 ${builder_verifier_skill}
 BUILDER_VERIFIER_SKILL_MD_EOF
-  boot_ok "builder-verifier SKILL.md written into the coder skills home"
+  if [ -f "$HOME/.coder/skills/builder-verifier/SKILL.md" ]; then
+    boot_ok "builder-verifier SKILL.md written into the coder skills home"
+  else
+    boot_warn "builder-verifier SKILL.md did not land in the coder skills home"
+  fi
 else
   boot_note "builder-verifier SKILL.md left alone, a link or the operator's own coder copy"
 fi
@@ -50,7 +54,11 @@ if stack_seed_wanted "$HOME/.coder/skills/parallel-lanes/SKILL.md"; then
   cat >"$HOME/.coder/skills/parallel-lanes/SKILL.md" <<'PARALLEL_LANES_SKILL_MD_EOF'
 ${parallel_lanes_skill}
 PARALLEL_LANES_SKILL_MD_EOF
-  boot_ok "parallel-lanes SKILL.md written into the coder skills home"
+  if [ -f "$HOME/.coder/skills/parallel-lanes/SKILL.md" ]; then
+    boot_ok "parallel-lanes SKILL.md written into the coder skills home"
+  else
+    boot_warn "parallel-lanes SKILL.md did not land in the coder skills home"
+  fi
 else
   boot_note "parallel-lanes SKILL.md left alone, a link or the operator's own coder copy"
 fi
@@ -60,7 +68,11 @@ if stack_seed_wanted "$HOME/.coder/skills/best-of-n/SKILL.md"; then
   cat >"$HOME/.coder/skills/best-of-n/SKILL.md" <<'BEST_OF_N_SKILL_MD_EOF'
 ${best_of_n_skill}
 BEST_OF_N_SKILL_MD_EOF
-  boot_ok "best-of-n SKILL.md written into the coder skills home"
+  if [ -f "$HOME/.coder/skills/best-of-n/SKILL.md" ]; then
+    boot_ok "best-of-n SKILL.md written into the coder skills home"
+  else
+    boot_warn "best-of-n SKILL.md did not land in the coder skills home"
+  fi
 else
   boot_note "best-of-n SKILL.md left alone, a link or the operator's own coder copy"
 fi
@@ -70,7 +82,11 @@ if stack_seed_wanted "$HOME/.coder/skills/council-of-models/SKILL.md"; then
   cat >"$HOME/.coder/skills/council-of-models/SKILL.md" <<'COUNCIL_OF_MODELS_SKILL_MD_EOF'
 ${council_of_models_skill}
 COUNCIL_OF_MODELS_SKILL_MD_EOF
-  boot_ok "council-of-models SKILL.md written into the coder skills home"
+  if [ -f "$HOME/.coder/skills/council-of-models/SKILL.md" ]; then
+    boot_ok "council-of-models SKILL.md written into the coder skills home"
+  else
+    boot_warn "council-of-models SKILL.md did not land in the coder skills home"
+  fi
 else
   boot_note "council-of-models SKILL.md left alone, a link or the operator's own coder copy"
 fi
@@ -80,7 +96,11 @@ if stack_seed_wanted "$HOME/.coder/skills/team-of-reviewers/SKILL.md"; then
   cat >"$HOME/.coder/skills/team-of-reviewers/SKILL.md" <<'TEAM_OF_REVIEWERS_SKILL_MD_EOF'
 ${team_of_reviewers_skill}
 TEAM_OF_REVIEWERS_SKILL_MD_EOF
-  boot_ok "team-of-reviewers SKILL.md written into the coder skills home"
+  if [ -f "$HOME/.coder/skills/team-of-reviewers/SKILL.md" ]; then
+    boot_ok "team-of-reviewers SKILL.md written into the coder skills home"
+  else
+    boot_warn "team-of-reviewers SKILL.md did not land in the coder skills home"
+  fi
 else
   boot_note "team-of-reviewers SKILL.md left alone, a link or the operator's own coder copy"
 fi
@@ -88,7 +108,9 @@ fi
 boot_stage 2 "the cp twins into $HOME/.agents/skills"
 boot_phase "copying each managed copy into the agents skills home"
 # The cp keeps its 2>/dev/null, so each twin is read back from the file rather
-# assumed: a twin that did not land is a warning, not a silence.
+# assumed: a twin that did not land is a warning, not a silence. The five coder
+# writes above carry the same read-back, so a write that did not land is a warning
+# in the coder home as well.
 
 if stack_seed_wanted "$HOME/.agents/skills/builder-verifier/SKILL.md"; then
   mkdir -p "$HOME/.agents/skills/builder-verifier" 2>/dev/null

@@ -26,7 +26,8 @@
 # Usage: bazelisk test //tests:bats_pattern_skills_test   (from any cwd)
 # Safety: reads templates/common/{builder-verifier,parallel-lanes,best-of-n,
 # council-of-models,team-of-reviewers}.SKILL.md and stack-patterns.sh.tftpl, both
-# main.tf twins, and scripts/lib/{config_seed.sh,template-push.sh}. Writes nothing.
+# main.tf twins, and scripts/lib/{config_seed.sh,template-push.sh}. Writes only
+# into the test tmpdir.
 
 bats_require_minimum_version 1.5.0
 
@@ -164,7 +165,8 @@ setup() {
 # ---------------------------------------------------------------------------
 
 @test "manifest: exactly ten pattern rows, .coder before .agents per stem, and the right file: target" {
-  local stem count coder_line agents_line coder_row agents_row
+  local stem count coder_line agents_line coder_row agents_row tab
+  tab="$(printf '\t')"
   count="$(grep -cE 'file:templates/common/(builder-verifier|parallel-lanes|best-of-n|council-of-models|team-of-reviewers)\.SKILL\.md' "${CONFIG_SEED}")"
   assert_eq "config_seed.sh names exactly ten pattern-skill payloads" "10" "${count}"
   for stem in "${STEMS[@]}"; do
@@ -184,6 +186,12 @@ setup() {
       fail "${stem}: the ~/.agents row does not name the agents skills home"
     [[ "${agents_row}" == *"file:templates/common/${stem}.SKILL.md"* ]] ||
       fail "${stem}: the ~/.agents row does not point at the templates/common payload"
+    # The manifest's consumer splits on a literal tab: a row joined by a space passes
+    # every check above, seeds nothing, and fails no test.
+    [[ "${coder_row}" == *"~/.coder/skills/${stem}/SKILL.md${tab}file:templates/common/${stem}.SKILL.md"* ]] ||
+      fail "${stem}: the ~/.coder row is not tab-joined to its file: target, so the manifest's tab split drops it"
+    [[ "${agents_row}" == *"~/.agents/skills/${stem}/SKILL.md${tab}file:templates/common/${stem}.SKILL.md"* ]] ||
+      fail "${stem}: the ~/.agents row is not tab-joined to its file: target, so the manifest's tab split drops it"
   done
 }
 
@@ -206,4 +214,99 @@ setup() {
   done
   printf '%s\n' "${list}" | grep -qxF "stack-patterns.sh.tftpl" ||
     fail "template-push.sh never stages stack-patterns.sh.tftpl"
+}
+
+# ---------------------------------------------------------------------------
+# The seed body, rendered and run against a scratch home.
+# ---------------------------------------------------------------------------
+
+# render_patterns <dest> -- render the stack_patterns body the way the boot does.
+# The boot logger comes from bats_render_tftpl, which splices the real
+# templates/common/boot-log.lib.sh and refuses a caller that tries to pass its
+# own: a stubbed library defines no verbs, the body has no set -e, and the run
+# "passes" while proving nothing. The helper fails the render when the body gains
+# a key this list does not name, which is what keeps this suite honest.
+render_patterns() {
+  local out="${1}"
+  bats_render_tftpl "${COMMON}/stack-patterns.sh.tftpl" "${out}" \
+    builder_verifier_skill="SEEDED builder_verifier_skill" \
+    parallel_lanes_skill="SEEDED parallel_lanes_skill" \
+    best_of_n_skill="SEEDED best_of_n_skill" \
+    council_of_models_skill="SEEDED council_of_models_skill" \
+    team_of_reviewers_skill="SEEDED team_of_reviewers_skill"
+}
+
+@test "seed: one render fills both homes and the agents copy is a cp of the managed one" {
+  local home rendered stem printed2
+  home="${BATS_TEST_TMPDIR}/home"
+  rendered="${BATS_TEST_TMPDIR}/patterns.sh"
+  mkdir -p "${home}"
+  render_patterns "${rendered}"
+
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the pattern body exited %s: %s\n' "${status}" "${output}" >&2; return 1; }
+  # Silence is a claim about what the BODY printed. The logger's framing, its
+  # per-file ok:/note: lines and its closing summary are the boot log an operator
+  # reads and always appear, so they are stripped first; warning: and error:
+  # deliberately survive the strip, which keeps this a real claim.
+  printed2="$(printf '%s\n' "${output}" | bats_strip_boot_lines)"
+  [ -z "${printed2}" ] || { printf 'a healthy first install printed %s\n' "${printed2}" >&2; return 1; }
+  # And the narration is really there: a body that went silent through the whole
+  # install would satisfy every check above and leave an operator with a start
+  # log that says nothing about how far the boot got.
+  printf '%s\n' "${output}" | grep -q '^== stack patterns: start ==$' || {
+    printf 'the seed never opened its log, so a boot that stalled looks like a clean one\n' >&2
+    return 1; }
+  printf '%s\n' "${output}" | grep -qE '^summary: [0-9]+ ok, 0 warnings, 0 failed ' || {
+    printf 'the seed never closed its log with a clean summary: %s\n' "${output}" >&2
+    return 1; }
+
+  for stem in "${STEMS[@]}"; do
+    assert_file_exists "the managed copy of ${stem}" "${home}/.coder/skills/${stem}/SKILL.md"
+    assert_file_exists "the CLI copy of ${stem}" "${home}/.agents/skills/${stem}/SKILL.md"
+    cmp -s "${home}/.coder/skills/${stem}/SKILL.md" "${home}/.agents/skills/${stem}/SKILL.md" || {
+      printf 'the two homes disagree about %s, so first-match-wins decides which one runs\n' "${stem}" >&2
+      return 1; }
+    grep -qF "SEEDED $(map_key "${stem}")" "${home}/.coder/skills/${stem}/SKILL.md" ||
+      fail "${stem}: the seeded copy is not the payload its map key carries"
+  done
+
+  # Second start: the seeded copies carry no managed-by marker, so the reseed
+  # contract leaves them alone and the body must not touch a single byte.
+  local before after
+  before="$(find "${home}/.coder" "${home}/.agents" -type f -exec cksum {} \; | sort)"
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the second start exited %s\n' "${status}" >&2; return 1; }
+  printed2="$(printf '%s\n' "${output}" | bats_strip_boot_lines)"
+  [ -z "${printed2}" ] || { printf 'the second start printed %s\n' "${printed2}" >&2; return 1; }
+  after="$(find "${home}/.coder" "${home}/.agents" -type f -exec cksum {} \; | sort)"
+  [ "${before}" = "${after}" ] || { printf 'the second start rewrote files it does not own\n' >&2; return 1; }
+}
+
+@test "seed: a blocked coder write warns in both homes instead of printing ok" {
+  # A regular file where the skills directory must be: the mkdir fails, the write
+  # cannot land, and the twin has no source to copy. Both must say so.
+  local home rendered printed2
+  home="${BATS_TEST_TMPDIR}/home"
+  rendered="${BATS_TEST_TMPDIR}/patterns.sh"
+  mkdir -p "${home}"
+  render_patterns "${rendered}"
+  mkdir -p "${home}/.coder/skills"
+  touch "${home}/.coder/skills/best-of-n"
+
+  run env HOME="${home}" sh "${rendered}"
+  [ "${status}" -eq 0 ] || { printf 'the body exited %s on a blocked write: %s\n' "${status}" "${output}" >&2; return 1; }
+  printf '%s\n' "${output}" | grep -qF 'warning: best-of-n SKILL.md did not land in the coder skills home' || {
+    printf 'the blocked write printed no warning in the coder home: %s\n' "${output}" >&2
+    return 1; }
+  printf '%s\n' "${output}" | grep -qF 'warning: best-of-n twin did not land in the agents skills home' || {
+    printf 'the missing source left no twin warning: %s\n' "${output}" >&2
+    return 1; }
+  printf '%s\n' "${output}" | grep -qE '^summary: [0-9]+ ok, [1-9][0-9]* warnings, 0 failed ' || {
+    printf 'the summary swallowed the warnings: %s\n' "${output}" >&2
+    return 1; }
+  [ ! -e "${home}/.coder/skills/best-of-n/SKILL.md" ] ||
+    fail "the write landed somewhere it was not meant to"
+  [ ! -e "${home}/.agents/skills/best-of-n/SKILL.md" ] ||
+    fail "the twin landed without its source"
 }
