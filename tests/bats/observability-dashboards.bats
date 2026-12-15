@@ -103,8 +103,12 @@ dash_facts_dir() {
       fi
     done
     : >"${staging}/.built"
-    # rename(2) is atomic: the winner's directory wins, and a losing rename finds
-    # a non-empty target, fails, and drops its own staging directory instead.
+    # rename(2) is atomic: the published directory comes into being only as one
+    # caller's fully built staging directory, so a reader sees either no cache or
+    # the complete one. A rename that lands after another caller has published
+    # moves its own staging into that directory as a stray subdir - rename(2)
+    # moves into an existing directory, never over it - and the readers'
+    # non-recursive *.facts globs leave it inert.
     mv "${staging}" "${dir}" 2>/dev/null || rm -rf "${staging}"
     [[ -d ${dir} && -f ${dir}/.built ]] || return 1
   fi
