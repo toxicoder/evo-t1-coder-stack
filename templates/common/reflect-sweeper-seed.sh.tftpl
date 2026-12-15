@@ -3,7 +3,7 @@
 # map main.tf passes, into a quoted here-doc so no shell text inside it is expanded. The
 # runbook and its working checklist ride reflect-seed.sh.tftpl; this payload rides here
 # because the agent execs every body as one argument, Linux caps one argument at 131072
-# bytes, and this tree's gate holds every exec'd body to 122880. The sweeper is the widest
+# bytes, and this tree's gate holds every exec'd body to 126976. The sweeper is the widest
 # file in the family, so a second resource is what buys it a second ceiling rather than a
 # trim of the helper. Rationale: docs/coder-templates.md.
 set -u

@@ -63,8 +63,9 @@ boot_stage 1 "the four repository-command skills"
 # contract: a copy the repository itself tracks, or one a person took over by deleting
 # its managed-by marker line, is never overwritten, while a stack copy that went stale
 # gets this boot's bytes back. And the link refusal: cp follows a link, so a planted one
-# -- or a symlink into templates/common/ the way this repo keeps its skill set -- is
-# refused with a warning rather than written through. The twin
+# is refused rather than written through. A link that resolves into this checkout's own
+# tree -- a symlink into templates/common/ the way this repo keeps its skill set --
+# draws a note; any other link still draws a warning. The twin
 # idiom keeps its single-source rule: one quoted here-doc per payload fills the staging
 # dir and every repository copy is a cp of that one managed copy, never a second inline
 # body.
@@ -79,10 +80,29 @@ boot_phase "seeding the bazel-first skill into each bazel repository"
 # it does not own, and both the marker test and cmp read straight through one, which is
 # also why this cannot be just "[ ! -e ]", a test a dangling link passes. cmp -s is the
 # only comparison, so a repository copy that already holds these bytes keeps its inode
-# and its mtime. $3 is the name the log gives the artifact by.
+# and its mtime. $3 is the name the log gives the artifact by. $4 is the repository
+# root, passed without its trailing slash: a link that resolves into this checkout's
+# own tree -- the way this repo keeps its skill set as links into templates/common/ --
+# draws a note; every other link still draws the warning. Both link answers refuse the
+# write, and a call that names no root keeps the warning.
 evo_t1_repo_writable() {
   if [ -L "$1" ] || [ -L "$(dirname "$1")" ]; then
-    boot_warn "$1 sits behind a symlink - left alone"
+    # A call that names no root has nothing to judge the link by; the $# test also
+    # keeps set -u quiet about the arg that is not there.
+    evo_t1_link_root=""
+    evo_t1_link_target=""
+    if [ "$#" -ge 4 ] && [ -n "$4" ]; then
+      evo_t1_link_root="$4"
+      evo_t1_link_target="$(readlink -f "$1" 2>/dev/null)"
+    fi
+    case "$evo_t1_link_target" in
+      "$evo_t1_link_root"/*)
+        boot_note "$1 is this checkout's own link into its source - left alone"
+        ;;
+      *)
+        boot_warn "$1 sits behind a symlink - left alone"
+        ;;
+    esac
     return 1
   fi
   [ -e "$1" ] || return 0
@@ -137,7 +157,7 @@ for evo_t1_repo in /home/coder/workspace/*/; do
   mkdir -p "$${evo_t1_skill_dir}/scripts" 2>/dev/null
 
   if evo_t1_repo_writable "$${evo_t1_skill_dir}/SKILL.md" "$bazel_first_stage/SKILL.md" \
-    "ez-bazel-first SKILL.md in $(basename "$${evo_t1_repo}")"; then
+    "ez-bazel-first SKILL.md in $(basename "$${evo_t1_repo}")" "$${evo_t1_repo%/}"; then
     cp "$bazel_first_stage/SKILL.md" "$${evo_t1_skill_dir}/SKILL.md" 2>/dev/null
     boot_ok "ez-bazel-first SKILL.md into $(basename "$${evo_t1_repo}")"
   fi
@@ -145,7 +165,7 @@ for evo_t1_repo in /home/coder/workspace/*/; do
   for evo_t1_helper in owned_files_check.py glob_budget.py; do
     if evo_t1_repo_writable "$${evo_t1_skill_dir}/scripts/$${evo_t1_helper}" \
       "$bazel_first_stage/$${evo_t1_helper}" \
-      "ez-bazel-first $${evo_t1_helper} in $(basename "$${evo_t1_repo}")"; then
+      "ez-bazel-first $${evo_t1_helper} in $(basename "$${evo_t1_repo}")" "$${evo_t1_repo%/}"; then
       cp "$bazel_first_stage/$${evo_t1_helper}" \
         "$${evo_t1_skill_dir}/scripts/$${evo_t1_helper}" 2>/dev/null
       boot_ok "ez-bazel-first $${evo_t1_helper} into $(basename "$${evo_t1_repo}")"
@@ -213,7 +233,7 @@ for evo_t1_repo in /home/coder/workspace/*/; do
   mkdir -p "$${evo_t1_cmd_dir}" 2>/dev/null
 
   if evo_t1_repo_writable "$${evo_t1_cmd_dir}/SKILL.md" "$stack_cmd_stage/SKILL.md" \
-    "stack-repo-commands SKILL.md in $(basename "$${evo_t1_repo}")"; then
+    "stack-repo-commands SKILL.md in $(basename "$${evo_t1_repo}")" "$${evo_t1_repo%/}"; then
     cp "$stack_cmd_stage/SKILL.md" "$${evo_t1_cmd_dir}/SKILL.md" 2>/dev/null
     boot_ok "stack-repo-commands SKILL.md into $(basename "$${evo_t1_repo}")"
   fi

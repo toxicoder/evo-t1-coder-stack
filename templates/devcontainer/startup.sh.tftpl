@@ -275,6 +275,14 @@ GROK_CONFIG_EOF
   sub_prog='/^[[:space:]]*\[/{h=$0;sub(/[[:space:]]*#.*$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);sub(/^\[/,"",h);sub(/\]$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);inside=(h==want);next} inside{print}'
   sub_w="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | sed -nE 's/^[[:space:]]*"?max_concurrent"?[[:space:]]*=[[:space:]]*\+?([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
   sub_f="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | awk '/^[[:space:]]*$/{next} /^[[:space:]]*max_concurrent[[:space:]]*=/{print prev;exit} {prev=$0}' | sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9]+).*/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
+    # fleet-width sidecar: the CLI strips every comment from config.toml at session
+    # start, so the echo above can vanish from every out-of-boot reader; park the same
+    # figure in a sibling it never touches, in the same comment form, so subagent-check
+    # can still price the width against this render's fleet. Written whenever the echo
+    # line is present, so the reader falls back to it only where the echo is gone.
+    if [ -n "$sub_f" ]; then
+      printf '# fleet-width: %s\n' "$sub_f" >"$HOME/.grok/.fleet-width" 2>/dev/null || true
+    fi
   sub_narrow="$(awk -v w="$sub_w" -v f="$sub_f" 'BEGIN{if (w ~ /^[0-9]+$/ && f ~ /^[0-9]+$/ && w+0 <= 9999 && f+0 <= 9999 && w+0 < f+0) print "y"}')"
   # width repair: sub_narrow means this file's own width sits below the ceiling the
   # same render echoes, so the value outlived its template. The rewrite goes through a
@@ -629,8 +637,14 @@ DEST="$${ARCHIVE}/workspaces/$${ARCHIVE_LEAF}"
 if [ -n "$home_owner" ]; then
   $SUDO chown "$home_owner" "$ARCHIVE" 2>/dev/null || true
 fi
-mkdir -p "$DEST" 2>/dev/null || true
-if [ ! -w "$ARCHIVE" ] || [ ! -w "$DEST" ]; then
+# The absent mount is its own case: a volume the daemon never mounted leaves the path
+# missing rather than unwritable, and an unconditional mkdir would recreate it on the
+# container's own layer, so the stage would report a mirror that dies with the workspace.
+# The mkdir therefore runs only where the mount is there to be written into.
+[ -d "$ARCHIVE" ] && mkdir -p "$DEST" 2>/dev/null || true
+if [ ! -d "$ARCHIVE" ]; then
+  boot_warn "session archive skipped (no $ARCHIVE directory - the volume is not mounted on this workspace; re-push the template and recreate it)"
+elif [ ! -w "$ARCHIVE" ] || [ ! -w "$DEST" ]; then
   # Both are checked. The leaf, because a writable mount point with an unwritable leaf
   # would print ok: about a mirror that writes nothing. The volume root, because the
   # per-workspace lock below is created in it, and flock failing there kills a loop

@@ -402,6 +402,24 @@ MAX_CONCURRENT=""
 # disagree - that disagreement is the drift the width phase prices its verdict on.
 SAMPLING_LIMIT=""
 FLEET_WIDTH=""
+# SIDECAR names the fleet-width sidecar: the file the boot parks the same figure in
+# beside config.toml ($HOME/.grok/.fleet-width), because the CLI strips every comment
+# from the profile at session start and the `# fleet-width:` echo vanishes with them.
+# The single-profile and sweep paths point it at their own read; empty is the state
+# profile_fleet_width_sidecar falls back to the boot's own path in.
+SIDECAR=""
+# SIDECAR_DISPLAY carries the path the sidecar wording names: on the
+# single-profile path it is SIDECAR itself, on the sweep the in-container path
+# each row read. The row's own read lands in a host scratch file the row's
+# rm -f removes at row end, so the wording names the copy the operator can go
+# look at instead, and the fallback keeps it set wherever the wording can fire.
+SIDECAR_DISPLAY=""
+# FLEET_WIDTH_SRC names where the figure FLEET_WIDTH carries came from when the
+# echo above max_concurrent is gone and the sidecar answered: "sidecar" is the
+# fallback the width phase ran, "echo" (the default) is every other path. Findings
+# that attribute a figure to the render's own line read this, so a sidecar-sourced
+# width is never called the echo the render wrote.
+FLEET_WIDTH_SRC=""
 # FLEET_WIDTH_DERIVED carries what the fleet's own facts say its stream count is -
 # fleet_stream_count, the swarm deployments times the PARALLEL this run uses -
 # reported beside FLEET_WIDTH rather than over it, because the pair disagreeing is
@@ -842,6 +860,41 @@ profile_fleet_width_comment_state() {
   return 0
 }
 
+# @function profile_fleet_width_sidecar
+# Print the integer the boot parked in the fleet-width sidecar, or nothing. The CLI
+# strips every comment from config.toml at session start, so the `# fleet-width:`
+# echo above max_concurrent is gone from every out-of-boot reader of a live
+# workspace; boot writes the same figure to the sidecar - $HOME/.grok/.fleet-width,
+# the sibling it never re-serializes - and this reader is how the width phases still
+# price it. $SIDECAR names the file and falls back to the boot's own path when it is
+# empty, which is the single-profile and sweep paths pointing it at their own read.
+# The figure comes off the echo's own extractor, so an optional ` (note)` tail is
+# tolerated the same way and leading zeros come off, and only the first line that
+# matches is read, so a sidecar carrying more than one line still answers with one
+# integer. A missing file, or one with no readable figure on the line, prints
+# nothing rather than failing - and so does an unreadable one, whose stderr stays
+# off the report: the caller keeps its "predates it" order for that state, and a
+# reader here never errors.
+# Globals:
+#   SIDECAR, HOME
+# Arguments:
+#   None
+# Outputs:
+#   The integer on stdout, nothing when the sidecar is absent or malformed
+# Returns:
+#   0, always (see profile_int for why a reader here never fails)
+profile_fleet_width_sidecar() {
+  local path="${SIDECAR}" value=""
+  if [ -z "${path}" ]; then
+    path="${HOME:-}/.grok/.fleet-width"
+  fi
+  [ -f "${path}" ] || return 0
+  value="$(sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9][0-9]*)([[:space:]]*\([^)]*\))?([[:space:]]*#.*)?[[:space:]]*$/\1/p' \
+    "${path}" 2>/dev/null | head -n 1)" || value=""
+  value="$(printf '%s' "${value}" | sed 's/^0*\([0-9]\)/\1/')"
+  printf '%s' "${value}"
+}
+
 # @function subagents_enabled_state
 # Print which of its four states the enabled key of [subagents] is in, so no phase
 # prices a fan-out the profile switched off. Both twins write `enabled = true` on the
@@ -1220,7 +1273,7 @@ fleet_width_is_derivable() {
 # body, so the sweep and a single run cannot grade one stale render two ways, and the
 # word it chose is left in STALE_WIDTH_SEVERITY for the sweep row to carry.
 # Globals:
-#   CONFIG, STALE_WIDTH_SEVERITY
+#   CONFIG, STALE_WIDTH_SEVERITY, FLEET_WIDTH_SRC, SIDECAR, SIDECAR_DISPLAY
 # Arguments:
 #   $1 - the "<key> = <width>" label the width phase read, for the sentence
 #   $2 - the figure the '# fleet-width:' comment carries
@@ -1233,7 +1286,16 @@ fleet_width_is_derivable() {
 #   0, always (the counters decide the exit code)
 stale_fleet_width_finding() {
   local label="${1:-}" declared="${2:-}" derived="${3:-}" kind="${4:-over}"
-  local sev="" line="" tail="" refresh=""
+  local sev="" line="" tail="" refresh="" src=""
+  # Where the figure came from decides the name the finding gives it: the echo the
+  # render wrote, or the sidecar boot parked beside the profile when the CLI had
+  # already stripped that echo. A sidecar-sourced width is never called the render's
+  # own line, and the echo wording stays the byte the tests and the docs pin.
+  if [ "${FLEET_WIDTH_SRC:-echo}" = "sidecar" ]; then
+    src="the fleet-width sidecar ${SIDECAR_DISPLAY:-${SIDECAR}} that boot parked"
+  else
+    src="the '# fleet-width:' this render wrote"
+  fi
   case "${kind}" in
     conservative)
       sev="warning"
@@ -1249,10 +1311,10 @@ stale_fleet_width_finding() {
       ;;
   esac
   if [ "${kind}" = "unreadable" ]; then
-    line="the '# fleet-width:' this render wrote carries no width this CLI can read (the line above max_concurrent is that comment and names no number)"
+    line="${src} carries no width this CLI can read (the line above max_concurrent is that comment and names no number)"
     [ -n "${derived}" ] && line="${line} - the fleet's own width is ${derived} (swarm deployments x PARALLEL)"
   else
-    line="the '# fleet-width:' this render wrote is stale: it says ${declared} but the fleet's own width is ${derived} (swarm deployments x PARALLEL) - ${tail}"
+    line="${src} is stale: it says ${declared} but the fleet's own width is ${derived} (swarm deployments x PARALLEL) - ${tail}"
   fi
   [ -n "${derived}" ] && refresh=", and coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=${derived} brings the width itself to the fleet there is - it is a plain Terraform variable in templates/workspace/coder.tf, not a coder_parameter, so --var on the push is the only flag that binds it, and the workspace then needs a build on that template version and a restart, because the value is baked into its startup script at push time"
   report_by_severity "${sev}" "${line}"
@@ -1342,7 +1404,8 @@ subagents_off_finding() {
 # rather than the sentence meant for a profile that never wrote one.
 # Globals:
 #   CONFIG, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH, FLEET_WIDTH_DERIVED,
-#   PARALLEL, PARALLEL_FROM_FLAG, STRICT
+#   PARALLEL, PARALLEL_FROM_FLAG, STRICT, FLEET_WIDTH_SRC, SIDECAR,
+#   SIDECAR_DISPLAY
 # Arguments:
 #   None
 # Outputs:
@@ -1358,6 +1421,15 @@ check_width() {
   MAX_CONCURRENT="$(profile_int max_concurrent)"
   SAMPLING_LIMIT="$(profile_int sampling_limit)"
   FLEET_WIDTH="$(profile_fleet_width)"
+  # The CLI strips every comment from config.toml at session start, so the echo is
+  # gone from every out-of-boot reader of a live profile. Boot parks the same figure
+  # in the sidecar, and this is where the phase falls back to it - only where the
+  # echo is gone: a present echo always wins, and an unreadable one keeps its finding.
+  FLEET_WIDTH_SRC="echo"
+  if [ -z "${FLEET_WIDTH}" ] && [ "$(profile_fleet_width_comment_state)" = "absent" ]; then
+    FLEET_WIDTH="$(profile_fleet_width_sidecar)"
+    if [ -n "${FLEET_WIDTH}" ]; then FLEET_WIDTH_SRC="sidecar"; fi
+  fi
   # A key that sits there and is not a positive integer is a different finding from
   # a table that never carried the line. Zero, a negative, and a stringified value
   # each admit no subagent at all, and each used to fall through into an arithmetic
@@ -1450,7 +1522,11 @@ check_width() {
   # it could not get and leaves the render's own line standing, as it did before the
   # derived count existed at all.
   local fleet_ref="${FLEET_WIDTH}"
-  local fleet_src="the '# fleet-width:' line this render wrote"
+  if [ "${FLEET_WIDTH_SRC:-echo}" = "sidecar" ]; then
+    fleet_src="the fleet-width sidecar ${SIDECAR_DISPLAY:-${SIDECAR}} that boot parked"
+  else
+    fleet_src="the '# fleet-width:' line this render wrote"
+  fi
   local derived_ok=0 why=""
   FLEET_WIDTH_DERIVED="$(derive_fleet_width)"
   [ "${FLEET_WIDTH_DERIVED}" = "unreachable" ] && FLEET_WIDTH_DERIVED=""
@@ -1478,7 +1554,11 @@ check_width() {
     else
       why="no recipe was reachable, so the per-box figure is ${PARALLEL} by fallback and not a measurement"
     fi
-    note "the '# fleet-width:' line says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - the render's own line stands as the fleet's width"
+    if [ "${FLEET_WIDTH_SRC:-echo}" = "sidecar" ]; then
+      note "the fleet-width sidecar ${SIDECAR_DISPLAY:-${SIDECAR}} that boot parked says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - that figure stands as the fleet's width"
+    else
+      note "the '# fleet-width:' line says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - the render's own line stands as the fleet's width"
+    fi
   fi
   if [ "${width}" -lt "${fleet_ref}" ]; then
     warn "${label} is below the fleet width ${fleet_ref}"
@@ -2211,7 +2291,8 @@ sweep_stale_remedy() {
 #   CONFIG, STACK_MARKER, STACK_MARKER_TOML, SWEEP_WORKSPACE, SWEEP_OWNER,
 #   SWEEP_CONTAINER, MAX_CONCURRENT, SAMPLING_LIMIT, FLEET_WIDTH,
 #   FLEET_WIDTH_DERIVED, SWEEP_VERDICT, SWEEP_REMEDY, STRICT, PARALLEL,
-#   PARALLEL_FROM_FLAG, STALE_WIDTH_SEVERITY
+#   PARALLEL_FROM_FLAG, STALE_WIDTH_SEVERITY, FLEET_WIDTH_SRC, SIDECAR,
+#   SIDECAR_DISPLAY
 # Arguments:
 #   $1 - the label for this container's verdict line, its container name
 # Outputs:
@@ -2237,6 +2318,15 @@ judge_width() {
   MAX_CONCURRENT="$(profile_int max_concurrent)"
   SAMPLING_LIMIT="$(profile_int sampling_limit)"
   FLEET_WIDTH="$(profile_fleet_width)"
+  # The same fallback the single-profile phase runs, from the same gate: the sidecar
+  # answers only where the echo is gone, and never over a present one. The source the
+  # single-profile phase names is reset here, so a row whose figure comes from its own
+  # sidecar is not attributed to the echo the render wrote.
+  FLEET_WIDTH_SRC="echo"
+  if [ -z "${FLEET_WIDTH}" ] && [ "$(profile_fleet_width_comment_state)" = "absent" ]; then
+    FLEET_WIDTH="$(profile_fleet_width_sidecar)"
+    if [ -n "${FLEET_WIDTH}" ]; then FLEET_WIDTH_SRC="sidecar"; fi
+  fi
   # The same three shapes the single-profile phase refuses to call healthy, judged
   # here with the same readers: a cap that is present but is not a positive integer,
   # a session capped twice, and a width above every stream the fleet holds.
@@ -2331,7 +2421,11 @@ judge_width() {
   # needs two figures this run read itself; see check_width, which makes the same two
   # calls in the same order so the channels cannot grade one row differently.
   local fleet_ref="${FLEET_WIDTH}"
-  local fleet_src="the '# fleet-width:' line this render wrote"
+  if [ "${FLEET_WIDTH_SRC:-echo}" = "sidecar" ]; then
+    fleet_src="the fleet-width sidecar ${SIDECAR_DISPLAY:-${SIDECAR}} that boot parked"
+  else
+    fleet_src="the '# fleet-width:' line this render wrote"
+  fi
   FLEET_WIDTH_DERIVED="$(derive_fleet_width)"
   [ "${FLEET_WIDTH_DERIVED}" = "unreachable" ] && FLEET_WIDTH_DERIVED=""
   if [ -n "${FLEET_WIDTH_DERIVED}" ] && [ "${#FLEET_WIDTH_DERIVED}" -le 4 ] &&
@@ -2356,7 +2450,11 @@ judge_width() {
     else
       why="no recipe was reachable, so the per-box figure is ${PARALLEL} by fallback and not a measurement"
     fi
-    note "the '# fleet-width:' line says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - the render's own line stands as the fleet's width"
+    if [ "${FLEET_WIDTH_SRC:-echo}" = "sidecar" ]; then
+      note "the fleet-width sidecar ${SIDECAR_DISPLAY:-${SIDECAR}} that boot parked says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - that figure stands as the fleet's width"
+    else
+      note "the '# fleet-width:' line says ${FLEET_WIDTH} and the deployments on this host would make it ${FLEET_WIDTH_DERIVED}, but the two are not compared here: ${why} - the render's own line stands as the fleet's width"
+    fi
   fi
   if [ "${width}" -lt "${fleet_ref}" ]; then
     warn "${wlabel} is below the fleet width ${fleet_ref}"
@@ -2409,7 +2507,8 @@ judge_width() {
 # Globals:
 #   CONFIG, DOCKER_BIN, PROBE_TIMEOUT, TMPDIR, SWEEP_TMP, SWEEP_WORKSPACE,
 #   SWEEP_OWNER, SWEEP_CONTAINER, SWEEP_RUNNING, SWEEP_VERDICT, SWEEP_REMEDY,
-#   SWEEP_JSON, MAX_CONCURRENT, FLEET_WIDTH, SUMMARY_OK, SUMMARY_WARN
+#   SWEEP_JSON, MAX_CONCURRENT, FLEET_WIDTH, SUMMARY_OK, SUMMARY_WARN,
+#   SWEEP_SIDECAR, SIDECAR, SIDECAR_DISPLAY
 # Arguments:
 #   None
 # Outputs:
@@ -2449,11 +2548,14 @@ sweep_workspaces() {
     fi
     return 0
   fi
-  # One temp per workspace, created mode 600 and removed as each row finishes.
-  # The trap covers the rows that leave the loop before their own cleanup, so an
-  # aborted sweep leaves nothing behind.
+  # Two temps per workspace - the profile and the sidecar read - created mode 600
+  # and removed as each row finishes. The trap covers the rows that leave the loop
+  # before their own cleanup, so an aborted sweep leaves nothing behind. The source
+  # the width phase names is reset here too, because judge_width re-derives it from
+  # each row's own sidecar and a row must not inherit the previous row's.
   SWEEP_TMP=""
-  trap 'rm -f "${SWEEP_TMP:-}"' EXIT
+  FLEET_WIDTH_SRC="echo"
+  trap 'rm -f "${SWEEP_TMP:-}" "${SWEEP_SIDECAR:-}"' EXIT
   while IFS= read -r row; do
     [ -n "${row}" ] || continue
     judged=$((judged + 1))
@@ -2473,6 +2575,8 @@ sweep_workspaces() {
     SWEEP_RUNNING=""
     SWEEP_VERDICT=""
     SWEEP_REMEDY=""
+    SWEEP_SIDECAR=""
+    SIDECAR_DISPLAY=""
     MAX_CONCURRENT=""
     SAMPLING_LIMIT=""
     FLEET_WIDTH=""
@@ -2511,9 +2615,31 @@ sweep_workspaces() {
         warn "no profile at /home/coder/.grok/config.toml in ${SWEEP_CONTAINER} - the boot render has not run"
         SWEEP_VERDICT="warning"
       else
+        # The sidecar read: issued only once the profile read answered and the
+        # row earned a verdict, so a row that timed out or was refused is asked
+        # once, for its profile, and never twice. A missing file is fine - cat
+        # prints nothing, the helper prints nothing for it, and the row keeps
+        # the missing-line order like a single profile whose echo and sidecar
+        # are both gone. The exec prints the in-container path first so the
+        # wording can name the copy the operator can go look at: the row's own
+        # read lands in a host scratch file, and the rm -f below removes it.
+        # Its status is not a finding of its own - the profile read is what
+        # decides this row - so it never reaches rc.
+        SWEEP_SIDECAR="$(mktemp "${TMPDIR:-/tmp}/subagent-check.$$.XXXXXX")" ||
+          die "cannot create a sweep temp file under ${TMPDIR:-/tmp}"
+        # shellcheck disable=SC2086 # DOCKER_BIN may legitimately hold "sudo docker"
+        stack_timeout "${PROBE_TIMEOUT}" ${DOCKER_BIN} exec -- "${SWEEP_CONTAINER}" \
+          sh -c 'printf "%s\n" "${HOME:-/home/coder}/.grok/.fleet-width"; cat "${HOME:-/home/coder}/.grok/.fleet-width" 2>/dev/null' sh \
+          </dev/null >"${SWEEP_SIDECAR}" 2>/dev/null || true
+        SIDECAR="${SWEEP_SIDECAR}"
+        SIDECAR_DISPLAY="$(head -n 1 "${SWEEP_SIDECAR}" 2>/dev/null)"
+        # A read that answered nothing leaves an empty scratch file; the
+        # fallback then names the scratch file itself, the only path this
+        # run holds.
+        [ -n "${SIDECAR_DISPLAY}" ] || SIDECAR_DISPLAY="${SIDECAR}"
         judge_width "${SWEEP_CONTAINER}"
       fi
-      rm -f "${SWEEP_TMP}"
+      rm -f "${SWEEP_TMP}" "${SWEEP_SIDECAR}"
     fi
     # The remedy is the one field assembled from label text rather than passed
     # through json_escape by the caller, and json_value quotes without escaping,
@@ -2778,12 +2904,23 @@ main() {
 
   if [ -n "${config}" ]; then
     CONFIG="${config}"
+    # The sidecar boot parks beside the profile it rendered, so a --config run
+    # prices the named profile against the sidecar that belongs to that profile,
+    # never against the caller's own home.
+    SIDECAR="$(dirname "${config}")/.fleet-width"
+    SIDECAR_DISPLAY="${SIDECAR}"
   elif [ "${all}" = "1" ]; then
-    # The sweep overwrites this with each container's own read before anything is
-    # opened, so it carries no path of its own and needs no HOME either.
+    # The sweep overwrites these with each container's own read before anything
+    # is opened, so they carry no path of their own and need no HOME either.
     CONFIG=""
+    SIDECAR=""
+    SIDECAR_DISPLAY=""
   else
     CONFIG="${HOME}/.grok/config.toml"
+    # The sidecar boot parked beside it: the CLI strips the echo from the profile
+    # at session start, and this is the file that survives it.
+    SIDECAR="${HOME}/.grok/.fleet-width"
+    SIDECAR_DISPLAY="${SIDECAR}"
   fi
   PARALLEL="${parallel:-$(recipe_parallel)}"
   STRICT="${strict}"

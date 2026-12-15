@@ -1206,7 +1206,7 @@ whatever GGUF each was handed.
   it decides nothing on the four Arc rows. Keeping it costs them nothing and keeps each
   what it is for: the named box a fallback hop lands on. A lifted single would be no
   more than a second spelling of `bench`.
-- Neither is a writer lane. `UNPINNED_LANES` in `scripts/subagent-check.sh:334` is the
+- Neither is a writer lane. `UNPINNED_LANES` in `scripts/subagent-check.sh:342` is the
   roster of fan-out lanes a *writer* may ride, and `bench` stays out of it on purpose:
   15 to 25 tok/s under a model that changes whenever someone reloads a systemd unit is
   not where a fleet of writers belongs.

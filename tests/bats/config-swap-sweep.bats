@@ -11,8 +11,8 @@
 #
 # grok_sweep_config_swaps rides coder_script.agents_seed's body rather than
 # startup.sh.tftpl for two reasons. The startup argument is under a byte gate
-# (//tests:bats_startup_script_size_test) that holds every exec'd body to the 122880
-# budget that suite and scripts/push-template.sh both carry, 8 KiB under the kernel's
+# (//tests:bats_startup_script_size_test) that holds every exec'd body to the 126976
+# budget that suite and scripts/push-template.sh both carry, 4 KiB under the kernel's
 # measured 131072 one-argument ceiling, and the startup body is the one that runs out
 # first. How much room is left in it is a measurement, not a figure to keep:
 # scripts/lib/startup_size.awk against that twin's own main.tf prints it, and the

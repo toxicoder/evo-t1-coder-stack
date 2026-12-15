@@ -2248,10 +2248,12 @@ workspace on that daemon mounts the same volume, each writing under its own
   idempotent: Coder re-runs the startup body on every start, and a second loop over the
   same leaf would only double the write rate.
 
-  The stage is best-effort: it warns and
-  carries on when the volume root or the leaf is not writable, or when `flock` is
-  missing, and re-tests for the sessions directory each tick because the CLI creates
-  that directory on its first run, which can be long after boot.
+  The stage is best-effort: it skips with a warning that names the re-push and
+  recreate when the volume root is absent, because the mount is simply not on this
+  workspace, warns and carries on when the volume root or the leaf exists but is not
+  writable, or when `flock` is missing, and re-tests for the sessions directory each
+  tick because the CLI creates that directory on its first run, which can be long after
+  boot.
 - The leaf is the container hostname with anything outside `[A-Za-z0-9._-]` folded to
   `-`, so a name carrying a slash cannot write outside `workspaces/` and an empty one
   cannot collapse every workspace into a single mirror. The sanctioned reader accepts
@@ -2859,7 +2861,7 @@ left alone. The fleet family adds seventeen more paths under `~/.grok/agents`,
   `~/.agents/skills/reflect-and-evolve/` (the numbered
   list above counts one `SKILL.md` pair per command, so those two paths are named here
   rather than numbered there). The family left the shared body once that one read 122846
-  bytes against this repo's 122880 bound, and the sweeper left the runbook's body once those
+  bytes against this repo's 126976 bound, and the sweeper left the runbook's body once those
   three payloads composed past that bound together. Each of the family's two bodies rides its
   own `execve` rather than
   the startup argument because that argument has a single-argument ceiling of its own

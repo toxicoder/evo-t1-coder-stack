@@ -387,7 +387,7 @@ empty query is not proof that nothing depends on a file) see
       `chomp(file())` entry and nothing else. Both left `stack-repo-skills.sh.tftpl` for the
       usual ceiling reason: the agent execs each `coder_script.script` as one argument, so a
       second resource buys a second ceiling under the 131072-byte single-argument limit, and
-      those two payloads had pushed the repository-skills body past the 122880-byte budget
+      those two payloads had pushed the repository-skills body past the 126976-byte budget
       `//tests:bats_startup_script_size_test` weighs every body against.
     - not a body: `grok-build-delegation.SKILL.md`, which the `config_seed` manifest in
       `scripts/lib/config_seed.sh` writes into both skill homes beside the other config

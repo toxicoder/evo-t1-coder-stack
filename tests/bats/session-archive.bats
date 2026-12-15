@@ -408,6 +408,23 @@ twin() {
       printf '%s reports a mirror it cannot write\n' "${twin}" >&2
       return 1
     }
+    # The two skips have to stay distinguishable, and the mkdir has to sit behind the
+    # directory test: an absent directory means the volume is not mounted on this
+    # workspace at all, while an unwritable one means it is mounted with the wrong
+    # ownership, and an unconditional mkdir answers the first case by recreating the
+    # path on the container's own layer - a mirror that dies with the workspace.
+    printf '%s' "${body}" | grep -qF 'no $ARCHIVE directory - the volume is not mounted on this workspace' || {
+      printf '%s does not tell an absent archive directory from an unwritable one\n' "${twin}" >&2
+      return 1
+    }
+    printf '%s' "${body}" | grep -qF 'session archive skipped (archive or leaf not writable under $ARCHIVE)' || {
+      printf '%s lost the warning for an archive that is mounted but not writable\n' "${twin}" >&2
+      return 1
+    }
+    printf '%s' "${body}" | grep -qF '[ -d "$ARCHIVE" ] && mkdir -p "$DEST"' || {
+      printf '%s creates the archive path without testing that it is a directory\n' "${twin}" >&2
+      return 1
+    }
     printf '%s' "${body}" | grep -q "HOME/.grok/sessions" || {
       printf '%s does not mirror the live sessions tree\n' "${twin}" >&2
       return 1

@@ -17,7 +17,7 @@
 #
 # That seed no longer rides in startup.sh.tftpl. main.tf inlines every payload
 # into coder_agent.startup_script and the agent execs that body as ONE argument,
-# gated at 122880 bytes, and the devcontainer twin had 491 bytes of headroom
+# gated at 126976 bytes, and the devcontainer twin had 491 bytes of headroom
 # left; each coder_script.script is its own execve with its own ceiling, so the
 # skill bodies moved to templates/common/stack-skills.sh.tftpl, rendered by
 # coder_script "stack_skills" in both main.tf twins.

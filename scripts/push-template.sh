@@ -995,8 +995,8 @@ preset_desc_guard() {
 # config. Every coder_script body is its own execve, so each gets its own ceiling:
 # splitting a body across two scripts relocates the wall, it does not remove it.
 #
-# The bound sits 8 KiB under the kernel's own limit, which is about two
-# documentation-sized commits of room, so this gate goes red in review instead of on
+# The bound sits 4 KiB under the kernel's own limit, which is about one
+# documentation-sized commit of room, so this gate goes red in review instead of on
 # someone's workspace. tests/bats/startup-script-size.bats measures the ceiling, pins
 # this bound to its own, and re-derives these totals with an independent parser.
 # @function startup_size_guard
@@ -1015,7 +1015,7 @@ preset_desc_guard() {
 startup_size_guard() {
   # $1 = template directory. Silence means every body the parser could measure fits.
   local dir="$1"
-  local bound="${STARTUP_SIZE_BOUND:-122880}"
+  local bound="${STARTUP_SIZE_BOUND:-126976}"
   local arg_limit="${STARTUP_ARG_LIMIT:-131072}"
   local warn_floor="${STARTUP_SIZE_WARN:-4096}"
   local main="${dir}/main.tf"

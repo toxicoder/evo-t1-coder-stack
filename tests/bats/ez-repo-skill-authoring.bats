@@ -670,7 +670,7 @@ ascii_gate() {
   # 330 bytes to the seeded templates/common/reflect-and-evolve.checklist.md was billed
   # to the coder_script body inlining that page, which composed to 123149 bytes and
   # tripped //tests:bats_startup_script_size_test -- the kernel execs each body as one
-  # argument and this repo holds every body to 122880 of its 131072 cap. Moving the
+  # argument and this repo holds every body to 126976 of its 131072 cap. Moving the
   # rationale to docs/coder-templates.md#the-one-argument-ceiling and shortening the
   # sentence brought it back to 122188. The row is only a lesson while the reader that
   # bills it, the gate that refuses it, both numbers, and that escape hatch stay named
@@ -683,7 +683,7 @@ ascii_gate() {
     'A prose edit billed to the body that inlines it'
     'scripts/lib/startup_size.awk'
     '//tests:bats_startup_script_size_test'
-    '122880'
+    '126976'
     '131072'
     'docs/coder-templates.md#the-one-argument-ceiling'
   )
@@ -1059,6 +1059,44 @@ guard_answer() {
     return 1
   }
   grep -q 'do not follow me' "${outside}" || {
+    echo "the link was written through and the file behind it changed" >&2
+    return 1
+  }
+}
+
+@test "stack-repo-skills guards: a link into the same checkout is a note, not a warning" {
+  # The demotion this repo's own skill set needs: a .grok/skills/<skill>/SKILL.md kept
+  # as a link into templates/common/ resolves inside the repo root, so it is this
+  # checkout's own link and draws a note. The refusal is the other link's refusal:
+  # rc=1, and no byte lands through it.
+  local drv home repo staged into answer
+  drv="$(guard_driver)" || return 1
+  home="${BATS_TEST_TMPDIR}/home"
+  repo="${home}/repo"
+  staged="${home}/stage/SKILL.md"
+  into="${repo}/templates/common/ez-bazel-first.SKILL.md"
+  mkdir -p "${repo}/.grok/skills/ez-bazel-first" "$(dirname "${into}")" \
+    "${home}/stage" || return 1
+  printf 'print("the checkout source")\n' >"${into}"
+  printf 'print("the seed helper")\n' >"${staged}"
+  ln -s "${into}" "${repo}/.grok/skills/ez-bazel-first/SKILL.md" || return 1
+
+  # Arg 4 is the root without its trailing slash, the form the call sites hand it.
+  answer="$(guard_answer "${drv}" \
+    "evo_t1_repo_writable '${repo}/.grok/skills/ez-bazel-first/SKILL.md' '${staged}' 'ez-bazel-first SKILL.md' '${repo}'")" || true
+  [[ "${answer}" == "note: ${repo}/.grok/skills/ez-bazel-first/SKILL.md is this checkout's own link into its source - left alone"* ]] || {
+    echo "a same-checkout link did not draw the note: ${answer}" >&2
+    return 1
+  }
+  [[ "${answer}" != *"warn:"* ]] || {
+    echo "a same-checkout link still drew the warning: ${answer}" >&2
+    return 1
+  }
+  [[ "${answer}" == *$'\n'"rc=1" ]] || {
+    echo "a same-checkout link was accepted rather than refused: ${answer}" >&2
+    return 1
+  }
+  grep -q 'the checkout source' "${into}" || {
     echo "the link was written through and the file behind it changed" >&2
     return 1
   }

@@ -340,6 +340,6 @@ it ships no file of its own.
     budget nobody opened. Bill it:
     `awk -f scripts/lib/startup_size.awk templates/workspace/main.tf` (a twin's own
     `main.tf`, never a `.tftpl`): `//tests:bats_startup_script_size_test` holds every
-    body to 122880 of the kernel's 131072. Move rationale into
+    body to 126976 of the kernel's 131072. Move rationale into
     `docs/coder-templates.md#the-one-argument-ceiling`, shorten what stays, re-measure
     before you commit.
