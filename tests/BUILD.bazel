@@ -538,6 +538,14 @@ _SUITE_PAYLOAD = {
         "//tests:all_bats",
         ":fixtures",
     ],
+    # The pattern-skills family's gate: the five *.SKILL.md payloads and the
+    # stack-patterns.sh.tftpl seed body, the two main.tf twins that feed them, and
+    # the seed manifest and push library that name their homes and stage them. The
+    # templates ride //:templates_payload; the scripts/lib reads ride _BATS_COMMON.
+    "pattern-skills.bats": [
+        "//:stack_data",
+        "//:templates_payload",
+    ],
     "pg-apply-password.bats": [],
     # Stubs are written into the test's own tmpdir and the fixture env file, the
     # compose project and the log tree all live under its scratch dir. The two checks
