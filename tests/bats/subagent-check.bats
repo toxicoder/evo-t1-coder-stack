@@ -82,11 +82,13 @@ setup() {
   # `subagent-check.<pid>.XXXXXX` (scripts/subagent-check.sh:2599), and one test here
   # asserts none of those survives the run. Left at the ambient /tmp that assertion
   # counts every other run on the machine, so a concurrent gate or a leftover an
-  # aborted run leaked turns it red on its own. TMPDIR moves into this run's own
-  # fixture - the same scratch tree the rest of the suite isolates through - so the
-  # sweep's files land here and the leak check sees only this run.
-  export TMPDIR="${BATS_RUN_TMPDIR?}/tmpdir"
-  mkdir -p "${TMPDIR}"
+  # aborted run leaked turns it red on its own. The scope has to be the per-test
+  # scratch tree, not BATS_RUN_TMPDIR: the run tmpdir is shared by every test bats
+  # executes within the file, and with --jobs those tests run concurrently, so a
+  # file-scoped directory would count a sibling test's mid-life sweep file as this
+  # test's leak. The same tree the rest of the suite isolates through - so the
+  # sweep's files land here and the leak check sees only this test.
+  export TMPDIR="${BATS_TEST_TMPDIR}"
   # The two fleet-derivation seams are pinned rather than merely emptied: a test
   # that never exports them must not have the fleet's stream count derived from
   # whatever this shell happens to point at, and the file's own verdicts are priced
@@ -5541,14 +5543,15 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
       '-> narrow (coder-alice-narrow)' \
       'warning: max_concurrent = 4 is below the fleet width 7')" \
     "$(grep -E '^-> |^(ok|warning): ' "${out}")"
-  # The leak check counts inside this run's own TMPDIR, which setup exports. Against
+  # The leak check counts inside this test's own TMPDIR, which setup exports. Against
   # the ambient /tmp it was a count of every other run on the machine: a concurrent
-  # gate, or a file an aborted run leaked, turned it red whatever this run did with
-  # its own temp files. The assertion below pins that it watches the fixture, so the
-  # check cannot quietly fall back to the shared directory and go flaky again.
+  # gate, or a file an aborted run leaked, turned it red whatever this test did with
+  # its own temp files. The assertion below pins the scope per test - a file-scoped
+  # BATS_RUN_TMPDIR would count a sibling test's mid-life sweep file under --jobs -
+  # so the check cannot quietly fall back to a shared directory and go flaky again.
   local leakdir="${TMPDIR:?}"
-  assert_eq "the leak check watches this run's own fixture, not the shared /tmp" \
-    "${BATS_RUN_TMPDIR?}/tmpdir" "${leakdir}"
+  assert_eq "the leak check watches this test's own scratch tree, not the shared /tmp" \
+    "${BATS_TEST_TMPDIR}" "${leakdir}"
   assert_eq "and each row's own temp file is gone when its row is" "0" \
     "$(find "${leakdir}" -maxdepth 1 -name 'subagent-check.*' -type f 2>/dev/null | grep -c . || true)"
 

@@ -66,9 +66,12 @@ jobs:
     # The gate container is throwaway, so Bazel's repository cache would die with it and
     # every job would re-download every external archive from GitHub's release endpoint -
     # which answers 504 for a slice of requests, and one 504 aborts the whole analysis.
-    # The two cache steps below keep that directory between runs, and each gate step
-    # exports EVO_T1_BAZEL_CACHE so the runner mounts it and points --repository_cache
-    # at it. RUNNER_TEMP is what both halves agree on: the cache steps' runner.temp.
+    # Its disk cache (the compiled actions) would die with it the same way. The cache
+    # steps below keep both directories between runs; each gate step exports
+    # EVO_T1_BAZEL_CACHE and EVO_T1_BAZEL_DISK_CACHE, and the runner mounts them as
+    # siblings under RUNNER_TEMP - the cache steps' runner.temp - and points
+    # --repository_cache and --disk_cache at them, so no save step tars one inside
+    # the other.
     steps:
       - uses: actions/checkout@v5
 
@@ -110,9 +113,11 @@ jobs:
         run: |
           docker tag "ghcr.io/${{ github.repository }}/evo-t1-dev:latest" evo-t1-dev:latest
 
-      # Keyed on the module files: a dependency bump changes the key and the new
-      # archives are fetched fresh, while a normal commit reuses what is already there.
-      # restore-keys lets a new key start from the previous cache instead of nothing.
+      # Keyed on the module files, for both caches: a dependency bump changes the key
+      # and the new archives and actions are fetched fresh, while a normal commit
+      # reuses what is already there. restore-keys lets a new key start from the
+      # previous cache instead of nothing; the disk cache answers only entries whose
+      # action inputs still match, so a prefix hit cannot serve a stale action.
       - name: Restore the Bazel repository cache
         uses: actions/cache/restore@v4
         with:
@@ -121,11 +126,22 @@ jobs:
           restore-keys: |
             bazel-repo-
 
+      - name: Restore the Bazel disk cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/bazel-disk-cache
+          key: bazel-disk-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc') }}
+          restore-keys: |
+            bazel-disk-
+
       - name: Bazel test-fast, lint, ownership audit and validate in the image
         run: |
           export EVO_T1_BAZEL_CACHE="${RUNNER_TEMP}/bazel-repo-cache"
-          ./scripts/test-in-image.sh -- test //:test-fast --config=ci
-          ./scripts/test-in-image.sh -- test //:lint --config=ci --test_tag_filters=manual
+          export EVO_T1_BAZEL_DISK_CACHE="${RUNNER_TEMP}/bazel-disk-cache"
+          # One invocation, the shape scripts/pre-commit.sh runs locally: both suites
+          # named in a single test action, so the 112 targets share one server, one
+          # analysis and the same --jobs width.
+          ./scripts/test-in-image.sh -- test //:test-fast //:lint --config=ci --test_tag_filters=manual
           # A tracked file no target can open is invisible to every gate above, so the
           # graph is asked directly here. It is a `run` and not a member of //:test-fast
           # because a test action holds the Bazel server its own query needs.
@@ -136,11 +152,12 @@ jobs:
       # set a contributor was already asked to clear: //:test-fast and //:lint
       # again, plus //:test-all's npm-backed docs gates and the two measured
       # coverage targets (//tests:shell_coverage, //tests:py_coverage,
-      # //docs-site:unit_coverage). The three invocations above stay the fast
+      # //docs-site:unit_coverage). The invocations above stay the fast
       # signal; this one is the full one.
       - name: Full gate in the image
         run: |
           export EVO_T1_BAZEL_CACHE="${RUNNER_TEMP}/bazel-repo-cache"
+          export EVO_T1_BAZEL_DISK_CACHE="${RUNNER_TEMP}/bazel-disk-cache"
           ./scripts/test-in-image.sh -- test //:test-all --config=ci
 
       - name: Compose and env sample
@@ -148,15 +165,22 @@ jobs:
           docker compose config -q
           cmp .env.sample .env.example
 
-      # always(): the archives fetched before a red gate are exactly what the next run
-      # would otherwise re-download, so a failure is worth saving them on too. A fork PR
-      # has no cache write and this step only warns.
+      # always(): the archives fetched and the actions compiled before a red gate are
+      # exactly what the next run would otherwise redo, so a failure is worth saving
+      # them on too. A fork PR has no cache write and these steps only warn.
       - name: Save the Bazel repository cache
         if: always()
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/bazel-repo-cache
           key: bazel-repo-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc') }}
+
+      - name: Save the Bazel disk cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/bazel-disk-cache
+          key: bazel-disk-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc') }}
 
   # The exported site is deploy-docs.yml's job; this proves the pages compile, the
   # page contract holds, and nav.json still matches the files on disk. Same image
@@ -165,8 +189,9 @@ jobs:
   # actions/setup-node happens to install.
   docs:
     runs-on: ubuntu-latest
-    # Same repository cache as the bazel job: this job's //docs-site targets are the ones
-    # that pull rules_python, the archive whose 504 has been deciding this job by luck.
+    # Same repository and disk caches as the bazel job: this job's //docs-site targets
+    # are the ones that pull rules_python, the archive whose 504 has been deciding this
+    # job by luck.
     steps:
       - uses: actions/checkout@v5
 
@@ -193,10 +218,19 @@ jobs:
           restore-keys: |
             bazel-repo-
 
+      - name: Restore the Bazel disk cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/bazel-disk-cache
+          key: bazel-disk-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc') }}
+          restore-keys: |
+            bazel-disk-
+
       - name: Docs site in the image
         run: |
           export NEXT_TELEMETRY_DISABLED=1
           export EVO_T1_BAZEL_CACHE="${RUNNER_TEMP}/bazel-repo-cache"
+          export EVO_T1_BAZEL_DISK_CACHE="${RUNNER_TEMP}/bazel-disk-cache"
           ./scripts/test-in-image.sh -- test //docs-site:typecheck //docs-site:unit --test_tag_filters=manual
           ./scripts/test-in-image.sh -- test //docs-site:nav_test
           ./scripts/test-in-image.sh -- run //docs-site:npm -- run nav:check
@@ -207,3 +241,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/bazel-repo-cache
           key: bazel-repo-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc') }}
+
+      - name: Save the Bazel disk cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/bazel-disk-cache
+          key: bazel-disk-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc') }}

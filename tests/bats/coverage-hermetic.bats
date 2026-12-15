@@ -77,7 +77,8 @@ regex_of() {
 # fake_checkout -- build a scratch tree the harness accepts as a checkout: the two
 # markers cov_repo_root probes for, one production function for the aggregator to
 # count, and a copy of the harness so the run measures these bytes and nothing in the
-# real tree. $1 selects what the fake runner does with the ledger.
+# real tree. $1 selects the fixture: "parallel" adds a second production function for
+# the ledger-content pair test below; every other mode carries demo.sh alone.
 fake_checkout() {
   local mode="${1:-record}" root tests_dir
   root="${SCRATCH}/checkout"
@@ -92,19 +93,40 @@ demo() {
   :
 }
 DEMO
+  if [[ ${mode} == "parallel" ]]; then
+    cat >"${root}/scripts/lib/demo2.sh" <<'DEMO2'
+#!/usr/bin/env bash
+demo2() {
+  :
+}
+DEMO2
+  fi
   cp "${HARNESS}" "${tests_dir}/coverage/shell_cov.sh"
   cp "${REPO_ROOT}/tests/coverage/aggregate.py" "${tests_dir}/coverage/aggregate.py"
   cp "${REPO_ROOT}/tests/coverage/instrument.py" "${tests_dir}/coverage/instrument.py"
 
   # The stand-in for the bats run. It records the invocation line the instrumented
   # mirror writes, or destroys it, which is the only way a caller can hand the harness
-  # a ledger that went missing after the suites started.
+  # a ledger that went missing after the suites started. The parallel mode records the
+  # fixture's two functions through one writer per job when EVO_BATS_JOBS is an integer
+  # >= 2 -- what bats --jobs gives a replay -- and one at a time otherwise.
   cat >"${root}/tests/bats_runner.sh" <<'RUNNER'
 #!/usr/bin/env bash
 set -euo pipefail
 case "${FAKE_RUNNER_MODE:-record}" in
   record)
     printf 'scripts/lib/demo.sh\tdemo\n' >>"${EVO_COV_LEDGER}"
+    ;;
+  parallel)
+    jobs="${EVO_BATS_JOBS:-}"
+    if [[ ${jobs} =~ ^[1-9][0-9]*$ ]] && [[ ${jobs} -ge 2 ]]; then
+      printf 'scripts/lib/demo.sh\tdemo\n' >>"${EVO_COV_LEDGER}" &
+      printf 'scripts/lib/demo2.sh\tdemo2\n' >>"${EVO_COV_LEDGER}" &
+      wait
+    else
+      printf 'scripts/lib/demo.sh\tdemo\n' >>"${EVO_COV_LEDGER}"
+      printf 'scripts/lib/demo2.sh\tdemo2\n' >>"${EVO_COV_LEDGER}"
+    fi
     ;;
   gone)
     rm -f "${EVO_COV_LEDGER}"
@@ -202,6 +224,48 @@ run_harness() {
   assert_match "named cause" '^error: --min-functions=0 is not a floor' "${output}"
   assert_not_match "no green summary printed" 'summary: every production function reached' "${output}"
   assert_not_match "no floor verdict printed" '^summary: [0-9]* reached,' "${output}"
+}
+
+# The replay the harness now runs in parallel by default: EVO_BATS_JOBS rides through
+# to the runner, and the fixture's parallel mode records its two functions through
+# concurrent writers instead of one at a time. What a parallel replay must not break is
+# the ledger's content, so the same fixture is replayed once per shape and the two
+# ledgers are compared as the sets of function names they carry.
+
+@test 'a parallel replay and a serial one record the same ledger' {
+  local root parallel_dir serial_dir parallel_ledger serial_ledger
+  root="$(fake_checkout parallel)"
+  export FAKE_RUNNER_MODE=parallel
+
+  export EVO_BATS_JOBS=2
+  run_harness "${root}"
+  assert_eq "parallel replay exit status" 0 "${status}"
+  parallel_dir="$(printf '%s\n' "${output}" | sed -n 's/^work dir: //p')"
+  [[ -n ${parallel_dir} ]] || fail "the parallel replay printed no work dir"
+  parallel_ledger="${parallel_dir}/ledger.tsv"
+
+  # EVO_BATS_JOBS=1 is the serial replay: the harness keeps an operator's value, and
+  # the fixture records one line at a time when the knob names no parallelism.
+  export EVO_BATS_JOBS=1
+  run_harness "${root}"
+  assert_eq "serial replay exit status" 0 "${status}"
+  serial_dir="$(printf '%s\n' "${output}" | sed -n 's/^work dir: //p')"
+  [[ -n ${serial_dir} ]] || fail "the serial replay printed no work dir"
+  serial_ledger="${serial_dir}/ledger.tsv"
+
+  local parallel_count serial_count parallel_functions serial_functions
+  assert_file_exists "the parallel ledger is on disk" "${parallel_ledger}"
+  assert_file_exists "the serial ledger is on disk" "${serial_ledger}"
+  parallel_count="$(wc -l <"${parallel_ledger}")"
+  serial_count="$(wc -l <"${serial_ledger}")"
+  [[ ${parallel_count} -gt 0 && ${serial_count} -gt 0 ]] ||
+    fail "a replay recorded nothing: parallel=${parallel_count} serial=${serial_count}"
+  assert_eq "both ledgers record the same number of invocations" \
+    "${serial_count}" "${parallel_count}"
+  parallel_functions="$(cut -f2 "${parallel_ledger}" | sort -u)"
+  serial_functions="$(cut -f2 "${serial_ledger}" | sort -u)"
+  assert_eq "both ledgers cover the same function names" \
+    "${serial_functions}" "${parallel_functions}"
 }
 
 @test 'aggregate.py refuses a ledger that recorded no invocation' {

@@ -129,6 +129,10 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean \
 # ansible-lint comes from apt (it pulls ansible-core, which supplies the `ansible`
 # CLI too) — a noble-native ansible-core is current enough for inkorporated's
 # roles and installs no extra Python venv.
+# bats' --jobs path runs the suite through GNU parallel, so parallel ships here
+# too: //tests:shell_coverage replays every suite in parallel by default
+# (tests/coverage/shell_cov.sh exports EVO_BATS_JOBS), and a runner without the
+# binary would fall back to serial with a warning instead of failing red.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update \
@@ -165,6 +169,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       bat \
       shellcheck \
       bats \
+      parallel \
       yamllint \
       ansible-lint \
       python3 \
@@ -206,6 +211,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && bat --version \
     && shellcheck --version \
     && bats --version \
+    && parallel --version \
     && yamllint --version \
     && ansible-lint --version \
     && python3 --version \

@@ -70,12 +70,16 @@ Everything else is a Bazel target, including every `scripts/*.sh`.
 
 CI repeats the gate from a clean runner inside the same golden image:
 `.github/workflows/ci.yml` builds
-`images/dev` with buildx and the Actions layer cache and docker-runs the two suites below in
-it, so the bazel job does not install the pins onto the runner at all — the image already
-carries them.
+`images/dev` with buildx and the Actions layer cache and docker-runs the fast gate
+(`//:test-fast` and `//:lint` in one invocation, the shape
+`scripts/pre-commit.sh` runs locally), the ownership audit, `//:validate` and the
+full `//:test-all` in it, so the bazel job does not install the pins onto the runner
+at all — the image already carries them.
 
-The persistent cache on that path is the buildx GHA layer cache, so a pull
-request that leaves `images/dev/**` alone replays the image layers.
+Three caches persist on that path: the buildx GHA layer cache, so a pull
+request that leaves `images/dev/**` alone replays the image layers, plus the Bazel
+repository and disk caches under `EVO_T1_BAZEL_CACHE` / `EVO_T1_BAZEL_DISK_CACHE`,
+each wrapped in its own `actions/cache` pair.
 
 ## Daily commands
 
@@ -140,33 +144,39 @@ Those operator runs are bounded: a script's non-interactive `docker exec` closes
 
   In CI the gate container is `--rm` and runs with `HOME=/tmp` and `USER=$(id -un)`, so a
   plain run keeps neither cache between jobs, and Bazel can name a uid the image passwd
-  file does not list; the cache that survives there is the image's buildx GHA cache.
+  file does not list; both caches survive there through `EVO_T1_BAZEL_CACHE` and
+  `EVO_T1_BAZEL_DISK_CACHE` (below), beside the image's buildx GHA cache.
 
   No remote cache is configured — the same two flags would take a `--remote_cache=<uri>`
   endpoint later.
 
-### Persisting the repository cache in CI
+### Persisting the Bazel caches in CI
 
-The repository cache is the one worth persisting in CI, and `EVO_T1_BAZEL_CACHE=<host dir>`
-is the seam: `//scripts:test-in-image` bind-mounts that directory into the gate container and
-points `--repository_cache` at it, so each external archive downloads once per key.
+Both caches are worth persisting in CI. The seam is `EVO_T1_BAZEL_CACHE=<host dir>`
+for the repository cache plus `EVO_T1_BAZEL_DISK_CACHE=<host dir>` for the disk
+cache (it defaults to `<host dir>/disk`): `//scripts:test-in-image` bind-mounts each
+into the gate container and points `--repository_cache` / `--disk_cache` at it, so
+each external archive downloads once per key and every compiled action replays from
+the disk cache.
 
-Each CI gate step exports it as `${RUNNER_TEMP}/bazel-repo-cache`
-and is wrapped in an `actions/cache`
+Each CI gate step exports both — `${RUNNER_TEMP}/bazel-repo-cache` and
+`${RUNNER_TEMP}/bazel-disk-cache` — and each is wrapped in its own `actions/cache`
 pair keyed on `MODULE.bazel`, `MODULE.bazel.lock` and `.bazelrc`, with the save under
-`if: always()` — the archives fetched before a red gate are exactly what the next run would
-otherwise pay for again.
+`if: always()` — the archives fetched and the actions compiled before a red gate are
+exactly what the next run would otherwise pay for again. Naming the disk cache's host
+directory separately gives it its own cache key beside the repository cache's, so the
+disk cache is not a tar nested inside the other cache's.
 
 That endpoint matters: `github.com/.../releases/download/...` answers 504 for a slice of
 requests, one such 504 aborts Bazel's analysis, and a refetch-on-every-job job decides its
 colour by luck.
 
-The in-container path is passed as an explicit option because the `~` in `.bazelrc` expands
+The in-container paths are passed as explicit options because the `~` in `.bazelrc` expands
 from the Bazel server's own `user.home`, which this container's uid does not appear in: a
 mount placed from that `~` could sit where Bazel never writes and look like a working cache
 for exactly one run.
 
-With the variable unset the script mounts nothing, which is what a contributor laptop gets.
+With the variables unset the script mounts nothing, which is what a contributor laptop gets.
 
 ## Script targets and runfiles
 

@@ -320,13 +320,14 @@ test_suite(
 # named suite runs its manual members regardless, the way //:lint already does.
 # //docs-site:verify is deliberately absent: it reads docs-site/out/, which a clean
 # checkout does not have, and //docs-site:build produces it.
+# //docs-site:unit is deliberately absent: //docs-site:unit_coverage runs that same
+# suite with coverage on, so the slower target answers the question twice.
 test_suite(
     name = "test-all",
     tags = ["manual"],
     tests = [
         "//docs-site:nav_test",
         "//docs-site:typecheck",
-        "//docs-site:unit",
         "//docs-site:unit_coverage",
         "//lints:all",
         "//tests:bats",

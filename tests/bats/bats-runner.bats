@@ -36,8 +36,10 @@ SCRATCH=""
 setup() {
   # //tests:shell_coverage exports these into every suite's environment; this suite copies
   # and executes the real runner, and an inherited mirror would move its REPO_ROOT under
-  # the harness's tree instead of the scratch checkout the case built.
-  unset EVO_COV_DIR EVO_COV_MIRROR EVO_COV_LEDGER EVO_COV_SOURCE_ROOT EVO_COV_MIN_FUNCTIONS
+  # the harness's tree instead of the scratch checkout the case built. EVO_BATS_JOBS joins
+  # the list with the harness's own parallel default, so the knob cases below decide the
+  # value under test themselves instead of inheriting it.
+  unset EVO_COV_DIR EVO_COV_MIRROR EVO_COV_LEDGER EVO_COV_SOURCE_ROOT EVO_COV_MIN_FUNCTIONS EVO_BATS_JOBS
   # tests/bats_runner.sh exports REPO_ROOT; a bare `bats` run does not.
   REPO_ROOT="${REPO_ROOT:-}"
   if [[ -z ${REPO_ROOT} ]]; then
@@ -97,22 +99,30 @@ under_bats() {
   printf '%s' "${tree}/bats/$1"
 }
 
-# fake_bats -- write an executable that prints its own label plus its argv and the REPO_ROOT
-# it was handed, and print its directory so a caller can put it first on PATH.
+# fake_bats -- write an executable that answers --version with a bats release line and,
+# for every other invocation, prints its own label plus its argv and the REPO_ROOT it
+# was handed, and print its directory so a caller can put it first on PATH. The argv
+# record is the suite's seam into what the runner execs; the version answer is what the
+# runner's EVO_BATS_JOBS gate asks before it honors the knob.
 # Globals:
 #   SCRATCH
 # Arguments:
 #   $1 - directory to write the fake into
 #   $2 - marker the fake prints
+#   $3 - version the fake answers --version with (default: 1.11.0, the pin)
 # Outputs:
 #   Absolute directory on stdout
 # Returns:
 #   0
 fake_bats() {
-  local dir="$1" marker="$2"
+  local dir="$1" marker="$2" version="${3:-1.11.0}"
   mkdir -p "${dir}"
   cat >"${dir}/bats" <<STUB
 #!/usr/bin/env bash
+if [[ \$1 == --version ]]; then
+  printf 'Bats %s\n' '${version}'
+  exit 0
+fi
 printf '%s argv=%s repo=%s\n' '${marker}' "\$*" "\${REPO_ROOT:-unset}"
 STUB
   chmod 755 "${dir}/bats"
@@ -317,4 +327,102 @@ load_runner_fns() {
   assert_match "the runfiles root it searched is printed" "RUNFILES=${root}/tests\$" "${output}"
   assert_match "and the checkout it resolved is printed" "CHECKOUT_ROOT=${root}\$" "${output}"
   assert_not_match "no TAP ok line from a runner that never got bats" '^ok ' "${output}"
+}
+
+# The EVO_BATS_JOBS cases drive the copied runner the way the two end-to-end cases above
+# do -- scratch checkout, probe suite, fake bats on PATH -- and read the invoked argv off
+# the fake's own record, which is this suite's only seam into what the runner execs.
+# setup() has already unset any inherited knob, and each case names the value under test
+# itself, so what the fake records is the exec the knob produced and nothing else.
+
+@test 'EVO_BATS_JOBS unset leaves the serial exec untouched' {
+  local root tests_dir bats_dir bin
+  root="$(scratch_checkout sample_lane)"
+  tests_dir="${root}/tests"
+  bats_dir="${tests_dir}/bats"
+  printf '@test "the runner got here" {\n  true\n}\n' >"${bats_dir}/probe.bats"
+  cp "${RUNNER}" "${tests_dir}/bats_runner.sh"
+  bin="$(fake_bats "${SCRATCH}/pathbin" SERIAL-BATS)"
+  run env -u DOCKER_HOST -u TEST_SRCDIR -u RUNFILES_DIR -u REPO_ROOT -u EVO_BATS_JOBS \
+    PATH="$(with_path "${bin}")" bash "${tests_dir}/bats_runner.sh" probe
+  assert_eq "exit status" 0 "${status}"
+  assert_match "the exec is the serial one" '^SERIAL-BATS argv=--print-output-on-failure /' "${output}"
+  assert_not_match "no --jobs reached bats" 'argv=.*--jobs' "${output}"
+}
+
+@test 'EVO_BATS_JOBS=4 hands bats --jobs 4' {
+  local root tests_dir bats_dir bin
+  root="$(scratch_checkout sample_lane)"
+  tests_dir="${root}/tests"
+  bats_dir="${tests_dir}/bats"
+  printf '@test "the runner got here" {\n  true\n}\n' >"${bats_dir}/probe.bats"
+  cp "${RUNNER}" "${tests_dir}/bats_runner.sh"
+  bin="$(fake_bats "${SCRATCH}/pathbin" JOBS-BATS)"
+  # The knob honors --jobs only when GNU parallel is resolvable, because bats runs its
+  # parallel path through it; the fake PATH carries one.
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${bin}/parallel"
+  chmod 755 "${bin}/parallel"
+  run env -u DOCKER_HOST -u TEST_SRCDIR -u RUNFILES_DIR -u REPO_ROOT \
+    EVO_BATS_JOBS=4 PATH="$(with_path "${bin}")" bash "${tests_dir}/bats_runner.sh" probe
+  assert_eq "exit status" 0 "${status}"
+  assert_match "the knob reaches bats as --jobs 4" \
+    '^JOBS-BATS argv=--print-output-on-failure --jobs 4 /' "${output}"
+  assert_not_match "and no guard warned" '^warning:' "${output}"
+}
+
+@test 'a non-integer EVO_BATS_JOBS warns once and runs serially' {
+  local root tests_dir bats_dir bin warnings
+  root="$(scratch_checkout sample_lane)"
+  tests_dir="${root}/tests"
+  bats_dir="${tests_dir}/bats"
+  printf '@test "the runner got here" {\n  true\n}\n' >"${bats_dir}/probe.bats"
+  cp "${RUNNER}" "${tests_dir}/bats_runner.sh"
+  bin="$(fake_bats "${SCRATCH}/pathbin" WARN-BATS)"
+  run env -u DOCKER_HOST -u TEST_SRCDIR -u RUNFILES_DIR -u REPO_ROOT \
+    EVO_BATS_JOBS=banana PATH="$(with_path "${bin}")" bash "${tests_dir}/bats_runner.sh" probe
+  assert_eq "exit status" 0 "${status}"
+  assert_match "the invalid value is named on stderr" 'warning: .*EVO_BATS_JOBS=banana' "${output}"
+  warnings="$(printf '%s\n' "${output}" | grep -c '^warning:')"
+  assert_eq "exactly one warning line" "1" "${warnings}"
+  assert_match "the exec is the serial one" '^WARN-BATS argv=--print-output-on-failure /' "${output}"
+  assert_not_match "no --jobs reached bats" 'argv=.*--jobs' "${output}"
+}
+
+@test 'a bats older than 1.5.0 warns instead of taking --jobs' {
+  local root tests_dir bats_dir bin
+  root="$(scratch_checkout sample_lane)"
+  tests_dir="${root}/tests"
+  bats_dir="${tests_dir}/bats"
+  printf '@test "the runner got here" {\n  true\n}\n' >"${bats_dir}/probe.bats"
+  cp "${RUNNER}" "${tests_dir}/bats_runner.sh"
+  bin="$(fake_bats "${SCRATCH}/pathbin" OLD-BATS 1.4.1)"
+  run env -u DOCKER_HOST -u TEST_SRCDIR -u RUNFILES_DIR -u REPO_ROOT \
+    EVO_BATS_JOBS=4 PATH="$(with_path "${bin}")" bash "${tests_dir}/bats_runner.sh" probe
+  assert_eq "exit status" 0 "${status}"
+  assert_match "the version gate warns on stderr" 'warning: .*1\.5\.0 or newer' "${output}"
+  assert_match "the exec is the serial one" '^OLD-BATS argv=--print-output-on-failure /' "${output}"
+  assert_not_match "no --jobs reached bats" 'argv=.*--jobs' "${output}"
+}
+
+@test 'a PATH without GNU parallel warns instead of taking --jobs' {
+  local root tests_dir bats_dir bin core_dir bash_bin
+  root="$(scratch_checkout sample_lane)"
+  tests_dir="${root}/tests"
+  bats_dir="${tests_dir}/bats"
+  printf '@test "the runner got here" {\n  true\n}\n' >"${bats_dir}/probe.bats"
+  cp "${RUNNER}" "${tests_dir}/bats_runner.sh"
+  bin="$(fake_bats "${SCRATCH}/pathbin" NOPAR-BATS)"
+  core_dir="$(nobats_bin)"
+  bash_bin="$(command -v bash)"
+  # The stubs run under /usr/bin/env, so the hermetic PATH has to carry bash too; the
+  # runner itself is already launched by absolute path.
+  ln -s "${bash_bin}" "${bin}/bash"
+  # The whole PATH, ambient removed: the knob must find the fake bats and the tools the
+  # runner itself runs, and no GNU parallel -- the state this image ships, not a guess.
+  run env -u DOCKER_HOST -u TEST_SRCDIR -u RUNFILES_DIR -u REPO_ROOT \
+    EVO_BATS_JOBS=4 PATH="${bin}:${core_dir}" "${bash_bin}" "${tests_dir}/bats_runner.sh" probe
+  assert_eq "exit status" 0 "${status}"
+  assert_match "the missing binary is named on stderr" 'warning: .*GNU parallel' "${output}"
+  assert_match "the exec is the serial one" '^NOPAR-BATS argv=--print-output-on-failure /' "${output}"
+  assert_not_match "no --jobs reached bats" 'argv=.*--jobs' "${output}"
 }
