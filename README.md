@@ -1423,6 +1423,32 @@ pushes nothing and opens nothing unless you pass `openPr: true`, so the push and
 Detail:
 [docs/grok-build-and-agents.md](docs/grok-build-and-agents.md#the-five-advisor-commands).
 
+#### The pattern skills
+
+Five more commands are the stack's multi-agent patterns, each an independent
+command at the Grok Build prompt:
+
+- `/builder-verifier` (one context builds a change, then a fresh read-only
+  verifier in a clean context checks the result against the original request
+  rather than against the builder's account of it)
+- `/parallel-lanes` (cleanly divisible work split across parallel writers, one
+  per non-overlapping folder, then integrated and proven together)
+- `/best-of-n` (the identical task N times in parallel, every run scored by a
+  real automatic scorer, the highest-scoring candidate merged)
+- `/council-of-models` (independent proposals with no cross-talk, fresh judges
+  scoring with the authoring identities hidden, the strongest elements merged
+  into one recommendation)
+- `/team-of-reviewers` (parallel narrow read-only reviewers - UX, security,
+  simplicity, edge cases, performance - fixing and re-reviewing until every
+  role approves or the rest are explicitly accepted)
+
+Their payloads are `templates/common/builder-verifier.SKILL.md`,
+`templates/common/parallel-lanes.SKILL.md`, `templates/common/best-of-n.SKILL.md`,
+`templates/common/council-of-models.SKILL.md` and
+`templates/common/team-of-reviewers.SKILL.md`, seeded into both skill homes by
+`coder_script "stack_patterns"`, the body
+`templates/common/stack-patterns.sh.tftpl`.
+
 ## Kasm
 
 - **First boot:** `https://<host>:3000` - run the install wizard once.
