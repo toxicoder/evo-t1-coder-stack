@@ -3054,7 +3054,7 @@ ezmp_home() {
 @test "a profile that carries both width keys is priced on the smaller" {
   # One [subagents] table can cap the session twice, and the two tools used to answer
   # that pair with two different numbers. scripts/subagent-check.sh prices it on the
-  # smaller -- its session_width, scripts/subagent-check.sh:921, printed at :1113 as
+  # smaller -- its session_width, scripts/subagent-check.sh:1129, printed at :1476 as
   # "pricing the verdict on the smaller" -- because the lower cap is the one a spawn
   # really queues behind. A checker that took the first key it looked at read 15 here
   # and blessed a 4-slot wave in a session holding 6, in the same run where the CLI said

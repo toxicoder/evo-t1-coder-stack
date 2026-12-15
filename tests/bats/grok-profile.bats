@@ -1118,6 +1118,19 @@ boot_width_repair() {
       return 1
     fi
 
+    # The repair's twin obligation: the CLI strips the echo from the profile at
+    # session start, so the same figure parks beside it in the sidecar, in the
+    # echo's own comment form, for every out-of-boot reader of the width.
+    if [ ! -f "${home}/.grok/.fleet-width" ]; then
+      printf 'FAIL: %s: the repaired boot parked no fleet-width sidecar\n' "${sf}" >&2
+      return 1
+    fi
+    if [[ "$(cat "${home}/.grok/.fleet-width")" != '# fleet-width: 15' ]]; then
+      printf 'FAIL: %s: the parked sidecar is [%s], not the echo it carries\n' \
+        "${sf}" "$(cat "${home}/.grok/.fleet-width")" >&2
+      return 1
+    fi
+
     # The two-shape render: the template now appends the derivation note in
     # parentheses when one is set, and the repair has to read the leading integer
     # off that line too - the width is still the figure the echo carries, and the
@@ -1179,6 +1192,44 @@ boot_width_repair() {
     require_fixed "a commented header still selects the table" \
       'max_concurrent = 15' "${home}/.grok/config.toml" || return 1
     require_in "and still warns" '^warning: subagents width 4 was below' "${out}" || return 1
+
+    # The sidecar's own contract, in the one state it does not repair: a healthy
+    # render (the width already at the echo) still parks the figure, silently, and
+    # a render that never wrote the echo line parks nothing, so the reader falls
+    # back to the sidecar only where a boot actually wrote one.
+    home="${BATS_TEST_TMPDIR}/${twin}-sidecar"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      '# fleet-width: 15' 'max_concurrent = 15' >"${home}/.grok/config.toml"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    if [ ! -f "${home}/.grok/.fleet-width" ]; then
+      printf 'FAIL: %s: the healthy render parked no fleet-width sidecar\n' "${sf}" >&2
+      return 1
+    fi
+    if [[ "$(cat "${home}/.grok/.fleet-width")" != '# fleet-width: 15' ]]; then
+      printf 'FAIL: %s: the parked sidecar is [%s], not the echo it carries\n' \
+        "${sf}" "$(cat "${home}/.grok/.fleet-width")" >&2
+      return 1
+    fi
+    if [ -n "${out}" ]; then
+      printf 'FAIL: %s: the sidecar write is silent, got [%s]\n' "${sf}" "${out}" >&2
+      return 1
+    fi
+
+    home="${BATS_TEST_TMPDIR}/${twin}-sidecar-absent"
+    mkdir -p "${home}/.grok"
+    printf '%s\n' '# managed-by: evo-t1-coder-stack' '[subagents]' 'enabled = true' \
+      'max_concurrent = 15' >"${home}/.grok/config.toml"
+    out="$(boot_width_repair "${sf}" "${home}")"
+    if [ -e "${home}/.grok/.fleet-width" ]; then
+      printf 'FAIL: %s: a render without the echo parked a sidecar anyway\n' "${sf}" >&2
+      return 1
+    fi
+    if [ -n "${out}" ]; then
+      printf 'FAIL: %s: a render without the echo prints nothing, got [%s]\n' \
+        "${sf}" "${out}" >&2
+      return 1
+    fi
   done
 }
 

@@ -79,7 +79,7 @@ setup() {
   # scratch or a run would judge the developer's own profile and print its width.
   export HOME="${BATS_TEST_TMPDIR}"
   # The sweep writes each container's profile with mktemp under TMPDIR as
-  # `subagent-check.<pid>.XXXXXX` (scripts/subagent-check.sh:2077), and one test here
+  # `subagent-check.<pid>.XXXXXX` (scripts/subagent-check.sh:2105), and one test here
   # asserts none of those survives the run. Left at the ambient /tmp that assertion
   # counts every other run on the machine, so a concurrent gate or a leftover an
   # aborted run leaked turns it red on its own. TMPDIR moves into this run's own
@@ -278,7 +278,7 @@ load_cli_functions() {
   SUMMARY_OK=0 SUMMARY_WARN=0 SUMMARY_FAIL=0 SUMMARY_FAIL_ITEMS=""
   JSON_MODE="" STRICT=0 PARALLEL=8
   MARKER_JSON="" PINNED_JSON="" PINNED_CEILING="" MAX_CONCURRENT=""
-  SAMPLING_LIMIT="" FLEET_WIDTH="" FLEET_WIDTH_DERIVED="" WRITERS_LANE=""
+  SAMPLING_LIMIT="" FLEET_WIDTH="" FLEET_WIDTH_DERIVED="" FLEET_WIDTH_SRC="echo" WRITERS_LANE=""
   WRITERS_ROLES_JSON="" MAX_DEPTH="" SLOT_CEILING=""
 }
 
@@ -421,8 +421,7 @@ load_cli_functions() {
   # against it, and the restart order is not printed for a workspace that has it.
   local cfg="${BATS_TEST_TMPDIR}/stripped.toml"
   write_profile "${cfg}" 4 - agent-swarm 1 2
-  mkdir -p "${HOME}/.grok"
-  printf '# fleet-width: 15\n' >"${HOME}/.grok/.fleet-width"
+  printf '# fleet-width: 15\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
 
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
@@ -443,8 +442,7 @@ load_cli_functions() {
   # carried.
   local cfg="${BATS_TEST_TMPDIR}/echo-wins.toml"
   write_profile "${cfg}" 15 15 agent-swarm 1 2
-  mkdir -p "${HOME}/.grok"
-  printf '# fleet-width: 10\n' >"${HOME}/.grok/.fleet-width"
+  printf '# fleet-width: 10\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
 
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
@@ -469,14 +467,157 @@ load_cli_functions() {
     "warning: no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize" \
     "${output}"
 
-  mkdir -p "${HOME}/.grok"
-  printf '# fleet-width: ten\n' >"${HOME}/.grok/.fleet-width"
+  printf '# fleet-width: ten\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   assert_match "a sidecar with no readable figure is no ceiling" \
     "warning: no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize" \
     "${output}"
   assert_not_match "and it is not priced against the text on the line" 'fleet width ten' "${output}"
+}
+
+@test "subagent-check: a --config run prices the sidecar beside the profile, not the caller's home" {
+  # The sidecar boot parks beside the profile it rendered, so a --config run of a
+  # foreign profile has to read the sidecar that belongs to that profile. The caller's
+  # own home sidecar is the number of the run that invoked this one, and pricing a
+  # different profile against it would grade that profile on a ceiling it never
+  # carried - the profile is treated as predating the line instead.
+  local cfg="${BATS_TEST_TMPDIR}/foreign.toml"
+  write_profile "${cfg}" 4 - agent-swarm 1 2
+  mkdir -p "${BATS_TEST_TMPDIR}/.grok"
+  printf '# fleet-width: 99\n' >"${BATS_TEST_TMPDIR}/.grok/.fleet-width"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "a foreign home sidecar is not this profile's ceiling" \
+    "warning: no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize" \
+    "${output}"
+  assert_not_match "the caller's home figure never reads as the fleet width" \
+    'fleet width 99' "${output}"
+  assert_match "and the width stands at the predates pair" '2 ok, 1 warnings, 0 failed' "${output}"
+
+  # The same run priced on the sidecar that sits beside the named profile: the file
+  # the boot parked for this render, nowhere else.
+  printf '# fleet-width: 15\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the sidecar beside the profile is the ceiling a --config run reads" \
+    "warning: max_concurrent = 4 is below the fleet width 15" "${output}"
+  assert_not_match "and the foreign home figure stays out of the report" \
+    'fleet width 99' "${output}"
+  assert_match "the below-width counts are the pair the width phase owes" \
+    '2 ok, 1 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: a sidecar with two fleet-width lines answers with one figure" {
+  # The reader takes the first line it can price, so a sidecar that ever accumulated
+  # more than one echo still answers with one integer. A multi-line value is the
+  # shape that would have broken the JSON channel - a raw newline inside a
+  # bare number is not a token any parser accepts - and the run that left a
+  # predates diagnosis for the same file prints the same figure in prose and in
+  # JSON, which is what this asserts together.
+  local cfg="${BATS_TEST_TMPDIR}/two-lines.toml"
+  local json="" width=""
+  write_profile "${cfg}" 4 - agent-swarm 1 2
+  printf '# fleet-width: 15\n# fleet-width: 99\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the first line's figure is the ceiling" \
+    "warning: max_concurrent = 4 is below the fleet width 15" "${output}"
+  assert_not_match "the second line's figure is not part of the width" \
+    'fleet width 99' "${output}"
+  assert_match "the below-width counts are the pair the width phase owes" \
+    '2 ok, 1 warnings, 0 failed' "${output}"
+
+  json="$(check_stdout_only "${cfg}" --json)"
+  width="$(printf '%s\n' "${json}" | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["fleet_width"])')"
+  assert_eq "the machine channel carries the one figure, as a number" "15" "${width}"
+}
+
+@test "subagent-check: an unreadable sidecar prints nothing and keeps the predates order" {
+  # The reader's stderr stays off the report: a file whose permissions bar it is
+  # the same state as an absent one, so the prose keeps the contract's sentence
+  # byte for byte, nothing sed-shaped leaks into the run, and the counts are the
+  # predates pair.
+  local cfg="${BATS_TEST_TMPDIR}/unreadable.toml"
+  write_profile "${cfg}" 4 - agent-swarm 1 2
+  printf '# fleet-width: 15\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
+  chmod 000 "${BATS_TEST_TMPDIR}/.fleet-width"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 0 ]
+  assert_match "the predates order is the one a barred sidecar keeps" \
+    "warning: no '# fleet-width:' line above max_concurrent - this profile predates it; restart the workspace to re-materialize" \
+    "${output}"
+  assert_not_match "the reader's sed never leaks a permission error into the run" \
+    'Permission denied' "${output}"
+  assert_match "the counts are the predates pair" '2 ok, 1 warnings, 0 failed' "${output}"
+}
+
+@test "subagent-check: a sidecar-sourced stale finding names the sidecar, not the render's line" {
+  # The echo is gone from this profile - the CLI stripped it at session start - and
+  # the sidecar beside it carries the figure the render parked. Where that figure
+  # outlives the fleet, the finding is the sidecar's: the operator goes to check the
+  # file boot parked, and a sentence naming the render's own line points at a line
+  # that is not in the file anymore.
+  local cfg="${BATS_TEST_TMPDIR}/stale-sidecar.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
+  write_profile "${cfg}" 10 - agent-swarm 1 2
+  printf '# fleet-width: 15\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
+  write_proxy "${proxy}" 2
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  run_check "${cfg}"
+  assert_eq "a sidecar that no longer describes the fleet is not a clean run" "1" "${status}"
+  assert_match "the finding names the sidecar file the operator should check" \
+    "error: the fleet-width sidecar ${BATS_TEST_TMPDIR}/.fleet-width that boot parked is stale: it says 15" \
+    "${output}"
+  assert_match "and the fleet's own figure beside it" \
+    'but the fleet.s own width is 10 \(swarm deployments x PARALLEL\)' "${output}"
+  assert_not_match "a sidecar-sourced figure is never called the render's own line" \
+    "the '# fleet-width:' this render wrote" "${output}"
+  assert_match "the stale finding is the width's only verdict, so no ok follows it" \
+    '2 ok, 0 warnings, 1 failed' "${output}"
+}
+
+@test "subagent-check: the unjudged-comparison note names its source when the sidecar answered" {
+  # --parallel outranks the recipe, so the derived count is a number this run was
+  # told rather than one the fleet states: the stale test declines and the note
+  # says which figure stands. Where the standing figure came off the sidecar boot
+  # parked, the note names that file; where it came off the echo, the echo wording
+  # stays the byte the docs pin.
+  local cfg="${BATS_TEST_TMPDIR}/told.toml"
+  local proxy="${BATS_TEST_TMPDIR}/proxy.yaml" recipe="${BATS_TEST_TMPDIR}/recipe.sh"
+  write_profile "${cfg}" 8 - agent-swarm 1 2
+  printf '# fleet-width: 8\n' >"${BATS_TEST_TMPDIR}/.fleet-width"
+  write_proxy "${proxy}" 2
+  write_recipe "${recipe}" 5
+  export LITELLM_CONFIG="${proxy}" SPARK_RECIPE="${recipe}"
+
+  run_check "${cfg}" --parallel 4
+  [ "${status}" -eq 0 ]
+  assert_match "the sidecar is the source the note attributes the figure to" \
+    "note: the fleet-width sidecar ${BATS_TEST_TMPDIR}/.fleet-width that boot parked says 8 and the deployments on this host would make it 8, but the two are not compared here: --parallel supplied the per-box figure, which is a number this run was told rather than one the fleet states - that figure stands as the fleet's width" \
+    "${output}"
+  assert_not_match "and the echo's wording stays with the echo" \
+    "the '# fleet-width:' line says" "${output}"
+
+  # The same run with the sidecar gone and the echo back in the profile: the note
+  # takes the echo's own wording, the byte the docs pin, and the run prices clean.
+  rm -f "${BATS_TEST_TMPDIR}/.fleet-width"
+  write_profile "${cfg}" 8 8 agent-swarm 1 2
+  run_check "${cfg}" --parallel 4
+  [ "${status}" -eq 0 ]
+  assert_match "the echo's wording is the byte the docs pin, for the run that carries the echo" \
+    "note: the '# fleet-width:' line says 8 and the deployments on this host would make it 8, but the two are not compared here: --parallel supplied the per-box figure, which is a number this run was told rather than one the fleet states - the render's own line stands as the fleet's width" \
+    "${output}"
+  assert_not_match "the sidecar's name stays out of the run that carries the echo" \
+    'the fleet-width sidecar' "${output}"
+  assert_match "and the run that carries the echo prices itself clean" \
+    '3 ok, 0 warnings, 0 failed' "${output}"
 }
 
 @test "subagent-check: a profile with no max_concurrent line warns instead of guessing" {
