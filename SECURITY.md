@@ -107,6 +107,58 @@ repo can verify.
   The dashboard is handed the LAN IP and `LITELLM_MASTER_KEY` in its
   environment, so treat the homepage container as holding LiteLLM credentials.
 
+### The routing front doors
+
+- **All three routing front doors are off by default, and each flag maps 1:1
+  to a compose profile.** `SWITCHYARD_ENABLED` adds the `switchyard` profile,
+  `SWITCHYARD_API_ENABLED` the `switchyard-api` one, and `PAIR_ENABLED` the
+  `pair` one, and the `dev-stack` CLI appends a profile word only while its
+  flag is true, so a flag left off builds no image and publishes no port. The
+  threat model above assumes a trusted LAN, and each door below is a LAN door
+  while its profile is on: reachable by any host that can route to the stack
+  host.
+
+- **switchyard (host port 4001) fronts the LiteLLM front door with its own
+  routing config.** Compose publishes `${SWITCHYARD_PORT:-4001}` and mounts
+  read-only the profile directory `SWITCHYARD_PROFILE` names, `stage` by
+  default. It is a LiteLLM deployment: compose hands it the same
+  `LITELLM_MASTER_KEY` the front door uses, and the profile routes both
+  aliases upstream through `litellm:4000` with that key, so it stands
+  credentialed like the front door rather than open. Keep `SWITCHYARD_ENABLED`
+  off unless the option is wanted, and firewall `SWITCHYARD_PORT` on the host
+  while it is on.
+
+- **switchyard-api (host port 4002) is an unauthenticated door by design.**
+  Any caller on the network can POST `/v1/chat/completions`; the service makes
+  an unauthenticated route decision (decision model via the LiteLLM
+  pass-through) and forwards the request to the LiteLLM front door, where it
+  is authenticated upstream. On classifier failure it fails open to the first
+  candidate. The forward carries the `LITELLM_MASTER_KEY` compose hands the
+  container, so an unauthenticated caller spends model traffic under that key
+  while the door itself asks for nothing. Keep `SWITCHYARD_API_ENABLED` off
+  unless a trusted network needs it, and firewall `SWITCHYARD_API_PORT`
+  (default 4002) or limit the network while it is on.
+
+- **PAIR rides `network_mode: host` and binds directly on the host's
+  interfaces.** The upstream binary refuses plaintext proxy from non-loopback
+  sources, so PAIR cannot run behind the compose proxy: the broker on port
+  1234 (env `PAIR_PORT`) plus the peer/management ports its entrypoint opens
+  all answer on the host's own interfaces (upstream fixes the peer ports at
+  14318-14323 and exposes no port knob of its own). It is reachable from the
+  LAN while the pair profile is on, and host networking leaves no publish line
+  to read in docker-compose.yml and no network isolation between the container
+  and the host. Keep `PAIR_ENABLED` off unless the option is wanted; while it
+  is on, firewall port 1234 and the peer port range on the host itself.
+
+- **The decision box is off-stack, and `DECISION_API_KEY` ships a default.**
+  The classifier box lives at `DECISION_HOST:DECISION_PORT` (default 8889),
+  deployed by `scripts/decision-deploy.sh` and never a compose service of its
+  own; `DECISION_API_KEY` (default `local-decision`) is carried by the LiteLLM
+  pass-through headers that every classifier call rides. The default lives in the
+  environment sample and the compose interpolation (`.env.example` and
+  `docker-compose.yml`), which frame it as the keyless-LAN-box case; a real
+  deployment should set it to a non-default value in `.env`.
+
 ## Secrets and credentials
 
 ### Environment files and rotation
