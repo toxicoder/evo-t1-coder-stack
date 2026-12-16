@@ -272,6 +272,25 @@ code_server_pin() {
   done
 }
 
+@test "front door: both twins declare the model_front_door dropdown" {
+  # The declaration block is the only place the three front-door choices
+  # exist; the resolution maps and the consumer seam ride elsewhere. If a
+  # twin loses the declaration, the create form silently loses the dropdown
+  # and only the default option survives.
+  local tpl block value
+  for tpl in "${TEMPLATE_TWINS[@]}"; do
+    block="$(sed -n '/^data "coder_parameter" "model_front_door" {/,/^}/p' "${tpl}")"
+    [ -n "${block}" ]
+    printf '%s\n' "${block}" | grep -Fq 'form_type    = "dropdown"'
+    printf '%s\n' "${block}" | grep -Fq 'mutable      = false'
+    printf '%s\n' "${block}" | grep -Fq 'default      = var.model_front_door'
+    printf '%s\n' "${block}" | grep -Fq 'order        = 11'
+    for value in litellm switchyard switchyard-api; do
+      printf '%s\n' "${block}" | grep -Fq "value       = \"${value}\""
+    done
+  done
+}
+
 @test "app lane: coder_app resources are not gated on start_count" {
   # coder/preview warns "Unexpanded count argument on block coder_app.*" when
   # count is start_count: that value is not expanded at workspace-create
