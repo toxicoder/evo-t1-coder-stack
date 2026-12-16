@@ -18,14 +18,14 @@ tags: [grok, agents, workspace, mcp]
   advisor commands, the seeded guard hooks, and the skeptic that closes every multi-file
   change
 - The per-user state volumes, the per-workspace `config.toml`, and what each boot rewrites
-- The search lane and the MCP servers behind it
+- The two search lanes and the MCP servers behind it
 - Coder Agents on the control plane and the model config it needs
 
 **What this enables**
 
 - Changing a model alias in one place and knowing which workspaces see it
 - Explaining why one workspace's `~/.grok` disagrees with another's
-- Knowing why the native `web_search` tool is parked and the SearXNG lane answers
+- Knowing why the native `web_search` tool dials a hosted model and the SearXNG lane is the fallback
 
 Deep reference for what runs *inside* a workspace and in the Coder control plane: the
 terminal profiles, the per-user `~/.grok` profile, where the CLI and the chat agent get
@@ -662,10 +662,11 @@ Rendered per workspace from `templates/workspace/grok-config.toml.tftpl` (and
 `templates/devcontainer/`'s copy of the same payload), and re-rendered idempotently
 while the managed block is intact.
 
-- At top level the render sets `disable_web_search = true`, which parks Grok's native
-  `web_search` tool: no transport this box ships serves that tool type, so the
-  self-hosted `searxng` MCP server is the search lane. The search lane section below
-  carries the measurement and how to flip the key back.
+- At top level the render sets `disable_web_search = false`, which leaves Grok's
+  native `web_search` tool on: it dials the hosted `grok-web-search` model, because
+  no transport this box ships serves that tool type. The self-hosted `searxng` MCP
+  server is the fallback lane. The search lane section below carries the
+  measurement and how to park the native tool again.
 - Under `[ui]` the render writes `theme` with its per-appearance pair and
   `permission_mode` (both covered below), plus a `[ui.notifications]` table that pins
   `method = "bel"` and `condition = "always"` for the workspace terminal - the
@@ -2310,32 +2311,36 @@ workspace on that daemon mounts the same volume, each writing under its own
   workspace reaches it through the host gateway, so the workspace networks stay
   untouched.
 
-### Why the native search tool is parked
+### Why the search lanes split
 
-- It is **not** a model transport, and the native tool is parked: both twins render
-  `disable_web_search = true` at top level, so a session starts with no `web_search`
-  tool at all. Measured 2026-10-25: no model transport this box ships serves that
-  tool type.
+- It is **not** a model transport, and the native tool is on: both twins
+  render `disable_web_search = false` at top level, and the `web_search`
+  role dials the hosted `[model."grok-web-search"]` block. Measured
+  2026-10-25: no model transport this box ships serves that tool type,
+  which is why the role reaches the hosted endpoint instead of a local
+  alias.
 
   - The `agent` group is LiteLLM in front of the Spark boxes
   (`openai/qwen4-35b-a3b-nvfp4`), and it refuses the request before anything is
   fetched - `tools of type 'web_search' are not supported: this server runs function
   tools only`, HTTP 400.
 
-  - `supports_backend_search = false` does not route around it, because the client-side
-  fallback still hands the model alias a `web_search`-typed tool, which is the exact
-  shape that endpoint rejects. The fallback lane fails too: it is the `coder` alias,
-  Ollama `qwen2.5-coder:32b`, and that model is not pulled on the host.
+  - Every local alias keeps `supports_backend_search = false`; the only
+  `true` in the render is the hosted block. The client-side fallback
+  would still hand a local model alias a `web_search`-typed tool, which
+  is the exact shape that endpoint rejects. The recorded `coder`-alias
+  failure stands: it is Ollama `qwen2.5-coder:32b`, and that model is
+  not pulled on the host.
 
-  - So `web_search = "agent"` and `supports_backend_search = false` stay as
-  they are - the role stays filled so re-enabling is a one-key flip - but while the
-  key reads `true` nothing dials it.
+  - Park it with `disable_web_search = true` in both template twins and a
+  re-push: while the key reads `true`, nothing dials the hosted model,
+  and the self-hosted searxng lane (default on) answers alone.
 
 ### The MCP search lane and its probe
 
-- The `searxng` MCP stdio server is what answers instead, and it is the search lane
-  rather than a fallback: both templates render that block gated on `search_mcp`,
-  which defaults to true. It dials `$SEARXNG_URL` (default
+- The `searxng` MCP stdio server is the self-hosted fallback lane behind the
+  native tool: both templates render that block gated on `search_mcp`, which
+  defaults to true. It dials `$SEARXNG_URL` (default
   `http://host.docker.internal:8181`), the same key `main.tf` puts in the agent
   environment.
 
@@ -2368,19 +2373,20 @@ workspace on that daemon mounts the same volume, each writing under its own
   probe that answers with results plus a failed handshake is a server, URL or port
   problem, not a missing package.
 
-### Turning native search back on
+### Parking the native tool again
 
-- To put native search back on a transport that really serves the tool: flip the key
-  to `false` in the seed - both `templates/workspace/grok-config.toml.tftpl` and
-  `templates/devcontainer/`'s copy - and re-push, which applies it fleet-wide. For one
-  workspace without a push, the create form's **Grok config extras** field appends
-  free-form TOML verbatim to that workspace's file. Either way start a new session,
-  and expect the same 400 back if the endpoint still answers function tools only.
+- To park the native tool: flip the key to `true` in both
+  `templates/workspace/grok-config.toml.tftpl` and `templates/devcontainer/`'s
+  copy and re-push, which applies it fleet-wide. While the key reads
+  `true`, nothing dials the hosted model, and the self-hosted searxng lane
+  (default on) answers alone. For one workspace without a push, the create
+  form's **Grok config extras** field appends free-form TOML verbatim to
+  that workspace's file. Either way start a new session.
 
 ### The three declared MCP servers
 
 - **MCP servers: the default render declares three - `github`, `context7` and the
-  gated `searxng` server, which is the search lane itself.** Each is a boolean gate in
+  gated `searxng` server, which is the self-hosted search fallback.** Each is a boolean gate in
   the template, so one env flag parks exactly one block and a template re-push applies
   it fleet-wide: `GITHUB_MCP=false`, `CONTEXT7_MCP=false`, `SEARCH_MCP=false`.
 
@@ -2498,14 +2504,17 @@ workspace on that daemon mounts the same volume, each writing under its own
 
   - a library, framework, CLI or setup question goes to `context7` (resolve the library id
     first, then query docs on that id)
-  - anything else on the web goes to the `searxng` `search` tool
+  - anything else on the web goes to the native `web_search` tool (the hosted
+    `grok-web-search` model), with the `searxng` `search` tool as the self-hosted
+    fallback
   - a URL already in hand goes to `searxng`'s `fetch_content`, because Grok's native
     `web_fetch` is unavailable here too - `features.web_fetch` is on, but on a non-xAI
     endpoint that tool only runs through `toolset.web_fetch.proxy_endpoint`, and this stack
     sets none
 
-  It also states that native `web_search` is parked so nobody spends a turn rediscovering
-  the 400.
+  It names the hosted `grok-web-search` model behind the native tool and the
+  self-hosted `searxng` lane as the fallback, so nobody spends a turn
+  rediscovering which lane a question goes to.
   **Tool output stays out of the parent context** makes that
   tool use delegated work: the child returns a digest - numbered findings, each one
   claim, one source URL and at most two lines of support, no raw result dumps,
@@ -2949,8 +2958,8 @@ above.
   read back with `file()` / `filebase64()`; `templates/common/` keeps one copy for
   both templates, and the push stages it into each template's pushed copy.
 - `devcontainer` and `workspace` both seed it, so the seed is *not* fetched from
-  GitHub any more: no `web_search`/`web_fetch` call is needed to inspect this repo,
-  and the instruction text tells the agent so.
+  GitHub any more: this repo is inspected by reading it directly, and the
+  instruction text tells the agent so.
 - Both `main.tf` files deliberately set **no** `CODER_AGENT_EXP_*` env keys on
   `coder_agent.main`: those keys *replace* the agent's discovery defaults, and the
   defaults already cover exactly the seeded paths - the `~/.coder` roots plus a

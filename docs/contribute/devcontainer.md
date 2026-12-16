@@ -271,16 +271,18 @@ bazelisk run //scripts:seed-dev-env -- --devcontainer --context7-mcp
 | `--force` | Re-materialize files a user owns. |
 | `--dry-run` | Print the plan; write nothing, create no directory, call no `gh`. |
 
-### The two research lanes
+### The research lanes
 
-The two research lanes that config can render are split by question type:
+The seed renders the same grok-config twin into that home that the workspace
+templates ship, so the native `web_search` tool is on there too, and the
+lanes split by question type:
 
 - a library, framework, CLI or setup question goes to `context7` (resolve the library id
   first, then query docs on that id)
-- anything else on the web goes to the `searxng` `search` tool
-- a URL already in hand goes to `searxng`'s `fetch_content` - Grok's native `web_search`
-  is parked here and native `web_fetch` needs an egress proxy endpoint this stack does not
-  run, so neither is a lane
+- anything else on the web goes to the native `web_search` tool (the hosted
+  `grok-web-search` model), with the `searxng` `search` tool as the self-hosted fallback
+- a URL already in hand goes to `searxng`'s `fetch_content` - native `web_fetch` needs an
+  egress proxy endpoint this stack does not run, so it is not a lane
 
 Prove what this home declares with:
 

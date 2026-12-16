@@ -716,13 +716,14 @@ Nothing else about GitHub travels in a `--var`.
 - `GITHUB_MCP`, `CONTEXT7_MCP` and `SEARCH_MCP` share one polarity: all three MCP blocks
   ship from the template default (`true`), so the only value worth setting is `false`,
   and `true`/unset/empty pushes nothing at all.
-- The two research lanes split by question type: a library, framework, CLI or setup
-  question goes to `context7` (resolve the library id first, then query docs on that
-  id), anything else on the web goes to the `searxng` `search` tool, and a URL already
-  in hand goes to `searxng`'s `fetch_content`. Grok's native `web_search` is parked
-  here, and native `web_fetch` is unavailable because that tool needs an egress proxy
-  endpoint this stack does not run, so `SEARCH_MCP=false` leaves a session with library
-  docs and no way to reach the web.
+- The research lanes split by question type: a library, framework, CLI or
+  setup question goes to `context7` (resolve the library id first, then query
+  docs on that id), anything else on the web goes to the native `web_search`
+  tool (the hosted `grok-web-search` model), with the `searxng` `search` tool
+  as the self-hosted fallback, and a URL already in hand goes to `searxng`'s
+  `fetch_content`. Native `web_fetch` is unavailable because that tool needs
+  an egress proxy endpoint this stack does not run, so `SEARCH_MCP=false`
+  drops the self-hosted lane and leaves the hosted `web_search` lane alone.
 - A dev stack that moved the search port needs its own template push: `searxng_url`
   is derived from `STACK_SEARCH_PORT` as read from `.env`, so a push made while
   `dev-stack.env` carries `18181` still names `8181` unless the key is set in `.env`

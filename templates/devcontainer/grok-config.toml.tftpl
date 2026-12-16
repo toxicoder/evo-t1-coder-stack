@@ -30,18 +30,17 @@
 # Never put it inside a template gate.
 __evoT1Stack = true
 
-# Grok's native web_search is PARKED, and the gated [mcp_servers.searxng] stdio
-# server below is the search lane. Measured 2026-10-25: no model transport this
-# box ships can serve the native tool. The Spark lane refuses the request
-# before anything is fetched, and LiteLLM answers "tools of type 'web_search'
-# are not supported: this server runs function tools only".
-# supports_backend_search = false cannot route around it, because the
-# client-side path still hands the model alias a web_search-typed tool, which
-# is the exact shape the endpoint rejects. "# Research lanes" in
-# ~/.grok/AGENTS.md sends the agent to the searxng tools by default. Set this
-# key to false and start a new session only once the agent has an endpoint that
-# really serves the tool.
-disable_web_search = true
+# Grok's native web_search is ON and dials the hosted [model."grok-web-search"]
+# block below - the only endpoint in this render that is not a local LiteLLM
+# alias. Everything else - the agent loop, the subagent lanes, compaction, the
+# image description - stays on the Spark / Arc / Turbo boxes behind
+# ${litellm_url}. The 2026-10-25 measurement that parked this tool (no local
+# transport serves a web_search-typed tool; LiteLLM answered "tools of type
+# 'web_search' are not supported") still holds for every local lane, so the
+# hosted model is the role's only dial target. Set this key back to true, re-
+# push, and start a new session to park the tool again; the gated
+# [mcp_servers.searxng] server below stays the self-hosted fallback either way.
+disable_web_search = false
 
 # The create form's "Grok theme" for this workspace. Any value but "auto" is a
 # fixed theme; "auto" follows the terminal's dark/light appearance, and the CLI
@@ -71,17 +70,18 @@ condition = "always"
 # tool_calls array on this runtime. The Arc (IPEX-LLM Ollama) aliases below
 # answer tool calls as plain text with finish_reason "stop", which stops the
 # loop after one turn — they stay usable as completion-style fallbacks.
-# Each key here names the model that serves that role. The CLI's own default
-# for the web_search role is a hosted model, so all three roles below stay on
-# the local Spark lane, and supports_backend_search = false on every lane keeps
-# the proxy from ever being asked for a hosted search tool. The web_search role
-# stays filled so that re-enabling native search is a one-key flip at the top of
-# this file; while disable_web_search = true nothing dials it, and the gated
-# [mcp_servers.searxng] server below answers instead.
+# Each key here names the model that serves that role. The agent, summary and
+# image roles stay on the local lane: supports_backend_search = false on every
+# local lane keeps the proxy from ever being asked for a hosted search tool.
+# The web_search role is the one hosted exception - it dials the
+# [model."grok-web-search"] block below, the only alias in this file whose
+# endpoint is not ${litellm_url}; without XAI_API_KEY (or a signed-in session)
+# that lane answers auth errors and everything else in the session keeps
+# working locally.
 default = "${grok_default_model}"
 session_summary = "agent"
 image_description = "agent"
-web_search = "agent"
+web_search = "grok-web-search"
 
 # Thinking level a new session starts on. The Spark lane (qwen4-35b-a3b-nvfp4,
 # formerly served by Qwen3.8-Flash-Next) answers low / medium / high / xhigh, so
@@ -144,6 +144,27 @@ extra_headers = { "x-litellm-session-id" = "${workspace_affinity_key}" }
 # leaves 257228, under 262144, with room for the chat template and the turn
 # still forming.
 #
+# --- xAI hosted: web search only ------------------------------------------
+# The single non-local endpoint in this render. The native web_search tool
+# dials this block when the operator calls for it; no other role, subagent
+# lane or compaction path ever routes here, and the LiteLLM aliases above
+# never see a request of its. Auth rides XAI_API_KEY in the agent environment
+# (the host .env forwards it as the sensitive xai_api_key variable; nothing in
+# this file ever carries the value) or a signed-in grok session, and the
+# xAI-host base_url is what lets the CLI fall back to either when the variable
+# is unset. Without a key the lane answers an auth error on the tool call and
+# the session keeps working on the local lane. 500000 is the window the xAI
+# docs list for grok-4.6 (docs.grok.com/developers/models/grok-4.6).
+[model."grok-web-search"]
+model = "grok-4.6"
+base_url = "https://api.x.ai/v1"
+name = "Grok 4.6 (xAI hosted, web search only)"
+description = "Hosted Grok for the native web_search role; every other role stays local"
+api_backend = "responses"
+env_key = "XAI_API_KEY"
+supports_backend_search = true
+context_window = 500000
+
 # --- DGX Spark (vLLM): tool-calling-capable, used for the agent loop --------
 [model."agent"]
 model = "agent"
@@ -655,8 +676,9 @@ reviewer = "${grok_review_lane}"
 security-auditor = "${grok_review_lane}"
 
 # MCP servers: three gated entries ship by default, each behind its own boolean
-# that defaults to true. search_mcp renders the searxng stdio server, which is
-# THE search lane (native web_search is parked at the top of this file);
+# that defaults to true. search_mcp renders the searxng stdio server, the
+# self-hosted fallback lane; native web_search is on and dials the hosted
+# [model."grok-web-search"] block, which is the primary web lane;
 # context7_mcp renders the cached context7 stdio server, which answers library
 # and API questions; github_mcp renders the hosted GitHub HTTP server. An agent
 # that needs the web or a docs page reaches these, and the "# Research lanes"
@@ -738,8 +760,9 @@ env = { CONTEXT7_API_KEY = "$${CONTEXT7_API_KEY}" }
 # Rendered only when search_mcp is on, and that template variable defaults to
 # true, so this block ships unless a push passes --var search_mcp=false (or sets
 # SEARCH_MCP=false in .env, which push-template.sh relays). It wires the
-# self-hosted SearXNG service as a stdio MCP server: this box's search lane, and
-# the only one an agent gets by default.
+# self-hosted SearXNG service as a stdio MCP server: the self-hosted fallback
+# lane behind the native web_search tool, which dials the hosted
+# [model."grok-web-search"] block.
 #
 # The binary is baked into the golden image (images/dev/Dockerfile installs
 # searxng-mcp-server at the version pinned in images/dev/tool-versions.env,
@@ -759,10 +782,11 @@ enabled = true
 #
 # Prove the route with `bazelisk run //scripts:search-check` (it reads the same
 # SEARXNG_URL, which main.tf also puts in coder_agent's env) and the handshake
-# with `grok mcp doctor searxng`. This is the search lane: native web_search is
-# parked at the top of this file, so an agent that needs the web reaches these
-# tools. Park this lane too with search_mcp off, and a session is left with no
-# search tool at all.
+# with `grok mcp doctor searxng`. This is the fallback lane: native web_search
+# is on and dials the hosted [model."grok-web-search"] block, so an agent that
+# needs the web reaches the hosted tool first, and these tools for the
+# self-hosted instance. Park this lane too with search_mcp off, and a session
+# is left with the native tool only.
 
 [mcp_servers.searxng.env]
 # The address. The compiled-in default (http://localhost:8888) names nothing on

@@ -646,7 +646,7 @@ resource "coder_agent" "main" {
     # context7_mcp are *boolean* gates in there - each only decides whether its
     # [mcp_servers.*] block appears - and no token is part of the decision: no
     # credential bytes are ever interpolated into the rendered script or into
-    # config.toml, which only ever names GH_TOKEN and CONTEXT7_API_KEY
+    # config.toml, which only ever names GH_TOKEN, CONTEXT7_API_KEY and XAI_API_KEY
     # and lets the CLI expand those references from the agent environment.
     # workspace_affinity_key is the per-workspace LiteLLM session-affinity key,
     # rendered into the [models] extra_headers. search_mcp gates the searxng MCP
@@ -838,6 +838,11 @@ resource "coder_agent" "main" {
     # config.toml names CONTEXT7_API_KEY, it never carries the value, and the CLI
     # expands that reference from the agent environment at run time.
     length(var.context7_api_key) > 0 ? { CONTEXT7_API_KEY = var.context7_api_key } : {},
+    # Only present when the template variable is non-empty: the rendered
+    # config.toml names XAI_API_KEY, it never carries the value, and the CLI
+    # expands that reference from the agent environment at run time. The
+    # hosted grok-web-search model authenticates with it for web_search only.
+    length(var.xai_api_key) > 0 ? { XAI_API_KEY = var.xai_api_key } : {},
     # The vault's address and the identifiers the boot fetch needs, added as one map
     # and only when the flag is on. With infisical_enabled false - the shipped default,
     # matching the stack-wide INFISICAL_ENABLED - the agent environment carries no

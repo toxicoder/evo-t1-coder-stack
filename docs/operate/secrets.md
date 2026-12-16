@@ -517,6 +517,11 @@ travel to their consumer through a CLI rather than through `${VAR}`:
   `~/.grok/config.toml` by `//scripts:seed-dev-env`. Most operators never set it, and
   `pull` prints one `warning:` per inventory key the vault does not carry, so shipping
   it in the inventory would make the default state a warning on every fetch.
+- `XAI_API_KEY` - the key for the hosted `grok-web-search` model that the
+  native `web_search` role dials, forwarded as the sensitive `xai_api_key`
+  template variable by `scripts/push-template.sh`. The rendered config names
+  `XAI_API_KEY` and never the value. Empty leaves the role to a signed-in
+  session on the xAI-host base_url.
 
 Anything compose interpolates that looks like a credential and appears nowhere on this
 page is either a bug in the inventory or a bug in the compose file, and `check` is the

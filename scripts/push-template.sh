@@ -657,7 +657,16 @@ if [ -n "${context7_api_key}" ]; then
   log "context7_api_key passed from CONTEXT7_API_KEY (value not shown)"
 fi
 
-# search_mcp is the search lane's toggle, with the same polarity as github_mcp and
+# xai_api_key is sensitive with an empty default. Pass it only when .env
+# carries a non-empty XAI_API_KEY so a blank line does not override the
+# template default. The value is never printed.
+xai_api_key="$(env_get XAI_API_KEY)"
+if [ -n "${xai_api_key}" ]; then
+  vars+=(--var "xai_api_key=${xai_api_key}")
+  log "xai_api_key passed from XAI_API_KEY (value not shown)"
+fi
+
+# search_mcp is the SearXNG lane's toggle, with the same polarity as github_mcp and
 # context7_mcp: both templates declare all three with a "true" default, so only an
 # explicit SEARCH_MCP=false has to say anything. Unset, empty or "true" passes nothing and the
 # template default stands. Neither name carries a credential: the SearXNG this lane

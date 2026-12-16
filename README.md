@@ -128,8 +128,9 @@ LAN clients (laptops, phones, the EVO-T1 itself)
   |                  code-server, the web terminal and the terminal profiles all
   |                  start on that clone
   |                * ~/.grok/config.toml rendered by the template: model aliases
-  |                  (default + role fallbacks), native web_search parked, and the
-  |                  github, context7 and searxng MCP servers on by default
+  |                  (default + role fallbacks), native web_search on the hosted
+  |                  grok-web-search model, and the github, context7 and searxng MCP
+  |                  servers on by default
   |                * Cline / Kilo Code ---> host.docker.internal:4000
   |
   +-- :4000 ----> LiteLLM proxy (master key, model aliases)
@@ -151,9 +152,9 @@ LAN clients (laptops, phones, the EVO-T1 itself)
   |               through the host gateway, so the workspace networks stay untouched.
   |               Both templates render it into the workspace config.toml as the
   |               MCP server `searxng` (gated on `search_mcp`, default on), which is
-  |               the search lane. Grok's native web_search is parked
-  |               (`disable_web_search = true`): no transport here serves that tool
-  |               type, so the proxy rejects it. Measure the SearXNG lane with
+  |               the self-hosted fallback lane. Grok's native web_search is on
+  |               (`disable_web_search = false`) and dials the hosted
+  |               grok-web-search model. Measure the SearXNG lane with
   |               `bazelisk run //scripts:search-check` (an empty answer is not
   |               an answered one, and the probe names each engine the instance
   |               parked along with the reason its backend gave).
