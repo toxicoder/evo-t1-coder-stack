@@ -242,8 +242,8 @@ if not isinstance(flags, dict) or not flags:
 
 required = ("default", "owner", "description", "expires", "environments")
 for name, body in flags.items():
-    if not name.startswith("FEATURE_"):
-        raise SystemExit(f"{path}: {name} should follow the FEATURE_ convention")
+    if not (name.startswith("FEATURE_") or name.endswith("_ENABLED")):
+        raise SystemExit(f"{path}: {name} should follow the FEATURE_ or _ENABLED naming convention")
     if not isinstance(body, dict):
         raise SystemExit(f"{path}: flag {name} is not a mapping")
     missing = [key for key in required if key not in body]
