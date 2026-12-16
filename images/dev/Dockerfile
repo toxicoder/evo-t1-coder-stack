@@ -133,9 +133,11 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean \
 # too: //tests:shell_coverage replays every suite in parallel by default
 # (tests/coverage/shell_cov.sh exports EVO_BATS_JOBS), and a runner without the
 # binary would fall back to serial with a warning instead of failing red.
+# apt's index fetch is single-shot by default; one transient mirror or PPA 503
+# would kill the build, so Acquire::Retries makes each failed fetch retry.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update \
+    apt-get update -o Acquire::Retries=3 \
     && apt-get install -y --no-install-recommends \
       apt-transport-https \
       build-essential \
@@ -188,7 +190,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
        | gpg --batch --yes --dearmor >/etc/apt/keyrings/deadsnakes.gpg \
     && echo "deb [signed-by=/etc/apt/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" \
        >/etc/apt/sources.list.d/deadsnakes.list \
-    && apt-get update \
+    && apt-get update -o Acquire::Retries=3 \
     && apt-get install -y --no-install-recommends \
       "python${PYTHON_311_VERSION}" \
       "python${PYTHON_311_VERSION}-dev" \

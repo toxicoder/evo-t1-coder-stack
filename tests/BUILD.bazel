@@ -278,6 +278,11 @@ _SUITE_PAYLOAD = {
         "//tests:coverage_tools",
     ],
     "dashboard-password.bats": [],
+    # It execs scripts/decision-deploy.sh from the resolved repo root and sources
+    # scripts/lib/common.sh: the CLI's own reads are inherited from its
+    # _SCRIPT_PAYLOAD entry, and both files ride _BATS_COMMON's
+    # //scripts:doc_sources, so nothing beyond the common set is owed here.
+    "decision-deploy.bats": [],
     "dev-stack.bats": [
         "//homepage:payload",
         "//infisical:payload",
@@ -492,6 +497,7 @@ _SUITE_PAYLOAD = {
     ],
     "litellm-config.bats": [
         "//:env_example",
+        "//:env_sample",
         "//:templates_payload",
         "//litellm:config",
     ],
@@ -521,6 +527,9 @@ _SUITE_PAYLOAD = {
         # The suite walks templates/common for a seeded helper that no type gate
         # reads, so the payload group the runner ships is this suite's own read.
         "//templates/common:payload",
+        # The suite's any_in_code case walks the switchyard-api payload for a stray
+        # Any the gate forbids, so this suite owes the group it reads.
+        "//switchyard-api:payload",
         "//tests:all_bats",
         "//tests:coverage_tools",
         "//tests:python_sources",
@@ -537,6 +546,12 @@ _SUITE_PAYLOAD = {
     "new-repo.bats": [
         "//tests:all_bats",
         ":fixtures",
+    ],
+    # It opens the two pair/ payload files by path and parses the entrypoint with
+    # bash -n; both ride the directory group. The bare Dockerfile stem the scan sees
+    # in the pair/Dockerfile path is exempted below with its reason.
+    "pair.bats": [
+        "//pair:payload",
     ],
     # The pattern-skills family's gate: the five *.SKILL.md payloads and the
     # stack-patterns.sh.tftpl seed body, the two main.tf twins that feed them, and
@@ -726,6 +741,14 @@ _SUITE_PAYLOAD = {
         "//:stack_data",
         "//:templates_payload",
     ],
+    # It opens the two payload trees by path: the C1 plugin-proxy image and its
+    # two routing profiles under switchyard/, the C2 API shim under switchyard-api/.
+    # The bare Dockerfile stem and the litellm/ model name the scan charges are
+    # exempted below with their reasons.
+    "switchyard.bats": [
+        "//switchyard:payload",
+        "//switchyard-api:payload",
+    ],
     # The suite loads tests/bats/test_helper.bash and then interrogates the functions it
     # defines with declare -f, so it owes the group that ships the suites' own directory.
     # //:compose_file already rides in with _BATS_COMMON, and naming it twice is a
@@ -907,6 +930,21 @@ _SUITE_PAYLOAD_ALLOW = {
     # scratch file; the repo's images/dev/Dockerfile is never opened here.
     "awk.bats": [
         "//images/dev:dockerfile",
+    ],
+    # The Dockerfile stem the scan sees in the pair/Dockerfile path bill the
+    # images/dev group, but the suite opens the repo's pair/Dockerfile, which
+    # //pair:payload ships; the stem is the coarse match, not a second read.
+    "pair.bats": [
+        "//images/dev:dockerfile",
+    ],
+    # The Dockerfile stems the scan sees in the switchyard/Dockerfile and
+    # switchyard-api/Dockerfile paths bill the images/dev group the same way,
+    # but the suite opens the two payload Dockerfiles, which the two payload
+    # groups ship. Test h opens litellm/config.yaml for real: it ties every
+    # profile candidate and the shim's candidates to a served model_name.
+    "switchyard.bats": [
+        "//images/dev:dockerfile",
+        "//litellm:config",
     ],
     # Its BUILD.bazel is a fixture, not a read: each case writes ${dir}/pkg/BUILD.bazel
     # inside its own scratch clone and asks the indexer which language it guessed. The

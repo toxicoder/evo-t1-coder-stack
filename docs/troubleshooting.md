@@ -9,7 +9,7 @@ tags: [troubleshooting, operate, errors]
 **What's on this page**
 
 - Stack bring-up: bootstrap, ports, containers that refuse to start
-- The model lane: Spark boxes, LiteLLM, and the agent backends
+- The model lane: Spark boxes, LiteLLM, and the agent backends (the selectable front-door options live in [litellm-routing.md](litellm-routing.md))
 - Workspaces: startup, the golden image, Grok Build (`/ez-learn`, MCP), the toolchain
 - Docker-in-Docker, Terraform, and the host `coder` CLI
 - Editor, credentials, the clone, UI logins, and the public names (`421`, Chat `4403`, Traefik)
@@ -1254,6 +1254,20 @@ proxy instead of resolving it, and `000` or a 5xx then describes the proxy.
   Connected; the agent is the text after the first `.` in `<ws>.<agent>`.
 - Signed into Authelia with the link still failing puts the fault behind Authelia: the
   app path is gated by the same policy as the rest of the coder name.
+
+### A workspace request fails at the front door with an unknown model name -> the door and the model choice must pair
+
+Cause: each front door serves a different set of model names. The main LiteLLM door
+serves its twenty unprefixed aliases; the switchyard door serves one public group
+under the name `switchyard` and rewrites the model to the candidate its profile
+picks, so it serves no alias of its own. The `switchyard` model choice through the
+main door, or any alias through the switchyard door, reaches a door with no row for
+the name, and the request fails there before any backend answers.
+
+Fix: pick the door and the model together on the create form - the `switchyard`
+front door with the `switchyard` model choice, the main door with one of its own
+aliases. The switchyard-api door scores the candidates and rewrites the model to
+the winner, so any model choice works through it.
 
 ## Workspaces: startup, images, the toolchain inside them
 

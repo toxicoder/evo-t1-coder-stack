@@ -14,7 +14,7 @@ echo "Running shfmt -d..."
 # contributor container's postCreate scripts, which run on every laptop and so are
 # held to the same lint as the CLIs. bazel_checkout_root lands
 # on the real checkout, which is where fix.sh, the templates and these payloads live.
-scan_dirs=(scripts lints tests .github templates/common docs .devcontainer)
+scan_dirs=(scripts lints tests .github templates/common docs .devcontainer pair)
 files=()
 while IFS= read -r -d '' file; do
   files+=("${file}")

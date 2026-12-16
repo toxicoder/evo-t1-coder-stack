@@ -239,8 +239,11 @@ filegroup(
         "//infisical:payload",
         "//litellm:config",
         "//observability:payload",
+        "//pair:payload",
         "//proxy:confs",
         "//searxng:settings",
+        "//switchyard:payload",
+        "//switchyard-api:payload",
     ],
     visibility = ["//visibility:public"],
 )

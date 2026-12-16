@@ -10,6 +10,24 @@ variable "grok_default_model" {
   default     = "agent-turbo"
 }
 
+variable "model_front_door" {
+  type        = string
+  description = "Front door for this workspace's model traffic: litellm, switchyard, or switchyard-api."
+  default     = "litellm"
+}
+
+variable "switchyard_url" {
+  type        = string
+  description = "Switchyard plugin proxy base URL reachable from the workspace (via the Docker host gateway)."
+  default     = "http://host.docker.internal:4001/v1"
+}
+
+variable "switchyard_api_url" {
+  type        = string
+  description = "Switchyard API shim base URL reachable from the workspace (via the Docker host gateway)."
+  default     = "http://host.docker.internal:4002/v1"
+}
+
 variable "grok_subagents_lane" {
   type        = string
   description = "Grok catalog key the writer subagents run on, rendered into [subagents.models] in the workspace's ~/.grok/config.toml for exactly four keys: `general-purpose` (the type a spawn gets when it names none, so every writer in a fan-out), `implementer`, `documenter` and `tester`. The read/search, planning and skeptic keys have their own variables below, so this one places the writers and nothing else. It decides placement only: the in-flight width comes from grok_subagent_max_concurrent, so this is the knob a workspace turns on to spread a fan-out over every box rather than queue it behind one. The default `agent-swarm` is the fan-out choice and one of the four pin-lifted Spark aliases (agent-swarm, agent-explore, agent-review, agent-swarm-fast): its LiteLLM session pin is off, so the least-busy picker places each request on the healthy box with the fewest in flight and a wave of writers fills every box instead of one box's streams. `agent` is the rollback that puts them back on the same pinned Spark lane as the parent session; it is one of the five pin-keeping aliases (agent, agent-low, agent-medium, agent-xhigh, agent-xhigh-fast), whose one session id resolves to one box for the life of the conversation, so the useful width there is that box's PARALLEL - the figure recipe_parallel in scripts/lib/spark_recipe.sh reads off the recipe scripts/spark-configure.sh writes."

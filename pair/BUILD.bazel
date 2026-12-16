@@ -1,0 +1,17 @@
+"""Package purpose: Personal AI Router (PAIR) source-build payload.
+
+`Dockerfile` and `entrypoint.sh` are the contract the compose `pair` service
+builds from, and pair.bats pins both byte-wise. The group is named `payload`
+because `//:stack_data` and `tests/bazel_deps.py` address this directory as
+`//pair:payload`.
+"""
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "payload",
+    srcs = [
+        "Dockerfile",
+        "entrypoint.sh",
+    ],
+)

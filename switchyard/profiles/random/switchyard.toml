@@ -1,0 +1,6 @@
+# Random routing for the switchyard group declared in litellm.yaml, following
+# the upstream example profile. The upstream loader's random schema accepts
+# algorithm, seed, and weights only and rejects unknown keys, so picker and
+# confidence_threshold stay out of this file -- they are stage keys.
+algorithm = "random"
+seed = 6

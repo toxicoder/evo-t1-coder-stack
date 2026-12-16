@@ -1,0 +1,21 @@
+"""Package purpose: Switchyard (C1) LiteLLM plugin-proxy payload.
+
+`Dockerfile` is the contract the compose `switchyard` service builds from
+`./switchyard`, and the two profile trees under `profiles/` are the routing
+configs compose mounts read-only at /app/deployment; switchyard.bats pins all
+five files. The group is named `payload` because `//:stack_data` and
+`tests/bazel_deps.py` address this directory as `//switchyard:payload`.
+"""
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "payload",
+    srcs = [
+        "Dockerfile",
+        "profiles/random/litellm.yaml",
+        "profiles/random/switchyard.toml",
+        "profiles/stage/litellm.yaml",
+        "profiles/stage/switchyard.toml",
+    ],
+)

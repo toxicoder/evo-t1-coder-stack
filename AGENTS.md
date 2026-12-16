@@ -37,6 +37,9 @@ workspace's own DinD sidecar). Assume all of this until you prove otherwise:
 - `host.docker.internal` and `172.17.0.1` are the stack host:
 
   - `:4000` LiteLLM
+  - `:4001` switchyard, a routing front door (off by default; `SWITCHYARD_ENABLED`)
+  - `:4002` switchyard-api, a routing front door (off by default; `SWITCHYARD_API_ENABLED`)
+  - `:1234` PAIR, a routing front door (off by default; `PAIR_ENABLED`, host networking)
   - `:3002` the Coder agent tunnel
   - `:8181` SearXNG
   - `:9119` Hermes dashboard (LAN listener; the public name rides the router on `:8080`;

@@ -291,6 +291,82 @@
                     to: "up"
                   - any: true
                     to: "not ok"
+    # The opt-in routing front doors and the box behind their pass-through: one
+    # compose profile per card behind its own flag (SWITCHYARD_ENABLED,
+    # SWITCHYARD_API_ENABLED, PAIR_ENABLED - config/flags.yaml.example), so a
+    # flag that is off leaves its card in Homepage's own error state, the same
+    # honest signal the Infisical card gives below. The Decision card is
+    # off-stack like Turbo and Bench above: its token carries the LAN address
+    # the vLLM box answers on, and the litellm front door's /v1/decisions
+    # pass-through dials the same host and port.
+    - Switchyard:
+        icon: mdi-sign-direction
+        href: "{{HOMEPAGE_VAR_SWITCHYARD_URL}}"
+        description: NeMo Switchyard front door - the plugin picker over the same two model aliases
+        siteMonitor: http://switchyard:4000/health/readiness
+        widgets:
+          - type: customapi
+            url: http://switchyard:4000/health/readiness
+            refreshInterval: 60000
+            mappings:
+              - field: status
+                label: Status
+                remap:
+                  - value: healthy
+                    to: OK
+                  - any: true
+                    to: Problem
+    - Switchyard API:
+        icon: mdi-traffic-light
+        href: "{{HOMEPAGE_VAR_SWITCHYARD_API_URL}}"
+        description: API-shaped front door - the classifier scores the request's candidates and the winner takes the call
+        siteMonitor: http://switchyard-api:4002/health
+        widgets:
+          - type: customapi
+            url: http://switchyard-api:4002/health
+            refreshInterval: 60000
+            mappings:
+              - field: status
+                label: Status
+                remap:
+                  - value: ok
+                    to: OK
+                  - any: true
+                    to: Problem
+    # PAIR rides the host network (it refuses a plaintext proxy from anything
+    # but loopback), so there is no compose-DNS address to probe: both halves
+    # of the card ride the LAN token, and /v1/models is the OpenAI-compatible
+    # surface the 1234 port carries.
+    - PAIR:
+        icon: mdi-router
+        href: "{{HOMEPAGE_VAR_PAIR_URL}}"
+        description: Personal AI Router - per request it picks between its in-process engine and the upstream deployment
+        siteMonitor: "{{HOMEPAGE_VAR_PAIR_URL}}/v1/models"
+        widgets:
+          - type: customapi
+            url: "{{HOMEPAGE_VAR_PAIR_URL}}/v1/models"
+            refreshInterval: 300000
+            mappings:
+              - field: data.0.id
+                label: model
+              - field: data
+                label: served
+                format: size
+    - Decision:
+        icon: mdi-brain
+        href: "{{HOMEPAGE_VAR_DECISION_URL}}"
+        description: Nemotron 3.5 Decision box - the vLLM server the /v1/decisions pass-through dials
+        siteMonitor: "{{HOMEPAGE_VAR_DECISION_URL}}/health"
+        widgets:
+          - type: customapi
+            url: "{{HOMEPAGE_VAR_DECISION_URL}}/v1/models"
+            refreshInterval: 300000
+            mappings:
+              - field: data.0.id
+                label: model
+              - field: data
+                label: served
+                format: size
 
 - Desktops:
     # No widget here: Kasm exposes no unauthenticated JSON endpoint (/health and

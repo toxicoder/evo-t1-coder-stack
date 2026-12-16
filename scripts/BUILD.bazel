@@ -175,6 +175,12 @@ _SCRIPT_LIBS = {
         "lib/coder_api.sh",
         "lib/common.sh",
     ],
+    # The Decision box CLI ships its ssh ferry and its HTTP probe inline rather
+    # than cross-sourcing the Spark libs that carry equivalents, so the report
+    # vocabulary and resolve_checkout in common.sh are the whole closure.
+    "decision-deploy": [
+        "lib/common.sh",
+    ],
     "dev-stack": [
         "lib/common.sh",
         "lib/domain.sh",
@@ -398,6 +404,13 @@ _SCRIPT_PAYLOAD = {
         "//:compose_file",
     ],
     "dashboard-password": [
+        "//:compose_file",
+    ],
+    # The compose file is declared because common.sh is sourced and resolve_checkout
+    # probes for that marker by default, which is the same reason bazel-map carries it.
+    # The CLI's own facts come from ssh, curl, and the per-host decision/<host>.env it
+    # writes inside the resolved checkout; no other payload file is opened by name.
+    "decision-deploy": [
         "//:compose_file",
     ],
     "dev-stack": [

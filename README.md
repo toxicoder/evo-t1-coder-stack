@@ -7,7 +7,10 @@ One `bazelisk run //scripts:prod-stack -- up` turns a GMKtec EVO-T1 (Intel Ultra
 
 - **Coder** - the control plane: provisions one Docker container per workspace.
 - **IPEX-LLM Ollama** - local models on the Arc 140T. **LiteLLM** is the one
-  OpenAI-compatible door in front of them, plus optional NVIDIA Spark boxes.
+  OpenAI-compatible door in front of them by default, plus optional NVIDIA Spark
+  boxes; three opt-in routing doors sit beside it - Switchyard (:4001), the
+  Switchyard API (:4002) and PAIR (:1234), each behind its own flag and Compose
+  profile ([The selectable front doors](#the-selectable-front-doors)).
 - **Kasm Workspaces** - streams desktops. **Homepage** - the dashboard that links them
   all and shows live status.
 - **Hermes** - on-device host assistant (official Web Dashboard on :9119, Chat tab
@@ -184,7 +187,9 @@ LAN clients (laptops, phones, the EVO-T1 itself)
 ### Key properties
 
 1. **Ollama is never published to the host.** It listens on 11434 inside the compose
-   network. LiteLLM is the only gateway to the models, and it sits behind a master key.
+   network. LiteLLM is the default gateway to the models and sits behind a master key;
+   the three opt-in doors - Switchyard, the Switchyard API and PAIR - sit beside it,
+   off as shipped ([The selectable front doors](#the-selectable-front-doors)).
 2. **Workspaces reach models through the host** on `host.docker.internal:4000`
    (host-gateway), and their agents dial the plain listener on
    `host.docker.internal:3002`. `CODER_ACCESS_URL` is the LAN IP by default, or the
@@ -235,6 +240,10 @@ port binds once, so two stacks on one box need two sets.
 | 3000 | 13000 | Kasm | First-boot install wizard (`KASM_WIZARD_PORT`) |
 | 4443 | 14443 | Kasm | Workspaces UI after install (`KASM_UI_PORT`) |
 | 4000 | 14000 | LiteLLM | OpenAI-compatible proxy (`LITELLM_PORT`) |
+| 4001 | 14001 | Switchyard | Opt-in routing front door (`SWITCHYARD_PORT`) - the NVIDIA NeMo door beside LiteLLM; nothing listens here until `SWITCHYARD_ENABLED=true` selects the `switchyard` profile |
+| 4002 | 14002 | Switchyard API | Opt-in API-shaped front door (`SWITCHYARD_API_PORT`) - scores each chat request against the decision classifier and routes it to the winning alias; nothing listens here until `SWITCHYARD_API_ENABLED=true` selects the `switchyard-api` profile |
+| 1234 | 11234 | PAIR | Opt-in Personal AI Router broker (`PAIR_PORT`) - rides the host network, so its listen port is the host port and compose carries no publish line; nothing listens here until `PAIR_ENABLED=true` selects the `pair` profile |
+| -- | -- | Decision box (off-stack) | The Nemotron 3.5 Decision classifier at `DECISION_HOST:DECISION_PORT` (default `8889`) - off-stack, reached through the LiteLLM pass-through paths `/v1/decisions` and `/v1/systemone`, not by a direct host port of this stack |
 | 9119 | 19119 | Hermes | Host-assistant Web Dashboard (`HERMES_DASHBOARD_PORT`) - Chat tab + approvals; LAN listener with HTTP basic auth. The public name is opt-in and reaches it through the router on 8080 |
 | 8181 | 18181 | SearXNG | Metasearch (`STACK_SEARCH_PORT`) - published, because a workspace reaches the host through its gateway, where the compose network does not help. `push-template.sh` reads this key and pushes `--var searxng_url=http://host.docker.internal:<that port>`, so a remapped port reaches each new workspace's config |
 | 8182 | 18182 | Infisical | Secrets manager UI and API on one port (`INFISICAL_PORT`) - a whole Compose profile, so nothing listens here until `INFISICAL_ENABLED=true`. Published rather than loopback-bound for the same host-gateway reason as 8181, and not a Prometheus target |
@@ -258,7 +267,10 @@ reach the dev stack when `dev-stack.env` exists.
 The Grafana, Prometheus, Alertmanager and exporter rows bind only while
 `OBSERVABILITY_ENABLED` selects the `observability` profile, and the Infisical row only
 while `INFISICAL_ENABLED` selects the `secrets` one - that profile is off as shipped, so
-`8182` answers nothing until a box opts in.
+`8182` answers nothing until a box opts in. The Switchyard, Switchyard API and PAIR rows
+bind only while `SWITCHYARD_ENABLED`, `SWITCHYARD_API_ENABLED` and `PAIR_ENABLED` select
+the `switchyard`, `switchyard-api` and `pair` profiles - all three off as shipped, like
+Infisical; the default front door stays LiteLLM on `4000`.
 
 ## Spin up the stack
 
@@ -801,13 +813,46 @@ long-lived timeouts - is
 
 ## LiteLLM model aliases
 
-Workspaces and desktops always talk to one base URL -
+Workspaces and desktops talk to one base URL by default -
 `http://host.docker.internal:4000/v1` with `LITELLM_MASTER_KEY` - and pick a model
-alias.
+alias; the opt-in doors in [The selectable front doors](#the-selectable-front-doors)
+are the exception, picked per workspace by the `model_front_door` create-form parameter.
 
 The internals (pinning TTLs, `least-busy`, the `agent` -> `coder` fallback, the
 measured 30-request burst, the **Agent backend** card) are in
 [docs/litellm-routing.md](docs/litellm-routing.md).
+
+### The selectable front doors
+
+LiteLLM on `:4000` stays the default front door and is unchanged: a workspace that
+opts into nothing keeps talking to `http://host.docker.internal:4000/v1` as it always
+has. Three more OpenAI-compatible doors ship beside it, and each is opt-in - one flag
+mapped 1:1 to one Compose profile, all three off as shipped:
+
+- **Switchyard** - `SWITCHYARD_ENABLED` selects the `switchyard` profile; host port
+  4001 (`SWITCHYARD_PORT`). The NVIDIA NeMo front door: the same two models this
+  stack already routes, wrapped in the upstream plugin instead of the least-busy
+  picker. The door serves one public group under the name `switchyard` and
+  rewrites the model to the candidate its profile picks, so pair it with the
+  `switchyard` model choice on the create form. Health: `/health/readiness` on
+  container port 4000.
+- **Switchyard API** - `SWITCHYARD_API_ENABLED` selects the `switchyard-api` profile;
+  host port 4002 (`SWITCHYARD_API_PORT`). The API-shaped option: a thin front door
+  that scores each chat request's candidates with the decision classifier and routes
+  the call to the winning alias. Health: `/health` on container port 4002.
+- **PAIR** - `PAIR_ENABLED` selects the `pair` profile; host port 1234 (`PAIR_PORT`).
+  The Personal AI Router: a local-inference router that decides between its own
+  in-process engine and the upstream deployment per request. It refuses plaintext
+  proxy connections from anything but loopback, so it rides the host network - its
+  listen port is the host port and compose carries no publish line for it.
+
+The decision box is off-stack: it runs at `DECISION_HOST:DECISION_PORT` (default
+`8889`), and the LiteLLM front door reaches it through the `/v1/decisions` and
+`/v1/systemone` pass-through paths - not by a direct host port of this stack.
+
+Which door a workspace rides is the `model_front_door` create-form parameter, default
+`litellm`: a flag is what makes a door exist on the box, and the parameter is what
+picks it per workspace.
 
 | Alias | Model | Backend | Structured tool calls |
 |---|---|---|---|
@@ -1642,9 +1687,13 @@ keeps them in RAM until they age out.
 - **MoE over dense:** `qwen2.5-coder:32b` is a Mixture-of-Experts model - 32B-class
   quality with far fewer active parameters per token, which is the sweet spot on a
   memory-rich but bandwidth-constrained iGPU.
-- **One LiteLLM front door:** workspaces see a stable OpenAI-compatible URL and alias
-  names, so you can flip `coder` from the local Arc to a Spark box, or add an alias,
-  and no workspace setting has to change.
+- **One default front door, three opt-in beside it:** workspaces see a stable
+  OpenAI-compatible URL and alias names through LiteLLM, so you can flip `coder`
+  from the local Arc to a Spark box, or add an alias, and no workspace setting has
+  to change. Switchyard (:4001), the Switchyard API (:4002) and PAIR (:1234) ship
+  beside it, each off until its flag selects the profile, and the `model_front_door`
+  create-form parameter picks the door per workspace
+  ([The selectable front doors](#the-selectable-front-doors)).
 - **Kasm on the same box:** the 96 GB runs a desktop (X11 + GPU) beside the local
   models, so "open a full desktop when the editor is not enough" is one Kasm click away.
 

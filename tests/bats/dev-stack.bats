@@ -571,6 +571,38 @@ ENV
   assert_match "next command" '^next: +bazelisk run //scripts:dev-stack -- logs' "${output}"
 }
 
+@test "dev-stack: report_urls prints the decision row only once a box is named" {
+  # The Decision classifier is box-side and no compose service answers for it, so the
+  # one thing an operator can read off this report is which box the front door dials.
+  # DECISION_HOST is the switch: named, the row prints with the port the env file
+  # carries; blank -- what .env.example ships for a stack that never deployed the
+  # model -- no row prints at all, rather than a row pointing at an empty host.
+  load_fn scripts/lib/common.sh env_get
+  load_fn scripts/dev-stack.sh report_urls
+  ENV_FILE="${BATS_TEST_TMPDIR}/decision.env"
+  COMPOSE_FILE="${REPO_ROOT}/docker-compose.yml"
+  cat >"${ENV_FILE}" <<'ENV'
+STACK_LAN_HOST=box.example
+DECISION_HOST=decision.example
+DECISION_PORT=9999
+ENV
+  run report_urls
+  [ "${status}" -eq 0 ]
+  assert_match "the box the classifier answers on" \
+    '^decision: +http://decision\.example:9999 \(box-side' "${output}"
+  assert_match "the row says where the front door reaches it" \
+    '/v1/decisions pass-through' "${output}"
+
+  # Unset is the shipped default and takes the row away with it.
+  cat >"${ENV_FILE}" <<'ENV'
+STACK_LAN_HOST=box.example
+ENV
+  run report_urls
+  [ "${status}" -eq 0 ]
+  assert_not_match "no box named, no decision row" '^decision:' "${output}"
+  assert_not_match "no decision host leaks into the report" 'decision\.example' "${output}"
+}
+
 @test "dev-stack: run_compose refuses to guess and prints the command it runs" {
   load_fn scripts/lib/common.sh has_tool
   load_fn scripts/dev-stack.sh compose_cli
@@ -612,6 +644,119 @@ ENV
   assert_match "profile reached compose" \
     ' -p evo-t1-dev --profile observability -f .*/docker-compose\.yml logs --tail 20 coder$' \
     "$(stub_log docker)"
+}
+
+@test "dev-stack: routing_image_build_gate builds only the images its on flags name" {
+  # The `up`-side half of the routing options: the profile words address the
+  # services, and this gate builds the images behind them before the up that
+  # starts them, so a flag flipped on in the env file cannot fail the bring-up
+  # on a missing image. The end-to-end cases in the routing section drive it
+  # through `up`; this one loads the function itself and replaces run_compose
+  # with a recorder - the way the vault driver replaces infisical_pull - so the
+  # build argv, the phase line, and the return code are asserted without a
+  # compose call. docker stays the stub: `image inspect` answers "no such
+  # image" by default and a present image under STUB_DOCKER_INSPECT=1.
+  load_fn scripts/lib/common.sh env_get
+  load_fn scripts/lib/common.sh truthy
+  load_fn scripts/lib/common.sh routing_flag_on
+  load_fn scripts/lib/common.sh log
+  load_fn scripts/lib/common.sh phase
+  load_fn scripts/dev-stack.sh routing_image_build_gate
+  PROJECT="evo-t1-dev"
+  COMPOSE_FILE="${REPO_ROOT}/docker-compose.yml"
+  ENV_FILE=""
+  unset JSON_MODE
+  GATE_BUILD_LOG="${BATS_TEST_TMPDIR}/gate-builds.log"
+  GATE_BUILD_RC=0
+  : >"${GATE_BUILD_LOG}"
+  run_compose() {
+    printf '%s\n' "$*" >>"${GATE_BUILD_LOG}"
+    return "${GATE_BUILD_RC}"
+  }
+  local envf="${BATS_TEST_TMPDIR}/routing.env"
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+
+  # Absent is off, the shipped default: nothing is inspected, nothing is
+  # built, and the gate stays silent with a zero return.
+  printf 'CODER_HTTP_PORT=13001\n' >"${envf}"
+  : >"${STUB_LOG}/docker.log"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "absent: no phase line" '^-> build:' "${output}"
+  assert_eq "absent: nothing is built" "" "$(cat "${GATE_BUILD_LOG}")"
+  assert_not_match "absent: nothing is inspected" 'image inspect' "$(stub_log docker)"
+
+  # All three on and the store empty: one phase line, every option's image
+  # inspected, and all three built on one call in the order the flags append
+  # their profile words.
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  : >"${STUB_LOG}/docker.log"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_match "on: the phase line names the gate" \
+    '^-> build: the routing options need their images before the up$' "${output}"
+  assert_eq "on: one build call, three images in order" \
+    "build switchyard switchyard-api pair" "$(cat "${GATE_BUILD_LOG}")"
+  assert_match "switchyard is inspected" 'docker image inspect evo-t1-switchyard$' "$(stub_log docker)"
+  assert_match "switchyard-api is inspected" 'docker image inspect evo-t1-switchyard-api$' "$(stub_log docker)"
+  assert_match "pair is inspected" 'docker image inspect evo-t1-pair$' "$(stub_log docker)"
+
+  # Junk and blank are off, the same reading every other routing flag takes.
+  printf 'SWITCHYARD_ENABLED=maybe\nSWITCHYARD_API_ENABLED=0\nPAIR_ENABLED=\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  : >"${STUB_LOG}/docker.log"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "junk: no phase line" '^-> build:' "${output}"
+  assert_eq "junk: nothing is built" "" "$(cat "${GATE_BUILD_LOG}")"
+  assert_not_match "junk: nothing is inspected" 'image inspect' "$(stub_log docker)"
+
+  # Each option is independent: one flag on builds one image.
+  printf 'SWITCHYARD_ENABLED=false\nSWITCHYARD_API_ENABLED=false\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_eq "only the on option is built" "build pair" "$(cat "${GATE_BUILD_LOG}")"
+
+  # The flags are on and the store already holds the images: the gate stays
+  # silent and returns 0, because an image that exists is not rebuilt.
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  export STUB_DOCKER_INSPECT=1
+  run routing_image_build_gate "${envf}"
+  unset STUB_DOCKER_INSPECT
+  [ "${status}" -eq 0 ]
+  assert_not_match "present: no phase line" '^-> build:' "${output}"
+  assert_eq "present: nothing is built" "" "$(cat "${GATE_BUILD_LOG}")"
+
+  # routing_flag_on holds the precedence the gate documents: an exported flag
+  # wins over the file, in both directions.
+  printf 'SWITCHYARD_ENABLED=false\nSWITCHYARD_API_ENABLED=false\nPAIR_ENABLED=false\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  SWITCHYARD_ENABLED=true
+  run routing_image_build_gate "${envf}"
+  unset SWITCHYARD_ENABLED
+  [ "${status}" -eq 0 ]
+  assert_eq "the export turned its option on against the file" "build switchyard" "$(cat "${GATE_BUILD_LOG}")"
+
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  SWITCHYARD_ENABLED=false SWITCHYARD_API_ENABLED=false PAIR_ENABLED=false
+  run routing_image_build_gate "${envf}"
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+  [ "${status}" -eq 0 ]
+  assert_eq "the export kept its options off against the file" "" "$(cat "${GATE_BUILD_LOG}")"
+
+  # A build the recorder refuses surfaces as the gate's own failure: the up
+  # must not start on images that failed to build.
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  GATE_BUILD_RC=1
+  run routing_image_build_gate "${envf}"
+  GATE_BUILD_RC=0
+  [ "${status}" -eq 1 ]
+  assert_eq "the refused build was still attempted" "build switchyard switchyard-api pair" "$(cat "${GATE_BUILD_LOG}")"
 }
 
 @test "dev-stack: up restarts coder when recent logs show postgres password auth failure" {
@@ -657,6 +802,133 @@ ENV
   assert_match "note" 'last db logs follow' "${stderr}"
   assert_match "unhealthy body" 'is unhealthy' "${output}"
   assert_not_match "no bounce" 'restart coder' "$(stub_log docker)"
+}
+
+# --- the three routing options: profiles, and the images behind them -------------
+# switchyard, switchyard-api and pair are off by default and each is one compose
+# profile, so two seams decide whether an operator ever sees them: the profile words
+# run_compose appends to every argv, and the image the option's service runs. Both are
+# driven here through the fixture env file rather than through exports, because the
+# env file is what an operator edits: the flag lives in dev-stack.env, and the same
+# file is what compose interpolates and what the profile helpers read.
+
+# routing_workspace - a scratch checkout carrying the three routing options in its env
+# file: the compose file the CLI resolves, plus a dev-stack.env holding
+# SWITCHYARD_ENABLED, SWITCHYARD_API_ENABLED and PAIR_ENABLED at <value>. The dev
+# project is the one that takes dev-stack.env as its port source
+# (scripts/dev-stack.sh: default_env_file), so the flags ride the file compose reads.
+# <value> `unset` writes the file with no routing keys at all, which is the shape a
+# fresh clone carries.
+routing_workspace() {
+  local workspace="${1}" value="${2:-false}"
+  mkdir -p "${workspace}"
+  cp "${REPO_ROOT}/docker-compose.yml" "${workspace}/docker-compose.yml"
+  printf 'CODER_HTTP_PORT=13001\n' >"${workspace}/dev-stack.env"
+  if [ "${value}" = "unset" ]; then
+    return 0
+  fi
+  printf 'SWITCHYARD_ENABLED=%s\nSWITCHYARD_API_ENABLED=%s\nPAIR_ENABLED=%s\n' \
+    "${value}" "${value}" "${value}" >>"${workspace}/dev-stack.env"
+}
+
+@test "dev-stack: the three routing flags append their profile words after the two bundles" {
+  # The three services carry profiles: ["switchyard"], ["switchyard-api"] and
+  # ["pair"] in docker-compose.yml, so a call without the words never brings them up
+  # and one with them does. The words append after the observability and secrets pair
+  # and before -f -- the shape run_compose's own comment names
+  # (scripts/dev-stack.sh:566) -- so `up` and `down` address the same set of services
+  # the flags selected. The --env-file word sits between the project selector and the
+  # profiles because the flags were read out of that very file.
+  local workspace
+  workspace="$(make_scratch)/workspace"
+  routing_workspace "${workspace}" true
+
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" \
+    OBSERVABILITY_ENABLED=true INFISICAL_ENABLED=true \
+    bash "${STACK}" logs --tail 20 coder
+  [ "${status}" -eq 0 ]
+  assert_match "the five profile words reach compose in order" \
+    '\-p evo-t1-dev --env-file .*/dev-stack\.env --profile observability --profile secrets --profile switchyard --profile switchyard-api --profile pair -f .*/docker-compose\.yml logs --tail 20 coder$' \
+    "$(stub_log docker)"
+}
+
+@test "dev-stack: routing flags off or absent append no profile word" {
+  # Off is the shipped default and absent reads as off: .env.example ships the three
+  # keys unset, so a fresh clone composes the argv that predates the options and pays
+  # nothing for them. A junk value is off as well, the same reading the two bundle
+  # flags take -- a typo in the file must not publish a service nobody configured.
+  local workspace value
+  for value in false unset junk; do
+    workspace="$(make_scratch)/${value}"
+    routing_workspace "${workspace}" "${value}"
+    : >"${STUB_LOG}/docker.log"
+    run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+      BUILD_WORKSPACE_DIRECTORY="${workspace}" \
+      OBSERVABILITY_ENABLED=true INFISICAL_ENABLED=true \
+      bash "${STACK}" logs --tail 20 coder
+    [ "${status}" -eq 0 ]
+    assert_match "${value}: the two bundle words still reach compose" \
+      '\-p evo-t1-dev --env-file .*/dev-stack\.env --profile observability --profile secrets -f .*/docker-compose\.yml logs --tail 20 coder$' \
+      "$(stub_log docker)"
+    assert_not_match "${value}: no routing word reaches compose" \
+      '(switchyard|pair)' "$(stub_log docker)"
+  done
+}
+
+@test "dev-stack: up builds a routing image only when its flag is on and the store lacks it" {
+  # A flag flipped on in the env file cannot be allowed to fail the bring-up on a
+  # missing image, so `up` inspects each option's image first and builds what is not
+  # there, on the same argv as the up that follows it. The docker stub answers
+  # `image inspect` with "no such image" by default and with a present image under
+  # STUB_DOCKER_INSPECT=1, so all three states are driven without a daemon.
+  local workspace log build_line up_line
+
+  workspace="$(make_scratch)/missing"
+  routing_workspace "${workspace}" true
+  : >"${STUB_LOG}/docker.log"
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_match "the phase line names the gate" \
+    '^-> build: the routing options need their images before the up$' "${output}"
+  assert_match "each option's image is inspected" \
+    'docker image inspect evo-t1-switchyard$' "$(stub_log docker)"
+  assert_match "all three are built on one call" \
+    ' -p evo-t1-dev .*-f .*/docker-compose\.yml build switchyard switchyard-api pair$' \
+    "$(stub_log docker)"
+  # The order is the requirement: an image built after `up -d` is an image the up
+  # already failed on.
+  log="$(stub_log docker)"
+  build_line="$(grep -nF -e 'build switchyard switchyard-api pair' <<<"${log}" | head -n1 | cut -d: -f1)"
+  up_line="$(grep -nF -e 'up -d' <<<"${log}" | head -n1 | cut -d: -f1)"
+  [ -n "${build_line}" ] && [ -n "${up_line}" ]
+  [ "${build_line}" -lt "${up_line}" ]
+
+  # Off: no flag is on, so no image is inspected and nothing is built.
+  workspace="$(make_scratch)/off"
+  routing_workspace "${workspace}" false
+  : >"${STUB_LOG}/docker.log"
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_not_match "off: nothing is inspected" 'image inspect' "$(stub_log docker)"
+  assert_not_match "off: nothing is built" '(^| )build ' "$(stub_log docker)"
+  assert_not_match "off: no build phase" '^-> build:' "${output}"
+
+  # Present: the flags are on and the store has the images, so the gate stays silent.
+  workspace="$(make_scratch)/present"
+  routing_workspace "${workspace}" true
+  : >"${STUB_LOG}/docker.log"
+  run --separate-stderr env -u REPO_ROOT -u GITHUB_WORKSPACE -u STUB_DOCKER_INSPECT \
+    BUILD_WORKSPACE_DIRECTORY="${workspace}" STUB_DOCKER_INSPECT=1 \
+    bash "${STACK}" up
+  [ "${status}" -eq 0 ]
+  assert_not_match "present: nothing is built" '(^| )build ' "$(stub_log docker)"
+  assert_not_match "present: no build phase" '^-> build:' "${output}"
+  assert_match "present: the up still runs" 'up -d' "$(stub_log docker)"
 }
 
 # --- the clock binds are proven before compose is asked -------------------------

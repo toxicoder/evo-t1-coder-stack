@@ -375,6 +375,15 @@ compose_prefix() {
   # the six observability ones are, and off is the shipped default.
   read -r -a sec <<<"$(compose_infisical_args)"
   argv+=("${sec[@]}")
+  # The three routing options ride the same off-by-default gate, one profile
+  # word each, appended after the bundles: litellm, switchyard, switchyard-api,
+  # pair. A flag no operator set keeps its service out of the argv.
+  read -r -a sy <<<"$(compose_switchyard_args)"
+  argv+=("${sy[@]}")
+  read -r -a syapi <<<"$(compose_switchyard_api_args)"
+  argv+=("${syapi[@]}")
+  read -r -a pair <<<"$(compose_pair_args)"
+  argv+=("${pair[@]}")
   argv+=("-f" "${COMPOSE_FILE}")
   printf '%s\n' "${argv[*]}"
 }
@@ -448,9 +457,9 @@ report_stack() {
 #   0
 report_urls() {
   local host coder_port litellm_port kasm_port dash_port hermes_port grafana_port prom_port
-  local infisical_port
+  local infisical_port switchyard_port switchyard_api_port pair_port decision_host decision_port
   local coder_url litellm_url dash_url hermes_url kasm_url grafana_url prom_url env_src
-  local infisical_url
+  local infisical_url switchyard_url switchyard_api_url pair_url
   host=""
   # The env file is where these keys live: compose interpolates them from --env-file
   # when one is named and from the .env beside the compose file when it is not, so
@@ -472,6 +481,11 @@ report_urls() {
   grafana_port="$(env_get "${env_src}" GRAFANA_PORT)"
   prom_port="$(env_get "${env_src}" PROMETHEUS_PORT)"
   infisical_port="$(env_get "${env_src}" INFISICAL_PORT)"
+  switchyard_port="$(env_get "${env_src}" SWITCHYARD_PORT)"
+  switchyard_api_port="$(env_get "${env_src}" SWITCHYARD_API_PORT)"
+  pair_port="$(env_get "${env_src}" PAIR_PORT)"
+  decision_host="$(env_get "${env_src}" DECISION_HOST)"
+  decision_port="$(env_get "${env_src}" DECISION_PORT)"
   coder_url="${STACK_CODER_URL:-$(env_get "${env_src}" STACK_CODER_URL)}"
   litellm_url="${STACK_LITELLM_URL:-$(env_get "${env_src}" STACK_LITELLM_URL)}"
   dash_url="${STACK_DASHBOARD_URL:-$(env_get "${env_src}" STACK_DASHBOARD_URL)}"
@@ -480,6 +494,9 @@ report_urls() {
   grafana_url="${GRAFANA_URL:-$(env_get "${env_src}" GRAFANA_URL)}"
   prom_url="${PROMETHEUS_URL:-$(env_get "${env_src}" PROMETHEUS_URL)}"
   infisical_url="${STACK_INFISICAL_URL:-$(env_get "${env_src}" STACK_INFISICAL_URL)}"
+  switchyard_url="${SWITCHYARD_URL:-$(env_get "${env_src}" SWITCHYARD_URL)}"
+  switchyard_api_url="${SWITCHYARD_API_URL:-$(env_get "${env_src}" SWITCHYARD_API_URL)}"
+  pair_url="${PAIR_URL:-$(env_get "${env_src}" PAIR_URL)}"
   printf 'dashboard: %s\n' "${dash_url:-https://${host}:${dash_port:-443}}"
   printf 'coder:     %s\n' "${coder_url:-https://${host}:${coder_port:-3001}}"
   printf 'litellm:   %s\n' "${litellm_url:-http://${host}:${litellm_port:-4000}}"
@@ -497,6 +514,19 @@ report_urls() {
   # plainly (a workspace reaches the host through the host-gateway), so the row
   # names ${host} rather than the loopback address.
   printf 'infisical: %s\n' "${infisical_url:-http://${host}:${infisical_port:-8182}}"
+  # The three opt-in routing options take the same shape: the row exists
+  # whether or not the profile is up, so the operator sees where the option
+  # would listen before the flag is ever turned on.
+  printf 'switchyard:     %s\n' "${switchyard_url:-http://${host}:${switchyard_port:-4001}}"
+  printf 'switchyard-api: %s\n' "${switchyard_api_url:-http://${host}:${switchyard_api_port:-4002}}"
+  printf 'pair:           %s\n' "${pair_url:-http://${host}:${pair_port:-1234}}"
+  # The Decision classifier is box-side, not a compose service: its row prints
+  # only once the operator has named a box, and the row says where the model
+  # answers through the front door's pass-through.
+  if [ -n "${decision_host}" ]; then
+    printf 'decision:       %s (box-side, behind the /v1/decisions pass-through at the litellm front door)\n' \
+      "http://${decision_host}:${decision_port:-8889}"
+  fi
   printf 'password:  the dashboard login password is HOMEPAGE_AUTH_PASSWORD in %s (rotate it with bazelisk run //scripts:dashboard-password)\n' \
     "${env_src}"
   printf 'next:      bazelisk run //scripts:dev-stack -- logs --tail 200 coder\n'
@@ -506,7 +536,9 @@ report_urls() {
 # Run one compose command against the resolved project, printing it first.
 # Globals:
 #   PROJECT, COMPOSE_FILE, ENV_FILE, OBSERVABILITY_ENABLED (via
-#   compose_observability_args), INFISICAL_ENABLED (via compose_infisical_args)
+#   compose_observability_args), INFISICAL_ENABLED (via compose_infisical_args),
+#   SWITCHYARD_ENABLED, SWITCHYARD_API_ENABLED, PAIR_ENABLED (via the three
+#   routing compose_*_args helpers)
 # Arguments:
 #   $1... - the compose subcommand and its arguments
 # Outputs:
@@ -533,11 +565,19 @@ run_compose() {
   # The profile sits with the project selector, before -f, so the printed line
   # stays the shape `compose -p <project> [--env-file f] [--profile observability]
   # [--profile secrets] -f <file> <verb>` that the suites pin: each bundle is
-  # either addressed on every verb or on none, `up` and `down` included.
+  # either addressed on every verb or on none, `up` and `down` included. The
+  # three routing options append their profile words after the two bundles,
+  # each one still off by default.
   read -r -a prof <<<"$(compose_observability_args)"
   argv+=("${prof[@]}")
   read -r -a sec <<<"$(compose_infisical_args)"
   argv+=("${sec[@]}")
+  read -r -a sy <<<"$(compose_switchyard_args)"
+  argv+=("${sy[@]}")
+  read -r -a syapi <<<"$(compose_switchyard_api_args)"
+  argv+=("${syapi[@]}")
+  read -r -a pair <<<"$(compose_pair_args)"
+  argv+=("${pair[@]}")
   argv+=("-f" "${COMPOSE_FILE}")
   argv+=("$@")
   if [ "${JSON_MODE:-}" = "1" ]; then
@@ -550,11 +590,54 @@ run_compose() {
   ${cli} "${argv[@]}"
 }
 
+# @function routing_image_build_gate
+# Build the images behind the opt-in routing options before the `up` that is
+# about to start them, so a flag flipped on in the env file cannot make the up
+# fail on a missing image. Each option stays independent: a flag that is off
+# leaves its image neither inspected nor built, and an image that is already in
+# the store is not rebuilt. The build rides run_compose, whose argv already
+# carries every profile word this project selected, so the service is addressed
+# on the same words as the up that follows it.
+# Globals:
+#   PROJECT, COMPOSE_FILE, ENV_FILE, SWITCHYARD_ENABLED, SWITCHYARD_API_ENABLED,
+#   PAIR_ENABLED (each resolved through routing_flag_on, which prefers an
+#   exported flag over the env file)
+# Arguments:
+#   $1 - env file that carries the keys; defaults to $ENV_FILE, then the .env
+#     beside COMPOSE_FILE, the file compose itself will read
+# Outputs:
+#   One phase line when at least one image has to build; nothing otherwise
+# Returns:
+#   1 when a requested build failed, 0 otherwise
+routing_image_build_gate() {
+  local -a missing=()
+  # One flag beside the image its service builds, in the same off-by-default
+  # order the profile words append to the compose argv. routing_flag_on holds
+  # the exported-wins-then-env-file precedence the compose profile helpers
+  # share, so this gate and the argv agree on which options are on.
+  if [ -n "$(routing_flag_on SWITCHYARD_ENABLED "${1:-}")" ] && ! docker image inspect evo-t1-switchyard >/dev/null 2>&1; then
+    missing+=("switchyard")
+  fi
+  if [ -n "$(routing_flag_on SWITCHYARD_API_ENABLED "${1:-}")" ] && ! docker image inspect evo-t1-switchyard-api >/dev/null 2>&1; then
+    missing+=("switchyard-api")
+  fi
+  if [ -n "$(routing_flag_on PAIR_ENABLED "${1:-}")" ] && ! docker image inspect evo-t1-pair >/dev/null 2>&1; then
+    missing+=("pair")
+  fi
+  if [ "${#missing[@]}" -eq 0 ]; then
+    return 0
+  fi
+  phase "build: the routing options need their images before the up"
+  run_compose build "${missing[@]}"
+}
+
 # @function main
 # Parse argv, resolve the root, and dispatch one subcommand.
 # Globals:
 #   PROJECT, COMPOSE_FILE, ENV_FILE, LOG_TAIL, LOG_FOLLOW, CONFIRMED, JSON_MODE,
-#   INFISICAL_ENABLED (through infisical_enabled and infisical_pull, on `up` only)
+#   INFISICAL_ENABLED (through infisical_enabled and infisical_pull, on `up`
+#   only), SWITCHYARD_ENABLED, SWITCHYARD_API_ENABLED, PAIR_ENABLED (through
+#   routing_image_build_gate, on `up` only)
 # Arguments:
 #   $* - optional flags, one subcommand, that subcommand's arguments, and the
 #     same flags again (a leading `-` is what makes a word an option)
@@ -705,6 +788,10 @@ main() {
           warn "the env file was not refreshed from Infisical; ${vault_env} keeps the credentials it already has - retry with bazelisk run //scripts:infisical -- pull"
         fi
       fi
+      # A routing option the operator just switched on cannot hold the up: its
+      # image is built here, before any container is created, and the branch
+      # stays silent on a stack where every option is off or already built.
+      routing_image_build_gate "${ENV_FILE}"
       compose_up_or_diagnose_db
       restart_coder_if_pg_auth_failed
       start_coder_agents_wait "${root}"

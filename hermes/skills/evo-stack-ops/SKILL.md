@@ -61,6 +61,8 @@ Services:
 
 - `coder`, `db`, `litellm`, `ollama`, `searxng`, `kasm`, `homepage`, `homepage-proxy`,
   `router`, `hermes`, `hermes-init`
+- `switchyard`, `switchyard-api`, `pair` (the profile-gated routing options beside the
+  LiteLLM front door, on only while their env flags are set, off by default)
 - `prometheus`, `mimir`, `loki`, `tempo`, `grafana`, `alloy`
 - `node_exporter` (host CPU, memory, disk and process metrics)
 - `cadvisor` (per-container CPU, memory and the process table; the one privileged

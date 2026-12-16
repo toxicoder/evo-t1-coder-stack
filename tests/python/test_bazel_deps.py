@@ -51,8 +51,11 @@ STACK_DATA_LABELS = [
     "//infisical:payload",
     "//litellm:config",
     "//observability:payload",
+    "//pair:payload",
     "//proxy:confs",
     "//searxng:settings",
+    "//switchyard:payload",
+    "//switchyard-api:payload",
 ]
 
 
@@ -94,9 +97,15 @@ def make_repo(root: pathlib.Path) -> None:
     """Write a fixture repo whose maps are honest, so any finding is the bug's own."""
     aggregate = "".join(f'        "{label}",\n' for label in STACK_DATA_LABELS)
     write(root, "docker-compose.yml", "services:\n  coder:\n    image: x\n")
-    write(root, "BUILD.bazel",
-          f'filegroup(\n    name = "stack_data",\n    srcs = [\n{aggregate}    ],\n)\n')
-    write(root, "scripts/BUILD.bazel", """\
+    write(
+        root,
+        "BUILD.bazel",
+        f'filegroup(\n    name = "stack_data",\n    srcs = [\n{aggregate}    ],\n)\n',
+    )
+    write(
+        root,
+        "scripts/BUILD.bazel",
+        """\
 _SCRIPT_LIBS = {
     "foo": [
         "lib/common.sh",
@@ -113,14 +122,26 @@ _SCRIPT_PAYLOAD_ALLOW = {
         "//proxy:confs",
     ],
 }
-""")
-    write(root, "scripts/foo.sh", """\
+""",
+    )
+    write(
+        root,
+        "scripts/foo.sh",
+        """\
 #!/usr/bin/env bash
 source "${SELF_DIR}/lib/common.sh"
 cat "${root}/litellm/config.yaml"
-""")
-    write(root, "scripts/lib/common.sh", "# a helper mentioning scripts/bootstrap.sh once\n")
-    write(root, "tests/BUILD.bazel", """\
+""",
+    )
+    write(
+        root,
+        "scripts/lib/common.sh",
+        "# a helper mentioning scripts/bootstrap.sh once\n",
+    )
+    write(
+        root,
+        "tests/BUILD.bazel",
+        """\
 _BATS_COMMON = [
     "//:compose_file",
 ]
@@ -135,13 +156,18 @@ _SUITE_PAYLOAD_ALLOW = {
         "//images/dev:dockerfile",
     ],
 }
-""")
-    write(root, "tests/bats/foo.bats", """\
+""",
+    )
+    write(
+        root,
+        "tests/bats/foo.bats",
+        """\
 #!/usr/bin/env bats
 @test "foo reads the config" {
   run cat "${REPO}/litellm/config.yaml"
 }
-""")
+""",
+    )
 
 
 def make_tmp(label: str) -> pathlib.Path:
@@ -187,25 +213,37 @@ class TokenMatcherTest(unittest.TestCase):
     """A payload path is a path, and a word that only looks like one is not."""
 
     def test_a_slashed_directory_matches(self) -> None:
-        self.assertTrue(bd.token_pattern("homepage/").search('cat "${root}/homepage/config"'))
+        self.assertTrue(
+            bd.token_pattern("homepage/").search('cat "${root}/homepage/config"')
+        )
 
     def test_a_bare_word_in_an_assertion_does_not_match(self) -> None:
-        self.assertIsNone(bd.token_pattern("hermes/").search('[ "${output}" = "hermes" ]'))
+        self.assertIsNone(
+            bd.token_pattern("hermes/").search('[ "${output}" = "hermes" ]')
+        )
 
     def test_a_service_name_in_a_url_does_not_match(self) -> None:
-        self.assertIsNone(bd.token_pattern("litellm/").search("URL=http://litellm:4000/v1"))
+        self.assertIsNone(
+            bd.token_pattern("litellm/").search("URL=http://litellm:4000/v1")
+        )
 
     def test_a_file_that_borrows_a_directory_name_does_not_match(self) -> None:
-        self.assertIsNone(bd.token_pattern("homepage/").search('cert="proxy/certs/homepage.crt"'))
+        self.assertIsNone(
+            bd.token_pattern("homepage/").search('cert="proxy/certs/homepage.crt"')
+        )
 
     def test_a_file_token_rejects_a_longer_stem(self) -> None:
         self.assertIsNone(bd.token_pattern("LICENSE").search("touch LICENSE.txt"))
 
     def test_a_file_token_accepts_the_exact_name(self) -> None:
-        self.assertTrue(bd.token_pattern("LICENSE").search('cmp "${root}/LICENSE" "${other}"'))
+        self.assertTrue(
+            bd.token_pattern("LICENSE").search('cmp "${root}/LICENSE" "${other}"')
+        )
 
     def test_present_tokens_reports_only_what_the_source_opens(self) -> None:
-        tokens = bd.present_tokens(['cat "${root}/litellm/config.yaml"\n# proxy/router.conf\n'])
+        tokens = bd.present_tokens(
+            ['cat "${root}/litellm/config.yaml"\n# proxy/router.conf\n']
+        )
         self.assertEqual({"litellm/"}, tokens)
 
 
@@ -229,7 +267,9 @@ class LineFilterTest(unittest.TestCase):
         self.assertEqual("", bd.code_lines('printf "see litellm/config.yaml\\n"\n'))
 
     def test_a_bats_test_title_is_dropped(self) -> None:
-        self.assertEqual("", bd.code_lines('@test "an empty Dockerfile prints nothing" {\n'))
+        self.assertEqual(
+            "", bd.code_lines('@test "an empty Dockerfile prints nothing" {\n')
+        )
 
     def test_a_scratch_mkdir_is_dropped(self) -> None:
         self.assertEqual("", bd.code_lines('mkdir -p "${root}/homepage"\n'))
@@ -253,18 +293,24 @@ class StarlarkReaderTest(unittest.TestCase):
 
     def test_parse_dict_reads_a_literal_map(self) -> None:
         text = '_SCRIPT_LIBS = {\n    "foo": [\n        "lib/common.sh",\n    ],\n}\n'
-        self.assertEqual({"foo": ["lib/common.sh"]}, bd.parse_dict(text, "_SCRIPT_LIBS"))
+        self.assertEqual(
+            {"foo": ["lib/common.sh"]}, bd.parse_dict(text, "_SCRIPT_LIBS")
+        )
 
     def test_parse_dict_returns_none_for_a_missing_map(self) -> None:
         self.assertIsNone(bd.parse_dict("x = 1\n", "_SCRIPT_LIBS"))
 
     def test_parse_filegroup_returns_the_labels(self) -> None:
-        text = ('filegroup(\n    name = "stack_data",\n    srcs = [\n'
-                '        ":a",\n        "//b:c",\n    ],\n)\n')
+        text = (
+            'filegroup(\n    name = "stack_data",\n    srcs = [\n'
+            '        ":a",\n        "//b:c",\n    ],\n)\n'
+        )
         self.assertEqual([":a", "//b:c"], bd.parse_filegroup(text, "stack_data"))
 
     def test_parse_filegroup_returns_empty_for_an_absent_group(self) -> None:
-        self.assertEqual([], bd.parse_filegroup('filegroup(name = "other")\n', "stack_data"))
+        self.assertEqual(
+            [], bd.parse_filegroup('filegroup(name = "other")\n', "stack_data")
+        )
 
 
 class DriftTest(unittest.TestCase):
@@ -281,9 +327,13 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(["//litellm:config"], unused)
 
     def test_an_allowed_label_is_exempt_from_both_directions(self) -> None:
-        missing, _ = bd.drift(['cat "${root}/litellm/config.yaml"\n'], set(), ["//litellm:config"])
+        missing, _ = bd.drift(
+            ['cat "${root}/litellm/config.yaml"\n'], set(), ["//litellm:config"]
+        )
         self.assertEqual([], missing)
-        _, unused = bd.drift(["echo nothing\n"], {"//litellm:config"}, ["//litellm:config"])
+        _, unused = bd.drift(
+            ["echo nothing\n"], {"//litellm:config"}, ["//litellm:config"]
+        )
         self.assertEqual([], unused)
 
 
@@ -295,23 +345,36 @@ class SourcedLibsTest(CheckerTestCase):
         write(root, "scripts/foo.sh", 'source "${d}/lib/common.sh"\n')
         write(root, "scripts/lib/common.sh", 'source "${d}/lib/deep.sh"\n')
         write(root, "scripts/lib/deep.sh", ": \n")
-        self.assertEqual({"scripts/lib/common.sh", "scripts/lib/deep.sh"},
-                         bd.sourced_libs(root, "scripts/foo.sh"))
+        self.assertEqual(
+            {"scripts/lib/common.sh", "scripts/lib/deep.sh"},
+            bd.sourced_libs(root, "scripts/foo.sh"),
+        )
 
     def test_a_name_in_a_comment_is_not_a_dependency(self) -> None:
         root = make_tmp("comment")
-        write(root, "scripts/foo.sh", '# it uses lib/ghost.sh\nsource "${d}/lib/real.sh"\n')
+        write(
+            root,
+            "scripts/foo.sh",
+            '# it uses lib/ghost.sh\nsource "${d}/lib/real.sh"\n',
+        )
         write(root, "scripts/lib/real.sh", ": \n")
         write(root, "scripts/lib/ghost.sh", ": \n")
-        self.assertEqual({"scripts/lib/real.sh"}, bd.sourced_libs(root, "scripts/foo.sh"))
+        self.assertEqual(
+            {"scripts/lib/real.sh"}, bd.sourced_libs(root, "scripts/foo.sh")
+        )
 
     def test_a_bare_probe_name_resolves_under_lib_probes(self) -> None:
         root = make_tmp("probe")
-        write(root, "scripts/lib/config_seed.sh",
-              'cat "${_CONFIG_SEED_DIR}/probes/seed-owner.sh"\n')
+        write(
+            root,
+            "scripts/lib/config_seed.sh",
+            'cat "${_CONFIG_SEED_DIR}/probes/seed-owner.sh"\n',
+        )
         write(root, "scripts/lib/probes/seed-owner.sh", ": \n")
-        self.assertIn("scripts/lib/probes/seed-owner.sh",
-                      bd.sourced_libs(root, "scripts/lib/config_seed.sh"))
+        self.assertIn(
+            "scripts/lib/probes/seed-owner.sh",
+            bd.sourced_libs(root, "scripts/lib/config_seed.sh"),
+        )
 
     def test_declared_libs_expands_the_named_group(self) -> None:
         declared = bd.declared_libs(["lib/common.sh", ":seed_probes"])
@@ -334,9 +397,12 @@ class CheckTest(CheckerTestCase):
         root = make_tmp("missing")
         make_repo(root)
         # searxng/ is in neither map for this fixture, so the read has no group at all.
-        write(root, "scripts/foo.sh",
-              'source "${SELF_DIR}/lib/common.sh"\n'
-              'cat "${root}/litellm/config.yaml"\ncat "${root}/searxng/settings.yml"\n')
+        write(
+            root,
+            "scripts/foo.sh",
+            'source "${SELF_DIR}/lib/common.sh"\n'
+            'cat "${root}/litellm/config.yaml"\ncat "${root}/searxng/settings.yml"\n',
+        )
         lines: list[str] = []
         self.assertEqual(1, bd.check_scripts(root, lines.append))
         self.assertIn("reads searxng/ with no group declared for it", "\n".join(lines))
@@ -347,15 +413,20 @@ class CheckTest(CheckerTestCase):
         write(root, "scripts/foo.sh", 'source "${SELF_DIR}/lib/common.sh"\n:\n')
         lines: list[str] = []
         self.assertEqual(1, bd.check_scripts(root, lines.append))
-        self.assertIn("declares //litellm:config that no source mentions", "\n".join(lines))
+        self.assertIn(
+            "declares //litellm:config that no source mentions", "\n".join(lines)
+        )
 
     def test_an_undeclared_lib_is_reported(self) -> None:
         root = make_tmp("lib")
         make_repo(root)
         write(root, "scripts/lib/extra.sh", ": \n")
-        write(root, "scripts/foo.sh",
-              'source "${SELF_DIR}/lib/common.sh"\nsource "${SELF_DIR}/lib/extra.sh"\n'
-              'cat "${root}/litellm/config.yaml"\n')
+        write(
+            root,
+            "scripts/foo.sh",
+            'source "${SELF_DIR}/lib/common.sh"\nsource "${SELF_DIR}/lib/extra.sh"\n'
+            'cat "${root}/litellm/config.yaml"\n',
+        )
         lines: list[str] = []
         self.assertEqual(1, bd.check_scripts(root, lines.append))
         self.assertIn("sources lib/extra.sh without declaring it", "\n".join(lines))
@@ -363,17 +434,23 @@ class CheckTest(CheckerTestCase):
     def test_a_suite_covered_by_the_cli_it_execs_passes(self) -> None:
         root = make_tmp("suite")
         make_repo(root)
-        write(root, "tests/bats/foo.bats",
-              '@test "drives the cli" {\n  run "${REPO}/scripts/foo.sh"\n}\n')
+        write(
+            root,
+            "tests/bats/foo.bats",
+            '@test "drives the cli" {\n  run "${REPO}/scripts/foo.sh"\n}\n',
+        )
         lines: list[str] = []
         self.assertEqual(0, bd.check_suites(root, lines.append), "\n".join(lines))
 
     def test_a_suite_that_drops_its_cli_reads_fails(self) -> None:
         root = make_tmp("suite-drift")
         make_repo(root)
-        write(root, "tests/BUILD.bazel",
-              '_BATS_COMMON = [\n    "//:compose_file",\n]\n'
-              '_SUITE_PAYLOAD = {\n    "foo.bats": [],\n}\n')
+        write(
+            root,
+            "tests/BUILD.bazel",
+            '_BATS_COMMON = [\n    "//:compose_file",\n]\n'
+            '_SUITE_PAYLOAD = {\n    "foo.bats": [],\n}\n',
+        )
         lines: list[str] = []
         self.assertEqual(1, bd.check_suites(root, lines.append))
         self.assertIn("reads litellm/ with no group declared for it", "\n".join(lines))
@@ -381,14 +458,19 @@ class CheckTest(CheckerTestCase):
     def test_a_label_in_both_payload_maps_is_reported(self) -> None:
         root = make_tmp("overlap")
         make_repo(root)
-        write(root, "tests/BUILD.bazel",
-              '_BATS_COMMON = [\n    "//:compose_file",\n]\n'
-              '_SUITE_PAYLOAD = {\n    "foo.bats": [\n        "//litellm:config",\n    ],\n}\n'
-              '_SUITE_PAYLOAD_ALLOW = {\n    # A reason that repeats the map above.\n'
-              '    "foo.bats": [\n        "//litellm:config",\n    ],\n}\n')
+        write(
+            root,
+            "tests/BUILD.bazel",
+            '_BATS_COMMON = [\n    "//:compose_file",\n]\n'
+            '_SUITE_PAYLOAD = {\n    "foo.bats": [\n        "//litellm:config",\n    ],\n}\n'
+            "_SUITE_PAYLOAD_ALLOW = {\n    # A reason that repeats the map above.\n"
+            '    "foo.bats": [\n        "//litellm:config",\n    ],\n}\n',
+        )
         lines: list[str] = []
         self.assertEqual(1, bd.check_suites(root, lines.append))
-        self.assertIn("lists //litellm:config in both suite payload maps", "\n".join(lines))
+        self.assertIn(
+            "lists //litellm:config in both suite payload maps", "\n".join(lines)
+        )
 
     def test_overlap_names_only_the_shared_label(self) -> None:
         self.assertEqual(["//c:d"], bd.overlap(["//a:b", "//c:d"], ["//c:d"]))
@@ -425,19 +507,26 @@ class MainTest(CheckerTestCase):
         self.assertEqual(0, status, output)
         self.assertIn("-> checking globs", output)
 
-    def test_an_unannotated_glob_is_a_finding_and_the_budget_is_a_one_way_ratchet(self) -> None:
+    def test_an_unannotated_glob_is_a_finding_and_the_budget_is_a_one_way_ratchet(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "BUILD.bazel").write_text(
-                'filegroup(name = "a", srcs = glob(["x/**"]))\n', encoding="utf-8")
+                'filegroup(name = "a", srcs = glob(["x/**"]))\n', encoding="utf-8"
+            )
             status, output = run_checker(root, "--target", "globs")
             self.assertEqual(1, status)
-            self.assertIn("globs with no '# glob-policy: <reason>' line above it", output)
+            self.assertIn(
+                "globs with no '# glob-policy: <reason>' line above it", output
+            )
 
             # Same tree with the policy line: the count check alone then decides.
             (root / "BUILD.bazel").write_text(
-                'filegroup(\n    # glob-policy: the directory is the contract\n'
-                '    name = "a",\n    srcs = glob(["x/**"]),\n)\n', encoding="utf-8")
+                "filegroup(\n    # glob-policy: the directory is the contract\n"
+                '    name = "a",\n    srcs = glob(["x/**"]),\n)\n',
+                encoding="utf-8",
+            )
             status, output = run_checker(root, "--target", "globs")
             self.assertEqual(0, status, output)
 

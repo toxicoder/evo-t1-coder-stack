@@ -389,6 +389,112 @@ compose_observability_args() {
   return 0
 }
 
+# @function routing_flag_on
+# Resolve one opt-in routing flag through the precedence every routing seam
+# shares: an exported variable wins -- even an empty-but-exported one, which is
+# the operator's explicit "off" -- and otherwise the env file's value is the
+# answer. Prints "1" when the resolved value is truthy and nothing when it is
+# not, so a caller tests it with [ -n "$(routing_flag_on FLAG)" ]. The three
+# compose_*_args routing helpers and routing_image_build_gate resolve through
+# here, so no caller keeps its own copy of the precedence.
+# Globals:
+#   The named flag (when exported, it wins), ENV_FILE, COMPOSE_FILE
+# Arguments:
+#   $1 - flag name to resolve
+#   $2 - env file that carries the key; defaults to $ENV_FILE, then the .env
+#     beside COMPOSE_FILE, which is the file compose itself will read
+# Outputs:
+#   "1" on one line when the flag is truthy; nothing otherwise
+# Returns:
+#   0, always: callers expand this inside a command substitution under
+#   `set -e`, where a non-zero answer would abort the caller
+routing_flag_on() {
+  local flag="$1" env_src="${2:-${ENV_FILE:-}}" value=""
+  if [ -z "${env_src}" ]; then
+    env_src="$(dirname "${COMPOSE_FILE:-/nonexistent}")/.env"
+  fi
+  if [ -n "${!flag+set}" ]; then
+    value="${!flag}"
+  else
+    value="$(env_get "${env_src}" "${flag}")"
+  fi
+  if truthy "${value}"; then
+    printf '1\n'
+  fi
+  return 0
+}
+
+# @function compose_switchyard_args
+# Print the compose argv words that select the `switchyard` profile, or nothing
+# when the option is off. Switchyard is an opt-in routing option alongside the
+# LiteLLM front door, so the default is off: an absent or blank
+# SWITCHYARD_ENABLED keeps the profile-gated service out of every invocation,
+# and a truthy value brings it into every invocation. One seam on purpose, the
+# same reason observability takes its profile words from one function: a runner
+# that forgot the flag would address a service it never starts.
+# Globals:
+#   SWITCHYARD_ENABLED (when set, it wins), ENV_FILE, COMPOSE_FILE, all read by routing_flag_on
+# Arguments:
+#   $1 - env file that carries the key; defaults to $ENV_FILE, then the .env
+#     beside COMPOSE_FILE, which is the file compose itself will read
+# Outputs:
+#   "--profile switchyard" on one line when enabled; nothing otherwise
+# Returns:
+#   0, always: callers expand this inside a command substitution under
+#   `set -e`, where a non-zero answer would abort the argv build
+compose_switchyard_args() {
+  if [ -n "$(routing_flag_on SWITCHYARD_ENABLED "${1:-}")" ]; then
+    printf '%s\n' '--profile switchyard'
+  fi
+  return 0
+}
+
+# @function compose_switchyard_api_args
+# Print the compose argv words that select the `switchyard-api` profile, or
+# nothing when the option is off. Same off-by-default contract as
+# compose_switchyard_args, keyed on SWITCHYARD_API_ENABLED: the embedded
+# switchyard-api door is a second opt-in option, independent of the plugin
+# door, so the two flags and profiles stay separate.
+# Globals:
+#   SWITCHYARD_API_ENABLED (when set, it wins), ENV_FILE, COMPOSE_FILE, all read by routing_flag_on
+# Arguments:
+#   $1 - env file that carries the key; defaults to $ENV_FILE, then the .env
+#     beside COMPOSE_FILE, which is the file compose itself will read
+# Outputs:
+#   "--profile switchyard-api" on one line when enabled; nothing otherwise
+# Returns:
+#   0, always: callers expand this inside a command substitution under
+#   `set -e`, where a non-zero answer would abort the argv build
+compose_switchyard_api_args() {
+  if [ -n "$(routing_flag_on SWITCHYARD_API_ENABLED "${1:-}")" ]; then
+    printf '%s\n' '--profile switchyard-api'
+  fi
+  return 0
+}
+
+# @function compose_pair_args
+# Print the compose argv words that select the `pair` profile, or nothing when
+# the option is off. Same off-by-default contract as compose_switchyard_args,
+# keyed on PAIR_ENABLED: the Personal-AI-Router service is the third opt-in
+# routing option and rides the host network namespace, so its flag is its own
+# key beside the other two.
+# Globals:
+#   PAIR_ENABLED (when set, it wins), ENV_FILE, COMPOSE_FILE, all read by routing_flag_on
+# Arguments:
+#   $1 - env file that carries the key; defaults to $ENV_FILE, then the .env
+#     beside COMPOSE_FILE, which is the file compose itself will read
+# Outputs:
+#   "--profile pair" on one line when enabled; nothing otherwise
+# Returns:
+#   0, always: callers expand this inside a command substitution under
+#   `set -e`, where a non-zero answer would abort the argv build
+compose_pair_args() {
+  if [ -n "$(routing_flag_on PAIR_ENABLED "${1:-}")" ]; then
+    printf '%s\n' '--profile pair'
+  fi
+  return 0
+}
+
 # ── URLs and JSON ────────────────────────────────────────────────────────────
 
 # @function canonical_url

@@ -439,6 +439,17 @@ services:
       TURBO_API_KEY: ${TURBO_API_KEY:-local-turbo}
       EVOX2_1_API_KEY: ${EVOX2_1_API_KEY:-local-bench}
       EVOX2_2_API_KEY: ${EVOX2_2_API_KEY:-local-bench}
+      # The box-side Nemotron 3.5 Decision classifier, reachable through this
+      # service only via the /v1/decisions and /v1/systemone pass_through
+      # entries in litellm/config.yaml, both resolved from these two entries
+      # at startup.
+      # The default is a loopback address that answers nothing: a stack that
+      # never deployed the model keeps valid entries, and a request to the
+      # pass-through then fails at request time (connection refused) instead
+      # of at startup. scripts/decision-deploy.sh writes the box's own env
+      # with the same names, so the .env edit is the only host-side step.
+      DECISION_OPENAI_URL: ${DECISION_OPENAI_URL:-http://${DECISION_HOST:-127.0.0.1}:${DECISION_PORT:-8889}/v1}
+      DECISION_API_KEY: ${DECISION_API_KEY:-local-decision}
       # The fast-compaction hop (litellm/compaction_router.py, registered under
       # litellm_settings.callbacks). On by default: the opt-in is a session riding one of
       # the lanes _LANES names -- agent-xhigh-fast, agent-swarm-fast, agent-turbo and
@@ -527,6 +538,116 @@ services:
     shm_size: 16g
     volumes:
       - ollama-models:/root/.ollama
+
+  # Switchyard front door (NVIDIA NeMo): the same two models this stack already
+  # routes, wrapped in the upstream plugin instead of the least-busy picker.
+  # Off until the switchyard profile is added by dev-stack from
+  # SWITCHYARD_ENABLED; the image is the upstream litellm deployment built from
+  # ./switchyard, so its wheel and plugin path match the contract the profiles
+  # directory carries, which the mount below lays at /app/deployment - the
+  # path the image's default CMD and its plugin env name. Both model names in
+  # the profile yaml share the public alias the plugin escalates between.
+  switchyard:
+    profiles: ["switchyard"]
+    image: evo-t1-switchyard
+    build:
+      context: ./switchyard
+      dockerfile: Dockerfile
+    command: ["--config", "/app/deployment/litellm.yaml"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-change-me-litellm}
+      # The env var the plugin's loader reads to find its toml, per the
+      # upstream contract: discovery is environment-driven, not CWD. The
+      # file arrives from the profile mount below; the image's default CMD
+      # names the same path.
+      SWITCHYARD_LITELLM_CONFIG: /app/deployment/switchyard.toml
+    volumes:
+      # The profile picker is this service's whole surface: whichever
+      # profile directory compose mounts becomes the image's /app/deployment.
+      # No other mount.
+      - "./switchyard/profiles/${SWITCHYARD_PROFILE:-stage}:/app/deployment:ro"
+    ports:
+      - "${SWITCHYARD_PORT:-4001}:4000"
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python3", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        tag: "switchyard"
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    depends_on:
+      - litellm
+
+  # The API-shaped Switchyard option: a thin front door that scores each chat
+  # request's candidates with the classifier behind the litellm front door's
+  # /v1/decisions pass-through and routes the call to the winning alias. Off
+  # until the switchyard-api profile is added from SWITCHYARD_API_ENABLED.
+  switchyard-api:
+    profiles: ["switchyard-api"]
+    image: evo-t1-switchyard-api
+    build:
+      # The context is the repo root, not ./switchyard-api: the Dockerfile
+      # COPYs app.py and switchyard.toml by their repo paths.
+      context: .
+      dockerfile: switchyard-api/Dockerfile
+    environment:
+      # The front door's /v1 root: the classifier call rides the /v1/decisions
+      # pass-through under it, and the forward is the /v1 chat completions
+      # endpoint beside it.
+      LITELLM_BASE_URL: http://litellm:4000/v1
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-change-me-litellm}
+      # The alias the classifier answers under on the box: the same value
+      # decision-deploy.sh serves with --served-model-name.
+      DECISION_MODEL: ${DECISION_MODEL:-nemotron-3.5-decision-8b}
+      PORT: "4002"
+    ports:
+      - "${SWITCHYARD_API_PORT:-4002}:4002"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/python3", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4002/health', timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        tag: "switchyard-api"
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    depends_on:
+      - litellm
+
+  # PAIR (Personal AI Router): the third front door, a local-inference router
+  # that decides between its own in-process engine and the upstream
+  # deployment per request. Off until the pair profile is added from
+  # PAIR_ENABLED. It refuses plaintext proxy connections from anything but
+  # loopback, so it rides the host network and its listen port is the host
+  # port: there is no publish line here by design, and the dashboard card
+  # reaches it through the PAIR_URL token below.
+  pair:
+    profiles: ["pair"]
+    image: evo-t1-pair
+    build:
+      # The context is the repo root, not ./pair: the Dockerfile COPYs
+      # pair/entrypoint.sh by its repo path and clones upstream itself.
+      context: .
+      dockerfile: pair/Dockerfile
+    network_mode: host
+    environment:
+      # The broker's own OpenAI-compatible port. Upstream exposes no port
+      # knob, so this declares the wiring port rather than moving it, and
+      # with host networking the container port is the host port.
+      PAIR_PORT: ${PAIR_PORT:-1234}
+    volumes:
+      - pair-data:/var/lib/pair
+    restart: unless-stopped
 
   # Self-hosted metasearch: the fallback search lane. grok-config.toml keeps
   # supports_backend_search = false on every model alias, so the CLI's built-in
@@ -719,6 +840,15 @@ services:
       # Prometheus pair above, because this is an href a browser off the box has
       # to resolve, so it is never the compose hostname `infisical`.
       HOMEPAGE_VAR_INFISICAL_URL: ${STACK_INFISICAL_URL:-http://${STACK_LAN_HOST:-localhost}:${INFISICAL_PORT:-8182}}
+      # The three opt-in routing cards, filled whether or not the profile is
+      # up: an off option shows a dead card, which is the honest state, the
+      # same way the secrets card above reads. The Decision card names the
+      # box root the way the bench card does; its /v1 endpoints answer
+      # behind the litellm front door's pass-through instead.
+      HOMEPAGE_VAR_SWITCHYARD_URL: ${SWITCHYARD_URL:-http://${STACK_LAN_HOST:-localhost}:${SWITCHYARD_PORT:-4001}}
+      HOMEPAGE_VAR_SWITCHYARD_API_URL: ${SWITCHYARD_API_URL:-http://${STACK_LAN_HOST:-localhost}:${SWITCHYARD_API_PORT:-4002}}
+      HOMEPAGE_VAR_PAIR_URL: ${PAIR_URL:-http://${STACK_LAN_HOST:-localhost}:${PAIR_PORT:-1234}}
+      HOMEPAGE_VAR_DECISION_URL: ${DECISION_URL:-http://${DECISION_HOST:-}:${DECISION_PORT:-8889}}
     volumes:
       # Each config file mounted read-only individually, which keeps /app/config
       # itself writable. Mounting the directory with :ro breaks startup: the
@@ -1726,6 +1856,9 @@ volumes:
   # container's writable layer if that changes.
   infisical-db-data:
   infisical-redis-data:
+  # PAIR's state (model inventory, node settings) on a named volume so the
+  # pair profile's image rebuilds and dev-stack resets do not wipe it.
+  pair-data:
 
 # ---------------------------------------------------------------------------
 # configs: file payloads compose materialises for a container, from the

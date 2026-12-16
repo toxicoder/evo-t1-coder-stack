@@ -1,0 +1,22 @@
+# Routing config for the embedded API shim (switchyard-api/app.py).
+#
+# The shim routes each /v1/chat/completions request with the llm_classifier
+# algorithm: it POSTs state/question derived from the request as an OpenAI
+# chat-completions body -- model DECISION_MODEL, the alias the Decision box
+# serves, and a system prompt demanding strict-JSON probabilities over the
+# candidates -- to <LITELLM_BASE_URL><classifier_path>/chat/completions with
+# the LiteLLM master key. The front door's /v1/decisions pass-through mounts
+# the box's own /v1 root underneath, so the call lands on the box's chat
+# endpoint. The reply's message content is parsed for the probabilities
+# object, argmax over the candidates picks the winning alias, and the
+# original request body is forwarded with model replaced by that alias. A
+# failed classifier call fails open to the first candidate.
+#
+# candidates are the two model names the main LiteLLM door serves; the shim
+# forwards the winner verbatim to LITELLM_BASE_URL, so a name the door does
+# not serve fails at request time. SWITCHYARD_API_PROFILE (default "stage")
+# may select a [profiles.<name>] table here whose keys override the
+# top-level values; the shipped file carries no profile tables.
+algorithm = "llm_classifier"
+classifier_path = "/decisions"
+candidates = ["agent", "agent-medium"]

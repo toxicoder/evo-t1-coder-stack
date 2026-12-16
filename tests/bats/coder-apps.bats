@@ -242,11 +242,12 @@ code_server_pin() {
 
 @test "app lane: neither twin offers a LiteLLM or Coder button" {
   # The agent bar carries only what a workspace needs from inside it: the
-  # editor, the terminal, and the two GitHub paths. The LiteLLM proxy is a host
-  # service the workspace reaches directly through var.litellm_url, and the
-  # Coder UI is the page the bar is already on, so both buttons were dead
-  # weight. The LiteLLM address stays visible as the coder_metadata litellm
-  # tile, which is what an operator actually reads. Deleting the resources has
+  # editor, the terminal, and the two GitHub paths. The model proxy is a host
+  # service the workspace reaches through the front-door-resolved local
+  # litellm_url, and the Coder UI is the page the bar is already on, so both
+  # buttons were dead weight. The proxy address stays visible as the
+  # coder_metadata litellm tile, which is what an operator actually reads.
+  # Deleting the resources has
   # to stay a deletion: a re-added block, or one of the two slugs reused,
   # fails here.
   local tpl app
@@ -267,7 +268,26 @@ code_server_pin() {
     fi
     # The address still has to reach the operator, as a metadata tile.
     sed -n '/^resource "coder_metadata" "workspace_info" {/,/^}/p' "${tpl}" |
-      grep -Fq 'value = var.litellm_url'
+      grep -Fq 'value = local.litellm_url'
+  done
+}
+
+@test "front door: both twins declare the model_front_door dropdown" {
+  # The declaration block is the only place the three front-door choices
+  # exist; the resolution maps and the consumer seam ride elsewhere. If a
+  # twin loses the declaration, the create form silently loses the dropdown
+  # and only the default option survives.
+  local tpl block value
+  for tpl in "${TEMPLATE_TWINS[@]}"; do
+    block="$(sed -n '/^data "coder_parameter" "model_front_door" {/,/^}/p' "${tpl}")"
+    [ -n "${block}" ]
+    printf '%s\n' "${block}" | grep -Fq 'form_type    = "dropdown"'
+    printf '%s\n' "${block}" | grep -Fq 'mutable      = false'
+    printf '%s\n' "${block}" | grep -Fq 'default      = var.model_front_door'
+    printf '%s\n' "${block}" | grep -Fq 'order        = 11'
+    for value in litellm switchyard switchyard-api; do
+      printf '%s\n' "${block}" | grep -Fq "value       = \"${value}\""
+    done
   done
 }
 

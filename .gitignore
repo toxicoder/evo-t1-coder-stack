@@ -44,6 +44,11 @@ proxy/router.gen.conf
 # scripts/spark-verify.sh; the clone is per host and stays outside this repo.
 sparks/
 
+# Per-host Decision box state (decision/<host>.env), written by
+# scripts/decision-deploy.sh --apply only; the assert-only default writes
+# nothing.
+decision/
+
 # OS noise
 .DS_Store
 Thumbs.db

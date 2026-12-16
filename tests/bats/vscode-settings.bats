@@ -173,8 +173,10 @@ lift_python_merge() {
   # twin deep-chat), the bench tiers, alongside the Arc fallbacks, or the
   # extensions offer aliases the rendered ~/.grok/config.toml does not define.
   # It is the same fifteen the workspace create form offers in
-  # local.model_choices; `agent-explore`, `agent-review`, `compaction-turbo`
-  # and `compaction-spark` stay out of both, being parent- or router-selected.
+  # local.model_choices; the form's sixteenth entry, `switchyard`, is the
+  # plugin-proxy door's public group name, so it stays out of the picker with
+  # `agent-explore`, `agent-review`, `compaction-turbo` and `compaction-spark`,
+  # being door- or router-selected.
   # `high` stays out of every spelling: TensorFold answers it, but no alias bakes it.
   local a b f need unfolded models
   a="${REPO_ROOT}/templates/workspace/settings.json.tftpl"
