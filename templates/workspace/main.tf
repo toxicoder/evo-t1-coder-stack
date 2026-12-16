@@ -213,9 +213,17 @@ locals {
   # environment at seed time — so a template render never contains the key.
   # code-server never reads ~/.config/Code.
   vscode_settings = templatefile("${path.module}/settings.json.tftpl", {
-    litellm_url        = var.litellm_url
+    litellm_url        = local.litellm_url
     vscode_color_theme = data.coder_parameter.vscode_color_theme.value
   })
+
+  # local.litellm_url is the proxy the create-form choice picks; the default keeps today's URL.
+  front_door_urls = {
+    "litellm"        = var.litellm_url
+    "switchyard"     = var.switchyard_url
+    "switchyard-api" = var.switchyard_api_url
+  }
+  litellm_url = local.front_door_urls[data.coder_parameter.model_front_door.value]
 }
 
 data "coder_parameter" "workspace_image" {
@@ -368,6 +376,38 @@ data "coder_parameter" "grok_default_model" {
       value       = option.value.value
       description = option.value.description
     }
+  }
+}
+
+# The front door for this workspace's model traffic: which proxy its rendered
+# litellm_url points at. Same seam as the grok_default_model dropdown above -
+# fixed at create time, because the URLs it selects are rendered on start.
+data "coder_parameter" "model_front_door" {
+  name         = "model_front_door"
+  display_name = "Model front door"
+  description  = "Which proxy this workspace's model traffic addresses. The choice selects the base URL the rendered ~/.grok/config.toml and the editor settings carry as the LiteLLM endpoint: litellm is today's URL, switchyard the plugin proxy, switchyard-api the API shim."
+  type         = "string"
+  form_type    = "dropdown"
+  mutable      = false
+  default      = var.model_front_door
+  order        = 11
+
+  option {
+    name        = "LiteLLM (default)"
+    value       = "litellm"
+    description = "Today's URL: the stack's LiteLLM proxy, the transport every workspace has used so far."
+  }
+
+  option {
+    name        = "Switchyard plugin proxy"
+    value       = "switchyard"
+    description = "The Switchyard plugin proxy, reachable from the workspace via the Docker host gateway."
+  }
+
+  option {
+    name        = "Switchyard API shim"
+    value       = "switchyard-api"
+    description = "The Switchyard API shim, reachable from the workspace via the Docker host gateway."
   }
 }
 
@@ -607,7 +647,7 @@ resource "coder_agent" "main" {
     # stack) reaches the rendered config. context7_mcp gates the cached context7
     # stdio block; its key travels only through the agent environment below.
     grok_config = templatefile("${path.module}/grok-config.toml.tftpl", {
-      litellm_url        = var.litellm_url
+      litellm_url        = local.litellm_url
       grok_default_model = data.coder_parameter.grok_default_model.value
       grok_config_extra  = data.coder_parameter.grok_config_extra.value
       # The per-workspace theme, rendered as the one [ui] table the template
@@ -714,7 +754,7 @@ resource "coder_agent" "main" {
     # The Grok config references this by name (env_key) so the key never lands
     # in a rendered file in the workspace.
     LITELLM_API_KEY  = var.litellm_key
-    LITELLM_BASE_URL = var.litellm_url
+    LITELLM_BASE_URL = local.litellm_url
     # Local model aliases, for shell prompts, Makefiles and CI overrides. Read
     # from the create-form dropdown, so it always agrees with the [models] default
     # the startup script renders.
@@ -1460,7 +1500,7 @@ resource "coder_metadata" "workspace_info" {
 
   item {
     key   = "litellm"
-    value = var.litellm_url
+    value = local.litellm_url
   }
 
   item {
