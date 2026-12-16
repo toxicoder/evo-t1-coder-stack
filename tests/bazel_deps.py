@@ -292,6 +292,8 @@ TOKEN_GROUPS: Final[LabelMap] = {
     # would otherwise owe a lint group it has no use for.
     "run_mypy.sh": ["//lints:runners"],
     "searxng/": ["//searxng:settings", "//:stack_data"],
+    "switchyard/": ["//switchyard:payload", "//:stack_data"],
+    "switchyard-api/": ["//switchyard-api:payload", "//:stack_data"],
     "templates/": [
         "//templates/common:payload",
         "//templates/workspace:payload",
@@ -339,6 +341,8 @@ STACK_DATA_GROUPS: Final[list[str]] = [
     "//pair:payload",
     "//proxy:confs",
     "//searxng:settings",
+    "//switchyard:payload",
+    "//switchyard-api:payload",
 ]
 
 # Any path that reaches into scripts/lib, however the caller spells it: `source`, `.`,

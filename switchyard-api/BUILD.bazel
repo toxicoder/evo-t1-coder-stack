@@ -1,0 +1,22 @@
+"""Package purpose: Switchyard-api (C2) embedded API shim payload.
+
+`Dockerfile` is the contract the compose `switchyard-api` service builds from
+the repo root as its context, so the image copies `app.py` and
+`switchyard.toml` by their repo paths; `app.py` is the FastAPI shim that
+routes each chat request with the llm_classifier algorithm `switchyard.toml`
+carries, and switchyard.bats pins the image, the shim, and the pinned
+requirements. The group is named `payload` because `//:stack_data` and
+`tests/bazel_deps.py` address this directory as `//switchyard-api:payload`.
+"""
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "payload",
+    srcs = [
+        "Dockerfile",
+        "app.py",
+        "requirements.txt",
+        "switchyard.toml",
+    ],
+)

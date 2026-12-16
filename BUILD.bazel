@@ -242,6 +242,8 @@ filegroup(
         "//pair:payload",
         "//proxy:confs",
         "//searxng:settings",
+        "//switchyard:payload",
+        "//switchyard-api:payload",
     ],
     visibility = ["//visibility:public"],
 )
