@@ -10,16 +10,23 @@ Two routes:
 Routing: ``Router`` reads the bundled ``switchyard.toml`` (the profile
 selected by ``SWITCHYARD_API_PROFILE``, default ``stage``, may override its
 keys from a ``[profiles.<name>]`` table). For each request the shim derives
-state/question/options from the messages, POSTs them to
-``<LITELLM_BASE_URL>/decisions`` with the LiteLLM master key, reads the
-per-option probabilities the classifier answers with
-(``{"probabilities": {"<alias>": <float>}}``), picks the winning alias, and
-forwards the original request body -- ``model`` replaced by that alias -- to
-``<LITELLM_BASE_URL>/chat/completions``, returning the response body verbatim.
-A failed classifier call fails open to the first candidate, the capable tier.
+state/question from the messages and POSTs them as an OpenAI
+chat-completions body -- ``model`` set to ``DECISION_MODEL``, the alias the
+Decision box serves, and a system prompt demanding strict-JSON
+probabilities over the candidates -- to
+``<LITELLM_BASE_URL><classifier_path>/chat/completions`` with the LiteLLM
+master key. ``/v1/decisions`` is the front door's pass_through_endpoints
+entry mounting the box's own ``/v1`` root, so the call lands on the box's
+chat endpoint. The reply's message content is parsed for the JSON
+probabilities object, argmax over the candidates picks the winning alias,
+and the original request body -- ``model`` replaced by that alias -- is
+forwarded to ``<LITELLM_BASE_URL>/chat/completions``, returning the response
+body verbatim. A failed classifier call fails open to the first candidate,
+the capable tier.
 
 Environment: ``LITELLM_BASE_URL`` (default ``http://litellm:4000/v1``),
-``LITELLM_MASTER_KEY``, ``SWITCHYARD_API_PROFILE`` (default ``stage``),
+``LITELLM_MASTER_KEY``, ``DECISION_MODEL`` (default
+``nemotron-3.5-decision-8b``), ``SWITCHYARD_API_PROFILE`` (default ``stage``),
 ``SWITCHYARD_API_CONFIG`` (default the ``switchyard.toml`` beside this file),
 and ``PORT`` (default ``4002``, honored when this module runs as a script;
 the image's CMD passes it to uvicorn).
@@ -27,6 +34,7 @@ the image's CMD passes it to uvicorn).
 
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 from pathlib import Path
@@ -46,6 +54,7 @@ CONFIG_PATH = Path(
 PROFILE = os.environ.get("SWITCHYARD_API_PROFILE", "stage")
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm:4000/v1").rstrip("/")
 LITELLM_MASTER_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
+DECISION_MODEL = os.environ.get("DECISION_MODEL", "nemotron-3.5-decision-8b")
 
 DECISION_TIMEOUT = 30.0
 CHAT_TIMEOUT = 300.0
@@ -82,21 +91,24 @@ class Router:
         candidates = self.candidates
         state, question = _derive_state_and_question(body)
         payload = {
-            "profile": PROFILE,
-            "state": state,
-            "question": question,
-            "options": candidates,
+            "model": DECISION_MODEL,
+            "messages": [
+                {"role": "system", "content": _classifier_prompt(candidates)},
+                {"role": "user", "content": state + "\n" + question},
+            ],
+            "temperature": 0,
         }
         classifier_path = str(self.routing.get("classifier_path", DEFAULT_CLASSIFIER_PATH))
         try:
             async with httpx.AsyncClient(timeout=DECISION_TIMEOUT) as client:
                 response = await client.post(
-                    f"{LITELLM_BASE_URL}{classifier_path}",
+                    f"{LITELLM_BASE_URL}{classifier_path}/chat/completions",
                     json=payload,
                     headers=_auth_headers(),
                 )
                 response.raise_for_status()
-                probabilities = response.json()["probabilities"]
+                answer = response.json()["choices"][0]["message"]["content"]
+                probabilities = _reply_probabilities(answer)
         except (httpx.HTTPError, KeyError, ValueError):
             return candidates[0]
         if not isinstance(probabilities, dict) or not probabilities:
@@ -158,6 +170,43 @@ def _derive_state_and_question(body: dict[str, Any]) -> tuple[str, str]:
         if role == "user":
             question = text
     return "\n".join(state_lines), question
+
+
+def _classifier_prompt(candidates: list[str]) -> str:
+    """The system prompt: strict-JSON probabilities over exactly the candidates."""
+    options = ", ".join(candidates)
+    return (
+        "Route the conversation to exactly one of these options: "
+        f"{options}.\n"
+        "Reply with strict JSON only -- no prose, no code fences -- in exactly "
+        'this shape: {"probabilities": {<option>: <score>}}, with one score '
+        "between 0 and 1 for each option."
+    )
+
+
+def _reply_probabilities(answer: Any) -> Any:
+    """Parse the strict-JSON probabilities object out of the classifier's reply.
+
+    The reply may wrap the object in a code fence or in prose, so the
+    extractor keys on the first balanced brace pair and skips anything
+    around it. A reply without a balanced JSON object, or one whose object
+    carries no probabilities key, raises -- the caller fails open on it.
+    """
+    if not isinstance(answer, str):
+        raise ValueError("classifier reply carries no text content")
+    start = answer.find("{")
+    while start != -1:
+        depth = 0
+        for index in range(start, len(answer)):
+            if answer[index] == "{":
+                depth += 1
+            elif answer[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    reply = json.loads(answer[start : index + 1])
+                    return reply["probabilities"]
+        start = answer.find("{", start + 1)
+    raise ValueError("classifier reply carries no JSON object")
 
 
 @app.get("/health")

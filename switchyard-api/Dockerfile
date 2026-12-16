@@ -5,7 +5,9 @@
 # Stage 1 is the same wheel build C1 uses (pinned upstream commit below, the
 # wheel is abi3 so it installs on this python:3.12 base). Stage 2 runs the
 # thin FastAPI shim: each /v1/chat/completions request is decided by the
-# llm_classifier classifier at <LITELLM_BASE_URL>/decisions and forwarded to
+# llm_classifier classifier -- a chat-completions POST at
+# <LITELLM_BASE_URL>/decisions/chat/completions, under the LiteLLM front
+# door's /v1/decisions pass-through -- and forwarded to
 # <LITELLM_BASE_URL>/chat/completions.
 #
 # Upstream ground truth: https://github.com/NVIDIA-NeMo/Switchyard

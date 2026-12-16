@@ -1,11 +1,15 @@
 # Routing config for the embedded API shim (switchyard-api/app.py).
 #
 # The shim routes each /v1/chat/completions request with the llm_classifier
-# algorithm: it POSTs state/question/options derived from the request to
-# <LITELLM_BASE_URL><classifier_path> with the LiteLLM master key, reads the
-# per-option probabilities the classifier answers with --
-# {"probabilities": {"<alias>": <float>}} -- picks the winning alias, and
-# forwards the original request body with model replaced by that alias. A
+# algorithm: it POSTs state/question derived from the request as an OpenAI
+# chat-completions body -- model DECISION_MODEL, the alias the Decision box
+# serves, and a system prompt demanding strict-JSON probabilities over the
+# candidates -- to <LITELLM_BASE_URL><classifier_path>/chat/completions with
+# the LiteLLM master key. The front door's /v1/decisions pass-through mounts
+# the box's own /v1 root underneath, so the call lands on the box's chat
+# endpoint. The reply's message content is parsed for the probabilities
+# object, argmax over the candidates picks the winning alias, and the
+# original request body is forwarded with model replaced by that alias. A
 # failed classifier call fails open to the first candidate.
 #
 # candidates are the two public model aliases C1 serves under the switchyard

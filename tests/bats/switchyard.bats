@@ -22,8 +22,9 @@
 #       schema accepts algorithm, seed, and weights only and rejects unknown
 #       keys -- picker/confidence_threshold there would fail the service at
 #       startup, not just the test.
-#   (d) the shim defines /health and /v1/chat/completions and references the
-#       /decisions classifier path;
+#   (d) the shim defines /health and /v1/chat/completions, references the
+#       /decisions classifier path, and names the DECISION_MODEL seam with
+#       its default alias;
 #   (e) the requirements.txt of the shim pins fastapi, uvicorn, httpx, pydantic;
 #   (f) both Dockerfiles pin the same upstream commit SHA in a comment.
 #
@@ -110,7 +111,7 @@ assert "seed" in random_cfg, random_path
   [ "${status}" -eq 0 ] || { printf 'FAIL: a routing toml drifted from the loader schema: %s\n' "${output}" >&2; return 1; }
 }
 
-@test "d: the shim defines the chat and health routes and the decisions classifier path" {
+@test "d: the shim defines the chat and health routes, the classifier path, and the Decision alias" {
   run python3 -c '
 import ast
 import sys
@@ -135,6 +136,8 @@ for node in ast.walk(tree):
 assert ("post", "/v1/chat/completions") in routes, sorted(routes)
 assert ("get", "/health") in routes, sorted(routes)
 assert "/decisions" in source, "the shim does not reference the /decisions classifier path"
+assert "DECISION_MODEL" in source, "the shim does not name the DECISION_MODEL seam"
+assert "nemotron-3.5-decision-8b" in source, "the shim does not carry the default Decision alias"
 ' "${APP}"
   [ "${status}" -eq 0 ] || { printf 'FAIL: the shim lost a route or the classifier path: %s\n' "${output}" >&2; return 1; }
 }
