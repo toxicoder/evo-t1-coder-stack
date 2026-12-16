@@ -9,6 +9,8 @@ tags: [litellm, models, routing, spark]
 **What's on this page**
 
 - The one front door every client dials, and why nothing else is published
+- The three opt-in front doors beside it: which flag opens each, how the decision box is
+  reached, and how one is turned off again
 - The alias table, which backend each alias resolves to, and which aliases keep the session pin
 - Tool calls: the measured limitation and the path that supports them
 - Thinking levels: what `agent` bakes, and what the baked aliases change
@@ -303,6 +305,109 @@ Two knobs that look right and do nothing here:
 - `fallbacks_by_model` does not exist in this tag (the proxy warns and ignores an unknown
   `router_settings` key, so a config that looks correct silently does nothing, which is why
   `//tests:bats_litellm_config_test` rejects it by name).
+
+## The opt-in front doors
+
+The least-busy proxy on `:4000` that [One front door](#one-front-door) describes is the
+default front door, and it stays the default and unchanged: a workspace that names no
+other door gets exactly the door it got before these shipped. Three more doors land beside
+it in `docker-compose.yml`, all off by default, each one a compose profile that a single
+flag gates. The mapping is 1:1, and the flags file is the inventory that names the three
+(`config/flags.yaml.example:65-67`):
+
+| Flag | Compose profile it gates | Image | Host port, default, and the key that moves it |
+|---|---|---|---|
+| `SWITCHYARD_ENABLED` (`config/flags.yaml.example:68`) | `switchyard` (`docker-compose.yml:551`) | `evo-t1-switchyard` (`docker-compose.yml:552`) | `4001`, moved by `SWITCHYARD_PORT` (`docker-compose.yml:570`) |
+| `SWITCHYARD_API_ENABLED` (`config/flags.yaml.example:78`) | `switchyard-api` (`docker-compose.yml:592`) | `evo-t1-switchyard-api` (`docker-compose.yml:593`) | `4002`, moved by `SWITCHYARD_API_PORT` (`docker-compose.yml:610`) |
+| `PAIR_ENABLED` (`config/flags.yaml.example:88`) | `pair` (`docker-compose.yml:635`) | `evo-t1-pair` (`docker-compose.yml:636`) | `1234`, moved by `PAIR_PORT` (`docker-compose.yml:647`) |
+
+All three flags default off (`config/flags.yaml.example:69`, `:79`, `:89`), and `dev-stack`
+adds a profile from its flag - each service's own header says so, "Off until the
+switchyard profile is added by dev-stack from `SWITCHYARD_ENABLED`"
+(`docker-compose.yml:544-545`).
+
+### The switchyard door: `SWITCHYARD_ENABLED`
+
+The door is the same two models this stack already routes, wrapped in the upstream NeMo
+Switchyard plugin instead of the least-busy picker (`docker-compose.yml:542-543`). The
+container listens on 4000 inside and publishes `${SWITCHYARD_PORT:-4001}:4000`
+(`docker-compose.yml:570`), so the host-side door is :4001 by default.
+`SWITCHYARD_PROFILE` picks the profile directory compose mounts read-only at
+`/app/deployment`, defaults to `stage`, and that mount is the service's whole surface
+(`docker-compose.yml:565-568`). Its health endpoint is `/health/readiness`.
+
+### The switchyard-api door: `SWITCHYARD_API_ENABLED`
+
+This door makes a route decision per chat request: it asks the decision model for a JSON
+probability map over the configured options via a chat-completions call through the
+LiteLLM pass-through, takes the argmax to pick the target model, then forwards the request
+to the LiteLLM front door with the model name replaced. On classifier failure it fails
+open to the first candidate. It dials LiteLLM at `http://litellm:4000/v1` over the compose
+network (`docker-compose.yml:603`): the classifier call rides the `/v1/decisions`
+pass-through under that root, and the forward is the `/v1` chat completions endpoint
+beside it (`docker-compose.yml:600-602`). It listens on 4002 inside and publishes
+`${SWITCHYARD_API_PORT:-4002}:4002` (`docker-compose.yml:610`), so here the host port and
+the container port agree. `DECISION_MODEL` names the alias the classifier answers under,
+default `nemotron-3.5-decision-8b` (`docker-compose.yml:607`). Its health endpoint is
+`/health`, the one the container's own healthcheck probes (`docker-compose.yml:612`).
+
+### The PAIR door: `PAIR_ENABLED`
+
+PAIR (Personal AI Router) is a local-inference router that decides between its own
+in-process engine and the upstream deployment per request
+(`docker-compose.yml:627-629`). It refuses plaintext proxy connections from anything but
+loopback, so it rides the host network and its listen port is the host port: there is no
+publish line here by design (`docker-compose.yml:630-633` and `:642`). `PAIR_PORT`
+defaults to `1234` (`docker-compose.yml:647`); upstream exposes no port knob, so that key
+declares the wiring port rather than moving it, and with host networking the container
+port is the host port (`docker-compose.yml:644-646`). Its state - model inventory, node
+settings - rides the `pair-data` named volume so an image rebuild or a dev-stack reset
+does not wipe it (`docker-compose.yml:1859-1860`).
+
+### How the decision box is reached
+
+The decision box is off-stack: it is not a compose service, and the proxy reaches it
+through the two `pass_through_endpoints` entries under `litellm_settings:` in
+`litellm/config.yaml:1069-1079` - `/v1/decisions` and `/v1/systemone`, both forwarding to
+`os.environ/DECISION_OPENAI_URL` with `include_subpath: true` and the header
+`Authorization: "Bearer os.environ/DECISION_API_KEY"`.
+
+The two keys are read by the `litellm` service at `docker-compose.yml:451-452`:
+`DECISION_OPENAI_URL` composes from `DECISION_HOST` (default `127.0.0.1`) and
+`DECISION_PORT` (default `8889`), and `DECISION_API_KEY` defaults to `local-decision`.
+The loopback default is deliberate: a stack that never deployed the model keeps valid
+entries, and a request to the pass-through then fails at request time (connection
+refused) instead of at startup (`docker-compose.yml:446-448`). `scripts/decision-deploy.sh`
+writes the box's own env with the same names, so the `.env` edit is the only host-side
+step (`docker-compose.yml:449-450`). `DECISION_MODEL` (default
+`nemotron-3.5-decision-8b`, `docker-compose.yml:607`) is the alias the classifier answers
+under on the box - the same value `decision-deploy.sh` serves with `--served-model-name`
+(`docker-compose.yml:605-606`).
+
+### Choosing a door per workspace
+
+The Coder create-form parameter `model_front_door`, in both template twins, selects the
+front door per workspace and defaults to `litellm`. The flags file names the same seam:
+"the operator picks per workspace through the `model_front_door` template parameter"
+(`config/flags.yaml.example:66-67`). A workspace that leaves the parameter alone rides the
+default door; the three above are what a workspace that names them gets instead.
+
+### Turning a door off again
+
+Unset the flag and the profile stops: each flag carries the profile it gates as its
+`compose_profile` key (`config/flags.yaml.example:73`, `:83`, `:93`), which is the
+mechanism that keeps a plain `docker compose up` clean without the service
+(`config/flags.yaml.example:53-54`), and `dev-stack` adds the profile from the flag
+(`docker-compose.yml:544-545`). With the profile unselected the door's container does not
+start and its port stops answering.
+
+What stays is inert. The two pass-through entries in `litellm/config.yaml:1069-1079` and
+the `DECISION_*` keys on the `litellm` service are not profile-gated: they stay in place
+and stay resolved at startup whatever the flags say. At the shipped defaults the decision
+URL is the loopback address that answers nothing (`docker-compose.yml:446-448`), so an off
+door costs no boot failure and serves no traffic - the entries fail at request time, and
+only if something dials them. Nothing in the default door's routing changes when one of
+the three is turned off: those entries were never part of a route the `:4000` door takes.
 
 ## The alias table
 
