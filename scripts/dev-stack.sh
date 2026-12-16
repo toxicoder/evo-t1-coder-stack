@@ -600,7 +600,8 @@ run_compose() {
 # on the same words as the up that follows it.
 # Globals:
 #   PROJECT, COMPOSE_FILE, ENV_FILE, SWITCHYARD_ENABLED, SWITCHYARD_API_ENABLED,
-#   PAIR_ENABLED (each preferred over the env file when exported)
+#   PAIR_ENABLED (each resolved through routing_flag_on, which prefers an
+#   exported flag over the env file)
 # Arguments:
 #   $1 - env file that carries the keys; defaults to $ENV_FILE, then the .env
 #     beside COMPOSE_FILE, the file compose itself will read
@@ -609,32 +610,18 @@ run_compose() {
 # Returns:
 #   1 when a requested build failed, 0 otherwise
 routing_image_build_gate() {
-  local env_src="${1:-${ENV_FILE:-}}" value=""
   local -a missing=()
-  if [ -z "${env_src}" ]; then
-    env_src="$(dirname "${COMPOSE_FILE:-/nonexistent}")/.env"
-  fi
   # One flag beside the image its service builds, in the same off-by-default
-  # order the profile words append to the compose argv.
-  value="$(env_get "${env_src}" SWITCHYARD_ENABLED)"
-  if [ -n "${SWITCHYARD_ENABLED+set}" ]; then
-    value="${SWITCHYARD_ENABLED}"
-  fi
-  if truthy "${value}" && ! docker image inspect evo-t1-switchyard >/dev/null 2>&1; then
+  # order the profile words append to the compose argv. routing_flag_on holds
+  # the exported-wins-then-env-file precedence the compose profile helpers
+  # share, so this gate and the argv agree on which options are on.
+  if [ -n "$(routing_flag_on SWITCHYARD_ENABLED "${1:-}")" ] && ! docker image inspect evo-t1-switchyard >/dev/null 2>&1; then
     missing+=("switchyard")
   fi
-  value="$(env_get "${env_src}" SWITCHYARD_API_ENABLED)"
-  if [ -n "${SWITCHYARD_API_ENABLED+set}" ]; then
-    value="${SWITCHYARD_API_ENABLED}"
-  fi
-  if truthy "${value}" && ! docker image inspect evo-t1-switchyard-api >/dev/null 2>&1; then
+  if [ -n "$(routing_flag_on SWITCHYARD_API_ENABLED "${1:-}")" ] && ! docker image inspect evo-t1-switchyard-api >/dev/null 2>&1; then
     missing+=("switchyard-api")
   fi
-  value="$(env_get "${env_src}" PAIR_ENABLED)"
-  if [ -n "${PAIR_ENABLED+set}" ]; then
-    value="${PAIR_ENABLED}"
-  fi
-  if truthy "${value}" && ! docker image inspect evo-t1-pair >/dev/null 2>&1; then
+  if [ -n "$(routing_flag_on PAIR_ENABLED "${1:-}")" ] && ! docker image inspect evo-t1-pair >/dev/null 2>&1; then
     missing+=("pair")
   fi
   if [ "${#missing[@]}" -eq 0 ]; then
