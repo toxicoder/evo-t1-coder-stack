@@ -1010,6 +1010,39 @@ write_fleet_fixture() {
   logs_absent 'context7_api_key' "${STUB_LOG}/docker.log"
 }
 
+@test "push-template: an xAI key travels as a --var and never printed" {
+  local xai_fixture='xai-secret-test-0123456789abcdef'
+  local token_prefix='CODER_SESSION_TOKEN=|'
+  local token_body='[0-9a-f]{10}-[0-9a-f]{22}'
+  root="$(fake_root push-template.sh "XAI_API_KEY=${xai_fixture}")"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"xai_api_key passed from XAI_API_KEY (value not shown)"* ]]
+  [[ ${output} != *"xai_fixture"* ]]
+  [[ ${stderr} != *"xai_fixture"* ]]
+  # The key is a --var by design (visible in that one process's argv, inside the
+  # container, for the length of the push). The session token never is.
+  grep -Fq -- "--var xai_api_key=${xai_fixture}" "${STUB_LOG}/docker.log"
+  logs_absent "${token_prefix}${token_body}" "${STUB_LOG}"/*.log
+}
+
+@test "push-template: an empty xAI key is not passed and never printed" {
+  # A blank line in .env must not override the empty template default, and the
+  # whole xai_api_key var must stay out of the push.
+  root="$(fake_root push-template.sh 'XAI_API_KEY=')"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} != *"xai_api_key"* ]]
+  grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+  logs_absent 'xai_api_key' "${STUB_LOG}/docker.log"
+}
+
 # --- the Infisical vault vars -----------------------------------------------
 #
 # Seven template variables (infisical_enabled plus the six values a workspace's boot

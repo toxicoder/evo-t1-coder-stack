@@ -16,12 +16,13 @@
 # one common GROK_BUILD_AGENTS.md that the seed stage copies into place (line 1
 # is still "# Role"; the managed-by marker sits on line 2 so a stack-owned copy
 # reseeds), and the research lanes the seed and the config agree on: native
-# web_search is parked by a top-level disable_web_search key set to true above
-# the first table in both grok-config.toml.tftpl twins (no transport on this box
-# serves that tool type), which leaves the gated [mcp_servers.searxng] block as
-# the search lane, and the seed names that lane (searxng, $SEARXNG_URL,
-# http://host.docker.internal:8181) next to context7 and the child digest
-# contract. It also pins that both main.tf twins feed search_mcp/search_url
+# web_search is on by a top-level disable_web_search key set to false above
+# the first table in both grok-config.toml.tftpl twins, its web_search role
+# dials the hosted [model."grok-web-search"] block, and the gated
+# [mcp_servers.searxng] block is the self-hosted fallback lane the seed names
+# (searxng, $SEARXNG_URL, http://host.docker.internal:8181) next to context7
+# and the child digest contract. It also pins that both main.tf twins feed
+# search_mcp/search_url
 # into that render and carry SEARXNG_URL into the agent environment, and that
 # both coder.tf twins declare the two template variables the pushes will pass. It
 # also pins the context7 and github lanes: both gated MCP blocks exist
@@ -281,12 +282,12 @@ setup() {
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = "# Role" ]
   [ "${lines[1]}" = "<!-- managed-by: evo-t1-coder-stack -->" ]
-  # The seed must not send the agent at the native tool any more: no transport
-  # on this box serves a web_search-typed tool, so that instruction cost every
-  # research question a wasted failing turn. "# Research lanes" (pinned in its
-  # own test below) is what replaced it.
-  run grep -F 'Use `web_search`' "${common_md}"
-  [ "${status}" -ne 0 ]
+  # The seed sends the agent at the native tool first: it dials the hosted
+  # grok-web-search model, and the gated searxng block beside it is the
+  # self-hosted fallback. "# Research lanes" (pinned in its own test below)
+  # is where the lane split is told.
+  run grep -F 'use the native `web_search` tool' "${common_md}"
+  [ "${status}" -eq 0 ]
   run grep -F 'search_tool' "${common_md}"
   [ "${status}" -eq 0 ]
   # The PR-stacking rule travels with the seed: follow-on changes opened against
@@ -479,19 +480,19 @@ setup() {
   done
 }
 
-@test "search lane: both config twins carry the gated searxng block and the parked native-search key" {
+@test "search lane: both config twins carry the gated searxng block and the enabled native-search key" {
   # search_mcp (template default: true) gates the [mcp_servers.searxng] block,
   # and push-template.sh passes its --var array to BOTH pushes, so the block and
   # its gate have to exist in each twin; a twin that lost the gate would render
   # the server unconditionally or never, depending on the pushed default. The
   # literal greps pin the block shape (absolute binary path, threaded
-  # SEARXNG_URL) and the position rule for disable_web_search: native search is
-  # PARKED because no transport in front of these boxes serves the tool type
-  # (LiteLLM answers "tools of type 'web_search' are not supported"), so the key
-  # is a top-level true, and a top-level key must land before the first [table]
-  # header or the render is invalid TOML. With it parked, the comment the greps
-  # below pin is what names searxng as the lane rather than a fallback, and the
-  # two absence checks keep the twin from claiming native search is on again.
+  # SEARXNG_URL) and the position rule for disable_web_search: the key is ON,
+  # the value is a top-level false, and a top-level key must land before the
+  # first [table] header or the render is invalid TOML. The web_search role
+  # dials the hosted [model."grok-web-search"] block; the greps below pin that
+  # block and the comment that names searxng the self-hosted fallback lane,
+  # and the absence checks keep the twin from reverting to the parked
+  # wording.
   local tpl dw ft
   for tpl in "${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl" \
     "${REPO_ROOT}/templates/devcontainer/grok-config.toml.tftpl"; do
@@ -519,19 +520,26 @@ setup() {
     done
     # -x anchors the key at column 0, so a comment that merely mentions the key
     # (the [models] note does) cannot satisfy the position rule on its own.
-    dw="$(grep -n -m1 -Fx 'disable_web_search = true' "${tpl}" | cut -d: -f1)"
+    dw="$(grep -n -m1 -Fx 'disable_web_search = false' "${tpl}" | cut -d: -f1)"
     ft="$(grep -n -m1 -e '^\[' "${tpl}" | cut -d: -f1)"
     [ -n "${dw}" ]
     [ -n "${ft}" ]
     [ "${dw}" -lt "${ft}" ]
-    # The searxng block is the lane; the old copy called it a fallback and
-    # called native search the lane already in use.
-    run grep -F 'This is the search lane: native' "${tpl}"
+    # The searxng block is the fallback lane behind the native tool, so the
+    # closing comment says so, and the old lane claims stay absent. The
+    # greps below pin the hosted model block the web_search role dials.
+    run grep -F 'the fallback lane' "${tpl}"
     [ "${status}" -eq 0 ]
+    run grep -F 'This is the search lane: native' "${tpl}"
+    [ "${status}" -ne 0 ]
     run grep -F 'Native search is already on' "${tpl}"
     [ "${status}" -ne 0 ]
-    run grep -F 'the fallback lane' "${tpl}"
-    [ "${status}" -ne 0 ]
+    run grep -F '[model."grok-web-search"]' "${tpl}"
+    [ "${status}" -eq 0 ]
+    run grep -F 'supports_backend_search = true' "${tpl}"
+    [ "${status}" -eq 0 ]
+    run grep -F 'web_search = "grok-web-search"' "${tpl}"
+    [ "${status}" -eq 0 ]
   done
 }
 
@@ -555,16 +563,18 @@ setup() {
     [ "${status}" -eq 0 ]
     run grep -F 'variable "searxng_url"' "${ctf}"
     [ "${status}" -eq 0 ]
+    run grep -F 'variable "xai_api_key"' "${ctf}"
+    [ "${status}" -eq 0 ]
   done
 }
 
-@test "research lanes: the seed names the searxng lane, context7, and the parked native tool" {
-  # Both config twins park native search and hand the web to the gated searxng
-  # block (pinned above), and the seed is what tells the agent to go there
-  # instead of spending a turn on the tool the transport rejects. So the seed
+@test "research lanes: the seed names the native web_search lane, context7, and the searxng fallback" {
+  # Both config twins enable native search and keep the gated searxng block
+  # (pinned above) as the self-hosted fallback, and the seed is what tells the
+  # agent to use the native tool first and fall back to searxng. So the seed
   # has to carry the same story as the config it ships beside: the lane's name,
   # the variable it dials, the context7 lane the config renders next to it, the
-  # parked key, and the digest contract that keeps raw tool output in the child.
+  # enabled key, and the digest contract that keeps raw tool output in the child.
   # One common copy feeds both twins, so a lapse here is every workspace.
   local common_md="${REPO_ROOT}/templates/common/GROK_BUILD_AGENTS.md"
   [ -f "${common_md}" ] ||
@@ -581,14 +591,14 @@ setup() {
   [ "${status}" -eq 0 ]
   run grep -F '`context7` first' "${common_md}"
   [ "${status}" -eq 0 ]
-  run grep -F 'disable_web_search = true' "${common_md}"
+  run grep -F 'disable_web_search = false' "${common_md}"
   [ "${status}" -eq 0 ]
   run grep -F 'the digest contract' "${common_md}"
   [ "${status}" -eq 0 ]
   run grep -F 'source URL' "${common_md}"
   [ "${status}" -eq 0 ]
-  # Stale instruction: the seed must not promise a native lane the config parks,
-  # and must not downgrade searxng to a fallback behind it.
+  # Stale wording: the old seed promised a parked key and called the native
+  # tool off-limits; both phrasings must stay out of the new copy.
   run grep -F 'Native search is on by default' "${common_md}"
   [ "${status}" -ne 0 ]
   run grep -F 'the fallback lane' "${common_md}"
@@ -804,6 +814,20 @@ setup() {
   run grep -F '/home/coder/.grok/mcp-cache-proxy/cache.db' \
     "${REPO_ROOT}/templates/common/mcp-cache-proxy.json"
   [ "${status}" -eq 0 ]
+}
+
+@test "xai lane: both main.tf twins forward the key and both coder.tf twins declare the variable" {
+  local tf ctf
+  local xai_merge_head='length(var.xai_api_key) > 0 ? {'
+  local xai_merge_tail=' XAI_API_KEY = var.xai_api_key } : {}'
+  for tf in "${REPO_ROOT}/templates/workspace/main.tf" "${REPO_ROOT}/templates/devcontainer/main.tf"; do
+    run grep -F "${xai_merge_head}${xai_merge_tail}" "${tf}"
+    [ "${status}" -eq 0 ]
+  done
+  for ctf in "${REPO_ROOT}/templates/workspace/coder.tf" "${REPO_ROOT}/templates/devcontainer/coder.tf"; do
+    run grep -F 'variable "xai_api_key"' "${ctf}"
+    [ "${status}" -eq 0 ]
+  done
 }
 
 @test "mcp gates: github, searxng and context7 default on in both twins" {
