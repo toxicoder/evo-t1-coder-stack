@@ -13,9 +13,9 @@
 # The pins:
 #   (a) switchyard/Dockerfile stage 2 pins ghcr.io/berriai/litellm:v1.102.0
 #       and carries --no-deps plus the PYTHONPATH env;
-#   (b) the litellm.yaml of both profiles parses and lists exactly the two candidates
-#       litellm/agent then litellm/agent-medium under one public group, with
-#       the router plugin line and drop_params;
+#   (b) the litellm.yaml of both profiles parses and lists exactly the two
+#       candidates agent then agent-medium under one public group, with the
+#       router plugin line and drop_params;
 #   (c) both switchyard.toml parse with tomllib. The stage profile carries
 #       algorithm/picker/confidence_threshold; the random profile carries the
 #       algorithm/seed shape, because the upstream plugin loader's random
@@ -30,9 +30,12 @@
 #   (g) every catch tuple in the shim that covers httpx.HTTPError also covers
 #       httpx.InvalidURL, so a malformed LITELLM_BASE_URL fails open (classifier)
 #       or answers 502 (forward) instead of raising an uncaught 500.
+#   (h) every candidate name the profiles and the shim forward is a model_name
+#       the main LiteLLM door serves, so a rename on the main side fails here
+#       instead of at request time.
 #
 # Usage: bash tests/bats_runner.sh switchyard.bats
-# Safety: reads switchyard/ and switchyard-api/ payloads only; writes nothing.
+# Safety: reads switchyard/, switchyard-api/, and litellm/config.yaml; writes nothing.
 
 bats_require_minimum_version 1.5.0
 
@@ -78,7 +81,7 @@ for path in sys.argv[1:]:
     groups = {entry["model_name"] for entry in entries}
     assert groups == {"switchyard"}, f"{path}: expected one public group, got {sorted(groups)}"
     models = [entry["litellm_params"]["model"] for entry in entries]
-    assert models == ["litellm/agent", "litellm/agent-medium"], f"{path}: order drifted: {models}"
+    assert models == ["agent", "agent-medium"], f"{path}: order drifted: {models}"
     for entry in entries:
         params = entry["litellm_params"]
         assert params["api_base"] == "http://litellm:4000/v1", f"{path}: {params}"
@@ -184,4 +187,38 @@ for names in http_handlers:
     assert "InvalidURL" in names, f"an httpx catch tuple lost InvalidURL: {sorted(names)}"
 ' "${APP}"
   [ "${status}" -eq 0 ] || { printf 'FAIL: the shim would 500 on a malformed URL: %s\n' "${output}" >&2; return 1; }
+}
+
+@test "h: every forwarded candidate is a model_name the main door serves" {
+  local config="${REPO_ROOT}/litellm/config.yaml"
+  # Not a skip: litellm/config.yaml rides the stem's data edge as //litellm:config,
+  # and a run that could not see it would report the tie as green.
+  [[ -f "${config}" ]] || {
+    echo "litellm/config.yaml is not reachable from ${REPO_ROOT}" >&2
+    return 1
+  }
+  local served
+  served="$(sed -n 's/^[[:space:]]*-[[:space:]]*model_name:[[:space:]]*//p' "${config}" | sed -e 's/[[:space:]]*$//')"
+  [[ -n "${served}" ]] || { echo "no model_name entries found in litellm/config.yaml" >&2; return 1; }
+  local candidates
+  candidates="$(
+    {
+      grep -Eh '^[[:space:]]+model: ' "${PROFILE_DIR}/stage/litellm.yaml" "${PROFILE_DIR}/random/litellm.yaml"
+      python3 -c '
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as handle:
+    print("\n".join(tomllib.load(handle)["candidates"]))
+' "${REPO_ROOT}/switchyard-api/switchyard.toml"
+    } | sed -e 's/^[[:space:]]*model:[[:space:]]*//' -e 's/[[:space:]]*$//'
+  )"
+  [[ -n "${candidates}" ]] || { echo "no candidate names found in the profiles or the shim toml" >&2; return 1; }
+  local candidate
+  while IFS= read -r candidate; do
+    printf '%s\n' "${served}" | grep -Fxq "${candidate}" || {
+      printf 'FAIL: %s is not served by the main door (served: %s)\n' "${candidate}" "$(printf '%s\n' "${served}" | sort | tr '\n' ' ')" >&2
+      return 1
+    }
+  done <<< "${candidates}"
 }

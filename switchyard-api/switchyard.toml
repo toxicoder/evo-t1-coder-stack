@@ -12,10 +12,11 @@
 # original request body is forwarded with model replaced by that alias. A
 # failed classifier call fails open to the first candidate.
 #
-# candidates are the two public model aliases C1 serves under the switchyard
-# group. SWITCHYARD_API_PROFILE (default "stage") may select a
-# [profiles.<name>] table here whose keys override the top-level values; the
-# shipped file carries no profile tables.
+# candidates are the two model names the main LiteLLM door serves; the shim
+# forwards the winner verbatim to LITELLM_BASE_URL, so a name the door does
+# not serve fails at request time. SWITCHYARD_API_PROFILE (default "stage")
+# may select a [profiles.<name>] table here whose keys override the
+# top-level values; the shipped file carries no profile tables.
 algorithm = "llm_classifier"
 classifier_path = "/decisions"
-candidates = ["litellm/agent", "litellm/agent-medium"]
+candidates = ["agent", "agent-medium"]

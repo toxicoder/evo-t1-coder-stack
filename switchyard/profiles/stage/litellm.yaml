@@ -2,12 +2,12 @@ model_list:
   # Stage roles follow declaration order: capable first, efficient second.
   - model_name: switchyard
     litellm_params:
-      model: litellm/agent
+      model: agent
       api_base: http://litellm:4000/v1
       api_key: os.environ/LITELLM_MASTER_KEY
   - model_name: switchyard
     litellm_params:
-      model: litellm/agent-medium
+      model: agent-medium
       api_base: http://litellm:4000/v1
       api_key: os.environ/LITELLM_MASTER_KEY
 

@@ -940,9 +940,8 @@ _SUITE_PAYLOAD_ALLOW = {
     # The Dockerfile stems the scan sees in the switchyard/Dockerfile and
     # switchyard-api/Dockerfile paths bill the images/dev group the same way,
     # but the suite opens the two payload Dockerfiles, which the two payload
-    # groups ship. The litellm/ token is the candidate model name
-    # ("litellm/agent") inside the profile configs the suite parses, not a read
-    # of the litellm/ tree.
+    # groups ship. Test h opens litellm/config.yaml for real: it ties every
+    # profile candidate and the shim's candidates to a served model_name.
     "switchyard.bats": [
         "//images/dev:dockerfile",
         "//litellm:config",
