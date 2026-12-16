@@ -170,6 +170,14 @@ locals {
       name        = "chat (Arc iGPU)"
       description = "Arc chat fallback; returns real tool_calls on this runtime (measured)"
     },
+    # The switchyard front door serves its one public group under this name and
+    # rewrites the model to the candidate its profile picks; pair it with the
+    # switchyard model_front_door choice, the only door that serves it.
+    {
+      value       = "switchyard"
+      name        = "switchyard (Switchyard plugin proxy)"
+      description = "The plugin-proxy door's public group; pair with the switchyard front door choice"
+    },
   ]
   model_options = contains([for c in local.model_choices : c.value], var.grok_default_model) ? local.model_choices : concat(
     local.model_choices,
@@ -401,7 +409,7 @@ data "coder_parameter" "model_front_door" {
   option {
     name        = "Switchyard plugin proxy"
     value       = "switchyard"
-    description = "The Switchyard plugin proxy, reachable from the workspace via the Docker host gateway."
+    description = "The Switchyard plugin proxy, reachable from the workspace via the Docker host gateway; serves one public group under the name switchyard, so pair it with the switchyard model choice."
   }
 
   option {

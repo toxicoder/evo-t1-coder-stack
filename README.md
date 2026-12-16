@@ -832,7 +832,10 @@ mapped 1:1 to one Compose profile, all three off as shipped:
 - **Switchyard** - `SWITCHYARD_ENABLED` selects the `switchyard` profile; host port
   4001 (`SWITCHYARD_PORT`). The NVIDIA NeMo front door: the same two models this
   stack already routes, wrapped in the upstream plugin instead of the least-busy
-  picker. Health: `/health/readiness` on container port 4000.
+  picker. The door serves one public group under the name `switchyard` and
+  rewrites the model to the candidate its profile picks, so pair it with the
+  `switchyard` model choice on the create form. Health: `/health/readiness` on
+  container port 4000.
 - **Switchyard API** - `SWITCHYARD_API_ENABLED` selects the `switchyard-api` profile;
   host port 4002 (`SWITCHYARD_API_PORT`). The API-shaped option: a thin front door
   that scores each chat request's candidates with the decision classifier and routes

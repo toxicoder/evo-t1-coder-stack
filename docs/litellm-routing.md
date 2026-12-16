@@ -1542,7 +1542,9 @@ docker compose -p evo-t1-dev --env-file dev-stack.env -f docker-compose.yml rest
   `local.model_choices`, which is what the workspace create form offers for
   `grok_default_model`, and both `templates/*/grok-config.toml.tftpl` twins carry its
   `[model."<alias>"]` block. An alias the config has and the twins do not is an alias no
-  workspace ever lists.
+  workspace ever lists. `switchyard` is the one entry the main door does not serve: it
+  is the switchyard front door's public group name, so the door and the model choice
+  pair, and no row for it lives in `litellm/config.yaml`.
 - The editor roster is the third copy of the name. `__evoT1StackModels` in both
   `templates/*/settings.json.tftpl` twins is the alias list Cline and Roo/Kilo are
   offered, and it holds the same fourteen `local.model_choices` offers, in the same

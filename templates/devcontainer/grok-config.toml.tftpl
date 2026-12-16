@@ -552,6 +552,27 @@ stream_tool_calls = true
 max_retries = 1
 inference_idle_timeout_secs = 1800
 
+# The Switchyard plugin-proxy door serves its one public group under this name
+# and rewrites the model to the candidate its profile picks, so the windows
+# match the Spark lane both candidates ride. Pair this entry with the
+# switchyard model_front_door choice: no other door serves the name, and that
+# door serves no other name.
+[model."switchyard"]
+model = "switchyard"
+base_url = "${litellm_url}"
+name = "switchyard (Switchyard plugin proxy)"
+description = "The plugin-proxy door's public group; pair with the switchyard front door choice"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 262144
+max_completion_tokens = 73728
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
 [features]
 telemetry = false
 # Offline-first box: the tool stays available for the rare reachable docs site.

@@ -928,7 +928,10 @@ What a create form shows, in `workspace` order.
     the rendered `~/.grok/config.toml` and the editor settings carry as the LiteLLM
     endpoint, selecting one of `litellm` (today's URL), `switchyard` (the plugin proxy,
     `switchyard_url`) or `switchyard-api` (the API shim, `switchyard_api_url`). The
-    dropdown is closed to those three values, and the field is fixed at create time
+    `switchyard` door serves one public group under the name `switchyard` and rewrites
+    the model to the candidate its profile picks, so the create form's `switchyard`
+    model entry pairs with it: pick the door and the model together. The dropdown is
+    closed to those three values, and the field is fixed at create time
     because the URLs it selects are rendered on start
     (`templates/workspace/main.tf:385-412`, `templates/devcontainer/main.tf:193-220`);
     `order = 11`, so it sorts after the approval mode.
@@ -1002,11 +1005,11 @@ alias (`templates/workspace/coder.tf:37-40`).
   `:452`, `:469`, `:486`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
   `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`,
-  `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`. That list is a hand-typed copy of the
-  two local.model_choices blocks above, so tests/bats/docs-alias.bats reads it against both
-  twins in each direction, and an entry that joins or leaves the form without moving this
-  sentence fails there. Keep this bullet free of any other backticked token: the gate reads
-  every backticked word in it as a served entry.
+  `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`, `switchyard`. That list is a
+  hand-typed copy of the two local.model_choices blocks above, so tests/bats/docs-alias.bats
+  reads it against both twins in each direction, and an entry that joins or leaves the form
+  without moving this sentence fails there. Keep this bullet free of any other backticked
+  token: the gate reads every backticked word in it as a served entry.
 - Five aliases the proxy declares are deliberately not options on that dropdown, so their
   absence above is not a gap: `agent-explore` and `agent-review` are parent-selected role
   lanes no one starts a workspace on, and `compaction-turbo`, `compaction-spark` and

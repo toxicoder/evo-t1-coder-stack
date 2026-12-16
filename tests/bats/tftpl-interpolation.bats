@@ -53,10 +53,13 @@ one_pair() {
 # docs/litellm-routing.md. The five turbo/bench entries (agent-turbo, deep-chat, bench,
 # bench-1, bench-2) are the third tier beside Spark and Arc, and compaction-turbo and
 # compaction-spark stay out for the same reason as their Arc twin: the compaction router
-# serves them, no session starts on them.
+# serves them, no session starts on them. The last entry, switchyard, is the
+# plugin-proxy door's public group name, which that door alone serves: it rides the
+# end of the list, after the last name the main door offers, and pairs with the
+# switchyard model_front_door choice.
 FORM_MODEL_CHOICES=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast
   agent-swarm agent-swarm-fast agent-turbo deep-chat bench bench-1 bench-2
-  coder coder-fast chat)
+  coder coder-fast chat switchyard)
 
 # The list's own region: model_options appends a synthetic Custom (<key>) entry to a
 # copy of this same list, so a slice that ran to the end of the block would bill that
@@ -318,7 +321,9 @@ echo "${payload} $${shell_var}"'
   # an alias ahead of the lane its -fast twin copies, left every target green while the
   # form offered one lane fewer than litellm/config.yaml serves. The editor roster and
   # the variable default are pinned in their own suites; the form was the copy nobody
-  # billed. Descriptions are deliberately not compared - the twins' wording for
+  # billed. The invariant is the served set in the served order, the switchyard door
+  # pairing entry last: it names the plugin proxy's group, which only that door serves.
+  # Descriptions are deliberately not compared - the twins' wording for
   # coder-fast differs by design - only the values, their order, and that each entry is
   # the full {value, name, description} object the form renders.
   local twin file got key n
