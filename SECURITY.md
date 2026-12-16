@@ -403,7 +403,7 @@ repo can verify.
 
   An empty key leaves the role to a signed-in grok session on the xAI-host
   base_url. Park it with `disable_web_search = true` in both template twins
-  and a re-push; while the key reads `true`, nothing dials the hosted model.
+  and a re-push; while `disable_web_search` reads `true`, nothing dials the hosted model.
 
 ### The workspace editor
 

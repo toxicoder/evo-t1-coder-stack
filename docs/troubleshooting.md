@@ -1061,7 +1061,8 @@ tools only` (HTTP 400) before anything is fetched - which is why the role
 reaches the hosted endpoint.
 
 An agent that spends a turn on a native search call and comes back with an
-auth error is running with XAI_API_KEY missing from the agent environment.
+auth error is running with XAI_API_KEY missing from the agent environment, or
+holding a wrong or revoked key.
 Split the failure by lane first:
 
 - native lane answers an auth error: set `XAI_API_KEY` in the stack `.env`

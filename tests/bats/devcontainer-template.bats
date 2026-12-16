@@ -540,6 +540,15 @@ setup() {
     [ "${status}" -eq 0 ]
     run grep -F 'web_search = "grok-web-search"' "${tpl}"
     [ "${status}" -eq 0 ]
+    # Exactly one hosted endpoint and exactly one backend-search flag per twin:
+    # a stray second true or a second api.x.ai reference means a role or block
+    # picked up the hosted lane it must not ride.
+    run grep -cF 'api.x.ai' "${tpl}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "1" ]
+    run grep -cF 'supports_backend_search = true' "${tpl}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "1" ]
   done
 }
 

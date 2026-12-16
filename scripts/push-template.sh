@@ -666,7 +666,7 @@ if [ -n "${xai_api_key}" ]; then
   log "xai_api_key passed from XAI_API_KEY (value not shown)"
 fi
 
-# search_mcp is the search lane's toggle, with the same polarity as github_mcp and
+# search_mcp is the SearXNG lane's toggle, with the same polarity as github_mcp and
 # context7_mcp: both templates declare all three with a "true" default, so only an
 # explicit SEARCH_MCP=false has to say anything. Unset, empty or "true" passes nothing and the
 # template default stands. Neither name carries a credential: the SearXNG this lane
