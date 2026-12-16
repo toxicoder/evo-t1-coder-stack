@@ -38,7 +38,6 @@ import json
 import os
 import tomllib
 from pathlib import Path
-from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
@@ -71,7 +70,7 @@ class Router:
         overrides = config.get("profiles", {}).get(profile, {})
         if not isinstance(overrides, dict):
             raise ValueError(f"profile {profile!r} in {config_path} is not a table")
-        self.routing: dict[str, Any] = {
+        self.routing: dict[str, object] = {
             key: value for key, value in config.items() if key != "profiles"
         }
         self.routing.update(overrides)
@@ -86,7 +85,7 @@ class Router:
             raise ValueError("routing config carries no candidates")
         return [str(candidate) for candidate in candidates]
 
-    async def route(self, body: dict[str, Any]) -> str:
+    async def route(self, body: dict[str, object]) -> str:
         """Pick one candidate alias for the request body; fail open to the first."""
         candidates = self.candidates
         state, question = _derive_state_and_question(body)
@@ -140,7 +139,7 @@ def _auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {LITELLM_MASTER_KEY}"}
 
 
-def _message_text(content: Any) -> str:
+def _message_text(content: str | list[dict[str, object]] | None) -> str:
     if content is None:
         return ""
     if isinstance(content, str):
@@ -154,7 +153,7 @@ def _message_text(content: Any) -> str:
     return str(content)
 
 
-def _derive_state_and_question(body: dict[str, Any]) -> tuple[str, str]:
+def _derive_state_and_question(body: dict[str, object]) -> tuple[str, str]:
     """Return (state, question): the whole conversation, then the last user turn."""
     messages = body.get("messages")
     if not isinstance(messages, list):
@@ -184,7 +183,7 @@ def _classifier_prompt(candidates: list[str]) -> str:
     )
 
 
-def _reply_probabilities(answer: Any) -> Any:
+def _reply_probabilities(answer: object) -> object:
     """Parse the strict-JSON probabilities object out of the classifier's reply.
 
     The reply may wrap the object in a code fence or in prose, so the
