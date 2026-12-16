@@ -51,7 +51,9 @@ CONFIG_PATH = Path(
     )
 )
 PROFILE = os.environ.get("SWITCHYARD_API_PROFILE", "stage")
-LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm:4000/v1").rstrip("/")
+LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm:4000/v1").rstrip(
+    "/"
+)
 LITELLM_MASTER_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
 DECISION_MODEL = os.environ.get("DECISION_MODEL", "nemotron-3.5-decision-8b")
 
@@ -76,7 +78,9 @@ class Router:
         self.routing.update(overrides)
         algorithm = str(self.routing.get("algorithm", "llm_classifier"))
         if algorithm != "llm_classifier":
-            raise ValueError(f"this shim routes with llm_classifier only, got {algorithm!r}")
+            raise ValueError(
+                f"this shim routes with llm_classifier only, got {algorithm!r}"
+            )
 
     @property
     def candidates(self) -> list[str]:
@@ -97,7 +101,9 @@ class Router:
             ],
             "temperature": 0,
         }
-        classifier_path = str(self.routing.get("classifier_path", DEFAULT_CLASSIFIER_PATH))
+        classifier_path = str(
+            self.routing.get("classifier_path", DEFAULT_CLASSIFIER_PATH)
+        )
         try:
             async with httpx.AsyncClient(timeout=DECISION_TIMEOUT) as client:
                 response = await client.post(
@@ -108,7 +114,7 @@ class Router:
                 response.raise_for_status()
                 answer = response.json()["choices"][0]["message"]["content"]
                 probabilities = _reply_probabilities(answer)
-        except (httpx.HTTPError, KeyError, ValueError):
+        except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError):
             return candidates[0]
         if not isinstance(probabilities, dict) or not probabilities:
             return candidates[0]
@@ -218,9 +224,13 @@ async def chat_completions(request: Request) -> Response:
     try:
         body = await request.json()
     except ValueError:
-        return JSONResponse({"error": "request body is not valid JSON"}, status_code=400)
+        return JSONResponse(
+            {"error": "request body is not valid JSON"}, status_code=400
+        )
     if not isinstance(body, dict):
-        return JSONResponse({"error": "request body is not a JSON object"}, status_code=400)
+        return JSONResponse(
+            {"error": "request body is not a JSON object"}, status_code=400
+        )
     try:
         alias = await get_router().route(body)
     except ValueError as error:
@@ -234,9 +244,10 @@ async def chat_completions(request: Request) -> Response:
                 json=forward,
                 headers=_auth_headers(),
             )
-    except httpx.HTTPError as error:
+    except (httpx.HTTPError, httpx.InvalidURL) as error:
         return JSONResponse(
-            {"error": f"litellm forward failed: {type(error).__name__}"}, status_code=502
+            {"error": f"litellm forward failed: {type(error).__name__}"},
+            status_code=502,
         )
     return Response(
         content=response.content,

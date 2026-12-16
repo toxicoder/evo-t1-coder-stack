@@ -27,6 +27,9 @@
 #       its default alias;
 #   (e) the requirements.txt of the shim pins fastapi, uvicorn, httpx, pydantic;
 #   (f) both Dockerfiles pin the same upstream commit SHA in a comment.
+#   (g) every catch tuple in the shim that covers httpx.HTTPError also covers
+#       httpx.InvalidURL, so a malformed LITELLM_BASE_URL fails open (classifier)
+#       or answers 502 (forward) instead of raising an uncaught 500.
 #
 # Usage: bash tests/bats_runner.sh switchyard.bats
 # Safety: reads switchyard/ and switchyard-api/ payloads only; writes nothing.
@@ -158,4 +161,27 @@ assert "nemotron-3.5-decision-8b" in source, "the shim does not carry the defaul
   [ "$(wc -l <<<"${c2_shas}")" -eq 1 ] || { printf 'FAIL: C2 pins are not one SHA: %s\n' "${c2_shas}" >&2; return 1; }
   [[ ${c1_shas} =~ ^[0-9a-f]{40}$ ]] || { printf 'FAIL: C1 pin is not a 40-hex SHA: %s\n' "${c1_shas}" >&2; return 1; }
   [ "${c1_shas}" = "${c2_shas}" ] || { printf 'FAIL: pins differ: %s vs %s\n' "${c1_shas}" "${c2_shas}" >&2; return 1; }
+}
+
+@test "g: every httpx catch tuple in the shim carries InvalidURL beside HTTPError" {
+  run python3 -c '
+import ast
+import sys
+
+path = sys.argv[1]
+source = open(path, encoding="utf-8").read()
+tree = ast.parse(source)
+
+def caught(node):
+    if node.type is None:
+        return set()
+    return {sub.attr for sub in ast.walk(node.type) if isinstance(sub, ast.Attribute)}
+
+handlers = [caught(node) for node in ast.walk(tree) if isinstance(node, ast.ExceptHandler)]
+http_handlers = [names for names in handlers if "HTTPError" in names]
+assert http_handlers, "the shim no longer catches httpx.HTTPError"
+for names in http_handlers:
+    assert "InvalidURL" in names, f"an httpx catch tuple lost InvalidURL: {sorted(names)}"
+' "${APP}"
+  [ "${status}" -eq 0 ] || { printf 'FAIL: the shim would 500 on a malformed URL: %s\n' "${output}" >&2; return 1; }
 }
