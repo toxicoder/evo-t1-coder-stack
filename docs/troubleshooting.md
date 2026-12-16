@@ -1048,20 +1048,27 @@ The checks that apply:
 - Agent traffic ignores that URL and dials `host.docker.internal:3002`; see the
   `coder_agent_url` template variable.
 
-### Search never answers (or answers empty) -> prove the search lane before blaming the MCP hop
+### Search never answers (or answers empty) -> split the hosted lane from the self-hosted lane
 
-The self-hosted SearXNG MCP stdio server is the search lane, declared by default
-(`search_mcp` defaults to true).
+The stack carries two search lanes. The native `web_search` tool is on by
+default: the render sets `disable_web_search = false`, and the `web_search`
+role dials the hosted `grok-web-search` model (grok-4.6 at api.x.ai). The
+self-hosted SearXNG MCP stdio server is the fallback lane, declared by
+default (`search_mcp` defaults to true). Measured 2026-10-25, the local
+transport refuses the tool type - LiteLLM's `agent` group answers
+`tools of type 'web_search' are not supported: this server runs function
+tools only` (HTTP 400) before anything is fetched - which is why the role
+reaches the hosted endpoint.
 
-Grok's native `web_search` is parked: the render sets
-`disable_web_search = true`, because no model transport this box ships serves that
-tool type - LiteLLM's `agent` group answers `tools of type 'web_search' are not
-supported: this server runs function tools only` (HTTP 400) before anything is
-fetched, and `supports_backend_search = false` does not route around it.
+An agent that spends a turn on a native search call and comes back with an
+auth error is running with XAI_API_KEY missing from the agent environment.
+Split the failure by lane first:
 
-An agent that
-still spends a turn on a native search call and comes back with that message behaved
-as configured; there is no native lane to fall back to.
+- native lane answers an auth error: set `XAI_API_KEY` in the stack `.env`
+  (it travels as the sensitive `xai_api_key` template variable) and
+  re-push, or sign in to a grok session; the searxng lane keeps answering
+  meanwhile
+- searxng answers empty or silent: run the probes below
 
 #### Prove the lane with two probes
 
@@ -1094,8 +1101,8 @@ fault in half:
   - A missing binary prints the exact
   `npm i -g --prefix /opt/npm-global` command that puts it back.
 
-There is no second lane behind this one, so run these probes before touching anything
-else.
+The native lane does not depend on this service, so run these probes before touching
+anything else.
 
 A service that answers but a server that will not handshake is the MCP hop; a
 server that cannot launch at all usually means no
@@ -1103,15 +1110,15 @@ server that cannot launch at all usually means no
 image - an image that predates it needs a rebuild and a workspace recreate, not a
 config edit.
 
-#### Park the lane, or restore the native tool
+#### Park the lanes
 
-Park the lane with `search_mcp = false` on the next template push
-(`SEARCH_MCP=false` in `.env` applies it to every new workspace) when a session should
-have no search tool at all.
-
-To restore the native tool, flip `disable_web_search` to
-false in both template twins and re-push - only for an endpoint that really serves the
-tool, or the 400 comes straight back.
+Park the native tool with `disable_web_search = true` in both template
+twins and a re-push; while the key reads `true`, nothing dials the hosted
+model, and the self-hosted lane (default on) answers alone. Park the
+self-hosted lane with `search_mcp = false` on the next template push
+(`SEARCH_MCP=false` in `.env` applies it to every new workspace) when a
+session should have no search tool at all. With both lanes parked a
+session has no search tool.
 
 ### Context7 or GitHub tools missing in Grok Build -> parked MCP block, or a handshake with nothing to authenticate
 
