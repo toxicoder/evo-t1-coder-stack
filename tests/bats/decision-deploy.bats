@@ -264,6 +264,36 @@ ready_report() {
   assert_match "the failure names the fix" 'check --user/--port or DECISION_SSH_USER' "${output}"
 }
 
+@test "decision-deploy: an ssh cut off by the timeout guard (rc 124) is a warning, and a refused --apply is the failure" {
+  export STUB_SSH_RC=124
+  run_cli dgx-1.lan
+  [ "${status}" -eq 0 ]
+  assert_match "the cut-off names the guard and its cap" 'warning: could not read facts over ssh for dgx-1\.lan \(ssh to dgx-1\.lan was cut off after 15s \(timeout\(1\) guard\)\) - no box check ran for it' "${output}"
+  assert_match "the warning is counted" '^summary: 0 ok, 1 warnings, 0 failed$' "${output}"
+  assert_not_match "the timeout branch never quotes ssh's own stderr" 'ssh: stub failure' "${output}"
+  [[ "$(stub_log_last timeout)" == "timeout 15 ssh -n "* ]]
+
+  run_cli --apply dgx-1.lan
+  [ "${status}" -eq 1 ]
+  assert_match "the refused apply is the failure" '^summary: 0 ok, 1 warnings, 1 failed$' "${output}"
+  assert_match "the failure names the box" 'error: --apply refused for dgx-1\.lan' "${output}"
+  assert_file_not_exists "the refused apply writes no per-host file" "${SCRATCH}/decision/dgx-1.lan.env"
+}
+
+@test "decision-deploy: an ssh cut off with rc 143 takes the same timeout warning, not the generic one" {
+  export STUB_SSH_RC=143
+  run_cli dgx-1.lan
+  [ "${status}" -eq 0 ]
+  assert_match "the cut-off names the guard and its cap" 'warning: could not read facts over ssh for dgx-1\.lan \(ssh to dgx-1\.lan was cut off after 15s \(timeout\(1\) guard\)\) - no box check ran for it' "${output}"
+  assert_match "the warning is counted" '^summary: 0 ok, 1 warnings, 0 failed$' "${output}"
+  assert_not_match "the timeout branch never quotes ssh's own stderr" 'ssh: stub failure' "${output}"
+
+  run_cli --apply dgx-1.lan
+  [ "${status}" -eq 1 ]
+  assert_match "the refused apply is the failure" '^summary: 0 ok, 1 warnings, 1 failed$' "${output}"
+  assert_match "the failure names the box" 'error: --apply refused for dgx-1\.lan' "${output}"
+}
+
 @test "decision-deploy: the probe runs end to end under sh and reads the box facts" {
   plant_systemctl_stub
   local fake_home="${BATS_TEST_TMPDIR}/box"
