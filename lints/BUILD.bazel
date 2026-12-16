@@ -136,6 +136,7 @@ sh_test(
         "//litellm:compaction_router.py",
         "//scripts:py_programs",
         "//tests:python_sources",
+        "//switchyard-api:app.py",
     ],
     tags = [
         "lint",
