@@ -89,6 +89,13 @@
 # with a real tool_calls array and neither on the summary lane, the measured 131072 window
 # on every entry, each group's own six-field retry policy, and the four new hops.
 #
+# And it pins the routing front door: the Decision classifier is box-side, so the proxy
+# reaches it through exactly two pass_through_endpoints entries, each carrying the
+# composed target, include_subpath and the bearer header that entry resolves at startup;
+# compose passes the two env entries those resolve from in the litellm service alone,
+# with the defaults the dotenv twins document; and both twins ship the four keys with
+# DECISION_OPENAI_URL left commented for compose to build.
+#
 # Usage: bazelisk test //tests:bats_litellm_config_test   (from any cwd)
 # Safety: reads litellm/config.yaml, litellm/compaction_router.py, docker-compose.yml
 # and the two template dirs; writes nothing.
@@ -1685,5 +1692,131 @@ fallback_chain_acyclic() {
   for group in bench-1 bench-2; do
     assert_not_match "${group} declares no hop of its own" \
       "^[[:space:]]*-[[:space:]]*${group}:" "${map}"
+  done
+}
+
+# --- the routing front door: the box-side Decision classifier ----------------------
+#
+# The classifier is not a compose service and no alias names it: the proxy reaches it
+# through the two pass_through_endpoints entries under litellm_settings, and the
+# container resolves their target and header from the environment at startup. Three
+# seams carry that and each fails silently on its own -- an entry with no target dials
+# nothing, a dropped include_subpath loses the path past the target's root, and a
+# compose default that drifted from the dotenv twin boots the front door toward an
+# address nobody named. A 500 at request time is the only symptom, so the three are
+# pinned together here rather than left to be read off a live box.
+
+# pass_through_block - everything under pass_through_endpoints, comments dropped so a
+# path named in this file's prose cannot satisfy an assertion. Sliced by indentation
+# the way litellm_service_block slices compose, because the key sits one level inside
+# litellm_settings rather than at the left margin.
+pass_through_block() {
+  awk '
+    BEGIN { depth = -1 }
+    /^[[:space:]]*pass_through_endpoints:[[:space:]]*$/ {
+      depth = match($0, /[^[:space:]]/) - 1
+      next
+    }
+    depth >= 0 {
+      if ($0 ~ /^[[:space:]]*$/ || $0 ~ /^[[:space:]]*#/) { next }
+      if (match($0, /[^[:space:]]/) - 1 <= depth) { exit }
+      print
+    }
+  ' "${CONFIG}"
+}
+
+# pass_through_entry <path> - one entry of that block, from its `- path:` line to the
+# next one. Sliced the way entries_for slices model_list, so the assertions below read
+# one entry's own keys instead of the block's.
+pass_through_entry() {
+  pass_through_block | awk -v want="$1" '
+    /^[[:space:]]*-[[:space:]]+path:/ {
+      cur = $0
+      sub(/^[[:space:]]*-[[:space:]]+path:[[:space:]]*/, "", cur)
+      sub(/[[:space:]]*$/, "", cur)
+      keep = (cur == want)
+    }
+    keep { print }
+  '
+}
+
+@test "front-door: the Decision box is reached through exactly two pass-through entries" {
+  local block entry path hits
+  block="$(pass_through_block)"
+  [ -n "${block}" ] || { echo "pass_through_endpoints is missing" >&2; return 1; }
+  # Two, and only two: the count is the assertion that keeps a third alias from
+  # borrowing the same target, and a dropped entry fails the loop below as loudly as
+  # an added one fails the count.
+  hits="$(printf '%s\n' "${block}" | grep -Ec '^[[:space:]]*-[[:space:]]+path:' || true)"
+  assert_eq "the block declares exactly two entries" "2" "${hits}"
+  for path in /v1/decisions /v1/systemone; do
+    hits="$(printf '%s\n' "${block}" | grep -Ec "^[[:space:]]*-[[:space:]]+path: ${path}\$" || true)"
+    assert_eq "${path} is declared once" "1" "${hits}"
+    entry="$(pass_through_entry "${path}")"
+    [ -n "${entry}" ] || { echo "pass_through_endpoints holds no entry for ${path}" >&2; return 1; }
+    # The target is an env name and not an address: the box moves with DECISION_HOST
+    # and DECISION_PORT, and compose composes the URL from those two keys.
+    assert_match "${path} dials the target the container resolves" \
+      '^[[:space:]]+target: os\.environ/DECISION_OPENAI_URL$' "${entry}"
+    # include_subpath is what carries the rest of the request path: without it the
+    # classifier answers at the target's root, where it 404s on every path the two
+    # front-door services actually post.
+    assert_match "${path} keeps the path past the target's root" \
+      '^[[:space:]]+include_subpath: true$' "${entry}"
+    hits="$(printf '%s\n' "${entry}" | grep -Ec '^[[:space:]]+headers:[[:space:]]*$' || true)"
+    assert_eq "${path} declares its headers block once" "1" "${hits}"
+    assert_match "${path} presents the box's key as a bearer token" \
+      '^[[:space:]]+Authorization: "Bearer os\.environ/DECISION_API_KEY"$' "${entry}"
+  done
+}
+
+@test "front-door: compose passes both Decision entries with their composed defaults" {
+  # The config resolves os.environ/ inside the litellm container, so a key set on
+  # another service is a key the front door never sees. Both substitutions are pinned
+  # in full rather than by key name: the composed form is the only thing that keeps a
+  # stack that never deployed the model pointed at a loopback address that answers
+  # nothing, instead of at a blank host that fails at parse time.
+  require_compose || return 1
+  local svc spec key want line hits
+  svc="$(litellm_service_block)"
+  [ -n "${svc}" ] || { echo "docker-compose.yml declares no litellm service" >&2; return 1; }
+  for spec in \
+    'DECISION_OPENAI_URL|${DECISION_OPENAI_URL:-http://${DECISION_HOST:-127.0.0.1}:${DECISION_PORT:-8889}/v1}' \
+    'DECISION_API_KEY|${DECISION_API_KEY:-local-decision}'; do
+    key="${spec%%|*}"
+    want="${spec#*|}"
+    hits="$(printf '%s\n' "${svc}" | grep -Ec "^[[:space:]]+${key}: " || true)"
+    assert_eq "${key} is passed exactly once to the front door" "1" "${hits}"
+    line="$(printf '%s\n' "${svc}" |
+      sed -n "s/^[[:space:]]*${key}:[[:space:]]*\(.*\)\$/\1/p" | head -n1)"
+    assert_eq "${key} carries its composed default" "${want}" "${line}"
+  done
+}
+
+@test "front-door: both dotenv twins carry the Decision keys and the commented target" {
+  # An operator copies either twin, so a key in one and not the other is a front door
+  # that works on a host nobody documented. The four values are pinned and not merely
+  # the key names: the value is the policy, and a blank DECISION_HOST is the shipped
+  # "never deployed the model" answer while 8889, local-decision and
+  # nemotron-3.5-decision-8b are what scripts/decision-deploy.sh writes on the box.
+  # DECISION_OPENAI_URL stays commented on purpose: compose builds the target from
+  # DECISION_HOST plus DECISION_PORT, so an active value there would shadow the two
+  # keys every other line of this file documents.
+  local twin path pair key pattern hits
+  for twin in .env.example .env.sample; do
+    path="${REPO_ROOT}/${twin}"
+    [[ -f "${path}" ]] || { echo "${twin} is not reachable from ${REPO_ROOT}" >&2; return 1; }
+    for pair in \
+      'DECISION_HOST|^DECISION_HOST=$' \
+      'DECISION_PORT|^DECISION_PORT=8889$' \
+      'DECISION_API_KEY|^DECISION_API_KEY=local-decision$' \
+      'DECISION_MODEL|^DECISION_MODEL=nemotron-3.5-decision-8b$'; do
+      key="${pair%%|*}"
+      pattern="${pair#*|}"
+      hits="$(grep -Ec -- "${pattern}" "${path}" || true)"
+      assert_eq "${twin} ships ${key} once, with its documented value" "1" "${hits}"
+    done
+    hits="$(grep -Ec -- '^#[[:space:]]*DECISION_OPENAI_URL=' "${path}" || true)"
+    assert_eq "${twin} carries DECISION_OPENAI_URL as a commented line only" "1" "${hits}"
   done
 }
