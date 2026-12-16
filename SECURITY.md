@@ -392,6 +392,19 @@ repo can verify.
   re-push; with the flag on and a key present, the trust boundary widens outbound to
   Context7's API.
 
+### The hosted grok-web-search model
+
+- **The native `web_search` tool dials a hosted endpoint, and the key travels
+  by the same rule as `CONTEXT7_API_KEY`.** The workspace environment carries
+  `XAI_API_KEY`, the rendered config.toml only names it, and the push forwards
+  the sensitive `xai_api_key` template variable, which is never logged. It
+  authenticates only the `web_search` role's calls to api.x.ai; every other
+  model role stays on the local LiteLLM aliases.
+
+  An empty key leaves the role to a signed-in grok session on the xAI-host
+  base_url. Park it with `disable_web_search = true` in both template twins
+  and a re-push; while the key reads `true`, nothing dials the hosted model.
+
 ### The workspace editor
 
 - **Workspace code-server.** Each workspace runs Coder's code-server fork on

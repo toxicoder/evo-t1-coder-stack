@@ -650,9 +650,9 @@ services:
     restart: unless-stopped
 
   # Self-hosted metasearch: the fallback search lane. grok-config.toml keeps
-  # supports_backend_search = false on every model alias, so the CLI's built-in
-  # search tool (on by default) has no hosted backend to call and each search is
-  # a client-side scrape whose answer the `agent` alias then digests. SearXNG
+  # supports_backend_search = false on every local model alias, so none of them
+  # serves the CLI's built-in search tool; the hosted grok-web-search model (the
+  # web_search role) dials api.x.ai for it. SearXNG
   # also reaches the agent as an MCP stdio server: both workspace templates
   # render [mcp_servers.searxng] behind the search_mcp flag (default on), and
   # its rendered SEARXNG_URL dials this service's published port through the
