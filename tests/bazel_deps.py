@@ -283,6 +283,7 @@ TOKEN_GROUPS: Final[LabelMap] = {
     # directory because compose mounts it one subdirectory per container, so a
     # script that opens any one of those files reads the same tree.
     "observability/": ["//observability:payload", "//:stack_data"],
+    "pair/": ["//pair:payload", "//:stack_data"],
     "proxy/": ["//proxy:confs", "//:stack_data"],
     "psql-token": [":fixtures"],
     # The mypy runner, which the suite that pins the Python type gate reads by path to
@@ -335,6 +336,7 @@ STACK_DATA_GROUPS: Final[list[str]] = [
     "//infisical:payload",
     "//litellm:config",
     "//observability:payload",
+    "//pair:payload",
     "//proxy:confs",
     "//searxng:settings",
 ]

@@ -538,6 +538,12 @@ _SUITE_PAYLOAD = {
         "//tests:all_bats",
         ":fixtures",
     ],
+    # It opens the two pair/ payload files by path and parses the entrypoint with
+    # bash -n; both ride the directory group. The bare Dockerfile stem the scan sees
+    # in the pair/Dockerfile path is exempted below with its reason.
+    "pair.bats": [
+        "//pair:payload",
+    ],
     # The pattern-skills family's gate: the five *.SKILL.md payloads and the
     # stack-patterns.sh.tftpl seed body, the two main.tf twins that feed them, and
     # the seed manifest and push library that name their homes and stage them. The
@@ -906,6 +912,12 @@ _SUITE_PAYLOAD_ALLOW = {
     # Each case writes its own ${dir}/Dockerfile and points dockerfile_args.awk at that
     # scratch file; the repo's images/dev/Dockerfile is never opened here.
     "awk.bats": [
+        "//images/dev:dockerfile",
+    ],
+    # The Dockerfile stem the scan sees in the pair/Dockerfile path bill the
+    # images/dev group, but the suite opens the repo's pair/Dockerfile, which
+    # //pair:payload ships; the stem is the coarse match, not a second read.
+    "pair.bats": [
         "//images/dev:dockerfile",
     ],
     # Its BUILD.bazel is a fixture, not a read: each case writes ${dir}/pkg/BUILD.bazel

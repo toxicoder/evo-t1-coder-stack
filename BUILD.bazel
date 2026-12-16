@@ -239,6 +239,7 @@ filegroup(
         "//infisical:payload",
         "//litellm:config",
         "//observability:payload",
+        "//pair:payload",
         "//proxy:confs",
         "//searxng:settings",
     ],
