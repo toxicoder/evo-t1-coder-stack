@@ -125,7 +125,7 @@ class Router:
         }
         if not scored:
             return candidates[0]
-        return max(scored, key=scored.get)
+        return max(scored, key=lambda name: scored[name])
 
 
 _router: Router | None = None
@@ -214,12 +214,12 @@ def _reply_probabilities(answer: object) -> object:
     raise ValueError("classifier reply carries no JSON object")
 
 
-@app.get("/health")
+@app.get("/health")  # type: ignore[untyped-decorator]
 async def health() -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
-@app.post("/v1/chat/completions")
+@app.post("/v1/chat/completions")  # type: ignore[untyped-decorator]
 async def chat_completions(request: Request) -> Response:
     try:
         body = await request.json()
