@@ -9,7 +9,7 @@ tags: [troubleshooting, operate, errors]
 **What's on this page**
 
 - Stack bring-up: bootstrap, ports, containers that refuse to start
-- The model lane: Spark boxes, LiteLLM, and the agent backends
+- The model lane: Spark boxes, LiteLLM, and the agent backends (the selectable front-door options live in [litellm-routing.md](litellm-routing.md))
 - Workspaces: startup, the golden image, Grok Build (`/ez-learn`, MCP), the toolchain
 - Docker-in-Docker, Terraform, and the host `coder` CLI
 - Editor, credentials, the clone, UI logins, and the public names (`421`, Chat `4403`, Traefik)
