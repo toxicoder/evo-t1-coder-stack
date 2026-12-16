@@ -144,11 +144,13 @@ repo can verify.
   sources, so PAIR cannot run behind the compose proxy: the broker on port
   1234 (env `PAIR_PORT`) plus the peer/management ports its entrypoint opens
   all answer on the host's own interfaces (upstream fixes the peer ports at
-  14318-14323 and exposes no port knob of its own). It is reachable from the
+  14318-14323 and the Ollama-compatible twin at 11434, and exposes no port
+  knob of its own). It is reachable from the
   LAN while the pair profile is on, and host networking leaves no publish line
   to read in docker-compose.yml and no network isolation between the container
   and the host. Keep `PAIR_ENABLED` off unless the option is wanted; while it
-  is on, firewall port 1234 and the peer port range on the host itself.
+  is on, firewall the broker port 1234, the Ollama-compatible twin port
+  11434, and the peer port range on the host itself.
 
 - **The decision box is off-stack, and `DECISION_API_KEY` ships a default.**
   The classifier box lives at `DECISION_HOST:DECISION_PORT` (default 8889),
