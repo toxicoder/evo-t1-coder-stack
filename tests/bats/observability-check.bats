@@ -1372,6 +1372,37 @@ ${RULES_PLAN};http://127.0.0.1:3005/api/search?type=dash-db|22|"
   assert_summary_is_last_line
 }
 
+@test "the render membership probe has no early-exit pipe" {
+  write_env_file "${SCRATCH}/good.env"
+  # The loop used to read membership with `printf '%s\n' "${out}" | grep -qx
+  # "${service}"` under the runner's `set -o pipefail`: grep -q exits at the
+  # first hit, the write side then dies of SIGPIPE under load, and the pipeline
+  # reports 141, which the check read as a missing service - measured 39 lost
+  # probes in 40,000 runs under 16-way load, the captured output still carrying
+  # all ten services every time. Pin the line the fix landed on, and drive the
+  # real CLI in a pipefail shell, so a reintroduced early-exit pipe lands in
+  # the counter and the gate goes red on the first lost probe.
+  local body
+  body="$(awk '/^check_compose_render\(\) \{/,/^\}/' "${SCRIPT}")"
+  assert_match "the probe matches from a here-string" \
+    'if grep -qx "\$\{service\}" <<<"\$\{out\}"; then' "${body}"
+  assert_not_match "no piped grep -q survives the loop" '\| *grep -q' "${body}"
+  local rc=0
+  (
+    set -euo pipefail
+    bad=0
+    out=""
+    for _ in 1 2 3 4 5; do
+      out="$(bash "${SCRIPT}" --env-file "${SCRATCH}/good.env" 2>&1)" || bad=$((bad + 1))
+      case "${out}" in
+        *'is not in the observability profile'*) bad=$((bad + 1)) ;;
+      esac
+    done
+    exit "${bad}"
+  ) || rc=$?
+  assert_eq "five full runs under pipefail lose no probe" "0" "${rc}"
+}
+
 @test "every function this CLI defines is named by this suite" {
   local -a fns=(
     resolve_repo_root

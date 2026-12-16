@@ -932,10 +932,14 @@ check_compose_render() {
     fail_item "docker compose could not render ${COMPOSE_FILE}: $(first_line "${out}")"
     return 0
   fi
-
   local service
   for service in ${OBS_SERVICES}; do
-    if printf '%s\n' "${out}" | grep -qx "${service}"; then
+    # The match runs against a here-string on purpose. Piped behind the
+    # materialized printf, grep -q would exit at the first hit, kill the
+    # write side with SIGPIPE under load, and have the runner's set -o
+    # pipefail report that 141 as a missing service. No pipeline, nothing
+    # to lose.
+    if grep -qx "${service}" <<<"${out}"; then
       ok "compose renders ${service} under the observability profile"
     else
       fail_item "${service} is not in the observability profile: it is missing from config --services, so no up will ever start it"
