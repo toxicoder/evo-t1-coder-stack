@@ -181,12 +181,13 @@ EOF
   CODER_AGENTS_WAIT_SECS=12 run --separate-stderr start_coder_agents_wait "${root}"
   [ "${status}" -eq 0 ]
   [[ ${output} == *"waits up to 12s for the first owner"* ]]
+  # The seeder's redirection creates the args file before its write lands, so
+  # polling for existence alone can read an empty file; wait for the content.
   i=0
-  while [ ! -f "${args}" ] && [ "${i}" -lt 20 ]; do
+  while [ "${i}" -lt 40 ] && ! grep -q -- '--apply --wait=12' "${args}" 2>/dev/null; do
     sleep 0.05
     i=$((i + 1))
   done
-  [ -f "${args}" ]
   [[ $(cat "${args}") == *"--apply --wait=12"* ]]
 }
 
@@ -221,11 +222,11 @@ EOF
   [ "${status}" -eq 0 ]
   [[ ${output} == *"warning: the Coder Agents seeder log"* ]]
   local i=0
-  while [ ! -f "${args}" ] && [ "${i}" -lt 40 ]; do
+  # Same empty-file window as above: wait for the content, then assert it.
+  while [ "${i}" -lt 40 ] && ! grep -q -- '--apply' "${args}" 2>/dev/null; do
     sleep 0.05
     i=$((i + 1))
   done
-  [ -f "${args}" ]
   [[ $(cat "${args}") == *"--apply"* ]]
 }
 
