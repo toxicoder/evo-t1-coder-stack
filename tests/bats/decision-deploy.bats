@@ -522,3 +522,19 @@ ready_report() {
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
 }
+
+@test "decision-deploy: http_probe sends the Bearer key and survives a refused answer" {
+  source_libs
+  load_shell_function "${SCRIPT}" http_probe
+  export STUB_CURL_OUT='{"data":[]}'
+  run http_probe 8 "http://dgx-1.lan:8889/v1/models" "wrong-key"
+  [ "${status}" -eq 0 ]
+  [[ "$(stub_log_last curl)" == *"curl -fsS -m 5 -H Authorization: Bearer wrong-key http://dgx-1.lan:8889/v1/models"* ]]
+  unset STUB_CURL_OUT
+  run http_probe 8 "http://dgx-1.lan:8889/v1/models" "wrong-key"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  run http_probe 8 "http://dgx-1.lan:8889/v1/models" ""
+  [[ "$(stub_log_last curl)" == *"curl -fsS -m 5 http://dgx-1.lan:8889/v1/models"* ]]
+  [[ "$(stub_log_last curl)" != *"Authorization"* ]]
+}
