@@ -384,6 +384,7 @@ untyped_seeded_helpers() {
       # is the payload pair the compose file bind-mounts, so the runner owes nobody
       # the YAML beside the one module it opens.
       litellm/*) covered=1 ;;
+      switchyard-api/*) covered=1 ;;
       # The seeded helpers are typed as a directory, so :mypy has to declare the one
       # public group templates/common has. Without that label the sandboxed run
       # type-checks files it never shipped into its own tree. The claim is checked
