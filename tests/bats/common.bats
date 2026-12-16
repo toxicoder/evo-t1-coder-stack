@@ -206,6 +206,161 @@ line two")"; b="$(first_line "   ")"; printf "[%s][%s]" "${a}" "${b}"'
   [ "${output}" = "[--profile observability]" ]
 }
 
+# The three routing options are the observability bundle's mirror image: off by
+# default, one flag each, and every state of each flag is pinned here rather
+# than left to a caller's test: the stack runners only forward what
+# routing_flag_on and the three compose_*_args helpers print.
+
+@test "common: routing_flag_on prints 1 for the on spellings and nothing for the rest" {
+  source_libs
+  local envf="${BATS_TEST_TMPDIR}/flag.env" spelling
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+  for spelling in true TRUE True on ON 1 yes Yes; do
+    printf 'SWITCHYARD_ENABLED=%s\n' "${spelling}" >"${envf}"
+    [ "$(routing_flag_on SWITCHYARD_ENABLED "${envf}")" = "1" ] ||
+      fail "accepted-on failed for ${spelling}"
+  done
+  for spelling in false FALSE False off OFF 0 no No maybe; do
+    printf 'SWITCHYARD_ENABLED=%s\n' "${spelling}" >"${envf}"
+    [ -z "$(routing_flag_on SWITCHYARD_ENABLED "${envf}")" ] ||
+      fail "the off or junk spelling ${spelling} still printed a 1"
+  done
+  # A key present but blank is an operator writing "off", not an absent key.
+  printf 'SWITCHYARD_ENABLED=\n' >"${envf}"
+  [ -z "$(routing_flag_on SWITCHYARD_ENABLED "${envf}")" ] ||
+    fail "a blank value still printed a 1"
+  # Always return 0: callers expand this inside a command substitution under
+  # `set -e`, where a non-zero answer would abort the caller.
+  routing_flag_on SWITCHYARD_ENABLED "${envf}" >/dev/null ||
+    fail "routing_flag_on returned non-zero"
+}
+
+@test "common: an exported routing flag outranks the env file" {
+  # routing_flag_on prefers the process environment over the env file, the same
+  # precedence the observability helper takes: compose interpolates ${VAR} from
+  # the environment in preference to --env-file, so the profile has to follow
+  # it, or an option that came up under another deployment's values would be
+  # addressed on the wrong words.
+  source_libs
+  local envf="${BATS_TEST_TMPDIR}/rank.env"
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  [ -z "$(SWITCHYARD_ENABLED=false compose_switchyard_args "${envf}")" ] ||
+    fail "the file outranked an exported false"
+  [ -z "$(SWITCHYARD_API_ENABLED=false compose_switchyard_api_args "${envf}")" ] ||
+    fail "the file outranked an exported false"
+  [ -z "$(PAIR_ENABLED=false compose_pair_args "${envf}")" ] ||
+    fail "the file outranked an exported false"
+  printf 'SWITCHYARD_ENABLED=false\nSWITCHYARD_API_ENABLED=false\nPAIR_ENABLED=false\n' >"${envf}"
+  [ "$(SWITCHYARD_ENABLED=true compose_switchyard_args "${envf}")" = "--profile switchyard" ] ||
+    fail "the file outranked an exported true"
+  [ "$(SWITCHYARD_API_ENABLED=true compose_switchyard_api_args "${envf}")" = "--profile switchyard-api" ] ||
+    fail "the file outranked an exported true"
+  [ "$(PAIR_ENABLED=true compose_pair_args "${envf}")" = "--profile pair" ] ||
+    fail "the file outranked an exported true"
+  # Exported-but-blank is an explicit off, not the same thing as unset.
+  [ -z "$(SWITCHYARD_ENABLED= compose_switchyard_args "${envf}")" ] ||
+    fail "an exported blank still printed a profile"
+  [ -z "$(SWITCHYARD_API_ENABLED= compose_switchyard_api_args "${envf}")" ] ||
+    fail "an exported blank still printed a profile"
+  [ -z "$(PAIR_ENABLED= compose_pair_args "${envf}")" ] ||
+    fail "an exported blank still printed a profile"
+}
+
+@test "common: routing_flag_on reads ENV_FILE, then the .env beside COMPOSE_FILE" {
+  # The helper has to ask the file compose itself will read, or a dev run could
+  # decide the profile from the stable stack's answer.
+  source_libs
+  local tree="${BATS_TEST_TMPDIR}/compose-tree"
+  mkdir -p "${tree}"
+  printf 'services: {}\n' >"${tree}/docker-compose.yml"
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+  COMPOSE_FILE="${tree}/docker-compose.yml"
+  ENV_FILE=""
+  printf 'SWITCHYARD_ENABLED=true\n' >"${tree}/.env"
+  [ "$(routing_flag_on SWITCHYARD_ENABLED)" = "1" ] ||
+    fail "the .env beside COMPOSE_FILE was ignored"
+  rm -f "${tree}/.env"
+  [ -z "$(routing_flag_on SWITCHYARD_ENABLED)" ] ||
+    fail "no .env beside COMPOSE_FILE should mean off"
+  # An explicit --env-file wins over that neighbour, which is the whole point of
+  # naming one: the dev run never inherits the stable stack's flag.
+  printf 'SWITCHYARD_ENABLED=false\n' >"${tree}/.env"
+  printf 'SWITCHYARD_ENABLED=true\n' >"${BATS_TEST_TMPDIR}/named.env"
+  ENV_FILE="${BATS_TEST_TMPDIR}/named.env"
+  [ "$(routing_flag_on SWITCHYARD_ENABLED)" = "1" ] ||
+    fail "ENV_FILE did not outrank the .env beside the file"
+  # Neither name resolves (a fresh clone, a Bazel copy): the answer is off, the
+  # mirror image of the observability default, and the missing file is never an
+  # error.
+  COMPOSE_FILE=""
+  ENV_FILE=""
+  [ -z "$(routing_flag_on SWITCHYARD_ENABLED)" ] ||
+    fail "no resolvable env file should still mean off"
+}
+
+@test "common: the routing compose helpers print their one profile word when their flag is on" {
+  source_libs
+  local envf="${BATS_TEST_TMPDIR}/routing.env" spelling
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+  for spelling in true TRUE True on ON 1 yes Yes; do
+    printf 'SWITCHYARD_ENABLED=%s\nSWITCHYARD_API_ENABLED=%s\nPAIR_ENABLED=%s\n' \
+      "${spelling}" "${spelling}" "${spelling}" >"${envf}"
+    [ "$(compose_switchyard_args "${envf}")" = "--profile switchyard" ] ||
+      fail "accepted-on failed for ${spelling}"
+    [ "$(compose_switchyard_api_args "${envf}")" = "--profile switchyard-api" ] ||
+      fail "accepted-on failed for ${spelling}"
+    [ "$(compose_pair_args "${envf}")" = "--profile pair" ] ||
+      fail "accepted-on failed for ${spelling}"
+  done
+}
+
+@test "common: the routing compose helpers print nothing for off, blank, absent, or junk" {
+  source_libs
+  local envf="${BATS_TEST_TMPDIR}/routing.env" spelling
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+  for spelling in false FALSE False off OFF 0 no No maybe; do
+    printf 'SWITCHYARD_ENABLED=%s\nSWITCHYARD_API_ENABLED=%s\nPAIR_ENABLED=%s\n' \
+      "${spelling}" "${spelling}" "${spelling}" >"${envf}"
+    [ -z "$(compose_switchyard_args "${envf}")" ] ||
+      fail "the off or junk spelling ${spelling} still printed a profile"
+    [ -z "$(compose_switchyard_api_args "${envf}")" ] ||
+      fail "the off or junk spelling ${spelling} still printed a profile"
+    [ -z "$(compose_pair_args "${envf}")" ] ||
+      fail "the off or junk spelling ${spelling} still printed a profile"
+  done
+  # A key present but blank is an operator writing "off", not an absent key.
+  printf 'SWITCHYARD_ENABLED=\nSWITCHYARD_API_ENABLED=\nPAIR_ENABLED=\n' >"${envf}"
+  [ -z "$(compose_switchyard_args "${envf}")" ] || fail "a blank value still printed a profile"
+  [ -z "$(compose_switchyard_api_args "${envf}")" ] || fail "a blank value still printed a profile"
+  [ -z "$(compose_pair_args "${envf}")" ] || fail "a blank value still printed a profile"
+  # Absent is OFF here, the deliberate asymmetry with the observability bundle,
+  # whose .env.example ships the key on: no file at all, a file that never
+  # mentions the keys, and a junk spelling all keep the three options out of
+  # every argv.
+  [ -z "$(compose_switchyard_args "${BATS_TEST_TMPDIR}/absent.env")" ] ||
+    fail "a missing file turned an option on"
+  [ -z "$(compose_switchyard_api_args "${BATS_TEST_TMPDIR}/absent.env")" ] ||
+    fail "a missing file turned an option on"
+  [ -z "$(compose_pair_args "${BATS_TEST_TMPDIR}/absent.env")" ] ||
+    fail "a missing file turned an option on"
+  printf 'CODER_HTTP_PORT=13001\n' >"${envf}"
+  [ -z "$(compose_switchyard_args "${envf}")" ] || fail "a file without the keys turned an option on"
+  [ -z "$(compose_switchyard_api_args "${envf}")" ] || fail "a file without the keys turned an option on"
+  [ -z "$(compose_pair_args "${envf}")" ] || fail "a file without the keys turned an option on"
+}
+
+@test "common: the routing helpers never abort a strict-mode caller" {
+  # The stack runners expand these inside a command substitution while building
+  # argv under `set -euo pipefail`; a non-zero answer there would abort the
+  # runner before it ever addressed compose, on a tree with no .env yet.
+  drive 'unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED; COMPOSE_FILE=""; ENV_FILE=""
+         printf "[%s][%s][%s][%s]" "$(routing_flag_on SWITCHYARD_ENABLED)" \
+           "$(compose_switchyard_args)" "$(compose_switchyard_api_args)" "$(compose_pair_args)"'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "[][][][]" ]
+}
+
 @test "common: canonical_url strips scheme, port and path" {
   source_libs
   [ "$(canonical_url "http://h:8888/v1")" = "h" ]

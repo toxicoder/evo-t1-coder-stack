@@ -646,6 +646,119 @@ ENV
     "$(stub_log docker)"
 }
 
+@test "dev-stack: routing_image_build_gate builds only the images its on flags name" {
+  # The `up`-side half of the routing options: the profile words address the
+  # services, and this gate builds the images behind them before the up that
+  # starts them, so a flag flipped on in the env file cannot fail the bring-up
+  # on a missing image. The end-to-end cases in the routing section drive it
+  # through `up`; this one loads the function itself and replaces run_compose
+  # with a recorder - the way the vault driver replaces infisical_pull - so the
+  # build argv, the phase line, and the return code are asserted without a
+  # compose call. docker stays the stub: `image inspect` answers "no such
+  # image" by default and a present image under STUB_DOCKER_INSPECT=1.
+  load_fn scripts/lib/common.sh env_get
+  load_fn scripts/lib/common.sh truthy
+  load_fn scripts/lib/common.sh routing_flag_on
+  load_fn scripts/lib/common.sh log
+  load_fn scripts/lib/common.sh phase
+  load_fn scripts/dev-stack.sh routing_image_build_gate
+  PROJECT="evo-t1-dev"
+  COMPOSE_FILE="${REPO_ROOT}/docker-compose.yml"
+  ENV_FILE=""
+  unset JSON_MODE
+  GATE_BUILD_LOG="${BATS_TEST_TMPDIR}/gate-builds.log"
+  GATE_BUILD_RC=0
+  : >"${GATE_BUILD_LOG}"
+  run_compose() {
+    printf '%s\n' "$*" >>"${GATE_BUILD_LOG}"
+    return "${GATE_BUILD_RC}"
+  }
+  local envf="${BATS_TEST_TMPDIR}/routing.env"
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+
+  # Absent is off, the shipped default: nothing is inspected, nothing is
+  # built, and the gate stays silent with a zero return.
+  printf 'CODER_HTTP_PORT=13001\n' >"${envf}"
+  : >"${STUB_LOG}/docker.log"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "absent: no phase line" '^-> build:' "${output}"
+  assert_eq "absent: nothing is built" "" "$(cat "${GATE_BUILD_LOG}")"
+  assert_not_match "absent: nothing is inspected" 'image inspect' "$(stub_log docker)"
+
+  # All three on and the store empty: one phase line, every option's image
+  # inspected, and all three built on one call in the order the flags append
+  # their profile words.
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  : >"${STUB_LOG}/docker.log"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_match "on: the phase line names the gate" \
+    '^-> build: the routing options need their images before the up$' "${output}"
+  assert_eq "on: one build call, three images in order" \
+    "build switchyard switchyard-api pair" "$(cat "${GATE_BUILD_LOG}")"
+  assert_match "switchyard is inspected" 'docker image inspect evo-t1-switchyard$' "$(stub_log docker)"
+  assert_match "switchyard-api is inspected" 'docker image inspect evo-t1-switchyard-api$' "$(stub_log docker)"
+  assert_match "pair is inspected" 'docker image inspect evo-t1-pair$' "$(stub_log docker)"
+
+  # Junk and blank are off, the same reading every other routing flag takes.
+  printf 'SWITCHYARD_ENABLED=maybe\nSWITCHYARD_API_ENABLED=0\nPAIR_ENABLED=\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  : >"${STUB_LOG}/docker.log"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_not_match "junk: no phase line" '^-> build:' "${output}"
+  assert_eq "junk: nothing is built" "" "$(cat "${GATE_BUILD_LOG}")"
+  assert_not_match "junk: nothing is inspected" 'image inspect' "$(stub_log docker)"
+
+  # Each option is independent: one flag on builds one image.
+  printf 'SWITCHYARD_ENABLED=false\nSWITCHYARD_API_ENABLED=false\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  run routing_image_build_gate "${envf}"
+  [ "${status}" -eq 0 ]
+  assert_eq "only the on option is built" "build pair" "$(cat "${GATE_BUILD_LOG}")"
+
+  # The flags are on and the store already holds the images: the gate stays
+  # silent and returns 0, because an image that exists is not rebuilt.
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  export STUB_DOCKER_INSPECT=1
+  run routing_image_build_gate "${envf}"
+  unset STUB_DOCKER_INSPECT
+  [ "${status}" -eq 0 ]
+  assert_not_match "present: no phase line" '^-> build:' "${output}"
+  assert_eq "present: nothing is built" "" "$(cat "${GATE_BUILD_LOG}")"
+
+  # routing_flag_on holds the precedence the gate documents: an exported flag
+  # wins over the file, in both directions.
+  printf 'SWITCHYARD_ENABLED=false\nSWITCHYARD_API_ENABLED=false\nPAIR_ENABLED=false\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  SWITCHYARD_ENABLED=true
+  run routing_image_build_gate "${envf}"
+  unset SWITCHYARD_ENABLED
+  [ "${status}" -eq 0 ]
+  assert_eq "the export turned its option on against the file" "build switchyard" "$(cat "${GATE_BUILD_LOG}")"
+
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  SWITCHYARD_ENABLED=false SWITCHYARD_API_ENABLED=false PAIR_ENABLED=false
+  run routing_image_build_gate "${envf}"
+  unset SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+  [ "${status}" -eq 0 ]
+  assert_eq "the export kept its options off against the file" "" "$(cat "${GATE_BUILD_LOG}")"
+
+  # A build the recorder refuses surfaces as the gate's own failure: the up
+  # must not start on images that failed to build.
+  printf 'SWITCHYARD_ENABLED=true\nSWITCHYARD_API_ENABLED=true\nPAIR_ENABLED=true\n' >"${envf}"
+  : >"${GATE_BUILD_LOG}"
+  GATE_BUILD_RC=1
+  run routing_image_build_gate "${envf}"
+  GATE_BUILD_RC=0
+  [ "${status}" -eq 1 ]
+  assert_eq "the refused build was still attempted" "build switchyard switchyard-api pair" "$(cat "${GATE_BUILD_LOG}")"
+}
+
 @test "dev-stack: up restarts coder when recent logs show postgres password auth failure" {
   workspace="$(make_scratch)/workspace"
   mkdir -p "${workspace}"
