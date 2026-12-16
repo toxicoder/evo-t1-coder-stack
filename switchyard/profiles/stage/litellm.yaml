@@ -1,0 +1,24 @@
+model_list:
+  # Stage roles follow declaration order: capable first, efficient second.
+  - model_name: switchyard
+    litellm_params:
+      model: litellm/agent
+      api_base: http://litellm:4000/v1
+      api_key: os.environ/LITELLM_MASTER_KEY
+  - model_name: switchyard
+    litellm_params:
+      model: litellm/agent-medium
+      api_base: http://litellm:4000/v1
+      api_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  drop_params: true
+  # The upstream example registers the dotted object as both a routing plugin
+  # and a callback: the routing role narrows the candidates, the callback role
+  # applies the algorithm's request rewrite after deployment selection.
+  callbacks:
+    - switchyard_litellm.configuration.configured_plugin.ROUTING_PLUGIN
+
+router_settings:
+  plugins:
+    - switchyard_litellm.configuration.configured_plugin.ROUTING_PLUGIN

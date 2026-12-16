@@ -1,0 +1,17 @@
+# Routing config for the embedded API shim (switchyard-api/app.py).
+#
+# The shim routes each /v1/chat/completions request with the llm_classifier
+# algorithm: it POSTs state/question/options derived from the request to
+# <LITELLM_BASE_URL><classifier_path> with the LiteLLM master key, reads the
+# per-option probabilities the classifier answers with --
+# {"probabilities": {"<alias>": <float>}} -- picks the winning alias, and
+# forwards the original request body with model replaced by that alias. A
+# failed classifier call fails open to the first candidate.
+#
+# candidates are the two public model aliases C1 serves under the switchyard
+# group. SWITCHYARD_API_PROFILE (default "stage") may select a
+# [profiles.<name>] table here whose keys override the top-level values; the
+# shipped file carries no profile tables.
+algorithm = "llm_classifier"
+classifier_path = "/decisions"
+candidates = ["litellm/agent", "litellm/agent-medium"]
