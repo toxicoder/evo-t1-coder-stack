@@ -266,6 +266,17 @@ variable "context7_api_key" {
   sensitive   = true
 }
 
+# The xAI key the hosted grok-web-search model authenticates with. Sensitive:
+# never printed, never interpolated into config.toml or startup.sh. Empty
+# default means the agent env omits the key and the web_search role falls back
+# to a signed-in session on the xAI-host base_url.
+variable "xai_api_key" {
+  type        = string
+  description = "xAI API key handed to the workspace as XAI_API_KEY when non-empty. The rendered config.toml only names the variable."
+  default     = ""
+  sensitive   = true
+}
+
 # Self-hosted Infisical is the source of record for the stack's credentials, and this
 # switch is the one seam that turns the workspace-side fetch on. It is off by default,
 # like the stack-wide INFISICAL_ENABLED flag: with false the boot fetch exits 0 without
