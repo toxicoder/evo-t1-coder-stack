@@ -62,6 +62,39 @@ flags:
       dev: false
       production: false
 
+  # The routing options this stack ships beside the default LiteLLM front door.
+  # Each flag gates one compose profile in docker-compose.yml; the operator picks
+  # per workspace through the model_front_door template parameter.
+  SWITCHYARD_ENABLED:
+    default: false
+    owner: platform
+    description: "Start the Switchyard routing proxy (profile-gated) beside LiteLLM."
+    expires: 2026-12-31
+    compose_profile: switchyard
+    environments:
+      dev: false
+      production: false
+
+  SWITCHYARD_API_ENABLED:
+    default: false
+    owner: platform
+    description: "Start the Switchyard API front door (profile-gated) beside LiteLLM."
+    expires: 2026-12-31
+    compose_profile: switchyard-api
+    environments:
+      dev: false
+      production: false
+
+  PAIR_ENABLED:
+    default: false
+    owner: platform
+    description: "Start the Personal AI Router broker with its ten workers (profile-gated)."
+    expires: 2026-12-31
+    compose_profile: pair
+    environments:
+      dev: false
+      production: false
+
 # Optional per-stack overrides for a host or tenant that differs from the plain
 # environment defaults. <stack> is whatever the deploy already calls itself, so the
 # lookup needs no new concept: compose project name, k8s namespace suffix, Ansible
