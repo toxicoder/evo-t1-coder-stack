@@ -11,7 +11,7 @@
 # the C1 build copies.
 #
 # The pins:
-#   (a) switchyard/Dockerfile stage 2 pins ghcr.io/berriai/litellm:v1.102.0
+#   (a) switchyard/Dockerfile stage 2 pins ghcr.io/berriai/litellm:v1.102.1
 #       and carries --no-deps plus the PYTHONPATH env;
 #   (b) the litellm.yaml of both profiles parses and lists exactly the two
 #       candidates agent then agent-medium under one public group, with the
@@ -60,8 +60,8 @@ setup() {
   [[ -f ${APP} ]] || skip "switchyard-api/ payloads are not in the tree"
 }
 
-@test "a: the plugin-proxy image pins litellm 1.102.0 and installs the wheel without deps" {
-  grep -q 'FROM ghcr.io/berriai/litellm:v1.102.0' "${C1_DOCKERFILE}"
+@test "a: the plugin-proxy image pins litellm 1.102.1 and installs the wheel without deps" {
+  grep -q 'FROM ghcr.io/berriai/litellm:v1.102.1' "${C1_DOCKERFILE}"
   grep -q -- '--no-deps' "${C1_DOCKERFILE}"
   grep -q 'ENV PYTHONPATH=/app/switchyard-plugin/src' "${C1_DOCKERFILE}"
 }

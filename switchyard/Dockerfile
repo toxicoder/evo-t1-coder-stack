@@ -33,7 +33,7 @@ RUN /opt/maturin/bin/maturin build \
 
 FROM ghcr.io/astral-sh/uv:0.8.15 AS uv
 
-FROM ghcr.io/berriai/litellm:v1.102.0
+FROM ghcr.io/berriai/litellm:v1.102.1
 
 COPY --from=uv /uv /usr/local/bin/uv
 RUN --mount=type=bind,from=switchyard-builder,source=/wheels,target=/wheels \
