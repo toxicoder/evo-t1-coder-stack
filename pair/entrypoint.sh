@@ -17,10 +17,11 @@ set -euo pipefail
 PAIR_BIN_DIR="/opt/pair"
 PAIR_DATA_DIR="/var/lib/pair"
 # Upstream has no environment knob for its ports (fixed defaults, editable
-# only through the desktop UI; peer ports fixed 14318-14323), so PAIR_PORT is
-# this image's declared service port for the parent's compose wiring, not a
-# knob the broker reads.
-PAIR_PORT="${PAIR_PORT:-4004}"
+# only through the desktop UI; peer ports fixed 14318-14323). The default
+# below is the broker's own OpenAI-compatible port, the surface a front door
+# reaches, so the declared port and the port that answer are one; the
+# Ollama-compatible twin answers on 11434.
+PAIR_PORT="${PAIR_PORT:-1234}"
 export PAIR_PORT
 
 # @function main

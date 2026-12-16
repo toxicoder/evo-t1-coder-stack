@@ -13,7 +13,7 @@
 #     minimal debian:bookworm-slim, wired to /opt/pair/entrypoint.sh;
 #   - the entrypoint parses (bash -n), sets -euo pipefail, execs the broker
 #     binary in the foreground -- no background plus sleep -- and declares
-#     the PAIR_PORT env var with its 4004 default and the /var/lib/pair data
+#     the PAIR_PORT env var with its 1234 default and the /var/lib/pair data
 #     dir;
 #   - the entrypoint header states the host-networking requirement: upstream
 #     answers a plaintext proxy request from a non-loopback address with 403.
@@ -98,10 +98,10 @@ dockerfile_code() {
   [ "${status}" -ne 0 ]
 }
 
-@test "entrypoint declares the port env var with its 4004 default" {
+@test "entrypoint declares the port env var with its 1234 default" {
   # SC2016: the pattern is a literal, the exact line the entrypoint must hold.
   # shellcheck disable=SC2016
-  run grep -F 'PAIR_PORT="${PAIR_PORT:-4004}"' "${ENTRYPOINT}"
+  run grep -F 'PAIR_PORT="${PAIR_PORT:-1234}"' "${ENTRYPOINT}"
   [ "${status}" -eq 0 ]
 }
 
