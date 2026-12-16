@@ -317,14 +317,21 @@ ssh_ferry() {
 # Globals:
 #   None
 # Arguments:
-#   $1 - cap seconds; $2 - URL
+#   $1 - cap seconds; $2 - URL; $3 - Bearer key, optional: when non-empty the
+#   request carries Authorization: Bearer <key>; an empty or absent $3 keeps
+#   the request exactly as the two-argument form sends it
 # Outputs:
 #   The body, or nothing
 # Returns:
 #   0
 http_probe() {
   local out=""
-  out="$(capped_run "${1}" curl -fsS -m 5 "${2}" 2>/dev/null || true)"
+  local key="${3:-}"
+  if [ -n "${key}" ]; then
+    out="$(capped_run "${1}" curl -fsS -m 5 -H "Authorization: Bearer ${key}" "${2}" 2>/dev/null || true)"
+  else
+    out="$(capped_run "${1}" curl -fsS -m 5 "${2}" 2>/dev/null || true)"
+  fi
   printf '%s' "${out}"
 }
 
@@ -467,7 +474,7 @@ for host in "${hosts[@]}"; do
   # expose the port straight to the LAN, and a probe that had to open an ssh
   # session first would report a healthy server as unreachable.
   phase "probing http://${host}:${decision_port}/v1/models"
-  models_body="$(http_probe "${http_cap}" "http://${host}:${decision_port}/v1/models")"
+  models_body="$(http_probe "${http_cap}" "http://${host}:${decision_port}/v1/models" "${decision_api_key}")"
 
   weights_state="$(fact_get "${report}" weights unmeasured)"
   image_state="$(fact_get "${report}" image unmeasured)"
