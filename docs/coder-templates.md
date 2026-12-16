@@ -923,6 +923,16 @@ What a create form shows, in `workspace` order.
     start replaces it with what this field says - and says so on the boot log, naming the
     value it dropped.
 
+11. **Model front door** (`model_front_door`, dropdown, immutable, default `litellm`).
+    Which proxy this workspace's model traffic addresses: the choice picks the base URL
+    the rendered `~/.grok/config.toml` and the editor settings carry as the LiteLLM
+    endpoint, selecting one of `litellm` (today's URL), `switchyard` (the plugin proxy,
+    `switchyard_url`) or `switchyard-api` (the API shim, `switchyard_api_url`). The
+    dropdown is closed to those three values, and the field is fixed at create time
+    because the URLs it selects are rendered on start
+    (`templates/workspace/main.tf:385-412`, `templates/devcontainer/main.tf:193-220`);
+    `order = 11`, so it sorts after the approval mode.
+
 ### The `devcontainer` form's two questions
 
 `devcontainer` asks two questions instead: **Git repository** and **Build repo's dev
@@ -945,6 +955,9 @@ alias (`templates/workspace/coder.tf:19-22`).
 | `image` | `evo-t1-dev:latest` | Seeds the **Workspace image** dropdown default. In `devcontainer` it decides nothing about the toolchain inside the editor. |
 | `litellm_url` | `http://host.docker.internal:4000/v1` | Reached through the Docker host gateway. |
 | `litellm_key` | `""`, `sensitive` | Handed to the workspace as `LITELLM_API_KEY`. Sensitive: pass the LiteLLM master key when creating a workspace. |
+| `model_front_door` | `litellm` | Picks the front door for the workspace's model traffic: a closed dropdown offering `litellm` (today's URL), `switchyard` (the plugin proxy) or `switchyard-api` (the API shim), and the choice selects the base URL the rendered `~/.grok/config.toml` and the editor settings carry as the LiteLLM endpoint. Fixed at create time, because the URLs it selects are rendered on start (`templates/workspace/main.tf:385-412`, `templates/devcontainer/main.tf:193-220`). |
+| `switchyard_url` | `http://host.docker.internal:4001/v1` | Reached through the Docker host gateway: the base URL of the Switchyard plugin proxy, and what `model_front_door = switchyard` resolves to. |
+| `switchyard_api_url` | `http://host.docker.internal:4002/v1` | Reached through the Docker host gateway: the base URL of the Switchyard API shim, and what `model_front_door = switchyard-api` resolves to. |
 | `grok_default_model` | `agent-turbo` | One of the LiteLLM aliases. `agent-turbo` is the Turbo vLLM box - the lane the default session rides, with the Spark aliases carrying the subagent fan-out. `agent` is the tool-capable Spark lane (serving qwen4-35b-a3b-nvfp4, thinking `xhigh` by default, picker `low` / `medium` / `high` / `xhigh`); `agent-low` / `agent-medium` / `agent-xhigh` bake the level into the alias. |
 | `grok_subagents_lane` | `agent-swarm` | The Grok catalog key the **writers** run on, rendered into `[subagents.models]` for exactly four keys: `general-purpose` (the built-in type a spawn gets when it names none, so every writer in a fan-out) and the three seeded writer definitions `implementer`, `documenter` and `tester`. It used to carry all three built-in types, which made the swarm lane a lie: the writers inherited the parent's pinned model and queued behind one box anyway. Each other role has a knob of its own now, so this one no longer moves the whole fleet by itself. A `--var` knob only, and the default ships the writers on the unpinned fleet lane, where the least-busy picker places a fan-out across all three boxes; `--var grok_subagents_lane=agent` is the rollback that puts them back on the same pinned lane as the parent session, which carries one session id for the whole wave, so one box serves all of it and the useful width there is that box's `PARALLEL` - the figure `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the recipe `scripts/spark-configure.sh` writes, and `bazelisk run //scripts:subagent-check` prints. It chooses placement only; the fan-out width below comes from `grok_subagent_max_concurrent`, and no lane knob moves it. |
 | `grok_explore_lane` | `agent-explore` | The Grok catalog key the read-only mappers run on: `[subagents.models]` for the built-in `explore` type and for the seeded `explorer` definition. `agent-explore` is the second Spark group with no LiteLLM session pin, thinking baked to `low`, so a wave of one-shot mappers is placed across all three boxes instead of queueing behind one box's streams - and the pin was never protecting anything here, because a mapper gets one turn and never re-reads its own prompt, which is what a warm prefix would have paid for. `--var grok_explore_lane=agent-low` keeps `low` with the pin back on; `=agent` sends mapping work at the parent's full depth. A validation block keeps the value one bare catalog key (`templates/workspace/coder.tf:28-31`). |
