@@ -81,9 +81,9 @@ bench_env_file() {
   } >"${root}/.env"
 }
 
-# bench_config <root> - the deployment list the contract pins for the five new groups:
-# each box wired through its own *_OPENAI_URL key and claiming the 131072 window the
-# canned bodies report, so a run over it is the agreeing case.
+# bench_config <root> - the deployment list, each box on its own *_OPENAI_URL key. The
+# window fixture is mixed: the agent-turbo row declares 262144, which the per-host vLLM
+# body agrees with, and the three bench rows stay 131072 off the shared llama.cpp body.
 bench_config() {
   cat >"$1/litellm/config.yaml" <<'YAML'
 model_list:
@@ -95,7 +95,7 @@ model_list:
       reasoning_effort: xhigh
     model_info:
       id: agent-turbo-1
-      max_input_tokens: 131072
+      max_input_tokens: 262144
   - model_name: bench
     litellm_params:
       model: openai/evo-x2-bench
@@ -152,6 +152,27 @@ stub_bodies() {
     '/v1/models' "${root}/bodies/models.json" \
     '/v1/props' "${root}/bodies/props.json" \
     '/health' "${root}/bodies/health.json" >"${root}/bodies/map"
+}
+
+# stub_turbo_map <root> - the same map with the turbo host's two probes answered by a
+# vLLM body. The shared bodies report 131072 for every box, which is the bench trio's
+# window and not the 262144 the fixture's agent-turbo row declares, so a test that
+# compares the turbo window shadows it. The stub takes the first line whose substring
+# appears in the argv, so prepending these two shadows 127.0.0.3:18000 and leaves the
+# shared lines to answer the two bench boxes. The props line shadows the llama.cpp -c
+# answer too, because n_ctx is read ahead of vLLM's max_model_len.
+stub_turbo_map() {
+  local root="$1"
+  printf '{"object":"list","data":[{"id":"%s","object":"model","max_model_len":262144}]}' \
+    "${BENCH_SERVED_ID}" >"${root}/bodies/turbo-models.json"
+  printf '{}' >"${root}/bodies/turbo-props.json"
+  {
+    printf '%s\t%s\n' \
+      'http://127.0.0.3:18000/v1/models' "${root}/bodies/turbo-models.json" \
+      'http://127.0.0.3:18000/v1/props' "${root}/bodies/turbo-props.json"
+    cat "${root}/bodies/map"
+  } >"${root}/bodies/turbo-map"
+  printf '%s' "${root}/bodies/turbo-map"
 }
 
 # run_bench <root> [verb...] - run the CLI the way an operator types it. Every key
@@ -376,6 +397,8 @@ lib_call() {
   local root
   root="$(scratch_checkout)"
   STUB_CURL_STATUS=200
+  # The turbo box is compared against a 262144 row, so it answers off its own vLLM body.
+  STUB_CURL_OUT_MAP="$(stub_turbo_map "${root}")"
   run_bench "${root}" verify
   [ "${status}" -eq 0 ]
   assert_match "the api_base is compared against the endpoint that answered" \
@@ -384,6 +407,8 @@ lib_call() {
     'ok: box 1: bench-1 declares 131072 tokens and the box reports the same window' "${output}"
   assert_match "a bench box that ignores the name keeps a swap config-free" \
     "ok: box 1: answers 200 for model 'any-name-works', so a model swap stays config-free" "${output}"
+  assert_match "the turbo box declares the window its own body reports" \
+    'ok: box turbo: agent-turbo declares 262144 tokens and the box reports the same window' "${output}"
   assert_match "the turbo box is asked the opposite question" \
     'ok: box turbo: the served id answers 200, which is what a validating box must do' "${output}"
   # Each box is compared against its own single-deployment alias, so a box can only pass
@@ -447,7 +472,6 @@ YAML
   printf '{}' >"${root}/bodies/props.json"
   # The drift this guard exists for: the config declares a window past what the box
   # serves, so a prompt between the two figures comes back truncated rather than refused.
-  sed -i 's/^\( *max_input_tokens:\) 131072$/\1 262144/' "${root}/litellm/config.yaml"
   run_bench "${root}" verify turbo
   [ "${status}" -eq 1 ]
   assert_match "both figures are printed, config first" \
@@ -499,6 +523,9 @@ YAML
   # file is what makes them unset rather than merely unexported here.
   bench_env_file "${root}" 'EVOX2_1_OPENAI_URL=' 'EVOX2_2_OPENAI_URL=' 'TURBO_OPENAI_URL='
   STUB_CURL_STATUS=200
+  # The composed-URL note is the point of this test, so the turbo window has to agree
+  # first: the fixture's agent-turbo row is 262144 and the shared bodies say 131072.
+  STUB_CURL_OUT_MAP="$(stub_turbo_map "${root}")"
   run_bench "${root}" verify
   [ "${status}" -eq 0 ]
   assert_match "the probe goes to the composed address" \
@@ -615,6 +642,9 @@ YAML
   # The opposite rule on the vLLM box: it validates the id by design, so a served id that
   # cannot answer is every request to agent-turbo failing.
   STUB_CURL_STATUS=404
+  # The 404 is the failure this test is about, so the window has to agree first or the
+  # summary carries a second one: the fixture's row is 262144, the shared bodies 131072.
+  STUB_CURL_OUT_MAP="$(stub_turbo_map "${root}")"
   run_bench "${root}" verify turbo
   [ "${status}" -eq 1 ]
   assert_match "the failure quotes what the box answered" \
