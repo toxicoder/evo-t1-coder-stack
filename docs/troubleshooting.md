@@ -928,10 +928,11 @@ bazelisk run //scripts:prod-stack -- up
   config.yaml; forking at EVO_T1_FAST_COMPACTION_INPUT_LIMIT alone` - that line is the
   signal to go declare the window, because it is the one state where the fork can still
   hand an oversized summary to a model that reads it clamped.
-  - A shipped auto-compaction arrives near 183,500 tokens, so it is the Spark tier
-  that answers it. Blank that key, or name the lane the call arrived on, and an oversized
-  summary stays on its lane at the lane's own thinking level - the pre-hop behaviour,
-  and the one case where the 107 s to 1915 s above is the documented limit of the feature.
+  - A shipped auto-compaction arrives near 183,500 tokens on a Spark lane and near 91,750
+  on a turbo one, so the Spark tier answers it either way. Blank that key, or name the
+  lane the call arrived on, and an oversized summary stays on its lane at the lane's own
+  thinking level - the pre-hop behaviour, and the one case where the 107 s to 1915 s above
+  is the documented limit of the feature.
   - A summary that comes back short of the history it should cover has one remaining path
   that explains it: with all three Sparks cooled, the fallback chains end at `coder` -
   `agent-low: ["coder"]` for the oversized tier, and the same for the pair's own chains -
@@ -1013,7 +1014,10 @@ is served clamped instead of refused.
 The declaration comes down to the window the box measures, which is the state
 `9bb6d647` ("fix: declare the turbo box's measured 131072-token window") left
 `litellm/config.yaml` in before `2b1de91a` and PR #249 raised it to 262144. Every file that
-carries a turbo-family window moves with it, so a future re-declare works from this list:
+carries a turbo-family window moves with it, so a future re-declare works from this list,
+in the three groups that drift differently.
+
+The declarations, which are what changes what a session may send:
 
 - `litellm/config.yaml` -- `max_input_tokens` for the `agent-turbo`, `deep-chat`, and
   `compaction-turbo` groups
@@ -1024,6 +1028,28 @@ carries a turbo-family window moves with it, so a future re-declare works from t
   `CHAT_MODEL_ROSTER`
 - `.env.example` and `.env.sample` -- the `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` pairing,
   98304 of the 131072 window
+
+The pins, which go red on their own when a declaration drifts:
+
+- `tests/bats/litellm-config.bats`, `tests/bats/grok-profile.bats`,
+  `tests/bats/coder-agents.bats`, `tests/bats/bench.bats`, and
+  `tests/python/test_compaction_router.py`
+
+The prose, which drifts silently because nothing reads it:
+
+- `README.md`, `docs/litellm-routing.md`, `docs/config-updates.md`,
+  `docs/coder-templates.md`, `docs/grok-build-and-agents.md`, this page, and
+  `hermes/skills/model-routing/SKILL.md`, plus the create-form comments in
+  `templates/workspace/main.tf` and `templates/devcontainer/main.tf`
+
+Then apply the re-declare and prove both halves. The pins answer for themselves:
+`bazelisk test //:test-fast`. The box answers for the declaration:
+`bazelisk run //scripts:bench -- verify turbo`. The prose has no gate, so sweep it by hand.
+The sweep is a starting list, not a work list: most of its hits are Spark contrasts, the
+historical cause above, or the restart path below, and the ones to act on are the few that
+state a turbo window as the current figure.
+
+    grep -rni '262144' --include='*.md' --include='*.tftpl' . | grep -i turbo
 
 The cost is the lane's usable window: a turbo session compacts near 91750 where a Spark
 session compacts near 183,500. The Spark tier keeps 262144 and its 183,500 threshold; only
