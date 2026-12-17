@@ -386,7 +386,7 @@ max_retries = 1
 inference_idle_timeout_secs = 1800
 
 # --- Turbo vLLM box and EVO-X2 llama.cpp bench boxes ------------------------
-# The turbo box answers a 131072-token window, the bench boxes 131072, and all
+# The turbo box answers a 262144-token window, the bench boxes 131072, and all
 # three return native tool_calls. The bench boxes ignore the requested model id
 # and reply with whichever GGUF is loaded, so no alias here names a model family.
 
@@ -397,7 +397,7 @@ name = "Agent (Turbo vLLM box)"
 description = "Turbo box agent lane; emits reasoning and native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
-context_window = 131072
+context_window = 262144
 max_completion_tokens = 32768
 temperature = 1.0
 top_p = 0.95
@@ -440,7 +440,7 @@ name = "Deep chat (turbo vLLM)"
 description = "Turbo box chat lane; emits reasoning and native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
-context_window = 131072
+context_window = 262144
 max_completion_tokens = 32768
 temperature = 1.0
 top_p = 0.95
@@ -612,8 +612,8 @@ active_agent_messages = true
 allow_local = false
 
 [session]
-# Auto-compaction fires at this percentage of the CLI's 131072-token window, so
-# at 70 it starts near 91,750 tokens. This is a load lever, not a correctness
+# Auto-compaction fires at this percentage of the CLI's 262144-token window, so
+# at 70 it starts near 183,500 tokens. This is a load lever, not a correctness
 # one: the summary is a full generation whose cost grows with the history it
 # reads, so firing earlier buys a smaller summary. Measured history and the
 # caveat that no size threshold separated the failures from the successes are in

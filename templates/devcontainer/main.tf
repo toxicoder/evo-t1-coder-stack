@@ -403,7 +403,7 @@ locals {
       description = "Spark agent lane; every request on the least-busy Spark, summary call on compaction-spark"
     },
     # The turbo vLLM box and the two EVO-X2 llama.cpp bench boxes: a third tier
-    # beside Spark and Arc; the turbo box answers a 131072-token window, the
+    # beside Spark and Arc; the turbo box answers a 262144-token window, the
     # bench boxes 131072, with native tool_calls on all three. Names and
     # descriptions are the ones the [model.*] blocks in grok-config.toml.tftpl
     # carry, so the dropdown row and the Grok catalog row say the same thing.
