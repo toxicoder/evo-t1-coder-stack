@@ -39,9 +39,9 @@
 #      would only add a silently broken model to the pickers.
 #      `agent-swarm` is the opposite case: tool-capable, so it is registered and
 #      offered in the picker, but never pinned (step 3 says why). The two new
-#      tiers join the same picker list -- `agent-turbo` and `deep-chat` at the
-#      262144, `bench`, `bench-1` and `bench-2` at the 131072 those boxes answer
-#      with -- while `compaction-turbo` and `compaction-spark` are deliberately
+#      tiers join the same picker list at the 131072 those boxes answer with --
+#      `agent-turbo`, `deep-chat`, `bench`, `bench-1` and `bench-2` -- while
+#      `compaction-turbo` and `compaction-spark` are deliberately
 #      NOT registered: they are the summarisation targets the LiteLLM compaction
 #      router serves for EVO_T1_FAST_COMPACTION_TARGET, never agents someone
 #      picks.
@@ -326,8 +326,8 @@ CHAT_MODEL_ROSTER=(
   "agent-medium|262144|${MODEL_AGENT_MEDIUM_DISPLAY}|agent_medium_id|the agent-medium model config could not be created — re-run after the server is healthy"
   "agent-xhigh|262144|${MODEL_AGENT_XHIGH_DISPLAY}|agent_xhigh_id|the agent-xhigh model config could not be created — re-run after the server is healthy"
   "agent-swarm|262144|${MODEL_AGENT_SWARM_DISPLAY}|agent_swarm_id|the agent-swarm model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
-  "agent-turbo|262144|${MODEL_AGENT_TURBO_DISPLAY}||the agent-turbo model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
-  "deep-chat|262144|${MODEL_DEEP_CHAT_DISPLAY}||the deep-chat model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "agent-turbo|131072|${MODEL_AGENT_TURBO_DISPLAY}||the agent-turbo model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
+  "deep-chat|131072|${MODEL_DEEP_CHAT_DISPLAY}||the deep-chat model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench|131072|${MODEL_BENCH_DISPLAY}||the bench model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench-1|131072|${MODEL_BENCH_1_DISPLAY}||the bench-1 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
   "bench-2|131072|${MODEL_BENCH_2_DISPLAY}||the bench-2 model config could not be created; re-run after the server is healthy|registered for the picker only, no auxiliary lane is pinned to it"
@@ -1034,7 +1034,7 @@ fi
 # is_default and every other row comes in false. agent-swarm is registered so the
 # Agents picker can offer the fan-out lane, and the Model pins section says why no
 # auxiliary lane is pinned to it. The two new tiers are registered the same way:
-# the turbo box at the 262144 it answers with, the llama.cpp pool that keeps
+# the turbo box at the 131072 it answers with, the llama.cpp pool that keeps
 # whichever bench box is up, and each bench box pinned one by one for when the
 # other is down or the pool keeps landing on the slow one -- the bench trio at
 # the 131072 those boxes actually answer with -- and the roster leaves their id

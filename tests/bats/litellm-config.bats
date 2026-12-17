@@ -56,8 +56,8 @@
 # inference_idle_timeout_secs copy (the global key and each model lane) carries
 # 1800 s, sitting above the proxy's request_timeout of 1200 s so the proxy stays
 # the end that abandons a hung stream, and [session] auto_compact_threshold_percent
-# is 70, the load lever that fires compaction near 183,500 of the CLI's
-# 262144-token window.
+# is 70, the load lever that fires compaction near 183,500 of a Spark 262144-token
+# window and near 91,750 of a turbo 131072 one.
 #
 # And it pins the background health-check cadence: a probe is a real thinking generation
 # on a GPU box whose prompt cache runs full, so the interval has a floor and the round
@@ -87,7 +87,7 @@
 # group each carrying the probe opt-out while bench, at two, never carries it, no admission
 # cap on any of the seven entries, both tool flags on the five that were measured answering
 # with a real tool_calls array and neither on the summary lane, the three turbo entries
-# measure 262144, the three bench ones 131072, each group's own six-field retry policy, and the four new hops.
+# measure 131072, as do the three bench ones, each group's own six-field retry policy, and the four new hops.
 #
 # And it pins the routing front door: the Decision classifier is box-side, so the proxy
 # reaches it through exactly two pass_through_endpoints entries, each carrying the
@@ -846,7 +846,8 @@ lane_param_lines() {
   # request_timeout: the proxy stays the end that abandons a stream producing no
   # bytes, and this key only has to stop the client abandoning a slow-but-flowing
   # one. The threshold is the load lever for the compaction path -- at 70 the
-  # summary is generated from about 183,500 of the CLI's 262144-token window.
+  # summary is generated from about 183,500 of a Spark 262144-token window, or
+  # 91,750 of a turbo 131072 one.
   checked=0
   for tpl in "${REPO_ROOT}"/templates/*/grok-config.toml.tftpl; do
     [[ -f "${tpl}" ]] || continue
@@ -1631,16 +1632,16 @@ fallback_chain_acyclic() {
 }
 
 @test "tier: every new entry declares its box's measured window" {
-  # 262144 is the turbo box's measured window and all three entries on it carry it, one
-  # vLLM process serving `agent-turbo`, `deep-chat` and `compaction-turbo`; it is also the
-  # Spark tier's number, and the bench boxes answer with the launch contract's -c 131072.
-  # The turbo window is the denominator the documented compaction pairing is a fraction
-  # of, so an entry that dropped the key, or carried the Arc's 32768 or the bench tier's
-  # 131072, would leave EVO_T1_FAST_COMPACTION_INPUT_LIMIT=229376 resting on a window nothing declares.
+  # 131072 is the turbo box's measured window and all three entries on it carry it, one
+  # vLLM process serving `agent-turbo`, `deep-chat` and `compaction-turbo`; the bench boxes
+  # answer with the launch contract's -c 131072 too, and 262144 is the Spark tier's. The
+  # turbo window is the denominator the documented compaction pairing is a fraction of, so
+  # an entry that dropped the key, or carried the Spark tier's 262144 or the Arc's 32768,
+  # would leave EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304 resting on a window nothing declares.
   # Two counts rather than one grep: a key that drifted to another value still has to
   # show up in the first, so a drifted window fails instead of reading as merely absent.
   local spec group want window body lines exact
-  for spec in "agent-turbo 1 262144" "deep-chat 1 262144" "compaction-turbo 1 262144" \
+  for spec in "agent-turbo 1 131072" "deep-chat 1 131072" "compaction-turbo 1 131072" \
     "bench 2 131072" "bench-1 1 131072" "bench-2 1 131072"; do
     group="${spec%% *}"
     want="${spec#* }"

@@ -193,14 +193,14 @@ Notes that matter:
   one summary call here by default, and naming `compaction-turbo` in
   `EVO_T1_FAST_COMPACTION_TARGET` overrides the family map for every hopping lane -- the
   two `*-fast` ones included, which then leave Spark for this box -- paired with
-  `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=229376`. The shipped default of that guard stays
+  `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304`. The shipped default of that guard stays
   `24000`. The two lanes that hop here by default run their conversation on this box
   already, so the ordinary cost is one short call; what to watch for is a conversation
   already on `agent-turbo` when a summary arrives, because the box holds roughly one
   stream and the two then queue behind each other, making the summary slow rather than
   cheap. The rule is the guard's: the router forks at the smaller of that key and the
   declared window of whichever group the fork names, so what a limit has to leave is room
-  for the summary reply - `229376` of the turbo's 262144 leaves 32768 for it, and `24000`
+  for the summary reply - `98304` of the turbo's 131072 leaves 32768 for it, and `24000`
   of the Arc's 32768 leaves 8768.
 - The two bench boxes are llama.cpp, and they ignore the model id you send: one GGUF per
   box is loaded at a time, that model answers whatever you ask for, and the reply's
