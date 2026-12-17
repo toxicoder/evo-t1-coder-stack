@@ -957,6 +957,79 @@ fast lane degrades to the lane it is the twin of (`agent-xhigh-fast` to `agent-x
 lost its own group to a cooldown takes its summary back to a Spark with it. That is the
 alias-health case further down this page.
 
+### `Response truncated: The model hit its output limit.` on the turbo lane -> the declared window is wider than the box's real one
+
+Cause: `litellm/config.yaml` declares `max_input_tokens: 262144` for `agent-turbo`, and the
+workspace template renders `context_window = 262144` and `max_completion_tokens = 32768`
+for that lane, but the vLLM box behind the alias actually serves `max_model_len: 131072`.
+vLLM clamps prompt plus completion to the window the server started with, so the prompt
+budget is 131072 minus the 32768 completion budget, 98304. A prompt that large leaves the
+box no room to finish, and the response ends with `finish_reason: length`, which the CLI
+reports as the truncation line above. The session that hits it is the one pinned to
+`agent-turbo`: a pinned parent holds its conversation on this box, and its context is the
+one that grows.
+
+#### Why auto-compaction does not catch it
+
+The shipped auto-compaction arrives near 183,500 tokens, the threshold the fast-compaction
+entries above quote. That sits far above the box's real 98304-token prompt ceiling, so a
+conversation pinned to this lane is truncated at 98304 long before compaction fires. The
+guard is keyed to the declared window, and the declared window is the thing that is wrong,
+so the guard cannot see the mismatch.
+
+#### Prove the mismatch first
+
+`bazelisk run //scripts:bench -- verify turbo` compares the window the config declares for
+the alias against the window the box reports through its own `/v1/models` answer. Against
+the current box it fails:
+
+```text
+error: box turbo: agent-turbo declares max_input_tokens 262144 and the box reports a
+       window of 131072 -- a prompt between the two routes here and comes back truncated
+       rather than refused
+```
+
+`bazelisk run //scripts:bench -- status` prints the same figure passively as `ctx 131072`
+on the `box turbo UP` line. "Between the two routes" is the exact state this entry names:
+large enough to reach the box, small enough that the declaration lets the request through,
+so it is served clamped instead of refused.
+
+#### The fix: restart the box at the declared window
+
+The turbo box is a separate vLLM machine this repository's scripts do not manage, so the
+restart is an operator action on that box. Change only the window flag and leave every
+other serving argument as it is:
+
+1. Read the running command so the flag is changed in place, not guessed:
+   `ps -eo pid,args | grep '[v]llm serve'`
+2. Restart the server with `--max-model-len 262144` in place of the shorter value, keeping
+   the served model, the port, and every other flag.
+3. Confirm the box reports the declared window: `bazelisk run //scripts:bench -- status`
+   should read `ctx 262144` on the `box turbo UP` line.
+4. Confirm the mismatch is closed: `bazelisk run //scripts:bench -- verify turbo` flips to
+
+   ```text
+   ok: box turbo: agent-turbo declares 262144 tokens and the box reports the same window
+   ```
+
+With the box at 262144 the prompt budget is 262144 minus 32768, 229376, so the
+auto-compaction near 183,500 fires before the ceiling and the truncation cannot recur. The
+risk is the box's GPU and KV-cache headroom: a longer window holds more cached state per
+live stream, so watch the box for eviction or OOM under a full fan-out after the restart.
+
+#### The fallback: declare the box's real window
+
+If the box cannot serve 262144, because the KV-cache will not fit or the operator will not
+restart it, the declaration has to come down to meet the box instead. That is the state
+`9bb6d647` ("fix: declare the turbo box's measured 131072-token window") left
+`litellm/config.yaml` in, before `2b1de91a` and PR #249 raised it to 262144. Reverting
+means setting `max_input_tokens: 131072` for `agent-turbo` and the template lane's
+`context_window` to 131072, which keeps the declaration honest but caps the pinned lane's
+prompt budget at 131072 minus 32768, 98304, and moves the truncation threshold down to
+where it truncates. This is a declaration change the operator approves, because it trades
+the lane's usable window for honesty; it is the path to take when the box will not be
+restarted.
+
 ### Coder Agents chat refuses every prompt, or its model dropdown is empty -> no model config
 
 Cause: that chat has no model config on this deployment, so there is nothing to route to.
