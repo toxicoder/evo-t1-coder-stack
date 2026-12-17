@@ -584,8 +584,8 @@ dropdown_fields() {
 
 @test "grok_profile: the config templates pin the 73728 output budget on the nine Spark lanes and the switchyard door entry" {
   # 73728 is the output budget the nine Spark lanes carry, and the two turbo
-  # lanes also declare the box's 262144-token window (its vLLM long-context
-  # contract) with the turbo 32768 output budget. Each of the nine Spark
+  # lanes also declare the box's 131072-token window (its measured
+  # max_model_len) with the turbo 32768 output budget. Each of the nine Spark
   # blocks is read per-block, and the figure's count is exactly ten: the nine
   # Spark blocks plus the switchyard door entry, whose winner is one of the
   # two Spark candidates and so rides the same budget. A twin that leaves any
@@ -605,8 +605,8 @@ dropdown_fields() {
       '^max_completion_tokens = 73728$' "${tf}" || return 1
     for lane in agent-turbo deep-chat; do
       block="$(awk -v hdr="[model.\"${lane}\"]" 'index($0, hdr) == 1 {inturbo=1; next} /^\[model\./{inturbo=0} inturbo' "${tf}")"
-      require_in "lane ${lane} declares the turbo box's 262144 window" \
-        '^context_window = 262144$' "${block}" || return 1
+      require_in "lane ${lane} declares the turbo box's 131072 window" \
+        '^context_window = 131072$' "${block}" || return 1
       require_in "lane ${lane} carries the turbo 32768 output budget" \
         '^max_completion_tokens = 32768$' "${block}" || return 1
     done

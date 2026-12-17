@@ -891,7 +891,8 @@ it picks a tier rather than ending the hop.
 
 Below it the summary goes to the family target - `compaction-spark` for the Spark
 lanes, which declares the 262144-token window, and `compaction-turbo` for the turbo
-lanes, which declares 262144 - so the guard is the fork that binds for both.
+lanes, which declares 131072 (`litellm/config.yaml:797`) - so the guard is the fork
+that binds for both.
 
 When `EVO_T1_FAST_COMPACTION_TARGET` names an Arc group instead, the 32768-token
 window of those weights is the ceiling: Ollama clamps an over-long input instead of
@@ -937,12 +938,15 @@ Every one of them errs toward the larger number, and the larger number means the
 #### Where the guard sits against the client
 
 Where the guard sits against the client: the shipped `[session]` block sets
-`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:579`),
-and all four default lanes - the two Spark ones and the two turbo ones - declare a
-`context_window` of 262144 (`:340` and `:357` for `agent-xhigh-fast` and
-`agent-swarm-fast`, `:379` and `:422` for `agent-turbo` and `deep-chat`), so a session
-on any of them reaches its auto-compaction at about 183,500 tokens, the same on every
-one of them - over the guard either way.
+`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:622`),
+and the four default lanes do not share one window. The two Spark ones declare a
+`context_window` of 262144 (`:361` and `:378` for `agent-xhigh-fast` and
+`agent-swarm-fast`) and reach their auto-compaction at about 183,500 tokens; the two
+turbo ones declare 131072 (`:400` and `:443` for `agent-turbo` and `deep-chat`) and
+reach theirs at about 91,750. Both sit over the guard, and the turbo figure still
+leaves the summary's own reply room: 91750 plus the 32768 completion budget those two
+blocks carry (`:401`) is 124518, under the 131072 the box clamps at, so a turbo session
+compacts before the box can truncate it.
 
 A summary that size cannot be read faithfully by a 32768-token
 model, so the guard is what stops the Arc override trying: on
@@ -1238,7 +1242,8 @@ whatever GGUF each was handed.
 ### The turbo tier: `agent-turbo`, `deep-chat` and `compaction-turbo`
 
 - Three groups, one deployment each, on `TURBO_OPENAI_URL` (`TURBO_HOST`:`TURBO_PORT`,
-  shipped `192.168.86.83:8000`), at the 262144 window that box was launched with.
+  shipped `192.168.86.83:8000`), at the 131072 window that box reports
+  (`bazelisk run //scripts:bench -- status`).
 - `agent-turbo` bakes `reasoning_effort: xhigh`; `deep-chat` bakes `medium` - the
   dense conversational alias of the tier, registered as a Coder Agents chat model and
   offered in both create-form dropdowns, with no `max_tokens` line and the served id

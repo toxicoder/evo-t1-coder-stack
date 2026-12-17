@@ -917,7 +917,7 @@ bazelisk run //scripts:prod-stack -- up
   - Raising that key does not push the guard past a group's own window: the fork takes
   the smaller of the key and the `max_input_tokens` the target group declares in
   `litellm/config.yaml`, so with `EVO_T1_FAST_COMPACTION_TARGET` blank - `compaction-spark`
-  declares 262144 and `compaction-turbo` 262144, both above the key -
+  declares 262144 and `compaction-turbo` 131072, both above the key -
   `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=100000` becomes the guard
   with no fork, while naming `compaction-fast`, which declares 32768, still forks at
   32768 and logs one
@@ -959,29 +959,42 @@ alias-health case further down this page.
 
 ### `Response truncated: The model hit its output limit.` on the turbo lane -> the declared window is wider than the box's real one
 
-Cause: `litellm/config.yaml` declares `max_input_tokens: 262144` for `agent-turbo`, and the
-workspace template renders `context_window = 262144` and `max_completion_tokens = 32768`
-for that lane, but the vLLM box behind the alias actually serves `max_model_len: 131072`.
-vLLM clamps prompt plus completion to the window the server started with, so the prompt
-budget is 131072 minus the 32768 completion budget, 98304. A prompt that large leaves the
-box no room to finish, and the response ends with `finish_reason: length`, which the CLI
-reports as the truncation line above. The session that hits it is the one pinned to
-`agent-turbo`: a pinned parent holds its conversation on this box, and its context is the
-one that grows.
+Cause: the vLLM box behind `agent-turbo` serves `max_model_len: 131072`, and the
+declaration used to say otherwise. `litellm/config.yaml` declared
+`max_input_tokens: 262144` for `agent-turbo`, and the workspace template rendered
+`context_window = 262144` and `max_completion_tokens = 32768` for that lane. vLLM clamps
+prompt plus completion to the window the server started with, so the prompt budget is 131072
+minus the 32768 completion budget, 98304. A prompt that large leaves the box no room to
+finish, and the response ends with `finish_reason: length`, which the CLI reports as the
+truncation line above. The session that hits it is the one pinned to `agent-turbo`: a pinned
+parent holds its conversation on this box, and its context is the one that grows.
+
+The mismatch is closed, and the agreement is what stops the truncation. The declaration and
+the box now agree at 131072: auto-compaction fires at 91750, 0.70 of the declared window,
+while the box clamps the prompt at 98304, and 91750 plus the 32768 completion budget is
+124518, under the 131072 the box serves. The summary leaves before the clamp is reached.
 
 #### Why auto-compaction does not catch it
 
-The shipped auto-compaction arrives near 183,500 tokens, the threshold the fast-compaction
-entries above quote. That sits far above the box's real 98304-token prompt ceiling, so a
-conversation pinned to this lane is truncated at 98304 long before compaction fires. The
-guard is keyed to the declared window, and the declared window is the thing that is wrong,
-so the guard cannot see the mismatch.
+Auto-compaction keys to the declared window and never reads the box, so it cannot see a
+mismatch between the two. While the declaration said 262144 it arrived near 183,500 tokens,
+0.70 of that window and the Spark threshold the fast-compaction entries above quote, far
+above this box's real 98304-token prompt ceiling: a conversation pinned to this lane was
+truncated at 98304 long before compaction fired. The same 70 per cent guard on a 131072
+declaration arrives near 91750, below that ceiling, so it fires first and the truncation has
+no room to recur.
 
 #### Prove the mismatch first
 
 `bazelisk run //scripts:bench -- verify turbo` compares the window the config declares for
-the alias against the window the box reports through its own `/v1/models` answer. Against
-the current box it fails:
+the alias against the window the box reports through its own `/v1/models` answer. With the
+declaration at 131072 it passes:
+
+```text
+ok: box turbo: agent-turbo declares 131072 tokens and the box reports the same window
+```
+
+A declaration back above the box reports the mismatch this entry names:
 
 ```text
 error: box turbo: agent-turbo declares max_input_tokens 262144 and the box reports a
@@ -989,48 +1002,58 @@ error: box turbo: agent-turbo declares max_input_tokens 262144 and the box repor
        rather than refused
 ```
 
-`bazelisk run //scripts:bench -- status` prints the same figure passively as `ctx 131072`
-on the `box turbo UP` line. "Between the two routes" is the exact state this entry names:
-large enough to reach the box, small enough that the declaration lets the request through,
-so it is served clamped instead of refused.
+`bazelisk run //scripts:bench -- status` prints the box's figure passively as `ctx 131072`
+on the `box turbo UP` line, and that measurement is the authority every declaration here is
+checked against. "Between the two routes" is the exact state the error names: a prompt large
+enough to reach the box, small enough that the declaration lets the request through, so it
+is served clamped instead of refused.
 
-#### The fix: restart the box at the declared window
+#### The fix that landed: declare the box's measured window
 
-The turbo box is a separate vLLM machine this repository's scripts do not manage, so the
-restart is an operator action on that box. Change only the window flag and leave every
-other serving argument as it is:
+The declaration comes down to the window the box measures, which is the state
+`9bb6d647` ("fix: declare the turbo box's measured 131072-token window") left
+`litellm/config.yaml` in before `2b1de91a` and PR #249 raised it to 262144. Every file that
+carries a turbo-family window moves with it, so a future re-declare works from this list:
+
+- `litellm/config.yaml` -- `max_input_tokens` for the `agent-turbo`, `deep-chat`, and
+  `compaction-turbo` groups
+- `templates/workspace/grok-config.toml.tftpl` and
+  `templates/devcontainer/grok-config.toml.tftpl` -- `context_window` for the
+  `[model."agent-turbo"]` and `[model."deep-chat"]` blocks
+- `scripts/coder-agents.sh` -- the `agent-turbo` and `deep-chat` rows of
+  `CHAT_MODEL_ROSTER`
+- `.env.example` and `.env.sample` -- the `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` pairing,
+  98304 of the 131072 window
+
+The cost is the lane's usable window: a turbo session compacts near 91750 where a Spark
+session compacts near 183,500. The Spark tier keeps 262144 and its 183,500 threshold; only
+the turbo family moves.
+
+#### If the box is restarted at 262144: raise the declaration with it
+
+The turbo box is a separate vLLM machine this repository's scripts do not manage, so a
+restart is an operator action on that box. If that restart raises the box to
+`--max-model-len 262144`, the declaration has to rise with it in the same change, or the
+mismatch this entry describes comes straight back. Change only the window flag and leave
+every other serving argument as it is:
 
 1. Read the running command so the flag is changed in place, not guessed:
    `ps -eo pid,args | grep '[v]llm serve'`
 2. Restart the server with `--max-model-len 262144` in place of the shorter value, keeping
    the served model, the port, and every other flag.
-3. Confirm the box reports the declared window: `bazelisk run //scripts:bench -- status`
+3. Confirm the box reports the wider window: `bazelisk run //scripts:bench -- status`
    should read `ctx 262144` on the `box turbo UP` line.
-4. Confirm the mismatch is closed: `bazelisk run //scripts:bench -- verify turbo` flips to
+4. Raise the declaration to meet it, in every file listed above, then confirm the pair
+   agrees: `bazelisk run //scripts:bench -- verify turbo` flips to
 
    ```text
    ok: box turbo: agent-turbo declares 262144 tokens and the box reports the same window
    ```
 
-With the box at 262144 the prompt budget is 262144 minus 32768, 229376, so the
-auto-compaction near 183,500 fires before the ceiling and the truncation cannot recur. The
-risk is the box's GPU and KV-cache headroom: a longer window holds more cached state per
-live stream, so watch the box for eviction or OOM under a full fan-out after the restart.
-
-#### The fallback: declare the box's real window
-
-If the box cannot serve 262144, because the KV-cache will not fit or the operator will not
-restart it, the declaration has to come down to meet the box instead. That is the state
-`9bb6d647` ("fix: declare the turbo box's measured 131072-token window") left
-`litellm/config.yaml` in, before `2b1de91a` and PR #249 raised it to 262144. Reverting
-means setting `max_input_tokens: 131072` for `agent-turbo` and the template lane's
-`context_window` to 131072, which keeps the declaration honest and caps the pinned lane's
-prompt budget at 131072 minus 32768, 98304. Auto-compaction keys to the declared window,
-so at 131072 it arrives near 91,750 - below that 98304 budget - and fires before the box
-clamps, which is what stops the truncation. This is a declaration change the operator
-approves, because it trades
-the lane's usable window for honesty; it is the path to take when the box will not be
-restarted.
+With the box at 262144 the prompt budget is 262144 minus 32768, 229376, so auto-compaction
+near 183,500 fires before the ceiling and the truncation cannot recur. The risk is the
+box's GPU and KV-cache headroom: a longer window holds more cached state per live stream,
+so watch the box for eviction or OOM under a full fan-out after the restart.
 
 ### Coder Agents chat refuses every prompt, or its model dropdown is empty -> no model config
 
