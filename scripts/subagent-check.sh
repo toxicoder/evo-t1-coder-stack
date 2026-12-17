@@ -435,6 +435,15 @@ FLEET_WIDTH_DERIVED=""
 # the body knows whether the marker or the direction decided. The sweep reads it
 # straight back into SWEEP_VERDICT rather than re-deriving a severity a second way.
 STALE_WIDTH_SEVERITY=""
+# FAMILY_FINDING_SEVERITY is the same carry for the shared pinned-family body: the
+# word it printed, for the sweep's lane verdict to agree with its own row's finding.
+# It is reset on entry and left empty when the body printed nothing, and the
+# single-profile path never reads it - only judge_lanes does.
+FAMILY_FINDING_SEVERITY=""
+# CHECK_PINS_SEVERITY carries the worst word check_pins printed across the families
+# it found missing, empty when it printed nothing, so a sweep row can be upgraded to
+# the fault the missing keys earned without re-deriving a severity a second way.
+CHECK_PINS_SEVERITY=""
 WRITERS_LANE=""
 # WRITERS_ROLES_JSON carries every writer role with the alias it rides, as
 # "role=alias" pairs comma-joined ("general-purpose=agent-swarm,implementer=agent").
@@ -1594,7 +1603,7 @@ check_width() {
 # the skeptics are judged through this one body, because three copies of the severity
 # rule is how one family came to be graded on terms the others did not get.
 # Globals:
-#   CONFIG, PARALLEL, MAX_CONCURRENT, SAMPLING_LIMIT
+#   CONFIG, PARALLEL, MAX_CONCURRENT, SAMPLING_LIMIT, FAMILY_FINDING_SEVERITY
 # Arguments:
 #   $1 - the verdict clause, printed verbatim on either path
 #   $2 - 1 when every key of that family names a session-pinned alias, 0 otherwise
@@ -1603,19 +1612,23 @@ check_width() {
 #   $5 - the alias the render writes for that family, for the remedy
 # Outputs:
 #   One warning:, or one error: naming the width that cannot be reached, the --var that
-#   lifts the pin, and the alias the render writes by default
+#   lifts the pin, and the alias the render writes by default. The word it printed is
+#   left in FAMILY_FINDING_SEVERITY for a caller that prices a sweep row.
 # Returns:
 #   0, always (the counters decide the exit code)
 pinned_family_finding() {
   local clause="${1:-}" all_pinned="${2:-0}" subject="${3:-writer}" var="${4:-}"
   local shipped="${5:-}" pair="" width="" key=""
+  FAMILY_FINDING_SEVERITY=""
   if [ "${all_pinned}" != "1" ] || ! profile_carries_marker; then
     warn "${clause}"
+    FAMILY_FINDING_SEVERITY="warning"
     return 0
   fi
   pair="$(session_width "${MAX_CONCURRENT}" "${SAMPLING_LIMIT}")"
   if [ -z "${pair}" ]; then
     warn "${clause}"
+    FAMILY_FINDING_SEVERITY="warning"
     return 0
   fi
   width="${pair%%$'\t'*}"
@@ -1624,9 +1637,11 @@ pinned_family_finding() {
   # digits the number is a typo or a corrupted file and check_width said so already.
   if [ "${#width}" -gt 4 ] || [ "${width}" -le "${PARALLEL}" ]; then
     warn "${clause}"
+    FAMILY_FINDING_SEVERITY="warning"
     return 0
   fi
   fail_item "${clause} - ${key} = ${width} cannot be reached: every ${subject} key names a session-pinned alias, so the ${subject} set queues behind the one box that session id resolves to; --var ${var}=${shipped} puts a fan-out on every box, and ${shipped} is what the render writes by default"
+  FAMILY_FINDING_SEVERITY="error"
 }
 
 # @function pinned_writer_finding
@@ -1855,7 +1870,7 @@ check_family_lanes() {
 # at all this stays quiet for profile_lanes to price. Keys outside the ten earn no
 # finding either way.
 # Globals:
-#   CONFIG, PARALLEL, WRITER_ROLES, MAPPER_ROLES, PLANNER_ROLES, SKEPTIC_ROLES
+#   CONFIG, PARALLEL, WRITER_ROLES, MAPPER_ROLES, PLANNER_ROLES, SKEPTIC_ROLES, CHECK_PINS_SEVERITY
 # Arguments:
 #   None
 # Outputs:
@@ -1870,7 +1885,12 @@ check_pins() {
   local -a fam_roles=("${WRITER_ROLES}" "${MAPPER_ROLES}" "${PLANNER_ROLES}" "${SKEPTIC_ROLES}")
   local -a fam_vars=(grok_subagents_lane grok_explore_lane grok_plan_lane grok_review_lane)
   local -a fam_kind=(error warn warn error)
-  local i role lane missing observed allroles
+  local i role lane missing observed allroles severity=""
+  # The worst word this function prints is left in CHECK_PINS_SEVERITY for the
+  # sweep's lane verdict to carry, the same way the stale-width body leaves its
+  # word in STALE_WIDTH_SEVERITY: a row already at error is not moved, and a
+  # function that printed nothing leaves it empty.
+  CHECK_PINS_SEVERITY=""
   profile_has_table subagents.models || return 0
   for i in "${!fam_roles[@]}"; do
     missing=""
@@ -1887,8 +1907,12 @@ check_pins() {
     allroles="${fam_roles[i]// /, }"
     if [ "${fam_kind[i]}" = "error" ]; then
       fail_item "[subagents.models] never pins ${missing} - an unkeyed type rides the parent's own model, so one box's PARALLEL ${PARALLEL} is its width"
+      severity="error"
     else
       warn "[subagents.models] never pins ${missing} - an unkeyed type rides the parent's own model, so one box's PARALLEL ${PARALLEL} is its width"
+      if [ "${severity}" != "error" ]; then
+        severity="warning"
+      fi
     fi
     if [ -n "${observed}" ]; then
       note "--var ${fam_vars[i]}=${observed} pins ${allroles}"
@@ -1896,6 +1920,7 @@ check_pins() {
       note "--var ${fam_vars[i]} pins ${allroles}"
     fi
   done
+  CHECK_PINS_SEVERITY="${severity}"
   return 0
 }
 
@@ -2638,6 +2663,7 @@ sweep_workspaces() {
         # run holds.
         [ -n "${SIDECAR_DISPLAY}" ] || SIDECAR_DISPLAY="${SIDECAR}"
         judge_width "${SWEEP_CONTAINER}"
+        judge_lanes "${SWEEP_CONTAINER}"
       fi
       rm -f "${SWEEP_TMP}" "${SWEEP_SIDECAR}"
     fi
@@ -2667,6 +2693,117 @@ sweep_workspaces() {
     note "$((listed - judged)) of the ${listed} rows this daemon listed were not judged - a DinD sidecar row is expected among them, and anything else is a row that was not four usable columns"
   fi
   SWEEP_TMP=""
+  return 0
+}
+
+# @function sweep_lane_severity
+# Upgrade the sweep row's verdict to the worst of the word it already carries and
+# the word a lane finding just printed: an ok row becomes warning, a warning row
+# becomes error, and a row already at error is not moved by a warning. An empty
+# argument is the finding that printed nothing, and leaves the row alone - which
+# is the render's own state, where judge_width's word stands.
+# Globals:
+#   SWEEP_VERDICT
+# Arguments:
+#   $1 - "warning" or "error" as the finding body recorded it, or nothing
+# Outputs:
+#   None; SWEEP_VERDICT carries the worst of the two words
+# Returns:
+#   0, always
+sweep_lane_severity() {
+  local sev="${1:-}"
+  [ -n "${sev}" ] || return 0
+  if [ "${sev}" = "error" ]; then
+    SWEEP_VERDICT="error"
+  elif [ "${SWEEP_VERDICT}" != "error" ]; then
+    SWEEP_VERDICT="warning"
+  fi
+  return 0
+}
+
+# @function judge_lanes
+# The sweep's lane verdict for one container: the writers, the mappers and the
+# skeptics of [subagents.models], judged through the single-profile lanes phase's
+# own bodies - family_lane_finding for the aliases, check_pins for the keys - so
+# the two channels cannot call one profile healthy and the other a fault. The
+# render's own state prints nothing: a family whose every alias is pin-lifted
+# earns no finding, which is why a clean row keeps the width verdict and the
+# summary counts it gave. What this sweep exists to catch is the state below it:
+# a file the stack owns whose writer keys still name a session-pinned alias past
+# one box's PARALLEL fails the row exactly as a single run fails the same file.
+# The row's remedy is the re-push that lifts the pin on the family that earned
+# the row's worst word - writers first, then mappers, then skeptics, and the
+# writers' --var wherever the missing keys are what the row's worst became.
+# Globals:
+#   CONFIG, PARALLEL, WRITER_ROLES, MAPPER_ROLES, SKEPTIC_ROLES,
+#   FAMILY_FINDING_SEVERITY, CHECK_PINS_SEVERITY, SWEEP_CONTAINER, SWEEP_OWNER,
+#   SWEEP_WORKSPACE, SWEEP_VERDICT, SWEEP_REMEDY
+# Arguments:
+#   $1 - the label for this container's verdict, its container name
+# Outputs:
+#   The family findings and their remedy notes, then the row's own remedy when a
+#   family earned a finding; nothing on the render's own state
+# Returns:
+#   0, always: one odd profile must not abort the sweep, and the counters
+#   decide the exit code
+judge_lanes() {
+  local label="${1:-${SWEEP_CONTAINER:-}}"
+  local worst="" var="" shipped="" push=""
+  profile_carries_marker || return 0
+  if subagents_fanout_off; then
+    return 0
+  fi
+  # A profile with no [subagents] table at all is the render that never ran, and
+  # judge_width already sent it to the restart that re-materializes both tables;
+  # a second restart order for the same defect is the pair this row exists to
+  # refuse. The lane verdict speaks only where the table stands and the pins
+  # inside it are what is missing.
+  profile_has_table subagents || return 0
+  if ! profile_has_table subagents.models; then
+    warn "no [subagents.models] table in ${label} - the render never wrote the lane pins, so every subagent rides the parent's own model; restart the workspace to re-materialize"
+    sweep_lane_severity warning
+    return 0
+  fi
+  FAMILY_FINDING_SEVERITY=""
+  family_lane_finding writers writer "${WRITER_ROLES}" grok_subagents_lane agent-swarm
+  if [ -n "${FAMILY_FINDING_SEVERITY}" ]; then
+    worst="${FAMILY_FINDING_SEVERITY}"
+    var="grok_subagents_lane"
+    shipped="agent-swarm"
+  fi
+  sweep_lane_severity "${FAMILY_FINDING_SEVERITY}"
+  FAMILY_FINDING_SEVERITY=""
+  family_lane_finding mappers mapper "${MAPPER_ROLES}" grok_explore_lane agent-explore
+  if [ "${FAMILY_FINDING_SEVERITY}" = "error" ] && [ "${worst}" != "error" ]; then
+    worst="error"
+    var="grok_explore_lane"
+    shipped="agent-explore"
+  fi
+  sweep_lane_severity "${FAMILY_FINDING_SEVERITY}"
+  FAMILY_FINDING_SEVERITY=""
+  family_lane_finding skeptics skeptic "${SKEPTIC_ROLES}" grok_review_lane agent-review
+  if [ "${FAMILY_FINDING_SEVERITY}" = "error" ] && [ "${worst}" != "error" ]; then
+    worst="error"
+    var="grok_review_lane"
+    shipped="agent-review"
+  fi
+  sweep_lane_severity "${FAMILY_FINDING_SEVERITY}"
+  CHECK_PINS_SEVERITY=""
+  check_pins
+  if [ "${CHECK_PINS_SEVERITY}" = "error" ] && [ "${worst}" != "error" ]; then
+    var="grok_subagents_lane"
+    shipped="agent-swarm"
+  fi
+  sweep_lane_severity "${CHECK_PINS_SEVERITY}"
+  if [ -n "${var}" ]; then
+    push="coder templates push <template> --directory templates/workspace --yes --var ${var}=${shipped}"
+    if [ -n "${SWEEP_OWNER}" ]; then
+      SWEEP_REMEDY="${push}, then build ${SWEEP_OWNER}/${SWEEP_WORKSPACE} on that template version and restart it"
+      note "${SWEEP_REMEDY}"
+    else
+      note "no coder.owner label on ${SWEEP_CONTAINER} - run ${push}, then build <owner>/${SWEEP_WORKSPACE} on that template version and restart it"
+    fi
+  fi
   return 0
 }
 

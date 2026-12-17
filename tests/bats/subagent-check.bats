@@ -4033,16 +4033,18 @@ sweep_row() {
   printf '%s%s%s%s%s%s%s' "$1" "${SWEEP_TAB}" "$2" "${SWEEP_TAB}" "$3" "${SWEEP_TAB}" "$4"
 }
 
-# sweep_home <container> [width] [fleet] [marker] - the profile one container's boot
-# render left behind, written by the suite's own write_profile so the sweep judges the
-# very bytes the single-profile tests judge. No models block and no depth: judge_width
-# reads neither, and a fixture carries only what the verdict depends on. marker takes
-# 0 for the profile no render reaches any more.
+# sweep_home <container> [width] [fleet] [marker] [lane] - the profile one container's
+# boot render left behind, written by the suite's own write_profile so the sweep judges
+# the very bytes the single-profile tests judge. No depth: judge_width reads none, and a
+# fixture carries only what the verdict depends on. marker takes 0 for the profile no
+# render reaches any more, and lane names the alias the writer family rides: the
+# render's own agent-swarm by default, a session-pinned alias for the stale render this
+# sweep exists to catch, and `-` for the table that was deleted whole.
 sweep_home() {
-  local container="$1" width="${2:-15}" fleet="${3:-15}" marker="${4:-1}"
+  local container="$1" width="${2:-15}" fleet="${3:-15}" marker="${4:-1}" lane="${5:-agent-swarm}"
   local path="${STUB_EXEC_HOME_DIR?}/${container}/.grok/config.toml"
   mkdir -p "${path%/*}"
-  write_profile "${path}" "${width}" "${fleet}" agent-swarm "${marker}" -
+  write_profile "${path}" "${width}" "${fleet}" "${lane}" "${marker}" -
 }
 
 # sweep_home_raw <container> <content> - one container's profile exactly as its operator
@@ -4554,6 +4556,95 @@ max_concurrent = 4
   assert_eq "--strict promotes it on the sweep too" "1" "${status}"
   assert_eq "with the row's own verdict carrying that" \
     'summary: 0 ok, 0 warnings, 1 failed' "$(printf '%s\n' "${output}" | grep '^summary: ')"
+}
+
+@test "subagent-check: --all judge_lanes fails the pinned writer render the stack's own default rules out" {
+  # The row this sweep exists to catch: a file the stack owns whose writer keys
+  # still name a session-pinned alias past one box's PARALLEL. It used to close a
+  # sweep on the width's ok while every writer queued behind one box; the
+  # single-profile lanes phase has failed this exact file since, and the two
+  # channels have to fail it together.
+  local rows recipe json
+  use_sweep_stubs
+  recipe="${BATS_TEST_TMPDIR}/recipe"
+  write_recipe "${recipe}" 8
+  export SPARK_RECIPE="${recipe}"
+  sweep_home coder-alice-pinned 15 15 1 agent
+  rows="$(sweep_row pinned alice coder-alice-pinned running)"
+
+  run_sweep "${rows}"
+  [ "${status}" -eq 1 ]
+  assert_match "the writer set queues behind one box, in the lanes phase's own words" \
+    "error: writers ride agent \(general-purpose implementer documenter tester\) - general-purpose implementer documenter tester ride a session-pinned alias, so one box.s PARALLEL 8 is their width - max_concurrent = 15 cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default" \
+    "${output}"
+  assert_match "and the row carries the re-push that lifts the pin, named for this workspace" \
+    "note: coder templates push <template> --directory templates/workspace --yes --var grok_subagents_lane=agent-swarm, then build alice/pinned on that template version and restart it" \
+    "${output}"
+  assert_eq "its own count" 'summary: 1 ok, 0 warnings, 1 failed' "$(printf '%s\n' "${output}" | grep '^summary: ')"
+
+  json="$(sweep_stdout "${rows}" --json)" || true
+  assert_match "the machine channel carries the fault, not the width's ok" \
+    '"verdict":"error"' "${json}"
+  assert_match "and the remedy field carries the same re-push the prose note prints" \
+    "grok_subagents_lane=agent-swarm, then build alice/pinned" "${json}"
+}
+
+@test "subagent-check: --all warns the pinned writer render a deliberate rollback keeps" {
+  # The same file under a hand-narrowed width: 4 of the box's 8 streams are
+  # reachable, so the pin is a choice this profile can live with and the row
+  # warns instead of failing - the severity the single-profile path gives the
+  # same state, carried onto the sweep.
+  local rows recipe
+  use_sweep_stubs
+  recipe="${BATS_TEST_TMPDIR}/recipe"
+  write_recipe "${recipe}" 8
+  export SPARK_RECIPE="${recipe}"
+  sweep_home coder-alice-throttled 4 4 1 agent
+  rows="$(sweep_row throttled alice coder-alice-throttled running)"
+
+  run_sweep "${rows}"
+  [ "${status}" -eq 0 ]
+  assert_match "the width inside the one box keeps the finding a warning" \
+    "warning: writers ride agent \(general-purpose implementer documenter tester\) - general-purpose implementer documenter tester ride a session-pinned alias, so one box.s PARALLEL 8 is their width" \
+    "${output}"
+  assert_eq "its own count" 'summary: 1 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
+}
+
+@test "subagent-check: --all does not double-report a pinned render the marker line already refused" {
+  # An unowned file is the operator's own: judge_width has already refused it for
+  # the marker, and judge_lanes says nothing over that - the same contrast the
+  # missing-marker test above draws for a clean render, with the pin that would
+  # otherwise earn an error held out of the file no render owns.
+  local rows
+  use_sweep_stubs
+  sweep_home coder-bob-unowned 15 15 0 agent
+  rows="$(sweep_row unowned bob coder-bob-unowned running)"
+
+  run_sweep "${rows}"
+  [ "${status}" -eq 0 ]
+  assert_eq "the marker line is the whole finding for a file no render owns" \
+    "warning: coder-bob-unowned carries neither stack marker" \
+    "$(printf '%s\n' "${output}" | grep '^warning: ')"
+  assert_not_match "and the lane verdict does not print over it" \
+    'writers ride' "${output}"
+  assert_eq "its own count" 'summary: 0 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
+}
+
+@test "subagent-check: --all warns the render that wrote the table but never the lane pins" {
+  # The half-state between the two restart orders: the [subagents] table stands,
+  # so the width verdict is the render's own, and the models block is what is
+  # missing - one finding for the pins, not a second restart order for the file.
+  local rows
+  use_sweep_stubs
+  sweep_home coder-alice-unpinned 15 15 1 -
+  rows="$(sweep_row unpinned alice coder-alice-unpinned running)"
+
+  run_sweep "${rows}"
+  [ "${status}" -eq 0 ]
+  assert_eq "the width verdict stands and the lane pins are the missing finding" \
+    "warning: no [subagents.models] table in coder-alice-unpinned - the render never wrote the lane pins, so every subagent rides the parent's own model; restart the workspace to re-materialize" \
+    "$(printf '%s\n' "${output}" | grep '^warning: ')"
+  assert_eq "its own count" 'summary: 1 ok, 1 warnings, 0 failed' "${output##*$'\n'}"
 }
 
 @test "subagent-check: --all says the daemon is unreachable when the listing fails" {
@@ -5380,6 +5471,22 @@ print("%s|%s" % (d["workspace"], d["remedy"]))')"
   solo_line="$(printf '%s\n' "${output}" | grep '^error: ' | head -n 1)"
   assert_eq "and the identical thing about an off fan-out" \
     "${sweep_off}" "${solo_line}"
+}
+
+@test "subagent-check: sweep_lane_severity upgrades the row verdict to the worst word only" {
+  load_cli_functions sweep_lane_severity
+  SWEEP_VERDICT="ok"
+  sweep_lane_severity "warning"
+  assert_eq "an ok row a lane finding touched becomes a warning" "warning" "${SWEEP_VERDICT}"
+  SWEEP_VERDICT="warning"
+  sweep_lane_severity "error"
+  assert_eq "a warning row an error finding touched goes to error" "error" "${SWEEP_VERDICT}"
+  SWEEP_VERDICT="error"
+  sweep_lane_severity "warning"
+  assert_eq "an error row a warning finding touches is not moved back down" "error" "${SWEEP_VERDICT}"
+  SWEEP_VERDICT="ok"
+  sweep_lane_severity ""
+  assert_eq "an empty finding is the render's own state and leaves the row alone" "ok" "${SWEEP_VERDICT}"
 }
 
 @test "subagent-check: the six sweep functions each answer for one row" {
