@@ -1024,9 +1024,11 @@ restart it, the declaration has to come down to meet the box instead. That is th
 `9bb6d647` ("fix: declare the turbo box's measured 131072-token window") left
 `litellm/config.yaml` in, before `2b1de91a` and PR #249 raised it to 262144. Reverting
 means setting `max_input_tokens: 131072` for `agent-turbo` and the template lane's
-`context_window` to 131072, which keeps the declaration honest but caps the pinned lane's
-prompt budget at 131072 minus 32768, 98304, and moves the truncation threshold down to
-where it truncates. This is a declaration change the operator approves, because it trades
+`context_window` to 131072, which keeps the declaration honest and caps the pinned lane's
+prompt budget at 131072 minus 32768, 98304. Auto-compaction keys to the declared window,
+so at 131072 it arrives near 91,750 - below that 98304 budget - and fires before the box
+clamps, which is what stops the truncation. This is a declaration change the operator
+approves, because it trades
 the lane's usable window for honesty; it is the path to take when the box will not be
 restarted.
 
@@ -3049,6 +3051,7 @@ note: coder templates push <template> --directory templates/workspace --yes --va
 
 ```bash
 bazelisk run //scripts:push-template             # stack host; carries the coder.tf default
+coder update <owner>/<workspace>                 # a new build on the template version just pushed
 coder restart <workspace>                        # the value is baked into the startup script
 bazelisk run //scripts:subagent-check -- --all   # the row must come back clean
 ```
