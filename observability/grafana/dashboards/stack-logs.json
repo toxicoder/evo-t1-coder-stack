@@ -25,11 +25,107 @@
   "annotations": { "list": [] },
   "panels": [
     {
+      "type": "link",
+      "title": "Stack home",
+      "description": "Back to the landing page for the whole bundle.",
+      "id": 4,
+      "gridPos": { "h": 3, "w": 8, "x": 0, "y": 0 },
+      "targets": [],
+      "links": [
+        {
+          "title": "EVO-T1 stack",
+          "icon": "external link",
+          "url": "/d/evo-home/evo-t1-home",
+          "targetBlank": false,
+          "tooltip": "The landing page: what the stack is and where to go next"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Stack overview",
+      "description": "Sideways to the page that watches the watchers: scrape targets, ingestion, remote write, and the exporters these log lines come from.",
+      "id": 5,
+      "gridPos": { "h": 3, "w": 8, "x": 8, "y": 0 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Stack overview",
+          "icon": "dashboard",
+          "url": "/d/evo-stack-overview/stack-overview",
+          "targetBlank": false,
+          "tooltip": "Is the observability plane itself answering"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Containers",
+      "description": "Sideways to the container page: the same workloads whose stdout and stderr land here, read as CPU, memory and OOM figures.",
+      "id": 6,
+      "gridPos": { "h": 3, "w": 8, "x": 16, "y": 0 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Containers",
+          "icon": "dashboard",
+          "url": "/d/evo-containers/containers",
+          "targetBlank": false,
+          "tooltip": "cAdvisor's view of every container on the stack host"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Log volume",
+      "description": "How much the bundle is writing: every container ranked by the lines it wrote in the last 5m, and the stdout against stderr split of that same volume.",
+      "id": 7,
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 3 },
+      "panels": [
+        {
+          "type": "barchart",
+          "title": "Top containers by log volume",
+          "description": "Lines each container wrote in the last 5m, ranked, counted with count_over_time over the docker job. The shipper labels every line job=\"docker\" and stack=\"evo-t1\", so this is the whole bundle's volume and not one service's; the container that jumps here is the one worth reading in the logs below.",
+          "id": 8,
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "loki", "uid": "loki" },
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "loki", "uid": "loki" },
+              "expr": "sum by (container) (count_over_time({job=\"docker\", stack=\"evo-t1\"}[5m]))",
+              "legendFormat": "{{container}}",
+              "instant": true
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "stdout vs stderr by stream",
+          "description": "The same 5m line count split by the docker stream label, so a container writing only to stderr shows as a line that never touches stdout. Alloy unpacks the json-file driver's wrapper, so the stream label is the driver's own and nothing in this stack relabels it.",
+          "id": 9,
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+          "datasource": { "type": "loki", "uid": "loki" },
+          "fieldConfig": { "defaults": { "custom": { "fillOpacity": 20, "stacking": { "mode": "normal" } } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "loki", "uid": "loki" },
+              "expr": "sum by (stream) (count_over_time({job=\"docker\", stack=\"evo-t1\"}[5m]))",
+              "legendFormat": "{{stream}}"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "type": "timeseries",
       "title": "Log volume",
       "description": "Lines per second Loki accepted. The shape is the useful part: a service that starts shouting is usually the one about to be interesting below.",
       "id": 1,
-      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 0 },
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 4 },
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": { "defaults": { "custom": { "fillOpacity": 20, "stacking": { "mode": "normal" } } }, "overrides": [] },
       "targets": [
@@ -42,11 +138,28 @@
       ]
     },
     {
+      "type": "timeseries",
+      "title": "Error trend",
+      "description": "Error-level lines per 5m window per container, counted with the same text filter the Errors only panel below uses: a regex on the line and not a level label, because nothing in this stack writes structured logs. A line climbing is the container to open in the logs below.",
+      "id": 10,
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 11 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": { "defaults": { "custom": { "fillOpacity": 20, "stacking": { "mode": "none" } } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "sum by (container) (count_over_time({job=\"docker\", stack=\"evo-t1\"} |~ \"(?i)(error|fatal|panic)\" [5m]))",
+          "legendFormat": "{{container}}"
+        }
+      ]
+    },
+    {
       "type": "logs",
       "title": "stdout and stderr",
       "description": "Everything the stack's containers wrote, one stream per container. The docker driver's own JSON wrapper is unpacked by Alloy, so what is on this line is what the process printed.",
       "id": 2,
-      "gridPos": { "h": 22, "w": 24, "x": 0, "y": 7 },
+      "gridPos": { "h": 22, "w": 24, "x": 0, "y": 19 },
       "datasource": { "type": "loki", "uid": "loki" },
       "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
       "targets": [
@@ -64,7 +177,7 @@
       "title": "Errors only",
       "description": "Case-insensitive `error` / `fatal` / `panic` in the line. A filter on the text, not on a level label: nothing in this stack writes structured logs, so the word is the only signal there is.",
       "id": 3,
-      "gridPos": { "h": 16, "w": 24, "x": 0, "y": 29 },
+      "gridPos": { "h": 16, "w": 24, "x": 0, "y": 41 },
       "datasource": { "type": "loki", "uid": "loki" },
       "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
       "targets": [
