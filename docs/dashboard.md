@@ -126,12 +126,12 @@ The **Observability** group is the one group that reports on services publishing
 Its five cards - Grafana, Prometheus, Loki, Tempo, Mimir - carry a `siteMonitor` on
 compose DNS (`http://grafana:3000/api/health`, `http://prometheus:9090/-/healthy`,
 `http://loki:3100/ready`, `http://tempo:3200/ready`, `http://mimir:8080/ready`), which is
-what proves the bundle is wired up: four of those six containers ship no healthcheck at
+what proves the bundle is wired up: three of those five containers ship no healthcheck at
 all (distroless image, no shell), so the badge is the only automatic signal they have.
 
-The bundle's four other services - `node_exporter`, `cadvisor`, `blackbox_exporter` and
-`alertmanager` - carry no card and publish nothing beyond the stack host's loopback, so
-their liveness is read there, not here.
+The bundle's six other services - `alloy`, `node_exporter`, `cadvisor`,
+`host-gpu-sampler`, `blackbox_exporter` and `alertmanager` - carry no card and publish
+nothing beyond the stack host's loopback, so their liveness is read there, not here.
 
 The hrefs go through `HOMEPAGE_VAR_GRAFANA_URL`, which defaults to the LAN URL built
 from `STACK_LAN_HOST` and `GRAFANA_PORT` and follows `STACK_GRAFANA_URL` once bootstrap
@@ -327,13 +327,28 @@ now, as the dashboard sees it" and the Grafana board answers "and what was it at
 The tile survives the bundle being off; the board does not.
 
 Which board, exactly, is catalogued in [observability.md](observability.md) under
-`## The dashboards` - four families of them:
+`## The dashboards`. The folder holds seventeen pages, and `evo-home` carries a link
+tile for each of the other sixteen, so all seventeen are one click from home:
 
-- the stack host (`evo-host-taskmanager`, `evo-containers`)
-- the DGX Sparks (`evo-sparks-overview`, `evo-spark-host`, `evo-sparks-fleet`)
-- the inference backends (`evo-inference-models`, `evo-inference-backends`)
-- the bundle itself (`evo-home`, `evo-stack-overview`, `evo-alerts`, `evo-stack-logs`,
-  `evo-stack-traces`, `evo-litellm`)
+| Page | UID | What it answers |
+|---|---|---|
+| Stack host task manager | `evo-host-taskmanager` | What the box is doing as a machine |
+| Containers | `evo-containers` | Which container is at fault |
+| DGX Sparks overview | `evo-sparks-overview` | Which Spark needs looking at |
+| One DGX Spark | `evo-spark-host` | Everything about one picked box |
+| DGX Spark fleet | `evo-sparks-fleet` | The fleet as one number |
+| GPU integrity | `evo-gpu-integrity` | Whether the GPUs are degrading: ECC, retired pages, XID, NVLink, throttling |
+| Models | `evo-inference-models` | What callers see, per model |
+| Inference backends | `evo-inference-backends` | What the router is doing, per deployment |
+| Coder | `evo-coder` | How Coder is doing: workspaces, agents, builds, coderd API latency |
+| EVO-T1 stack | `evo-home` | Start here: the hub of tiles, one per other page |
+| Stack overview | `evo-stack-overview` | Is the monitoring still working |
+| Observability plane | `evo-observability` | Is the monitoring plane itself healthy, service by service |
+| Alerts | `evo-alerts` | What is firing and did it get out |
+| Container logs | `evo-stack-logs` | What did a container say |
+| Traces and service map | `evo-stack-traces` | Where did a request spend its time |
+| LiteLLM proxy | `evo-litellm` | What did the proxy cost and do |
+| Long window (Mimir) | `evo-long-window` | The trend over weeks, read from Mimir |
 
 The question-to-page table lives there; this page stays about the dashboard and the
 desktops.
@@ -343,7 +358,7 @@ avoids handing the dashboard a root-equivalent host credential.
 
 The Hermes card in the
 **Host** group is the same pattern (`siteMonitor` of `http://hermes:9119/api/status`);
-the Hermes container itself *does* mount the socket — that credential lives there, not
+the Hermes container itself *does* mount the socket - that credential lives there, not
 here. See [hermes.md](hermes.md).
 
 ### Look

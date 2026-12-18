@@ -32,7 +32,7 @@ below shows exactly what that costs.
 
 The whole bundle this depends on sits behind the Compose profile
 `profiles: ["observability"]`, and [observability.md](observability.md) is the page for
-the six services that do the scraping.
+the eleven services that make up that bundle.
 
 ## What lands on a Spark
 
@@ -48,7 +48,7 @@ runs no exporter, so Prometheus scrapes nothing and the Spark panels stay empty.
 
 This change installs nothing on its own: no deploy, no `up`, no `refresh-configs` creates
 a container on a Spark. `--apply` is the only flag that touches a box, and it says so in
-its own header line before the first one (`scripts/spark-monitor.sh:327`).
+its own header line before the first one (`scripts/spark-monitor.sh:362`).
 
 Both containers are idempotent by name (`scripts/spark-monitor.sh:79-80`), so a second
 `--apply` starts what is already there rather than creating a duplicate on a port the
@@ -58,12 +58,12 @@ The DCGM exporter is not run on the image's own field list:
 
 - the CLI ferries `observability/dcgm/custom-counters.csv` to
   `/opt/evo-t1/dcgm/custom-counters.csv` on the box
-- bind-mounts it read-only (`scripts/spark-monitor.sh:97-98`,
-  `scripts/spark-monitor.sh:239`), so the `DCGM_FI_*` series Prometheus sees are the ones
+- bind-mounts it read-only (`scripts/spark-monitor.sh:98-99`,
+  `scripts/spark-monitor.sh:234`), so the `DCGM_FI_*` series Prometheus sees are the ones
   this repo reviews
 
 Editing that CSV and re-running `--apply` reports `updated`, and the CLI then tells you to
-`--restart` so the running exporter rereads it (`scripts/spark-monitor.sh:696-697`).
+`--restart` so the running exporter rereads it (`scripts/spark-monitor.sh:732`).
 
 ## The flag
 
@@ -71,25 +71,25 @@ Editing that CSV and re-running `--apply` reports `updated`, and the CLI then te
 SPARK_MONITOR_ENABLED=false
 ```
 
-`.env.example:629`. It is read by **this CLI**, at `scripts/spark-monitor.sh:212` - not
+`.env.example:880`. It is read by **this CLI**, at `scripts/spark-monitor.sh:212` - not
 by Compose. Nothing in `docker-compose.yml` consults it, because the exporters do not run
 in the stack's project at all; they run on the boxes. With the key off:
 
 - `--apply` skips every box instead of installing a container nothing scrapes
-  (`scripts/spark-monitor.sh:541`)
-- `--targets` prints the empty document `[]` (`scripts/spark-monitor.sh:302`)
+  (`scripts/spark-monitor.sh:577`)
+- `--targets` prints the empty document `[]` (`scripts/spark-monitor.sh:338`)
 - `--status` still probes, because knowing what a box runs never needs the flag.
 
 The other keys, all in `.env.example`:
 
-- `SPARK_NODE_EXPORTER_PORT` (line 607)
-- `SPARK_DCGM_EXPORTER_PORT` (line 612)
-- `SPARK_DCGM_EXPORTER_IMAGE` (line 621, the pin above, and the knob you correct if the
+- `SPARK_NODE_EXPORTER_PORT` (line 858)
+- `SPARK_DCGM_EXPORTER_PORT` (line 863)
+- `SPARK_DCGM_EXPORTER_IMAGE` (line 872, the pin above, and the knob you correct if the
   registry refuses that tag)
 
 The host-side exporters this bundle adds live beside them - `OBS_NODE_EXPORTER_PORT`
-(583), `OBS_CADVISOR_PORT` (590), `OBS_BLACKBOX_PORT` (596), `OBS_ALERTMANAGER_PORT`
-(601) - and `ALERTMANAGER_WEBHOOK_URL` (635) is empty by default; nothing requires it.
+(834), `OBS_CADVISOR_PORT` (841), `OBS_BLACKBOX_PORT` (847), `OBS_ALERTMANAGER_PORT`
+(852) - and `ALERTMANAGER_WEBHOOK_URL` (886) is empty by default; nothing requires it.
 
 Those four host exporters publish on the **host's loopback only**, so a probe of them runs
 in a host shell, the same as Prometheus' own UI on `PROMETHEUS_PORT`.
@@ -132,7 +132,7 @@ placeholder trio.
 
 From the host shell, with the `SPARKn_HOST` keys in the checkout's `.env`, the same
 command prints three real boxes and no host warning, and adds the `docker run` lines the
-plan promises (`scripts/spark-monitor.sh:412-425`).
+plan promises (`scripts/spark-monitor.sh:450-451`).
 
 ### Prove (`--status`)
 
@@ -165,7 +165,7 @@ summary: 0 ok, 5 warnings, 0 failed
 A box that answers prints `ok:` lines instead of that warning - docker available with
 the probe version, `node_exporter is running on :<port> (<image>)`, `DCGM exporter is
 running on :<port>, tag <image>`, and a `note:` with the counter count, the GPU count and
-the models (`scripts/spark-monitor.sh:612-644`).
+the models (`scripts/spark-monitor.sh:658-680`).
 
 **Not verified from a live box**: no Spark was reachable from where these commands ran, so
 the answering-`box` table above is quoted from those source lines, not from an observed
@@ -181,7 +181,7 @@ The only mutator. Set `SPARK_MONITOR_ENABLED=true` first or every box is skipped
 
 Per box it reports each container as `created`, `started` (an existing one), or
 `already running`, and the counter list as `same`, `updated` or `absent`
-(`scripts/spark-monitor.sh:662-700`).
+(`scripts/spark-monitor.sh:707-732`).
 
 Exit status is 0 when every box answered or is simply not set up yet, and non-zero only
 when a mutator ran and a box failed - a Spark with nothing installed is a `warning:`, not
@@ -212,12 +212,12 @@ Every flag this CLI takes goes after `--`.
 bazelisk run //scripts:spark-monitor -- --restart
 ```
 
-`docker restart` on both containers per box (`scripts/spark-monitor.sh:332`). This is what
+`docker restart` on both containers per box (`scripts/spark-monitor.sh:367-368`). This is what
 you run after editing `observability/dcgm/custom-counters.csv`, since a running exporter
 keeps the field list it started with.
 
 A box with no such container is a `warning:` naming `--apply`
-(`scripts/spark-monitor.sh:725`).
+(`scripts/spark-monitor.sh:761`).
 
 #### `--box` (one box number)
 
@@ -283,13 +283,13 @@ exclusive: `--status cannot be combined with --apply; pick one mode`.
 `--targets` prints the document; it never writes it (`scripts/spark-monitor.sh:340`).
 
 The file lives at `observability/spark-targets/sparks.json` on the **stack host**, and that
-path is gitignored (`.gitignore:76`) precisely because it names your boxes - three
+path is gitignored (`.gitignore:83`) precisely because it names your boxes - three
 addresses are not something this repo commits.
 
 `//scripts:spark-monitor` is what generates it on the host, from the three ports above.
 
 Prometheus reads that one file with `file_sd_configs` at `refresh_interval: 60s` on all
-three Spark jobs (`observability/prometheus/prometheus.yml:149`, `:171`, `:195`), so a
+three Spark jobs (`observability/prometheus/prometheus.yml:168`, `:193`, `:217`), so a
 changed file is picked up within a minute without a restart.
 
 Because four kinds of target share the file, each job keeps only its own with a relabel
@@ -300,7 +300,7 @@ The two blackbox jobs take the address from the same file and pass it as `__para
 so the target label carries the box rather than the prober.
 
 The prober itself is scraped as a service of its own
-(`observability/prometheus/prometheus.yml:219`), which is what makes
+(`observability/prometheus/prometheus.yml:237`), which is what makes
 `up{job="blackbox"}` exist for `BlackboxProbeGap` to fire on.
 
 Spark alerts stamp `tier=spark` and `spark=<hostname>`.
@@ -322,32 +322,33 @@ unexpected:
   the pin `nvcr.io/nvidia/k8s/dcgm-exporter:4.4.2-4.7.0-ubuntu22.04` was not verifiable
   upstream the way the other three were. The first `--apply` against a box is what proves
   it, and a wrong tag surfaces there as the registry's own error: `--apply` prints
-  docker's reason rather than swallowing it (`scripts/spark-monitor.sh:675`,
-  `scripts/spark-monitor.sh:685`), so you read what the registry said. Correct the tag in
+  docker's reason rather than swallowing it (`scripts/spark-monitor.sh:711`,
+  `scripts/spark-monitor.sh:721`), so you read what the registry said. Correct the tag in
   `SPARK_DCGM_EXPORTER_IMAGE` and re-run - it is a key, not a code change.
 - **`--status` prints the tag a box is really running**, taken from the container
-  (`scripts/lib/probes/spark-monitor.sh:111-114`), and says so when it is not the pin this
-  CLI would install (`scripts/spark-monitor.sh:644`). That `note:` line is how a stale pin
+  (`scripts/lib/probes/spark-monitor.sh:118`), and says so when it is not the pin this
+  CLI would install (`scripts/spark-monitor.sh:680`). That `note:` line is how a stale pin
   gets caught: the box that was enrolled last spring keeps answering on the old tag and
   nobody looks.
 - **Profiling counters return nothing without `SYS_ADMIN`.** Every `DCGM_FI_PROF_*` field
   needs the exporter started with `--cap-add SYS_ADMIN` (plus
   `NVreg_RestrictProfilingToAdminUsers=0` on the box), and this CLI does not pass that cap
-  (`scripts/spark-monitor.sh:239`). A box answers those fields with no rows at all rather
+  (`scripts/spark-monitor.sh:243`). A box answers those fields with no rows at all rather
   than an error - `DCGM_FI_PROF_*` being absent from a scrape is the expected result, not
-  a broken exporter (`observability/dcgm/custom-counters.csv:98-99`).
+  a broken exporter (`observability/dcgm/custom-counters.csv:97-100`).
 - **A box without NVLink logs nothing for NVLink fields.** The per-link
   `DCGM_FI_DEV_NVLINK_*_L<n>` counters are commented out of the shipped field list for
   that reason: on a GPU that exposes no NVLink each one is a per-field error in the
   exporter log on every scrape (`observability/dcgm/custom-counters.csv:72-81`). The
-  aggregate `DCGM_FI_DEV_NVLINK_BANDWIDTH_TOTAL` ships and reads zero.
+  aggregate `DCGM_FI_DEV_NVLINK_BANDWIDTH_TOTAL` ships and reads zero
+  (`observability/dcgm/custom-counters.csv:66-70`).
 
 ## Failure modes
 
 ### ssh reachability
 
 **ssh will not reach a box.** In `--status` this is a `warning:` naming the ssh error, and
-the exit status stays 0 (`scripts/spark-monitor.sh:566-576`): a box that is off, or one
+the exit status stays 0 (`scripts/spark-monitor.sh:607`): a box that is off, or one
 this shell has no credentials for, is a not-yet state.
 
 Under `--apply` or `--restart` the same box is a `fail_item` and the run exits non-zero,
@@ -367,7 +368,7 @@ uncapped.
 **A port is already taken on a box.**
 
 `--apply` reports it per container as `<name> is not running (<state>): <what docker said>`
-(`scripts/spark-monitor.sh:675`, `scripts/spark-monitor.sh:685`) - the text after the colon
+(`scripts/spark-monitor.sh:711`, `scripts/spark-monitor.sh:721`) - the text after the colon
 is docker's, so `port is already allocated` names the process holding 9100 or 9400.
 
 The containers are idempotent by name, so this is a *different* process on the port, not
@@ -384,13 +385,13 @@ differently:
 - A container that `docker ps` does not list (exited, restarting) comes back
 `absent`, so the CLI says `node_exporter is absent -- Prometheus scrapes <host>:9100 and
 gets nothing` and points at `--apply --box <n>`
-(`scripts/spark-monitor.sh:616-624`).
+(`scripts/spark-monitor.sh:658`).
 
 - A container that *is* listed but does not serve still counts as running for
   node_exporter, and shows up one line later on the DCGM side: the probe counts counters
   from a live local scrape of `:<port>/metrics` and only falls back to the field list baked
   into the image when that scrape returns nothing
-  (`scripts/lib/probes/spark-monitor.sh:196-206`), so a `note:` whose counter count matches
+  (`scripts/lib/probes/spark-monitor.sh:205-212`), so a `note:` whose counter count matches
   the image's default list rather than this repo's file means the exporter is up and not
   serving your field list.
 
