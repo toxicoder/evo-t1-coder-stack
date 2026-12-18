@@ -1,6 +1,6 @@
 ---
 title: Observability bundle
-description: "The ten profile-gated monitoring services: what each one does, how metrics, logs and traces reach Grafana, how an alert reaches Alertmanager, where each config file lives, what the data costs on disk, and what is deliberately left out."
+description: "The eleven profile-gated monitoring services: what each one does, how metrics, logs and traces reach Grafana, how an alert reaches Alertmanager, where each config file lives, what the data costs on disk, and what is deliberately left out."
 tags: [observability, prometheus, grafana, loki, tempo, mimir, operate]
 ---
 
@@ -8,13 +8,13 @@ tags: [observability, prometheus, grafana, loki, tempo, mimir, operate]
 
 **What's on this page**
 
-- What each of the ten services does, and why this stack ships it at all
+- What each of the eleven services does, and why this stack ships it at all
 - The path a metric, a log line and a span take before Grafana renders them
 - The one flag that decides whether the bundle exists, and how to turn it off
 - Where each component's config lives in the checkout, and what it costs to change
-- Which of the thirteen provisioned dashboards answers which question, and how a panel actually gets changed
+- Which of the seventeen provisioned dashboards answers which question, and how a panel actually gets changed
 - Retention caps, the named volumes the data lands on, and how to reach each UI
-- What is not here - no pager destination until you set one, no object storage, no trace client
+- What is not here - no pager destination until you set one, no object storage, no trace caller beyond Grafana's own spans
 
 **What this enables**
 
@@ -22,15 +22,15 @@ tags: [observability, prometheus, grafana, loki, tempo, mimir, operate]
 - Telling a scrape fault from a write fault from a read fault in three commands
 - Deciding what to add next without guessing what is already wired
 
-Ten services sit behind one Compose profile. Six of them store and read - `prometheus`,
-`mimir`, `loki`, `tempo`, `grafana` and `alloy` - and four watch the box and speak up -
-`node_exporter`, `cadvisor`, `blackbox_exporter` and `alertmanager`. They answer one
+Eleven services sit behind one Compose profile. Six of them store and read - `prometheus`,
+`mimir`, `loki`, `tempo`, `grafana` and `alloy` - and five watch the box and speak up -
+`node_exporter`, `cadvisor`, `blackbox_exporter`, `alertmanager` and `host-gpu-sampler`. They answer one
 question the rest of the stack cannot - what this box was doing ten minutes ago - and they
 are the only part of the stack that keeps data after a container is gone. Everything else on this page is about the seams between them,
 because that is where a monitoring stack silently stops working: a service can be
 `running`, a dashboard can be green, and a panel can still be empty.
 
-## The ten services
+## The eleven services
 
 | Service | Image | Job on this box |
 |---|---|---|
@@ -42,6 +42,7 @@ because that is where a monitoring stack silently stops working: a service can b
 | `alloy` | `grafana/alloy:v1.22.0` | The collector. Tails the host's Docker json-file logs and pushes them to Loki. |
 | `node_exporter` | `quay.io/prometheus/node-exporter:v1.12.1` | The stack host as a machine. Reads `/proc` and `/sys` read-only under `--path.rootfs=/host` with `pid: host`, and adds `--collector.processes` so the process series exist at all. |
 | `cadvisor` | `ghcr.io/google/cadvisor:v0.61.0` | Per-container metrics. The bundle's one privileged container, `--docker_only` with `image,name` whitelisted as labels. |
+| `host-gpu-sampler` | `curlimages/curl:8.10.1` | The stack host's GPU gauges. Runs `scripts/lib/probes/host_gpu.sh` every 60 seconds and writes the four `evo_t1_host_gpu_*` gauges into the textfile directory `node_exporter` reads; its healthcheck goes unhealthy when the drop stops advancing for more than 180 seconds. |
 | `blackbox_exporter` | `prom/blackbox-exporter:v0.29.1` | The prober for anything with no `/metrics` to scrape: Prometheus hands it each URL as `__param_target`, so one container probes every Spark. |
 | `alertmanager` | `prom/alertmanager:v0.35.0` | Delivery. Groups, inhibits and silences what the rule files fire, and holds the repeat interval. |
 
@@ -91,7 +92,9 @@ every container stays up:
   - Alertmanager itself at `alertmanager:9093`
   - the Spark jobs that reach `blackbox_exporter:9115` as their prober
 
-Fifteen jobs in all. The LiteLLM
+Fifteen jobs in all - `prometheus`, `mimir`, `loki`, `tempo`, `grafana`, `alloy`, `coder`,
+`litellm`, `node_exporter`, `cadvisor`, `spark-node`, `blackbox-spark`,
+`blackbox-spark-models`, `blackbox` and `alertmanager`. The LiteLLM
 scrape carries a bearer token, so the metrics stay behind `LITELLM_MASTER_KEY` the way
 every other LiteLLM endpoint is.
 
@@ -103,13 +106,11 @@ listener that logs its request headers verbatim - so the key cannot travel that 
 and it arrives as a file instead.
 
 Compose renders `configs.litellm_metrics_token` into
-`/etc/prometheus-secrets/litellm_token` in the container (`docker-compose.yml:839-841`,
-`:1452`), and the `litellm` job presents that file through
-`authorization.credentials_file` (`observability/prometheus/prometheus.yml:126-129`).
+`/etc/prometheus-secrets/litellm_token` in the container, and the `litellm` job presents
+that file through `authorization.credentials_file`.
 
 The config's `content:` interpolates the very same
-`${LITELLM_MASTER_KEY:-change-me-litellm}` the proxy boots with
-(`docker-compose.yml:1459`), so with no dotenv both ends land on the shipped
+`${LITELLM_MASTER_KEY:-change-me-litellm}` the proxy boots with, so with no dotenv both ends land on the shipped
 placeholder and the scrape works, and the fault an operator actually meets is the two
 ends disagreeing: rotate the key without recreating `prometheus` and the file still
 holds the old one.
@@ -163,15 +164,15 @@ the UI breaks the dashboards that were provisioned against it.
 
 ### Who evaluates and who delivers
 
-Rules are evaluated by Prometheus and delivered by Alertmanager: the `alerting:` block at
-`observability/prometheus/prometheus.yml:52` names `alertmanager:9093`, so grouping,
+Rules are evaluated by Prometheus and delivered by Alertmanager: the `alerting:` block in
+`observability/prometheus/prometheus.yml` names `alertmanager:9093`, so grouping,
 inhibition, silences and the repeat interval all belong to that one service.
 
 | Rule file | Recording-rule prefix | Alerts | Critical |
 |---|---|---|---|
-| `observability/prometheus/rules/stack.rules.yml` | `host:` (one `container:` for the cAdvisor throttle ratio) | 9, all `tier="host"` | `HostCpuPegged`, `HostMemoryNearExhaustion`, `HostFilesystemNearFull`, `HostNodeExporterGap`, `HostCadvisorGap` |
-| `observability/prometheus/rules/spark.rules.yml` | `spark:` | 7, all `tier="spark"` and each stamped `spark=<hostname>` | `SparkDown`, `SparkGpuRowRemapFailure`, `SparkGpuEccUncorrectable`, `SparkGpuSeriesSilent` |
-| `observability/prometheus/rules/inference.rules.yml` | `litellm:` | 10, all `tier="inference"` | `LiteLLMModelErrorRatioSustained`, `LiteLLMDeploymentUnhealthy`, `LiteLLMDeploymentCoolingDownRepeatedly`, `LiteLLMBackendSeriesGone`, `LiteLLMMetricsAbsent` |
+| `observability/prometheus/rules/stack.rules.yml` | `host:` (one `container:` for the cAdvisor throttle ratio) | 12, all `tier="host"` - 7 critical, 5 warning | `HostCpuPegged`, `HostMemoryNearExhaustion`, `HostFilesystemNearFull`, `HostNodeExporterGap`, `HostCadvisorGap`, `HostExportersSilent`, `AlertmanagerGap` |
+| `observability/prometheus/rules/spark.rules.yml` | `spark:` | 8, all `tier="spark"` and each stamped `spark=<hostname>` - 4 critical, 4 warning | `SparkDown`, `SparkGpuRowRemapFailure`, `SparkGpuEccUncorrectable`, `SparkGpuSeriesSilent` |
+| `observability/prometheus/rules/inference.rules.yml` | `litellm:` | 10, all `tier="inference"` - 5 critical, 5 warning | `LiteLLMModelErrorRatioSustained`, `LiteLLMDeploymentUnhealthy`, `LiteLLMDeploymentCoolingDownRepeatedly`, `LiteLLMBackendSeriesGone`, `LiteLLMMetricsAbsent` |
 
 ### Four things to know before editing the wiring
 
@@ -179,22 +180,21 @@ Four things about that wiring are worth knowing before you edit it:
 
 - **The gap alerts select on the job name.** `HostNodeExporterGap` and `HostCadvisorGap`
   fire when `job="node_exporter"` or `job="cadvisor"` carries no series, which is why the
-  job name is the Compose service name (`observability/prometheus/prometheus.yml:142` and
-  `:151`). Renaming either service without renaming its job makes two alerts permanently
+  job name is the Compose service name. Renaming either service without renaming its job makes two alerts permanently
   quiet, and no test will tell you.
 - **The Spark tier is quiet until the boxes are enrolled.** Those two jobs read their
   targets from `observability/spark-targets/sparks.json` through `file_sd_configs`, a file
-  the stack host generates and `.gitignore:76` keeps out of git. No file means no target
+  the stack host generates and `.gitignore` keeps out of git. No file means no target
   groups, which reads as zero Sparks rather than as a broken probe. The boxes' own
   node_exporter and DCGM exporter are installed on the boxes by `scripts/spark-monitor.sh`,
   not by this Compose file.
 - **Grafana lists the rules because the datasource says to.** The Prometheus datasource is
-  registered `alerting: true` (`observability/grafana/provisioning/datasources/stack.yaml:26`);
+  registered `alerting: true` (`observability/grafana/provisioning/datasources/stack.yaml`);
   without that flag the rules answer only on Prometheus' own `/alerts` page and never
   appear under Alerting -> Rules. Delivery still belongs to Alertmanager.
 - **An alert a person builds in Grafana goes to the same Alertmanager.** The provisioned
   contact point is `type: alertmanager` at `http://alertmanager:9093`
-  (`observability/grafana/provisioning/alerting/stack.yaml:28`), not a webhook, so it
+  (`observability/grafana/provisioning/alerting/stack.yaml`), not a webhook, so it
   speaks `/api/v2/alerts` and Alertmanager's grouping, inhibition and silences apply to
   Grafana-originated alerts exactly as they do to Prometheus'. One place holds the
   silences, whichever engine fired.
@@ -209,7 +209,7 @@ webhook receivers read `url_file: /alertmanager/webhook_url`.
 
 That file is written at container start by the image's entrypoint,
 `observability/alertmanager/boot-webhook-url.sh`, from the `ALERTMANAGER_WEBHOOK_URL` key
-(`.env.example:635`, empty as shipped), and the script then `exec`s the binary.
+(empty as shipped), and the script then `exec`s the binary.
 
 An empty key is a working configuration: the container starts, the rules fire, the
 receivers are no-ops, and the entrypoint regenerates the file every start so a removed
@@ -224,7 +224,7 @@ which need no extra port.
 One key decides whether the bundle exists: `OBSERVABILITY_ENABLED`, default `true`, in
 `.env.example` and `.env.sample` beside it.
 
-All ten services carry `profiles: ["observability"]`, and `compose_observability_args()`
+All eleven services carry `profiles: ["observability"]`, and `compose_observability_args()`
 in `scripts/lib/common.sh` is the single place that reads the key - it prints
 `--profile observability` when the value is truthy and nothing for `false`, `0`, `no` or
 `off`.
@@ -244,9 +244,9 @@ bazelisk run //scripts:prod-stack -- up
 ```
 
 A profile decides which services a command *selects*; it does not delete what is already
-running. The ten containers stay up until you stop them, so after flipping the key off
+running. The eleven containers stay up until you stop them, so after flipping the key off
 either take the project down (`bazelisk run //scripts:prod-stack -- down`) or delete the
-ten by name through compose.
+eleven by name through compose.
 
 Their named volumes survive either way, and `reset` is the one that destroys them.
 
@@ -267,14 +267,14 @@ container:
 
 | Path | Read by |
 |---|---|
-| `observability/prometheus/prometheus.yml` | Prometheus: the fourteen scrape jobs, the `alerting:` block that names Alertmanager, the three `rule_files:` and the Mimir `remote_write` |
+| `observability/prometheus/prometheus.yml` | Prometheus: the fifteen scrape jobs, the `alerting:` block that names Alertmanager, the three `rule_files:` and the Mimir `remote_write` |
 | `observability/loki/loki.yml` | Loki |
 | `observability/tempo/tempo.yml` | Tempo |
 | `observability/mimir/mimir.yml` | Mimir, including `multitenancy_enabled: false` - see the query path below |
 | `observability/grafana/provisioning/datasources/stack.yaml` | The four datasources and their fixed UIDs |
 | `observability/grafana/provisioning/dashboards/stack.yaml` | The provider that loads the JSON below: folder `EVO-T1`, `allowUiUpdates: false`, `disableDeletion: true` |
-| `observability/grafana/dashboards/` | The thirteen provisioned dashboard JSONs - the section below names each one and what it answers - mounted again at `/var/lib/grafana/dashboards` (`docker-compose.yml:1049`), which is the path the provider reads |
-| `observability/grafana/unified-storage/overrides.yml` | Grafana's unified-storage quota overrides, mounted read-only at `/etc/grafana/stack-overrides.yml` and named there by `GF_UNIFIED_STORAGE_OVERRIDES_PATH` (`docker-compose.yml:1035`, `:1055`) - the note below says what its presence buys |
+| `observability/grafana/dashboards/` | The seventeen provisioned dashboard JSONs - the section below names each one and what it answers - mounted again at `/var/lib/grafana/dashboards`, which is the path the provider reads |
+| `observability/grafana/unified-storage/overrides.yml` | Grafana's unified-storage quota overrides, mounted read-only at `/etc/grafana/stack-overrides.yml` and named there by `GF_UNIFIED_STORAGE_OVERRIDES_PATH` - the note below says what its presence buys |
 | `observability/alloy/config.alloy` | The log pipeline: which files to tail, what to ship to Loki |
 | `observability/prometheus/rules/` | Prometheus, through that `rule_files:` block: `stack.rules.yml`, `spark.rules.yml`, `inference.rules.yml`. They arrive with the directory this file is mounted from, so there is no second place to register a rule |
 | `observability/alertmanager/alertmanager.yml` | Alertmanager: the `tier` routes, three inhibit rules, and five receivers (four webhook, one blackhole for the heartbeat) |
@@ -307,7 +307,7 @@ instead - it works, and it drifts from git invisibly.
 ### The two Grafana environment settings
 
 The `grafana` service carries two settings that live in its `environment:` block
-(`docker-compose.yml:1034-1035`) rather than in any file above, each one there to quiet a
+rather than in any file above, each one there to quiet a
 Grafana 13.3.1 defect this box pays for as log noise.
 
 #### The search-manifest-watcher filter
@@ -323,8 +323,7 @@ that a logging defect (grafana/grafana#137058) and confirms search keeps working
 retrying an empty source is intended and only the level is wrong.
 
 The filter is a workaround for that defect, not a preference: it comes out when the pin
-moves to a release carrying the fix, and the pin today is `grafana/grafana:13.3.1`
-(`docker-compose.yml:976`).
+moves to a release carrying the fix, and the pin today is `grafana/grafana:13.3.1`.
 
 #### The unified-storage overrides file
 
@@ -356,7 +355,7 @@ written down.
 
 ### The LiteLLM board is the credential-dependent one
 
-The thirteen dashboards are provisioned, so they appear on a fresh Grafana in the
+The seventeen dashboards are provisioned, so they appear on a fresh Grafana in the
 `EVO-T1` folder with no clicking - the section below names each one and the question it
 answers.
 
@@ -369,10 +368,10 @@ full.
 
 ## The dashboards
 
-Thirteen JSON files in `observability/grafana/dashboards/` are the only dashboards this
-stack ships. `observability/grafana/provisioning/dashboards/stack.yaml:11` loads them all
-into one `EVO-T1` folder (`:14`) with `disableDeletion: true` (`:16`),
-`updateIntervalSeconds: 60` (`:17`) and `allowUiUpdates: false` (`:18`).
+Seventeen JSON files in `observability/grafana/dashboards/` are the only dashboards this
+stack ships. `observability/grafana/provisioning/dashboards/stack.yaml` loads them all
+into one `EVO-T1` folder with `disableDeletion: true`,
+`updateIntervalSeconds: 60` and `allowUiUpdates: false`.
 
 Read those three values before you try to fix a panel. Then find your question in the
 tables below: every page name and every panel name quoted here is copied out of the JSON,
@@ -384,16 +383,17 @@ The stack host - the box the bundle itself runs on:
 
 | Question | Page | UID | Panels |
 |---|---|---|---|
-| What is the box doing as a machine: per-core CPU, load, the PSI pressure stats, memory and swap, IOPS and throughput per device, `Space and inode headroom per mount`, dropped packets, conntrack, file descriptors, `Top containers by CPU` | Stack host task manager | `evo-host-taskmanager` | 36 |
-| Which container is at fault: `CPU usage against CFS throttling`, `Memory working set against its limit`, `OOM kills`, `Uptime since last start`, `Reported containers and how stale each is` | Containers | `evo-containers` | 12 |
+| What is the box doing as a machine: per-core CPU, load, the PSI pressure stats, memory and swap, IOPS and throughput per device, `Space and inode headroom per mount`, dropped packets, conntrack, file descriptors, `Top containers by CPU` | Stack host task manager | `evo-host-taskmanager` | 42 |
+| Which container is at fault: `CPU usage against CFS throttling`, `Memory working set against its limit`, `OOM kills`, `Uptime since last start`, `Reported containers and how stale each is` | Containers | `evo-containers` | 16 |
 
 The DGX Sparks - the off-stack boxes Prometheus probes through blackbox:
 
 | Question | Page | UID | Panels |
 |---|---|---|---|
 | Which box needs looking at: one repeated stat strip per enrolled box, then `Every Spark, one row per box` and `Serving request rate, by deployment` | DGX Sparks overview | `evo-sparks-overview` | 11 |
-| Everything about the one box you have picked: the host rows, the GPU rows (`GPU utilisation`, `Framebuffer used and free`, `GPU and memory temperature against the slowdown point`, `ECC row remaps in the last hour`), the blackbox probe rows, and that box's own deployments | One DGX Spark | `evo-spark-host` | 41 |
-| The fleet as one number: `Total GPU utilisation`, `Total GPU power draw`, `Hottest GPU core`, `Fullest framebuffer`, `Uncorrectable ECC rows, last hour`, the per-box comparison tables, and the fleet admission queue | DGX Spark fleet | `evo-sparks-fleet` | 15 |
+| Everything about the one box you have picked: the host rows, the GPU rows (`GPU utilisation`, `Framebuffer used and free`, `GPU and memory temperature against the slowdown point`, `ECC row remaps in the last hour`), the blackbox probe rows, and that box's own deployments | One DGX Spark | `evo-spark-host` | 42 |
+| The fleet as one number: `Total GPU utilisation`, `Total GPU power draw`, `Hottest GPU core`, `Fullest framebuffer`, `Uncorrectable ECC rows, last hour`, the per-box comparison tables, and the fleet admission queue | DGX Spark fleet | `evo-sparks-fleet` | 19 |
+| Is a GPU starting to fail: correctable against uncorrectable ECC, retired pages, XID errors, NVLink error counters, and how long the box spent throttled | GPU integrity | `evo-gpu-integrity` | 16 |
 
 The inference backends - the software that serves the models, not the machines it runs
 on, which are two rows above:
@@ -401,22 +401,30 @@ on, which are two rows above:
 | Question | Page | UID | Panels |
 |---|---|---|---|
 | What callers see, per model: `Request rate by model`, `Error ratio by model, 4xx vs 5xx`, the three latency panels, `Time to first token by model (p50/p95/p99)`, `Cache hit ratio`, `Served models, one row per deployment` | Models | `evo-inference-models` | 24 |
-| What the router is doing, per deployment: `Deployment inventory and state`, `Backends off the healthy state`, `Cooldown transitions per deployment`, `Admission rejections by reason`, `Balance per deployment`, `Aliases served per deployment`, `Upstream p95 against total p95, per deployment` | Inference backends | `evo-inference-backends` | 24 |
+| What the router is doing, per deployment: `Deployment inventory and state`, `Backends off the healthy state`, `Cooldown transitions per deployment`, `Admission rejections by reason`, `Balance per deployment`, `Aliases served per deployment`, `Upstream p95 against total p95, per deployment` | Inference backends | `evo-inference-backends` | 31 |
+
+The dev platform - Coder, the workspace service this stack deploys:
+
+| Question | Page | UID | Panels |
+|---|---|---|---|
+| How is Coder doing: workspaces by latest build status, agent connections, build start and completion rates and durations, and the coderd API's latency and in-flight requests | Coder | `evo-coder` | 30 |
 
 The bundle itself:
 
 | Question | Page | UID | Panels |
 |---|---|---|---|
-| Start here: the `EVO-T1 dashboards` list and one link panel per board, then a stat per bundle service beside `Targets up`, `Targets configured` and `Scrape freshness` | EVO-T1 stack | `evo-home` | 33 |
-| Is the monitoring still working: `Scrape targets up`, `Prometheus TSDB on disk`, `Remote write to Mimir`, and one reporting-stat per exporter and per bundle process, each reading `0` while that process answers its scrape and `1` when it has no series at all | Stack overview | `evo-stack-overview` | 28 |
-| What is firing and did it get out: `Firing alerts`, the three severity counts, `Firing series by alert`, `Alertmanager intake`, `Notifications dropped`, `Slowest rule group` | Alerts | `evo-alerts` | 16 |
-| What did a container say: `Log volume`, `stdout and stderr`, `Errors only` | Container logs | `evo-stack-logs` | 3 |
-| Where did a request spend its time: `Span rate by service`, `Span latency, p95 by service`, `Span errors` | Traces and service map | `evo-stack-traces` | 4 |
-| What did the proxy cost and do: `Spend in the selected range`, `Spend per model, selected range`, `Requests by status code`, `Deployment state`, `Cooldown events per deployment` | LiteLLM proxy | `evo-litellm` | 17 |
+| Start here: a link tile for each of the other sixteen pages - all seventeen pages are one click from home - then a stat per bundle service beside `Targets up`, `Targets configured` and `Scrape freshness` | EVO-T1 stack | `evo-home` | 37 |
+| Is the monitoring still working: `Scrape targets up`, `Prometheus TSDB on disk`, `Remote write to Mimir`, and one reporting-stat per exporter and per bundle process, each reading `0` while that process answers its scrape and `1` when it has no series at all | Stack overview | `evo-stack-overview` | 33 |
+| Is the monitoring plane itself healthy: one `up` stat per bundle service, scrape samples per job, rule-group evaluation time, Loki/Mimir/Tempo ingestion, and Grafana's own request duration and API responses | Observability plane | `evo-observability` | 35 |
+| What is firing and did it get out: `Firing alerts`, the three severity counts, `Firing series by alert`, `Alertmanager intake`, `Notifications dropped`, `Slowest rule group` | Alerts | `evo-alerts` | 21 |
+| What did a container say: `Log volume`, `stdout and stderr`, `Errors only` | Container logs | `evo-stack-logs` | 10 |
+| Where did a request spend its time: `Span rate by service`, `Span latency, p95 by service`, `Span errors` | Traces and service map | `evo-stack-traces` | 8 |
+| What did the proxy cost and do: `Spend in the selected range`, `Spend per model, selected range`, `Requests by status code`, `Deployment state`, `Cooldown events per deployment` | LiteLLM proxy | `evo-litellm` | 21 |
+| What is the trend over weeks rather than hours, read from Mimir: GPU utilisation per box, LiteLLM requests and token rates by model, host CPU and memory, and container working set and throttling | Long window (Mimir) | `evo-long-window` | 18 |
 
-Four of those carry a `How to read this page` text panel - `evo-alerts`,
-`evo-inference-models`, `evo-litellm` and `evo-stack-traces` - and it is worth reading
-before you chase a flat line on one of them.
+Twelve of the seventeen carry a `How to read this page` text panel - every page except
+`evo-containers`, `evo-home`, `evo-sparks-fleet`, `evo-sparks-overview` and
+`evo-stack-logs` - and it is worth reading before you chase a flat line on one of them.
 
 ### How the Sparks pages reach one machine
 
@@ -457,13 +465,12 @@ A board you build from scratch is not thrown away - it lands in Grafana's own da
 the `:ro` mounts above exist to prevent.
 
 So the way to change a panel is to edit its JSON and let the interval apply it. The folder
-is bind-mounted read-only onto the path the provider scans (`docker-compose.yml:1049`), so
+is bind-mounted read-only onto the path the provider scans, so
 an edit to a file that is already there is visible to the running container and shows up
 within a minute - no restart, and no recreate. A new file needs no registration either, for
 the same reason.
 
-Recreate only when the mount line or the provisioning tree itself changed
-(`docker-compose.yml:1047-1048`), and then with the `up -d` rule from the section above:
+Recreate only when the mount line or the provisioning tree itself changed, and then with the `up -d` rule from the section above:
 
 ```sh
 bazelisk run //scripts:prod-stack -- up
@@ -480,29 +487,30 @@ bazelisk test //tests:bats_observability_dashboards_test
 `tests/bats/observability-dashboards.bats` asserts seventeen properties over every file in
 it:
 
-- the folder is non-empty and each file parses with the repo's own parser
-- each is pure ASCII, LF-only, one trailing newline
-- the pinned top-level keys and house values are present
-- UIDs and titles are unique across the folder
-- panel ids are unique integers
+- the folder is non-empty and every dashboard parses with the repo's own parser
+- every dashboard is pure ASCII, LF-only, and ends in exactly one newline
+- every dashboard carries the pinned top-level keys and the house values
+- the four pinned uids are present and no uid or title repeats across the folder
+- every panel id is an integer, unique within its file
 - every panel carries a full `gridPos` and no two visible panels overlap
 - every panel stays inside the house key set
 - every target opens with `refId` and carries its own datasource
-- every datasource is one of the four provisioned UIDs
-- every querying panel carries a `description`
-- every stat states its own empty reading rather than leaving it to Grafana
-- every referenced variable is declared
+- every datasource is one of the four provisioned uids
+- every panel that issues a query carries a `description`
+- every stat says something when its query returns nothing
+- every metric named in an `expr` is on the pinned allow-list
+- every variable a panel references is declared in `templating`
 - every templating variable is well formed
-- every link names a dashboard that exists in the folder
-- every UID besides `evo-home` is named by a link panel or a `links:` entry there
-- no file carries an import block, a host name, or a dead metric shape
+- every dashboard link points at a dashboard that exists in the folder
+- the home dashboard reaches every other dashboard in the folder
+- no dashboard carries an import block, a host name, or a dead metric shape
 
 #### The metric allow-list
 
 The one to read before you write an `expr`: every metric name in every `expr` has to sit on
 a pinned allow-list, and that list is assembled at test time from the recording rules this
 repo ships under `observability/prometheus/rules/` as well as the pinned names
-(`tests/bats/observability-dashboards.bats:688`).
+(`tests/bats/observability-dashboards.bats`).
 
 A new recording rule therefore needs no test edit, and a metric nothing here records fails
 the build instead of rendering an empty tile.
@@ -510,7 +518,7 @@ the build instead of rendering an empty tile.
 #### The coarser gate
 
 `bazelisk run //scripts:validate` covers the coarser layer: it parses every dashboard JSON
-through `scripts/lib/parse_json.py` (`scripts/validate.sh:104`), the gate that already
+through `scripts/lib/parse_json.py`, the gate that already
 covers the three rule files.
 
 Nothing in this section has been rendered in a live Grafana from this checkout: the pages
@@ -527,7 +535,7 @@ here reaches an object store, so the caps are what protect that disk:
 | Component | Cap (env key, default) | Volume -> container path |
 |---|---|---|
 | Prometheus | `PROMETHEUS_RETENTION_TIME` (15d), `PROMETHEUS_RETENTION_SIZE` (10GB) - whichever hits first | `prometheus-data` -> `/prometheus` |
-| Mimir | `MIMIR_RETENTION_PERIOD` (2160h, 90 days) | `mimir-data` -> `/data/mimir` |
+| Mimir | `MIMIR_RETENTION_PERIOD` (90d) | `mimir-data` -> `/data/mimir` |
 | Loki | `LOKI_RETENTION_PERIOD` (168h, 7 days) | `loki-data` -> `/loki` |
 | Tempo | `TEMPO_BLOCK_RETENTION_TIME` (168h), applied by the backend-scheduler's compaction work | `tempo-data` -> `/var/tempo` |
 | Grafana | n/a (dashboards, not series) | `grafana-data` -> `/var/lib/grafana` |
@@ -569,7 +577,7 @@ Public mode follows the same path as the other names: `STACK_GRAFANA_NAME` (defa
 `grafana`) is composed by `scripts/lib/domain.sh` with the rest, `bootstrap` writes
 `STACK_GRAFANA_URL`, and the router sends that Host to `grafana:3000`.
 
-Only Grafana gets a name - the other nine have no reason to answer the LAN, let alone the
+Only Grafana gets a name - the other ten have no reason to answer the LAN, let alone the
 WAN, and Alertmanager least of all.
 
 Full detail on the naming parts and the Traefik side is in
@@ -599,10 +607,10 @@ address the daemon.
 
 #### What that check does not cover
 
-Its service list is still the original six (`OBS_SERVICES`, `scripts/observability-check.sh:165`).
-The four exporters and Alertmanager declare no `healthcheck` and publish no readiness path
-of their own, so their state comes from the `status` rows and the container logs below,
-not from this check.
+Its service list is the ten bundle services the sampler is not (`OBS_SERVICES` in
+`scripts/observability-check.sh`): `prometheus`, `loki`, `mimir`, `tempo`, `grafana`,
+`alloy`, `node_exporter`, `cadvisor`, `blackbox_exporter` and `alertmanager`.
+`host-gpu-sampler` is the one service outside that list.
 
 ### The probes, in order
 
@@ -615,12 +623,12 @@ the next.
 bazelisk run //scripts:prod-stack -- status
 ```
 
-Ten rows when `OBSERVABILITY_ENABLED` is on, none when it is off.
+Eleven rows when `OBSERVABILITY_ENABLED` is on, none when it is off.
 
 Expect `running`, not `healthy`, on the eight that declare no `healthcheck`: `mimir`,
 `loki`, `tempo` and `alloy` (those four images are distroless, so they carry no shell and
 no `wget`/`curl` for a healthcheck to run), plus `node_exporter`, `cadvisor`,
-`blackbox_exporter` and `alertmanager`. Only `prometheus` and `grafana` declare one.
+`blackbox_exporter` and `alertmanager`. Only `prometheus`, `grafana` and `host-gpu-sampler` declare one.
 
 A missing row means the profile was not selected - see the
 troubleshooting entry on which env file the dev project actually reads.
@@ -672,7 +680,7 @@ Their health endpoints are `http://loki:3100/ready`, `http://tempo:3200/ready` a
 `http://mimir:8080/ready`, all compose-DNS only.
 
 Those exact URLs are the `siteMonitor` of the **Observability** group's cards on the
-dashboard, so the card badge is the probe - and because those four containers have no
+dashboard, so the card badge is the probe - and because those three containers have no
 healthcheck, it is the only automatic one.
 
 For the logs behind a red badge, use the container log rather than an exec, since a
@@ -690,7 +698,7 @@ bazelisk run //scripts:validate
 
 That gate is what makes the monitoring payloads ordinary source: it parses the three rule
 files, `alertmanager.yml`, `blackbox.yml` and the Grafana alerting policy, and parses every
-dashboard JSON through `scripts/lib/parse_json.py` (`scripts/validate.sh:104`).
+dashboard JSON through `scripts/lib/parse_json.py`.
 
 A panel that is not well-formed JSON, a dashboard whose `title` is blank, and the generated
 Spark file-SD document are gate failures now rather than an empty tile someone notices in
@@ -725,17 +733,20 @@ goes to a provisioned datasource by UID through Grafana's datasource proxy
 uses and the read-only service-account token is the only credential involved. The backends
 that need no credential and bind loopback are reached with a one-shot
 `curlimages/curl:8.10.1` container on `${PROJECT_NAME}_default` - the same transport
-`scripts/observability-check.sh:454` uses, and the only transport that works from a
+`scripts/observability-check.sh` uses, and the only transport that works from a
 workspace container, which cannot see the host's loopback. `--no-docker` switches that verb
 to the host's own loopback, for a run in a host shell.
 
 ### The verbs, and one call each
 
-Six ways to ask. All of them take `--since` (default `1h`; a whole number with `s`, `m`,
-`h` or `d`), `--limit` (default 50, capped at 500, whole number above zero), `--timeout`
-(default 5 s, whole number above zero - `0` and `00` are refused, because both would
-lift the cap rather than set it), and `--json`, which sends the payload alone to stdout
-and every report line to stderr - the channel a machine parses.
+Seven ways to ask: six verbs and `--self-test`. The five query verbs `logs`, `metrics`,
+`alerts`, `dashboards` and `search` take `--since` (default `1h`; a whole number with `s`,
+`m`, `h` or `d`), `--limit` (default 50, capped at 500, whole number above zero),
+`--timeout` (default 5 s, whole number above zero - `0` and `00` are refused, because both
+would lift the cap rather than set it), and `--json`, which sends the payload alone to
+stdout and every report line to stderr - the channel a machine parses. `traces` reads the
+span store and bounds its window with `--min-duration` and `--max-duration` (a duration in
+`s`, `m`, `h` or `d`, sent to Tempo as whole seconds), described in its block below.
 
 Where Grafana answers is configuration, never a hard-coded dial: `--base-url`, then the
 `GRAFANA_URL` key, then `GRAFANA_BASE_URL` (both read from the environment, then the
@@ -764,8 +775,8 @@ question.
 bazelisk run //scripts:observability-query -- dashboards
 ```
 
-**`logs QUERY`** - LogQL over the `loki` datasource (`observability/grafana/provisioning/
-datasources/stack.yaml:46`), as a range query over the window. `QUERY` is one LogQL
+**`logs QUERY`** - LogQL over the `loki` datasource
+(`observability/grafana/provisioning/datasources/stack.yaml`), as a range query over the window. `QUERY` is one LogQL
 expression in single quotes.
 
 ```sh
@@ -773,9 +784,9 @@ bazelisk run //scripts:observability-query -- logs '{container="litellm", stream
 ```
 
 **`metrics QUERY`** - PromQL over the `prometheus` datasource
-(`observability/grafana/provisioning/datasources/stack.yaml:15`), which is the datasource
+(`observability/grafana/provisioning/datasources/stack.yaml`), which is the datasource
 the shipped panels use. `--source mimir` runs the identical string against
-`observability/grafana/provisioning/datasources/stack.yaml:32` instead, and that is the only
+the `mimir` datasource (`observability/grafana/provisioning/datasources/stack.yaml`) instead, and that is the only
 thing that changes; reach for it when the window is past Prometheus' retention.
 
 ```sh
@@ -793,6 +804,15 @@ needs no token, so this is the one verb that works before anyone has minted one.
 bazelisk run //scripts:observability-query -- alerts
 ```
 
+**`traces [KEY=VALUE ...]`** - the `tempo` datasource: the spans the plane has collected,
+each row a traceID with its root service, root span name and duration. `KEY=VALUE`
+arguments are span tag filters, and `--min-duration` / `--max-duration` bound the trace
+durations.
+
+```sh
+bazelisk run //scripts:observability-query -- traces 'container="coder"' --min-duration 5s
+```
+
 **`--self-test`** - proves the token authenticates and that each of the four provisioned
 datasources answers through the proxy, by asking each for its label names. It pulls back no
 sample and prints no payload, so it is the line to paste into a transcript. It takes no
@@ -805,20 +825,19 @@ bazelisk run //scripts:observability-query -- --self-test
 ### The four labels, and why a fifth is refused
 
 A LogQL selector may filter on exactly four labels - `container`, `stream`, `job`, `stack` -
-the whitelist at `scripts/lib/observability_query.sh:34`:
+the whitelist in `scripts/lib/observability_query.sh`:
 
 - `container` is the compose log tag, which Alloy lifts out of each json-file line
-  (`observability/alloy/config.alloy:71`, with one `options: { tag: ... }` per service,
-  e.g. `docker-compose.yml:263` for `litellm`). The set of valid values is the set of tags
+  (`observability/alloy/config.alloy`, with one `options: { tag: ... }` per service). The set of valid values is the set of tags
   in `docker-compose.yml`, nothing more and nothing less.
 - `stream` is the json-file driver's own field, `stdout` or `stderr`
-  (`observability/alloy/config.alloy:72`).
+  (`observability/alloy/config.alloy`).
 - `job` is `docker` and `stack` is `evo-t1`, both stamped on at discovery
-  (`observability/alloy/config.alloy:35-36`).
+  (`observability/alloy/config.alloy`).
 
 A selector naming any other label is **refused before the first request**, with exit 2 and
-the allowed set printed back (`obsq_logql_rejects` at
-`scripts/lib/observability_query.sh:142`, enforced at `scripts/observability-query.sh:960-964`).
+the allowed set printed back (`obsq_logql_rejects` in
+`scripts/lib/observability_query.sh`, enforced in `scripts/observability-query.sh`).
 It is not ignored, and not because an unknown label is expensive: Loki never carried that
 label, so the query cannot fail, it can only come back empty - and an empty result is the
 exact shape of "this box has no logs", which is the one answer an agent must never be
@@ -827,8 +846,8 @@ and mean completely different things.
 
 What the check does *not* touch is the part after the pipe: `|~ "error"`, `!=`, `=~` and
 `!~` there compare the line's own text and are not labels, so any filter text is allowed
-(`obsq_logql_label_names`, `scripts/lib/observability_query.sh:100-125`). A query also has
-to be printable ASCII (`scripts/observability-query.sh:955-958`): a multibyte or control
+(`obsq_logql_label_names` in `scripts/lib/observability_query.sh`). A query also has
+to be printable ASCII: a multibyte or control
 byte in it is a quoting mistake at the call site, and a newline in a query is a header
 injection waiting for the wrong transport.
 
@@ -862,13 +881,13 @@ and costs no credential.
 ### The token: one file, one read, never printed
 
 The credential is a **read-only Grafana service-account token**, and the CLI takes it from a
-file and nowhere else (`scripts/observability-query.sh:170`):
+file and nowhere else:
 
 - default `/var/lib/evo-t1-observability/grafana-query-token`, overridable with
   `GRAFANA_QUERY_TOKEN_FILE` or `--token-file`
 - `scripts/grafana-agent-token.sh` mints it and writes that file: one
   line, one token, mode `0600`, readable by the agent user only, on the named volume. That
-  step is what `scripts/observability-query.sh:360` and `:363` tell you has not run when the
+  step is what the CLI tells you has not run when the
   file is unreadable or holds something that is not one token-shaped line
   (`obsq_read_token`, which refuses a value carrying a CR or LF rather than forwarding an
   injectable second header)
@@ -887,8 +906,8 @@ enabled and has no credential has a boot step that did not run.
 ### Minting it: scripts/grafana-agent-token.sh
 
 Nothing file-provisions this credential, and nothing can. Grafana file-provisions
-datasources, dashboards and alerting - the three trees mounted at
-`docker-compose.yml:1089-1090` - while a service account is a row in its database and a
+datasources, dashboards and alerting - the three trees Compose mounts read-only -
+while a service account is a row in its database and a
 token is a secret generated at creation time: there is no provisioning schema for either,
 and a token checked into `observability/` would be a committed credential, which this
 stack never ships. So the account and its token are created through the same API the
@@ -936,7 +955,7 @@ token is an explicit opt-in - `--no-expiry`, which conflicts with `--ttl` and pr
 
 The request is made the way the rest of the bundle reaches the plane: a one-shot
 `curlimages/curl:8.10.1` container on `${PROJECT_NAME}_default` calling
-`http://grafana:3000` (`scripts/observability-check.sh:454` is the same transport), so a
+`http://grafana:3000` (the same transport `scripts/observability-check.sh` uses), so a
 box where `GRAFANA_PORT` is taken mints just the same. The token is never printed, in any
 mode, and never taken back: to change it, re-run with `--rotate`.
 
@@ -980,11 +999,11 @@ Every verb above is a read: a range query, a search, or an alert list. There is 
 creates, edits, moves or deletes a dashboard, a folder, a datasource, a rule, or a receiver -
 and the plane itself refuses that even to the admin UI: the provisioned folder is mounted
 with `disableDeletion: true`
-(`observability/grafana/provisioning/dashboards/stack.yaml:16`), so a dashboard that exists
+(the provider file under `observability/grafana/provisioning/dashboards/`), so a dashboard that exists
 here came from a committed file and comes back on the next reload. A panel an agent "fixes"
 in the browser is unfixable in the only place that matters: the JSON under
 `observability/grafana/dashboards/`, which the gate parses
-(`scripts/validate.sh:104`). Change the file, or say what needs changing.
+(`scripts/validate.sh`). Change the file, or say what needs changing.
 
 ## What is deliberately not here
 
@@ -1003,8 +1022,11 @@ in the browser is unfixable in the only place that matters: the JSON under
 - **No object storage.** Loki, Mimir and Tempo keep blocks on named volumes on this
   box's disk. The follow-up is a bucket and the storage config in each of those three
   files; nothing about the read path changes when it lands.
-- **No trace client.** Tempo has an OTLP door and a datasource, and no caller. Pointing
-  the first service at `tempo:4317` is a change in that service, not in this bundle.
+- **No trace client beyond Grafana's own spans.** Grafana is the one shipped caller:
+  `GF_TRACING_ENABLED` points its own exporter at `tempo:4317`, so the trace viewer has the
+  product's own spans before any workspace emits one. A service that wants its own spans in
+  that viewer sends OTLP gRPC to `tempo:4317`, which is a change in that service, not in
+  this bundle.
 
 When a symptom shows up as an empty panel, start at
 [troubleshooting.md](troubleshooting.md), Observability section: the failures an operator

@@ -13,11 +13,55 @@
   "description": "The aggregate view of the three DGX Sparks: is the fleet uniform. There is no box picker on this page by design - every panel reads the spark: fleet-level recording rules, so it answers for all boxes at once. To work on one box, open it from the DGX Sparks overview.",
   "panels": [
     {
+      "type": "link",
+      "title": "Back to EVO-T1 stack home",
+      "description": "The stack home page this fleet page hangs off.",
+      "id": 16,
+      "gridPos": { "h": 3, "w": 6, "x": 0, "y": 0 },
+      "targets": [],
+      "links": [
+        { "title": "EVO-T1 stack home", "icon": "dashboard", "url": "/d/evo-home/evo-t1-home", "targetBlank": false, "tooltip": "Open the EVO-T1 stack home dashboard" }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "DGX Sparks overview",
+      "description": "The per-box entry point: one row of cards per enrolled box, and the Open this Spark card into the deep dive.",
+      "id": 17,
+      "gridPos": { "h": 3, "w": 6, "x": 6, "y": 0 },
+      "targets": [],
+      "links": [
+        { "title": "DGX Sparks overview", "icon": "dashboard", "url": "/d/evo-sparks-overview/dgx-sparks-overview", "targetBlank": false, "tooltip": "Open the DGX Sparks overview" }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "GPU integrity",
+      "description": "ECC, retired pages, XID, NVLink, and throttle counters for one box at a time.",
+      "id": 18,
+      "gridPos": { "h": 3, "w": 6, "x": 12, "y": 0 },
+      "targets": [],
+      "links": [
+        { "title": "GPU integrity", "icon": "dashboard", "url": "/d/evo-gpu-integrity/gpu-integrity", "targetBlank": false, "tooltip": "Open the GPU integrity deep dive" }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Stack overview",
+      "description": "The plane-level view: what the stack is and whether each part is answering.",
+      "id": 19,
+      "gridPos": { "h": 3, "w": 6, "x": 18, "y": 0 },
+      "targets": [],
+      "links": [
+        { "title": "Stack overview", "icon": "dashboard", "url": "/d/evo-stack-overview/stack-overview", "targetBlank": false, "tooltip": "Open the stack overview" }
+      ]
+    },
+    {
       "type": "stat",
       "title": "Total GPU utilisation",
       "description": "Mean GPU utilisation across every box the fleet is reporting; a fleet-wide line that sags while LiteLLM keeps dispatching means the proxy is sending work to boxes that are not picking it up.",
       "id": 1,
-      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 3 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -36,7 +80,7 @@
       "title": "Total GPU power draw",
       "description": "Watts drawn by every GPU the fleet can see; a rising number with a flat utilisation line is a box spinning without work, and a number that sits far under the three-box idle floor means a card stopped reporting.",
       "id": 2,
-      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 3 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -55,7 +99,7 @@
       "title": "Hottest GPU core",
       "description": "The single hottest GPU core anywhere in the fleet, against the 95 C slowdown point these cards hold clocks from; a rising number here is the room's airflow, not one bad workload. Aggregated here because spark.rules.yml records spark:gpu_temp_c:gpu and no fleet-level variant.",
       "id": 3,
-      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 3 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -82,7 +126,7 @@
       "title": "Fullest framebuffer",
       "description": "The worst used/(used+free) ratio on any card in the fleet; past the 95% line a model that needs more memory fails to load rather than slowing down, which is where SparkGpuVramPressure fires.",
       "id": 4,
-      "gridPos": { "h": 5, "w": 4, "x": 12, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 12, "y": 3 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -109,7 +153,7 @@
       "title": "Boxes up, of those enrolled",
       "description": "Sparks whose node_exporter answers, out of how many the Prometheus target set currently names. There is no committed expected count - the target file is generated on the host by //scripts:spark-monitor -- --targets - so enrolled is the honest denominator, and enrolled 0 is the shipped fresh-stack state with SPARK_MONITOR_ENABLED off.",
       "id": 5,
-      "gridPos": { "h": 5, "w": 4, "x": 16, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 16, "y": 3 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -142,7 +186,7 @@
       "title": "Uncorrectable ECC rows, last hour",
       "description": "Row remaps across the whole fleet that ECC could not correct; these are counters that only go up, so any number above zero is data loss on a card and the SparkGpuEccUncorrectable alert pages on it.",
       "id": 6,
-      "gridPos": { "h": 5, "w": 4, "x": 20, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 20, "y": 3 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -168,7 +212,7 @@
       "title": "GPU utilisation, one line per box",
       "description": "Per-box mean GPU utilisation from the spark:gpu_util_pct:box rule, grouped on the hostname the recording rule carries. Read it for shape rather than level: three lines that track each other are a uniform fleet, and the line that peels off is the box not pulling its weight.",
       "id": 7,
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 10, "lineWidth": 1 } }, "overrides": [] },
       "targets": [
@@ -185,7 +229,7 @@
       "title": "GPU utilisation spread (max - min)",
       "description": "The busiest box minus the idlest box, in utilisation points; a fleet under load should sit near zero, and a spread that opens while LiteLLM keeps dispatching is the one-box-is-not-pulling-its-weight signal. Aggregated inline because spark.rules.yml has no :fleet_max or :fleet_min variant of the per-box util rule.",
       "id": 8,
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 25, "lineWidth": 1 } }, "overrides": [] },
       "targets": [
@@ -202,7 +246,7 @@
       "title": "Fleet GPU comparison, one row per box",
       "description": "The whole fleet as one number per box per column, so a card that runs hotter, fuller, or lazier than its neighbours is visible without a box picker. Grouped on hostname: every series here comes from a spark: recording rule, which spark.rules.yml records with that label.",
       "id": 9,
-      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 13 },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 16 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": { "unit": "short", "custom": { "align": "auto", "cellOptions": { "type": "auto" } } },
@@ -256,7 +300,7 @@
       "title": "Box CPU and memory, one row per box",
       "description": "The host side of each Spark: busy CPU, memory under pressure, and 5-minute load. Grouped on box, because these rows come from each Spark's own node_exporter, whose series carry box and instance and not the hostname the GPU rules use; the two tables are therefore deliberately not joined.",
       "id": 10,
-      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 13 },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 16 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": { "unit": "short", "custom": { "align": "auto", "cellOptions": { "type": "auto" } } },
@@ -301,7 +345,7 @@
       "title": "Uncorrectable ECC row remaps, per box and GPU",
       "description": "One row per card that DCGM has seen, so a degrading card is found across the fleet rather than per box; correctable remaps are wear, these are faults, and the SparkGpuEccUncorrectable alert fires on any row above zero. Grouped on hostname and gpu, the identity labels the spark: ECC rule carries.",
       "id": 11,
-      "gridPos": { "h": 9, "w": 10, "x": 0, "y": 22 },
+      "gridPos": { "h": 9, "w": 10, "x": 0, "y": 25 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": { "unit": "short", "custom": { "align": "auto", "cellOptions": { "type": "auto" } } },
@@ -326,7 +370,7 @@
       "title": "Fleet queue and admission",
       "description": "Requests queued for admission, requests per second the admission controller turned away, and requests in flight, all summed proxy-wide because these gauges carry no labels and are per uvicorn worker. Queue depth climbing with rejections is the fleet saturated, not one box; queue depth climbing while the GPU lines stay flat is the dispatcher.",
       "id": 12,
-      "gridPos": { "h": 9, "w": 14, "x": 10, "y": 22 },
+      "gridPos": { "h": 9, "w": 14, "x": 10, "y": 25 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 1 } },
@@ -360,7 +404,7 @@
       "title": "Requests queued for admission",
       "description": "How many requests are waiting at the admission controller right now across every uvicorn worker; a rising number here means the fleet is the bottleneck, which is the question this page answers.",
       "id": 13,
-      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 31 },
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 34 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -387,7 +431,7 @@
       "title": "Admission rejections per second",
       "description": "Requests the admission controller has refused, summed over every reason and every worker; any rate above zero is this stack shedding work that a healthy three-box fleet should have absorbed.",
       "id": 14,
-      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 31 },
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 34 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -413,7 +457,7 @@
       "title": "Queue wait p95",
       "description": "The 95th percentile of time between admission and dispatch, proxy-wide; seconds of wait with idle GPUs somewhere in the fleet is a dispatch problem, and seconds of wait with every GPU pegged is capacity you have to buy.",
       "id": 15,
-      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 31 },
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 34 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {

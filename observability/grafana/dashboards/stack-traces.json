@@ -16,6 +16,7 @@
       "title": "How to read this page",
       "id": 1,
       "gridPos": { "h": 4, "w": 24, "x": 0, "y": 0 },
+      "transparent": true,
       "options": {
         "mode": "markdown",
         "content": "Span metrics below are computed by Tempo's metrics generator and remote-written into Prometheus, so this page is a map to traces rather than a trace viewer. Open **Explore -> Tempo** to search spans by service and duration, or **Explore -> Tempo -> Service graph** to walk the graph; every span there links to this container's logs at the same timestamp (the `tracesToLogsV2` wiring in the Tempo datasource)."
@@ -67,6 +68,64 @@
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "sum by (service) (rate(traces_spanmetrics_calls_total{status=\"error\"}[$__rate_interval]))",
           "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Navigate",
+      "description": "Where to go from here: the bundle's landing page, the logs behind these services, and the stack overview.",
+      "collapsed": true,
+      "id": 5,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+      "panels": [
+        {
+          "type": "link",
+          "title": "Stack home",
+          "description": "The bundle's landing page: what the stack is and whether each part is answering.",
+          "id": 6,
+          "gridPos": { "h": 3, "w": 8, "x": 0, "y": 0 },
+          "targets": [],
+          "links": [
+            { "title": "EVO-T1 stack home",
+              "icon": "dashboard",
+              "url": "/d/evo-home/evo-t1-home",
+              "targetBlank": false,
+              "tooltip": "Landing page: what the stack is, whether each part is answering, and where to go next"
+            }
+          ]
+        },
+        {
+          "type": "link",
+          "title": "Container logs",
+          "description": "The log lines these instrumented services emit, queried against Loki by name.",
+          "id": 7,
+          "gridPos": { "h": 3, "w": 8, "x": 8, "y": 0 },
+          "targets": [],
+          "links": [
+            { "title": "Container logs",
+              "icon": "dashboard",
+              "url": "/d/evo-stack-logs/container-logs",
+              "targetBlank": false,
+              "tooltip": "Loki-backed logs per container"
+            }
+          ]
+        },
+        {
+          "type": "link",
+          "title": "Stack overview",
+          "description": "The bundle at a glance: scrape health, host exporters, the inference path, and the plane.",
+          "id": 8,
+          "gridPos": { "h": 3, "w": 8, "x": 16, "y": 0 },
+          "targets": [],
+          "links": [
+            { "title": "Stack overview",
+              "icon": "dashboard",
+              "url": "/d/evo-stack-overview/stack-overview",
+              "targetBlank": false,
+              "tooltip": "The bundle's health at a glance"
+            }
+          ]
         }
       ]
     }
