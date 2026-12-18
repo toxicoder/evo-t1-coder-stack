@@ -34,7 +34,7 @@
       "transparent": true,
       "options": {
         "mode": "markdown",
-        "content": "This page watches the observability plane itself: whether every scrape job is answering, how long the rule groups take, and what Loki, Mimir, and Tempo are ingesting.\n\nEach up tile is one job's own up series, so red means that scrape is failing, not that the component itself is broken. Version tiles count distinct builds where the component publishes build_info.\n\nRows are collapsed. Expand the row you need; every tile names its source metric in its description."
+        "content": "This page watches the observability plane itself: whether every scrape job is answering, how long the rule groups take, and what Loki, Mimir, and Tempo are ingesting.\nEach up tile is one job's own up series, so red means that scrape is failing, not that the component itself is broken. Version tiles count distinct builds where the component publishes build_info.\nRows are collapsed. Expand the row you need; every tile names its source metric in its description."
       }
     },
     {
