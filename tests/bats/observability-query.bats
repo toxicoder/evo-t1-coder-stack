@@ -63,7 +63,8 @@ CLI_HELPERS=(obsq_resolve_root obsq_find_lib usage usage_error obsq_key
   obsq_resolve_base_url profile_switched_off obsq_report_profile_off
   obsq_require_token obsq_fetch
   obsq_fetch_in_network obsq_emit obsq_read_body obsq_report_answer
-  run_logs run_metrics run_alerts run_dashboards run_search run_self_test finish)
+  run_logs run_metrics run_traces run_alerts run_dashboards run_search
+  run_self_test finish)
 LIB_HELPERS=(obsq_allowed_labels obsq_assert_ascii obsq_logql_label_names
   obsq_logql_rejects obsq_urlencode obsq_since_seconds obsq_validate_base_url
   obsq_datasource obsq_query_path obsq_labels_path obsq_read_token obsq_redact
@@ -372,10 +373,10 @@ plan_for() {
 }
 
 @test 'an unknown verb names the verbs it wanted instead of guessing' {
-  run_cli traces '{container="a"}'
+  run_cli frobnicate '{container="a"}'
   [ "${status}" -eq 2 ]
   assert_err 'is not a verb'
-  assert_err 'logs, metrics, alerts, dashboards, search'
+  assert_err 'logs, metrics, traces, alerts, dashboards, search'
 }
 
 @test 'logs and metrics refuse to run without a query' {
@@ -467,7 +468,7 @@ plan_for() {
 @test 'the profile being off is a note and a clean exit for every verb' {
   export OBSERVABILITY_ENABLED=false
   local verb
-  for verb in 'logs {container="coder"}' 'metrics up' alerts dashboards 'search spark'; do
+  for verb in 'logs {container="coder"}' 'metrics up' traces alerts dashboards 'search spark'; do
     # shellcheck disable=SC2086
     run_cli ${verb}
     [ "${status}" -eq 0 ] || return 1
@@ -574,6 +575,37 @@ plan_for() {
   [ "${status}" -eq 0 ]
   stub_said '/api/datasources/proxy/uid/mimir/api/v1/query_range'
   assert_out 'source mimir, last 7d'
+}
+
+@test 'traces searches the tempo datasource and renders the rows it got back' {
+  plan_for 'api/search' 0 200 \
+    '{"traces":[{"traceID":"abc123","rootServiceName":"coder","rootTraceName":"POST /v1/chat","startTimeUnixNano":"1700000000000000000","durationMs":42},{"traceID":"def456","rootServiceName":"litellm","rootTraceName":"embeddings","startTimeUnixNano":"1700000001000000000","durationMs":7}],"metrics":{}}'
+  run_cli traces 'container="a"' --min-duration 5s --limit 25
+  [ "${status}" -eq 0 ]
+  stub_said '/api/datasources/proxy/uid/tempo/api/search'
+  stub_said 'tags=container%3D%22a%22'
+  stub_said 'minDuration=5s'
+  assert_out 'abc123  coder  POST /v1/chat  42ms'
+  assert_out 'def456  litellm  embeddings  7ms'
+  assert_out 'ok: traces: 2 traces'
+  assert_out 'summary: 1 ok, 0 warnings, 0 failed'
+  assert_summary_last_line
+}
+
+@test 'a traces filter that is not key=value is refused before the first request' {
+  run_cli traces not-a-filter
+  [ "${status}" -eq 2 ]
+  assert_err "traces tag filters are key=value, got 'not-a-filter'"
+  [ ! -f "${STUB_LOG}/curl.log" ]
+}
+
+@test 'an empty trace search is an honest zero, never a nodata note' {
+  plan_for 'api/search' 0 200 '{"traces":[],"metrics":{}}'
+  run_cli traces 'container="a"'
+  [ "${status}" -eq 0 ]
+  assert_out 'ok: traces: 0 traces'
+  refute_out 'no data:'
+  assert_summary_last_line
 }
 
 @test 'the lib keeps PromQL on the datasources that serve it' {

@@ -5,7 +5,7 @@
 # The bundle's data is behind two walls a coding agent has no way through on its
 # own: Loki, Mimir and Tempo publish no host port at all, and Grafana, the one
 # thing that is published, answers only to a credential. This CLI is the door:
-# five verbs, one read-only service-account token read from a file, and one
+# six verbs, one read-only service-account token read from a file, and one
 # answer shape a machine can branch on.
 #
 # Every query that needs the credential goes to a provisioned datasource by UID
@@ -45,6 +45,7 @@
 #   bazelisk run //scripts:observability-query -- logs '{container="coder"} |~ "error"'
 #   bazelisk run //scripts:observability-query -- metrics 'rate(litellm_requests_total[5m])'
 #   bazelisk run //scripts:observability-query -- metrics 'up' --source mimir --since 7d
+#   bazelisk run //scripts:observability-query -- traces 'container="coder"' --min-duration 5s
 #   bazelisk run //scripts:observability-query -- alerts
 #   bazelisk run //scripts:observability-query -- dashboards
 #   bazelisk run //scripts:observability-query -- search spark
@@ -65,6 +66,10 @@
 #   --since DUR         window for logs and metrics. Default 1h. Whole number with
 #                       s, m, h or d
 #   --step DUR          metrics range step. Default: none, one point per series
+#   --min-duration DUR  shortest trace the traces verb returns. Default: none.
+#                       Whole number with s, m, h or d, sent to Tempo as seconds
+#   --max-duration DUR  longest trace the traces verb returns. Default: none.
+#                       Whole number with s, m, h or d, sent to Tempo as seconds
 #   --limit N           rows asked for. Default 50, max 500, whole number above zero
 #   --source NAME       metrics datasource: prometheus or mimir. Default prometheus;
 #                       use mimir for windows past Prometheus' retention
@@ -211,6 +216,8 @@ TIMEOUT=5
 LIMIT=50
 SINCE="1h"
 STEP=""
+MIN_DURATION=""
+MAX_DURATION=""
 SOURCE="prometheus"
 NO_DOCKER=0
 SELF_TEST=0
@@ -247,6 +254,9 @@ Verbs:
                       filter only on container, stream, job or stack
   metrics QUERY       PromQL over the provisioned prometheus datasource;
                       --source mimir for windows past Prometheus retention
+  traces [KEY=VALUE ...]  Tempo search over the provisioned tempo
+                          datasource; each argument is one logfmt
+                          KEY=VALUE tag filter
   alerts              Alertmanager's /api/v2/alerts, from inside the project
                       network (or the host loopback with --no-docker)
   dashboards          Grafana's /api/search?type=dash-db: what is registered
@@ -268,6 +278,8 @@ Options:
                       /var/lib/evo-t1-observability/grafana-query-token
   --since DUR         window for logs and metrics. Default 1h (s, m, h, d)
   --step DUR          metrics range step. Default: none
+  --min-duration DUR  lower bound on trace duration for traces (s, m, h, d)
+  --max-duration DUR  upper bound on trace duration for traces (s, m, h, d)
   --limit N           rows asked for. Default 50, max 500, above zero
   --source NAME       metrics datasource: prometheus or mimir. Default prometheus
   --timeout SECS      per-request curl budget. Default 5, above zero.
@@ -726,6 +738,75 @@ run_metrics() {
   return 0
 }
 
+# @function run_traces
+# Ask Tempo for the traces its search index holds for one window: one GET to the
+# Tempo backend's /api/search behind the Grafana datasource proxy, the same door
+# every other credential-bearing verb uses. The arguments are logfmt KEY=VALUE
+# tag filters, joined into one space-separated tags value; --min-duration and
+# --max-duration bound the trace durations and go out as whole seconds, the unit
+# Tempo's own duration fields accept.
+# Globals:
+#   SINCE, LIMIT, MIN_DURATION, MAX_DURATION, WORK_DIR, GRAFANA_TOKEN, BASE_URL
+# Arguments:
+#   $@ - zero or more logfmt KEY=VALUE tag filters
+# Outputs:
+#   The section, the phase line, the payload and one report line
+# Returns:
+#   0, always
+run_traces() {
+  section "traces"
+  if profile_switched_off; then
+    obsq_report_profile_off "traces"
+    return 0
+  fi
+  obsq_require_token || return 0
+
+  local resolved="" uid="" type="" base="" url="" secs="" now="" start="" tags="" n="0"
+  resolved="$(obsq_datasource "tempo")" || {
+    fail_item "tempo is not a provisioned datasource: traces answers from the tempo datasource"
+    return 0
+  }
+  uid="${resolved%%$'\t'*}"
+  type="${resolved##*$'\t'}"
+  if [[ ${type} != "tempo" ]]; then
+    fail_item "tempo is a ${type} datasource and serves no trace search: traces answers from the tempo datasource"
+    return 0
+  fi
+  base="${BASE_URL}"
+  secs="$(obsq_since_seconds "${SINCE}")"
+  now="$(date +%s)"
+  start=$((now - secs))
+  url="${base}/api/datasources/proxy/uid/${uid}/api/search?start=${start}&end=${now}&limit=${LIMIT}"
+  if [ "$#" -gt 0 ]; then
+    tags="$*"
+    url="${url}&tags=$(obsq_urlencode "${tags}")"
+  fi
+  if [ -n "${MIN_DURATION}" ]; then
+    url="${url}&minDuration=$(obsq_since_seconds "${MIN_DURATION}")s"
+  fi
+  if [ -n "${MAX_DURATION}" ]; then
+    url="${url}&maxDuration=$(obsq_since_seconds "${MAX_DURATION}")s"
+  fi
+
+  phase "$(obsq_redact "GET ${url} (last ${SINCE}, limit ${LIMIT}${tags:+, tags ${tags}}${MIN_DURATION:+, min-duration ${MIN_DURATION}}${MAX_DURATION:+, max-duration ${MAX_DURATION}})")"
+  local body="${WORK_DIR}/traces.json" content="" shape="" rendered=""
+  obsq_fetch "${url}" "${body}" auth
+  content="$(obsq_read_body "${body}")"
+  shape="$(obsq_answer_shape "${FETCH_RC}" "${FETCH_CODE}" "${content}")"
+  if [[ ${shape} == "data" ]] && printf '%s' "${content}" | jq -e . >/dev/null 2>&1; then
+    rendered="$(printf '%s' "${content}" | jq -r '.traces[]? | [.traceID, (.rootServiceName // "-"), (.rootTraceName // "-"), ((.durationMs // 0) | tostring + "ms")] | join("  ")')"
+    if [ -n "${rendered}" ]; then
+      n="$(printf '%s\n' "${rendered}" | wc -l)"
+      obsq_emit "${rendered}"
+    fi
+    ok "$(obsq_redact "traces: ${n} traces from ${url}")"
+  else
+    obsq_report_answer "traces" "${url}" "${shape}" "${FETCH_RC}" "${FETCH_CODE}" \
+      "${FETCH_ERR}" "${content}" "traces" 0
+  fi
+  return 0
+}
+
 # @function run_alerts
 # Ask Alertmanager what it is holding. Alertmanager needs no credential and binds
 # loopback on the stack host only, so the default transport is the one-shot curl
@@ -962,6 +1043,16 @@ while [ "$#" -gt 0 ]; do
       STEP="$2"
       shift 2
       ;;
+    --min-duration)
+      [ "$#" -ge 2 ] || usage_error "unknown option: $1 (--min-duration needs a value like 5s, 1m or 2h)"
+      MIN_DURATION="$2"
+      shift 2
+      ;;
+    --max-duration)
+      [ "$#" -ge 2 ] || usage_error "unknown option: $1 (--max-duration needs a value like 5s, 1m or 2h)"
+      MAX_DURATION="$2"
+      shift 2
+      ;;
     --limit)
       [ "$#" -ge 2 ] || usage_error "unknown option: $1 (--limit needs a whole number)"
       LIMIT="$2"
@@ -1009,7 +1100,7 @@ if [ "${SELF_TEST}" = "1" ]; then
     usage_error "--self-test proves the bundle answers and takes no verb; drop the verb and the arguments"
   fi
 elif [ "${#POSITIONAL[@]}" -eq 0 ]; then
-  usage_error "a verb is needed - logs, metrics, alerts, dashboards, search, or --self-test"
+  usage_error "a verb is needed - logs, metrics, traces, alerts, dashboards, search, or --self-test"
 else
   VERB="${POSITIONAL[0]}"
   case "${VERB}" in
@@ -1017,6 +1108,12 @@ else
       [ "${#POSITIONAL[@]}" -ge 2 ] || usage_error "${VERB} needs a query to run"
       [ "${#POSITIONAL[@]}" -le 2 ] || usage_error "${VERB} takes one query, got ${#POSITIONAL[@]} arguments"
       QUERY="${POSITIONAL[1]}"
+      ;;
+    traces)
+      for trace_filter in "${POSITIONAL[@]:1}"; do
+        [[ ${trace_filter} == *=* ]] ||
+          usage_error "traces tag filters are key=value, got '${trace_filter}'"
+      done
       ;;
     alerts | dashboards)
       [ "${#POSITIONAL[@]}" -le 1 ] || usage_error "${VERB} takes no argument, got ${POSITIONAL[1]}"
@@ -1027,7 +1124,7 @@ else
       TERM="${POSITIONAL[1]}"
       ;;
     *)
-      usage_error "${VERB} is not a verb - use logs, metrics, alerts, dashboards, search, or --self-test"
+      usage_error "${VERB} is not a verb - use logs, metrics, traces, alerts, dashboards, search, or --self-test"
       ;;
   esac
 fi
@@ -1048,6 +1145,14 @@ obsq_since_seconds "${SINCE}" >/dev/null ||
 if [ -n "${STEP}" ]; then
   obsq_since_seconds "${STEP}" >/dev/null ||
     usage_error "--step needs a whole number with s, m, h or d, got '${STEP}' (try 15s, 1m, 5m)"
+fi
+if [ -n "${MIN_DURATION}" ]; then
+  obsq_since_seconds "${MIN_DURATION}" >/dev/null ||
+    usage_error "--min-duration needs a whole number with s, m, h or d, got '${MIN_DURATION}' (try 5s, 1m, 2h)"
+fi
+if [ -n "${MAX_DURATION}" ]; then
+  obsq_since_seconds "${MAX_DURATION}" >/dev/null ||
+    usage_error "--max-duration needs a whole number with s, m, h or d, got '${MAX_DURATION}' (try 5s, 1m, 2h)"
 fi
 if [ "${SELF_TEST}" != "1" ] && [ "${VERB}" = "metrics" ]; then
   case "${SOURCE}" in
@@ -1107,6 +1212,7 @@ else
   case "${VERB}" in
     logs) run_logs "${QUERY}" ;;
     metrics) run_metrics "${QUERY}" ;;
+    traces) run_traces "${POSITIONAL[@]:1}" ;;
     alerts) run_alerts ;;
     dashboards) run_dashboards ;;
     search) run_search "${TERM}" ;;
