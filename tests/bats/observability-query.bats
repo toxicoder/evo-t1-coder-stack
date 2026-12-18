@@ -465,6 +465,15 @@ plan_for() {
   assert_err 'printable ASCII'
 }
 
+@test 'a non-ASCII traces tag filter is refused before it can drop a byte in transit' {
+  local accent
+  accent="$(printf '\303\251')" # one UTF-8 e-acute, built so this file stays ASCII
+  run_cli traces "service.name=caf${accent}"
+  [ "${status}" -eq 2 ]
+  assert_err 'printable ASCII'
+  [ ! -f "${STUB_LOG}/curl.log" ]
+}
+
 @test 'the profile being off is a note and a clean exit for every verb' {
   export OBSERVABILITY_ENABLED=false
   local verb

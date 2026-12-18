@@ -1164,6 +1164,12 @@ if [ "${SELF_TEST}" != "1" ] && { [ "${VERB}" = "logs" ] || [ "${VERB}" = "metri
   obsq_assert_ascii "${QUERY}" ||
     usage_error "the query must be printable ASCII - a multibyte or control byte in it is a quoting mistake, not a filter"
 fi
+if [ "${SELF_TEST}" != "1" ] && [ "${VERB}" = "traces" ]; then
+  for trace_filter in "${POSITIONAL[@]:1}"; do
+    obsq_assert_ascii "${trace_filter}" ||
+      usage_error "the tag filter must be printable ASCII - a multibyte or control byte in it is a quoting mistake, not a filter"
+  done
+fi
 if [ "${SELF_TEST}" != "1" ] && [ "${VERB}" = "logs" ]; then
   BAD_LABELS=""
   if BAD_LABELS="$(obsq_logql_rejects "${QUERY}")"; then
