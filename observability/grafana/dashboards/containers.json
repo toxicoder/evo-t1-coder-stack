@@ -286,6 +286,64 @@
           "instant": true
         }
       ]
+    },
+    {
+      "type": "row",
+      "title": "Navigate",
+      "description": "Where to go from here: the bundle's landing page, the stack overview these containers belong to, and their logs.",
+      "collapsed": true,
+      "id": 13,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 36 },
+      "panels": [
+        {
+          "type": "link",
+          "title": "Stack home",
+          "description": "The bundle's landing page: what the stack is and whether each part is answering.",
+          "id": 14,
+          "gridPos": { "h": 3, "w": 8, "x": 0, "y": 0 },
+          "targets": [],
+          "links": [
+            { "title": "EVO-T1 stack home",
+              "icon": "dashboard",
+              "url": "/d/evo-home/evo-t1-home",
+              "targetBlank": false,
+              "tooltip": "Landing page: what the stack is, whether each part is answering, and where to go next"
+            }
+          ]
+        },
+        {
+          "type": "link",
+          "title": "Stack overview",
+          "description": "The bundle at a glance: scrape health, host exporters, the inference path, and the plane.",
+          "id": 15,
+          "gridPos": { "h": 3, "w": 8, "x": 8, "y": 0 },
+          "targets": [],
+          "links": [
+            { "title": "Stack overview",
+              "icon": "dashboard",
+              "url": "/d/evo-stack-overview/stack-overview",
+              "targetBlank": false,
+              "tooltip": "The bundle's health at a glance"
+            }
+          ]
+        },
+        {
+          "type": "link",
+          "title": "Container logs",
+          "description": "The log lines these containers emit, queried against Loki by name.",
+          "id": 16,
+          "gridPos": { "h": 3, "w": 8, "x": 16, "y": 0 },
+          "targets": [],
+          "links": [
+            { "title": "Container logs",
+              "icon": "dashboard",
+              "url": "/d/evo-stack-logs/container-logs",
+              "targetBlank": false,
+              "tooltip": "Loki-backed logs per container"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
