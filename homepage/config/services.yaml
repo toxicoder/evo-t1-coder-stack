@@ -623,7 +623,7 @@
     # other three are compose-network only and are reachable to nobody but the dashboard.
     - Grafana:
         icon: si-grafana
-        href: "{{HOMEPAGE_VAR_GRAFANA_URL}}"
+        href: "{{HOMEPAGE_VAR_GRAFANA_URL}}/d/evo-home/evo-t1-home"
         description: One pane for the stack - metrics, logs and traces on provisioned datasources
         siteMonitor: http://grafana:3000/api/health
         widget:
@@ -647,7 +647,7 @@
 
     - Prometheus:
         icon: si-prometheus
-        href: "{{HOMEPAGE_VAR_PROMETHEUS_URL}}"
+        href: "{{HOMEPAGE_VAR_GRAFANA_URL}}/explore?left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%5D%7D"
         description: Scrapes every stack service and remote_writes to Mimir - loopback :9090 only
         # /-/healthy is Prometheus' own readiness path (200 once the TSDB is open);
         # it is not /metrics, so the probe never pulls a scrape body into the dashboard.
@@ -658,13 +658,13 @@
     # the browser-reachable half of that pair.
     - Loki:
         icon: mdi-file-search-outline
-        href: "{{HOMEPAGE_VAR_GRAFANA_URL}}/explore"
+        href: "{{HOMEPAGE_VAR_GRAFANA_URL}}/explore?left=%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%5D%7D"
         description: Log store - opens Grafana Explore, Loki serves no UI of its own
         siteMonitor: http://loki:3100/ready
 
     - Tempo:
         icon: mdi-call-split
-        href: "{{HOMEPAGE_VAR_GRAFANA_URL}}/explore"
+        href: "{{HOMEPAGE_VAR_GRAFANA_URL}}/explore?left=%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%5D%7D"
         description: Trace store - opens Grafana Explore, Tempo serves no UI of its own
         siteMonitor: http://tempo:3200/ready
 

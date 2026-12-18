@@ -282,10 +282,13 @@ PY
   # The braces go in character classes: grep reads an unescaped `{` as the start of an
   # interval and `\{` as one too, so a bare token pattern is an "Unmatched \{" error.
   assert_eq "every href rides a HOMEPAGE_VAR token" "5" "$(printf '%s\n' "${hrefs}" | grep -c '^[{][{]HOMEPAGE_VAR_')"
-  assert_match "grafana opens the ui" '^[{][{]HOMEPAGE_VAR_GRAFANA_URL[}][}]$' "${hrefs}"
-  assert_match "prometheus opens its own ui" '^[{][{]HOMEPAGE_VAR_PROMETHEUS_URL[}][}]$' "${hrefs}"
-  # Loki, Tempo and Mimir ship no UI, so their link is the Grafana view that queries them.
-  assert_eq "two cards open grafana explore" "2" "$(printf '%s\n' "${hrefs}" | grep -c '^[{][{]HOMEPAGE_VAR_GRAFANA_URL[}][}]/explore$')"
+  assert_match "grafana opens the hub" '^[{][{]HOMEPAGE_VAR_GRAFANA_URL[}][}]/d/evo-home/evo-t1-home$' "${hrefs}"
+  # The three query stores ship no UI, so their cards ride Grafana Explore pinned to
+  # each datasource.
+  assert_eq "three cards open grafana explore" "3" "$(printf '%s\n' "${hrefs}" | grep -c '^[{][{]HOMEPAGE_VAR_GRAFANA_URL[}][}]/explore?left=')"
+  for ds in prometheus loki tempo; do
+    assert_match "the explore card names ${ds}" "%22datasource%22%3A%22${ds}%22" "${hrefs}"
+  done
   assert_not_match "no probe bakes a loopback or LAN address" 'https?://(localhost|127\.|192\.168\.|10\.|172\.)' "${monitors}"
 }
 
@@ -306,15 +309,16 @@ PY
     "$(awk -F: '/^- Host:/{host=$1} /^- Observability:/{obs=$1} END{print (obs>host && obs!="")?"ok":"Observability must follow Host in services.yaml"}' "${CONFIG_DIR}/services.yaml")"
 }
 
-# The two hrefs and the two compose keys are one seam in two files: rename either side
-# and the card renders the literal token (contract: STACK_GRAFANA_URL / PROMETHEUS_URL
-# are the keys compose fills them from).
-@test "the observability cards and compose share the two HOMEPAGE_VAR keys" {
-  # Scoped to the two lines: the assertion messages carry the matched text, and the
+# The one href token and the one compose key are one seam in two files: rename either
+# side and the card renders the literal token (contract: STACK_GRAFANA_URL is the key
+# compose fills it from). The Prometheus, Loki and Tempo cards ride the same token, so a
+# second observability key is dead weight the payload checker flags.
+@test "the observability cards and compose share the HOMEPAGE_VAR key" {
+  # Scoped to the line: the assertion messages carry the matched text, and the
   # whole compose file would bury them.
-  local compose; compose="$(grep -E '^[[:space:]]+HOMEPAGE_VAR_(GRAFANA|PROMETHEUS)_URL:' "${REPO_ROOT}/docker-compose.yml" || true)"
+  local compose; compose="$(grep -E '^[[:space:]]+HOMEPAGE_VAR_GRAFANA_URL:' "${REPO_ROOT}/docker-compose.yml" || true)"
   assert_match "compose declares the grafana link" 'HOMEPAGE_VAR_GRAFANA_URL: \$\{STACK_GRAFANA_URL' "${compose}"
-  assert_match "compose declares the prometheus link" 'HOMEPAGE_VAR_PROMETHEUS_URL: \$\{PROMETHEUS_URL' "${compose}"
+  assert_not_match "no second observability token rides compose" 'HOMEPAGE_VAR_PROMETHEUS_URL' "$(cat "${REPO_ROOT}/docker-compose.yml")"
 }
 
 # The secrets card is the same seam in two files: the token compose fills from

@@ -133,11 +133,11 @@ The bundle's four other services - `node_exporter`, `cadvisor`, `blackbox_export
 `alertmanager` - carry no card and publish nothing beyond the stack host's loopback, so
 their liveness is read there, not here.
 
-The hrefs go through `HOMEPAGE_VAR_GRAFANA_URL` and `HOMEPAGE_VAR_PROMETHEUS_URL`, which
-default to the LAN URLs built from `STACK_LAN_HOST`, `GRAFANA_PORT` and
-`PROMETHEUS_PORT`, and follow `STACK_GRAFANA_URL` once bootstrap composes the public name
-- so the card that opens Grafana Explore for Loki and Tempo opens the same Grafana the
-datasources point at.
+The hrefs go through `HOMEPAGE_VAR_GRAFANA_URL`, which defaults to the LAN URL built
+from `STACK_LAN_HOST` and `GRAFANA_PORT` and follows `STACK_GRAFANA_URL` once bootstrap
+composes the public name. The Prometheus, Loki and Tempo cards all open that same
+Grafana - its Explore screen pinned to the card's datasource - because only Grafana
+publishes a port a browser can reach.
 
 The Grafana card also carries a `customapi` widget on
 `/api/health` - the one endpoint that needs no session or API key - so the tile shows the

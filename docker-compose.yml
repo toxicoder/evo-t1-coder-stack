@@ -785,15 +785,11 @@ services:
       # has no public name to fall to: it stays LAN unless STACK_SEARCH_URL says
       # otherwise. Remote users get the card's status either way.
       HOMEPAGE_VAR_SEARCH_URL: ${STACK_SEARCH_URL:-http://${STACK_LAN_HOST:-localhost}:${STACK_SEARCH_PORT:-8181}}
-      # The two observability cards' browser URLs. Only Grafana and Prometheus
-      # have a URL a browser can use: Loki, Tempo and Mimir publish no port, so
-      # their cards point at Grafana's explore screens and probe the service
-      # directly (homepage/config/services.yaml). Prometheus falls back to the
-      # LAN address even though its own publish is loopback-bound — an href that
-      # only answers on the box is still the honest link, and its card's status
-      # comes from compose DNS either way.
+      # The observability cards' browser URL rides one token: only Grafana
+      # publishes a port a browser can reach, so the Prometheus, Loki and Tempo
+      # cards open its Explore screens pinned to their datasources and probe
+      # their services over compose DNS (homepage/config/services.yaml).
       HOMEPAGE_VAR_GRAFANA_URL: ${STACK_GRAFANA_URL:-http://${STACK_LAN_HOST:-localhost}:${GRAFANA_PORT:-3005}}
-      HOMEPAGE_VAR_PROMETHEUS_URL: ${PROMETHEUS_URL:-http://${STACK_LAN_HOST:-localhost}:${PROMETHEUS_PORT:-9090}}
       HOMEPAGE_VAR_LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
       # The agent backend lives off-box on the LAN, so compose DNS does not
       # apply: the same LAN URL serves both the browser href and the server-side
