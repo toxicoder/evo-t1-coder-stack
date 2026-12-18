@@ -43,8 +43,11 @@ declare -a DASH_FILES=()
 # panel that asks for another uid renders empty with no error in the container log.
 PINNED_DS=(prometheus mimir loki tempo)
 
-# The uids L0 pins as already shipped. The folder may grow; these four may not vanish.
-PINNED_UIDS=(evo-litellm evo-stack-logs evo-stack-overview evo-stack-traces)
+# The uids L0 pins as already shipped. The folder may grow; these may not vanish.
+PINNED_UIDS=(
+  evo-litellm evo-stack-logs evo-stack-overview evo-stack-traces
+  evo-observability evo-gpu-integrity evo-coder evo-long-window
+)
 
 # Panel-level keys this stack's house shape allows, on every panel type. Anything
 # outside it is a key Grafana ignores, which is how a panel ends up rendering nothing.
@@ -511,7 +514,8 @@ litellm_spend_metric_total
 BUNDLE = """
 up scrape_samples_scraped prometheus_rule_group_last_duration_seconds
 prometheus_rule_group_rules prometheus_notifications_dropped_total
-loki_ingester_streams_created_total mimir_ingest_samples tempo_ingest_spans_total
+loki_ingester_streams_created_total cortex_distributor_received_samples_total
+tempo_distributor_spans_received_total tempo_distributor_bytes_received_total
 grafana_stat_totals alertmanager_alerts alertmanager_alerts_received_total
 probe_success probe_duration_seconds probe_http_status_code
 ALERTS ALERTS_FOR_STATE
@@ -536,9 +540,102 @@ prometheus_remote_storage_samples_retried_total
 loki_distributor_lines_received_total
 traces_spanmetrics_calls_total traces_spanmetrics_latency
 """
+# The plane watching the plane. Every name is the component's own published
+# exposition, read off its source or docs rather than a guess: Grafana's
+# request-middleware and build-info families (the stable core set the stack's
+# 13.3.1 pin carries, verified against the grafana/grafana source), Alloy's
+# config-load gauges and its loki.source.docker target counters (the v1.22
+# component docs; a component's up/down is the scraper's own up series, which
+# BUNDLE already lists), Coder's coderd exposition (the docs' Prometheus page;
+# it exists only once CODER_PROMETHEUS_ENABLE=1 reaches the service), the host
+# GPU gauges the node_exporter textfile collector publishes, and the DCGM
+# integrity surface the stack's own counter file already enables.
+GRAFANA = """
+grafana_build_info grafana_http_request_in_flight
+grafana_http_request_duration_seconds grafana_api_response_status_total
+grafana_page_response_status_total grafana_proxy_response_status_total
+"""
+ALLOY = """
+alloy_build_info alloy_config_last_load_successful alloy_config_load_failures_total
+loki_source_docker_target_entries_total loki_source_docker_target_parsing_errors_total
+"""
+CODER = """
+coderd_build_info coderd_workspace_latest_build_status coderd_agents_up
+coderd_agents_connections coderd_api_workspace_latest_build
+coderd_workspace_builds_total coderd_workspace_builds_enqueued_total
+coderd_provisionerd_workspace_build_timings_seconds
+coderd_template_workspace_build_duration_seconds
+coderd_api_requests_processed_total coderd_api_request_latencies_seconds
+coderd_api_concurrent_requests
+"""
+HOST_GPU = """
+evo_t1_host_gpu_clock_mhz evo_t1_host_gpu_power_watts
+evo_t1_host_gpu_temp_celsius evo_t1_host_gpu_utilisation_pct
+"""
+# Read off observability/dcgm/custom-counters.csv, the file the exporter already
+# ships: ECC totals split volatile/aggregate and per memory (DCGM spells SRAM
+# _SRM and DRAM _DEV), retired pages, the last-XID gauge, the NVLink error
+# counters, and the six throttle-duration counters in microseconds.
+DCGM_INTEGRITY = """
+DCGM_FI_DEV_ECC_SBE_VOL_TOTAL DCGM_FI_DEV_ECC_DBE_VOL_TOTAL
+DCGM_FI_DEV_ECC_SBE_AGG_TOTAL DCGM_FI_DEV_ECC_DBE_AGG_TOTAL
+DCGM_FI_DEV_ECC_SBE_VOL_SRM DCGM_FI_DEV_ECC_DBE_VOL_SRM
+DCGM_FI_DEV_ECC_SBE_AGG_SRM DCGM_FI_DEV_ECC_DBE_AGG_SRM
+DCGM_FI_DEV_ECC_SBE_VOL_DEV DCGM_FI_DEV_ECC_DBE_VOL_DEV
+DCGM_FI_DEV_ECC_SBE_AGG_DEV DCGM_FI_DEV_ECC_DBE_AGG_DEV
+DCGM_FI_DEV_RETIRED_SBE DCGM_FI_DEV_RETIRED_DBE DCGM_FI_DEV_RETIRED_PENDING
+DCGM_FI_DEV_XID_ERRORS
+DCGM_FI_DEV_NVLINK_CRC_FLIT_ERROR_COUNT_TOTAL
+DCGM_FI_DEV_NVLINK_CRC_DATA_ERROR_COUNT_TOTAL
+DCGM_FI_DEV_NVLINK_REPLAY_ERROR_COUNT_TOTAL
+DCGM_FI_DEV_NVLINK_RECOVERY_ERROR_COUNT_TOTAL
+DCGM_FI_DEV_POWER_VIOLATION DCGM_FI_DEV_THERMAL_VIOLATION
+DCGM_FI_DEV_BOARD_LIMIT_VIOLATION DCGM_FI_DEV_SYNC_BOOST_VIOLATION
+DCGM_FI_DEV_LOW_UTIL_VIOLATION DCGM_FI_DEV_RELIABILITY_VIOLATION
+"""
+# Read off the pinned tag's own source (the grafana/tempo tree at v3.1.1, not a
+# docs page): the distributor's counters replaced the old tempo_ingest_* family
+# in 3.x, beside the receiver's accepted/refused counters, the live store's
+# trace and block lifecycle, and the block reader's partition lag.
+TEMPO = """
+tempo_build_info
+tempo_distributor_spans_received_total tempo_distributor_bytes_received_total
+tempo_distributor_ingress_bytes_total
+tempo_receiver_accepted_spans tempo_receiver_refused_spans
+tempo_live_store_traces_created_total tempo_live_store_bytes_received_total
+tempo_live_store_blocks_completed_total tempo_live_store_complete_queue_length
+tempo_ingest_group_partition_lag_seconds
+tempo_ingest_storage_reader_receive_delay_seconds
+tempo_ingest_storage_reader_records_per_fetch
+"""
+# Read off the pinned tag's own source (the grafana/mimir tree at mimir-3.2.5,
+# not a docs page): the components publish under the cortex_ prefix inherited
+# from Cortex, and only mimir_build_info carries the mimir_ prefix. The
+# distributor's received-samples counter beside its EWMA rate gauge, the
+# ingester's ingested counter, its local TSDB block gauges and in-memory series
+# gauges, the store-gateway's loaded-block gauges, the frontend's query-latency
+# histogram, the querier's inflight gauge, the index-read counter, and the
+# ruler's rule-group gauges.
+MIMIR = """
+mimir_build_info
+cortex_distributor_received_samples_total
+cortex_distributor_ingestion_rate_samples_per_second
+cortex_ingester_ingested_samples_total
+cortex_ingester_tsdb_storage_blocks_bytes
+cortex_ingester_tsdb_blocks_loaded
+cortex_bucket_store_blocks_loaded cortex_bucket_store_blocks_loaded_size_bytes
+cortex_frontend_query_range_duration_seconds
+cortex_query_seconds_total cortex_querier_inflight_requests
+cortex_query_fetched_index_bytes_total
+cortex_prometheus_rule_group_rules
+cortex_prometheus_rule_group_duration_seconds
+cortex_ruler_sync_rules_total
+cortex_ingester_memory_series cortex_ingester_active_series
+"""
 
 allowed = set()
-for block in (NODE, CADVISOR, DCGM, LITELLM, BUNDLE, SELF_TELMETRY):
+for block in (NODE, CADVISOR, DCGM, DCGM_INTEGRITY, LITELLM, BUNDLE, SELF_TELMETRY,
+              GRAFANA, ALLOY, CODER, HOST_GPU, TEMPO, MIMIR):
     allowed.update(block.split())
 
 import yaml  # noqa: E402  (the suite skips when this import fails)

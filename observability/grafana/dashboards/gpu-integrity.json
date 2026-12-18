@@ -1,0 +1,232 @@
+{
+  "uid": "evo-gpu-integrity",
+  "title": "GPU integrity",
+  "tags": ["evo-t1", "spark", "gpu"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1m",
+  "time": { "from": "now-6h", "to": "now" },
+  "annotations": { "list": [] },
+  "description": "GPU integrity for one DGX Spark at a time: pick the box in the Spark variable. Every counter here is DCGM's, filtered on the hostname label the DCGM exporter carries, and every one is cumulative: a flat line is health, a climbing line is a fault that has not cleared.",
+  "templating": {
+    "list": [
+      {
+        "name": "host",
+        "label": "Spark",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(spark:box_up, hostname)",
+        "query": "label_values(spark:box_up, hostname)",
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "current": {},
+        "options": [],
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "text",
+      "title": "How to read this page",
+      "id": 1,
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "transparent": true,
+      "options": {
+        "mode": "markdown",
+        "content": "Pick the box in the Spark variable: every panel here reads one DGX Spark, filtered on the hostname label the DCGM exporter carries.\nEvery counter on this page is cumulative - ECC, retired pages, XID, NVLink, and the six throttle-violation durations - so a flat line is health and a climbing line is a fault that has not cleared.\nRead ECC and retired pages as one event at a time; a fast climb on the NVLink or throttle rows means the interconnect or the power and thermal envelope is being hit repeatedly."
+      }
+    },
+    {
+      "type": "link",
+      "title": "Back to EVO-T1 stack home",
+      "description": "The stack home page this integrity page hangs off.",
+      "id": 2,
+      "gridPos": { "h": 4, "w": 12, "x": 0, "y": 3 },
+      "targets": [],
+      "links": [
+        { "title": "EVO-T1 stack home", "icon": "dashboard", "url": "/d/evo-home/evo-t1-home", "targetBlank": false, "tooltip": "Open the EVO-T1 stack home dashboard" }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "One DGX Spark deep dive",
+      "description": "The per-box deep dive for the same box: host detail and GPU detail beside this integrity view.",
+      "id": 3,
+      "gridPos": { "h": 4, "w": 12, "x": 12, "y": 3 },
+      "targets": [],
+      "links": [
+        { "title": "One DGX Spark", "icon": "external link", "url": "/d/evo-spark-host/one-dgx-spark", "targetBlank": false, "tooltip": "Open the One DGX Spark deep dive" }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "ECC",
+      "description": "DCGM's ECC counters for this box: volatile against aggregate, correctable (SBE) against uncorrectable (DBE), and the SRM and DEV detection paths. One line per card.",
+      "collapsed": true,
+      "id": 4,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 7 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "ECC SBE vs DBE (volatile)",
+          "description": "Volatile ECC counters for the selected box, one line per card: single-bit correctable (SBE) against double-bit uncorrectable (DBE). Volatile counts cover the current driver lifetime and reset when the driver reloads.",
+          "id": 5,
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_SBE_VOL_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} SBE" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} DBE" }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "ECC SBE vs DBE (aggregate)",
+          "description": "Aggregate ECC counters for the selected box, one line per card: SBE against DBE. Aggregate counts are the card's lifetime total and do not reset.",
+          "id": 6,
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_SBE_AGG_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} SBE" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} DBE" }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "ECC via the SRM path",
+          "description": "ECC counters the SRM detection path recorded for the selected box, volatile and aggregate, one line per counter per card. A divergence between the SRM and DEV paths below is itself a finding.",
+          "id": 7,
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_SBE_VOL_SRM{hostname=\"$host\"}", "legendFormat": "{{gpu}} SBE volatile" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_DBE_VOL_SRM{hostname=\"$host\"}", "legendFormat": "{{gpu}} DBE volatile" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_SBE_AGG_SRM{hostname=\"$host\"}", "legendFormat": "{{gpu}} SBE aggregate" },
+            { "refId": "D", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_DBE_AGG_SRM{hostname=\"$host\"}", "legendFormat": "{{gpu}} DBE aggregate" }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "ECC via the DEV path",
+          "description": "ECC counters the DEV detection path recorded for the selected box, volatile and aggregate, one line per counter per card. A divergence between the DEV and SRM paths is itself a finding.",
+          "id": 8,
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_SBE_VOL_DEV{hostname=\"$host\"}", "legendFormat": "{{gpu}} SBE volatile" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_DBE_VOL_DEV{hostname=\"$host\"}", "legendFormat": "{{gpu}} DBE volatile" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_SBE_AGG_DEV{hostname=\"$host\"}", "legendFormat": "{{gpu}} SBE aggregate" },
+            { "refId": "D", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_ECC_DBE_AGG_DEV{hostname=\"$host\"}", "legendFormat": "{{gpu}} DBE aggregate" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Retired pages",
+      "description": "Pages this box's cards have retired after an ECC event, plus the pages pending retirement. A climb here is permanent memory wear, not a transient.",
+      "collapsed": true,
+      "id": 9,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 8 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Retired pages",
+          "description": "Retired-page counters for the selected box, one line per card: pages retired after a correctable (SBE) or uncorrectable (DBE) event, plus the pages pending retirement.",
+          "id": 10,
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 9 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_RETIRED_SBE{hostname=\"$host\"}", "legendFormat": "{{gpu}} SBE" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_RETIRED_DBE{hostname=\"$host\"}", "legendFormat": "{{gpu}} DBE" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_RETIRED_PENDING{hostname=\"$host\"}", "legendFormat": "{{gpu}} pending" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "XID errors",
+      "description": "XID errors DCGM has recorded for this box. Any climb is a driver or GPU fault; read the code against dmesg on the box.",
+      "collapsed": true,
+      "id": 11,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "XID errors",
+          "description": "XID errors recorded for the selected box, one line per card. XID is the driver's GPU error code family; any climb is a fault to read against dmesg on the box.",
+          "id": 12,
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 10 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_XID_ERRORS{hostname=\"$host\"}", "legendFormat": "{{gpu}}" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "NVLink",
+      "description": "The four NVLink error counters for this box: CRC flit and CRC data errors, replays, and recoveries. Any climb means the interconnect is losing or recovering frames.",
+      "collapsed": true,
+      "id": 13,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 10 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "NVLink error counters",
+          "description": "The four NVLink error counters for the selected box, one line per counter per card: CRC flit and CRC data errors, replays, and recoveries.",
+          "id": 14,
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 11 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_NVLINK_CRC_FLIT_ERROR_COUNT_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} CRC flit" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_NVLINK_CRC_DATA_ERROR_COUNT_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} CRC data" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_NVLINK_REPLAY_ERROR_COUNT_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} replay" },
+            { "refId": "D", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_NVLINK_RECOVERY_ERROR_COUNT_TOTAL{hostname=\"$host\"}", "legendFormat": "{{gpu}} recovery" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Throttle durations",
+      "description": "The six violation-duration counters for this box in cumulative seconds: the time the box has spent held back by power, thermal, board limit, sync boost, low utilisation, or reliability.",
+      "collapsed": true,
+      "id": 15,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 11 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Throttle violation durations",
+          "description": "The six violation-duration counters for the selected box in cumulative seconds, one line per counter per card: power, thermal, board limit, sync boost, low utilisation, and reliability. A climbing line is the box holding itself back, not a GPU fault.",
+          "id": 16,
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 12 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s", "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_POWER_VIOLATION{hostname=\"$host\"}", "legendFormat": "{{gpu}} power" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_THERMAL_VIOLATION{hostname=\"$host\"}", "legendFormat": "{{gpu}} thermal" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_BOARD_LIMIT_VIOLATION{hostname=\"$host\"}", "legendFormat": "{{gpu}} board limit" },
+            { "refId": "D", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_SYNC_BOOST_VIOLATION{hostname=\"$host\"}", "legendFormat": "{{gpu}} sync boost" },
+            { "refId": "E", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_LOW_UTIL_VIOLATION{hostname=\"$host\"}", "legendFormat": "{{gpu}} low util" },
+            { "refId": "F", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "DCGM_FI_DEV_RELIABILITY_VIOLATION{hostname=\"$host\"}", "legendFormat": "{{gpu}} reliability" }
+          ]
+        }
+      ]
+    }
+  ]
+}

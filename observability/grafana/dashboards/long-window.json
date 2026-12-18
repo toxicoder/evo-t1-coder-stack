@@ -1,0 +1,519 @@
+{
+  "uid": "evo-long-window",
+  "title": "Long window (Mimir)",
+  "tags": [
+    "evo-t1",
+    "long-window"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5m",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "annotations": {
+    "list": []
+  },
+  "description": "30-90 day trends read from the Mimir long-window store: Spark GPU utilisation, LiteLLM request and token rates, host CPU and memory, and container memory and throttling. Every rate uses a 1h-4h window and a coarse step so Mimir answers cheaply.",
+  "templating": {
+    "list": []
+  },
+  "links": [],
+  "panels": [
+    {
+      "type": "text",
+      "title": "How to read this page",
+      "id": 1,
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "transparent": true,
+      "options": {
+        "mode": "markdown",
+        "content": "Long-window trends read from Mimir: every rate here uses a 1h-4h window and the default 30-day range steps about an hour wide, so 90 days of history stays cheap.\nRows are collapsed: open the row you want, and each line names its discriminating label in the legend - hostname, instance, name, or requested_model.\nCounters are rate()d; gauges (memory, working set) are charted as-is. A row with no data is a source that is not scraped in this window."
+      }
+    },
+    {
+      "type": "row",
+      "title": "Navigate",
+      "description": "The bundle's landing page and the detail pages this page's trends belong to.",
+      "collapsed": true,
+      "id": 2,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "panels": [
+        {
+          "type": "link",
+          "title": "Stack home",
+          "description": "The bundle's landing page: what the stack is and whether each part is answering.",
+          "id": 3,
+          "gridPos": {
+            "h": 3,
+            "w": 6,
+            "x": 0,
+            "y": 5
+          },
+          "targets": [],
+          "links": [
+            {
+              "title": "EVO-T1 stack home",
+              "icon": "dashboard",
+              "url": "/d/evo-home/evo-t1-home",
+              "targetBlank": false,
+              "tooltip": "Landing page: what the stack is, whether each part is answering, and where to go next"
+            }
+          ]
+        },
+        {
+          "type": "link",
+          "title": "Sparks fleet",
+          "description": "The fleet view of the Spark boxes: which boxes answer and how each is doing.",
+          "id": 4,
+          "gridPos": {
+            "h": 3,
+            "w": 6,
+            "x": 6,
+            "y": 5
+          },
+          "targets": [],
+          "links": [
+            {
+              "title": "Sparks fleet",
+              "icon": "cloud",
+              "url": "/d/evo-sparks-fleet/sparks-fleet",
+              "targetBlank": false,
+              "tooltip": "Fleet-wide Spark view: boxes answering, GPU health, and the box drill-downs"
+            }
+          ]
+        },
+        {
+          "type": "link",
+          "title": "LiteLLM",
+          "description": "Short-window LiteLLM detail behind the request and token rates on this page.",
+          "id": 5,
+          "gridPos": {
+            "h": 3,
+            "w": 6,
+            "x": 12,
+            "y": 5
+          },
+          "targets": [],
+          "links": [
+            {
+              "title": "LiteLLM",
+              "icon": "bolt",
+              "url": "/d/evo-litellm/litellm",
+              "targetBlank": false,
+              "tooltip": "Short-window LiteLLM detail: requests, latency, cache, and spend"
+            }
+          ]
+        },
+        {
+          "type": "link",
+          "title": "Containers",
+          "description": "Per-container detail behind the working set and throttling rows on this page.",
+          "id": 6,
+          "gridPos": {
+            "h": 3,
+            "w": 6,
+            "x": 18,
+            "y": 5
+          },
+          "targets": [],
+          "links": [
+            {
+              "title": "Containers",
+              "icon": "doc",
+              "url": "/d/evo-containers/containers",
+              "targetBlank": false,
+              "tooltip": "Per-container CPU, memory, and network on the stack host"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Spark",
+      "description": "The Spark boxes over 30-90 days. Both series are recording rules in observability/prometheus/rules/spark.rules.yml: spark:gpu_util_pct:gpu (GPU utilisation, line 43) and spark:box_up (line 169), keyed by hostname.",
+      "collapsed": true,
+      "id": 7,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "GPU utilisation per box",
+          "description": "Average GPU utilisation per box from the recorded rule spark:gpu_util_pct:gpu, averaged across each box's cards. Over 30-90 days this is the shape of fleet usage, not a moment; a box vanishing is a scrape gap, not an idle GPU.",
+          "id": 8,
+          "gridPos": {
+            "h": 8,
+            "w": 18,
+            "x": 0,
+            "y": 9
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "avg by (hostname) (spark:gpu_util_pct:gpu)",
+              "legendFormat": "{{hostname}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Boxes answering",
+          "description": "Count of Spark boxes whose node_exporter answers, from the recorded rule spark:box_up (observability/prometheus/rules/spark.rules.yml:169). A drop is a box leaving the scrape set, not a GPU fault.",
+          "id": 9,
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 18,
+            "y": 9
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "sum(spark:box_up)",
+              "legendFormat": "boxes up"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "LiteLLM",
+      "description": "Request and token rates through the proxy over 30-90 days, keyed by requested_model. The counters come from the litellm job in observability/prometheus/prometheus.yml.",
+      "collapsed": true,
+      "id": 10,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Requests per second by model",
+          "description": "Proxy requests per second by requested model, rate()d over a 1h window so a 90-day range stays cheap. The 1h window smooths a burst into its hourly mean; a step change is a deployment or a client change.",
+          "id": 11,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 18
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "sum by (requested_model) (rate(litellm_proxy_total_requests_metric_total[1h]))",
+              "legendFormat": "{{requested_model}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Token rate by model",
+          "description": "Input and output tokens per second by requested model, each rate()d over a 1h window. Output rate is the decode side; a rising output line under flat input is longer generations, not more traffic.",
+          "id": 12,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 18
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "sum by (requested_model) (rate(litellm_input_tokens_metric_total[1h]))",
+              "legendFormat": "in {{requested_model}}"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "sum by (requested_model) (rate(litellm_output_tokens_metric_total[1h]))",
+              "legendFormat": "out {{requested_model}}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Host CPU and memory",
+      "description": "Every host running node_exporter over 30-90 days, keyed by instance. Only CPU is rate()d; both memory series are gauges and are charted as-is.",
+      "collapsed": true,
+      "id": 13,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "CPU utilisation",
+          "description": "Busy core-seconds per host: one minus the idle share of node_cpu_seconds_total, rate()d over a 1h window and averaged per instance. A line drifting up over weeks is growth, not noise.",
+          "id": 14,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 27
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[1h]))",
+              "legendFormat": "{{instance}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Memory used",
+          "description": "Used memory per host: MemTotal minus MemAvailable, charted as-is because both are gauges. A slow climb is the first sign of a leak; a flat line is a settled host.",
+          "id": 15,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 27
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
+              "legendFormat": "{{instance}}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Containers",
+      "description": "Container memory and CPU throttling over 30-90 days, keyed by container name. Both are cadvisor series; the throttling one is a recorded rule.",
+      "collapsed": true,
+      "id": 16,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Working set by container",
+          "description": "Memory working set per container, summed by name. A gauge charted as-is; a container drifting up over weeks is the leak signature, a sawtooth is a healthy GC cycle.",
+          "id": 17,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 36
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "sum by (name) (container_memory_working_set_bytes{name!=\"\"})",
+              "legendFormat": "{{name}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "CPU throttling by container",
+          "description": "Share of scheduling periods a container's quota throttled, from the recorded rule container:cpu_throttled:ratio5m (observability/prometheus/rules/stack.rules.yml:131). Near 1 means the quota, not the host, is the limit.",
+          "id": 18,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 36
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "custom": {
+                "fillOpacity": 12,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+              },
+              "expr": "container:cpu_throttled:ratio5m{name!=\"\"}",
+              "legendFormat": "{{name}}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

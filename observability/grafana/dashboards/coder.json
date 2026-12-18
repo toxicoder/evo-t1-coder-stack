@@ -1,0 +1,568 @@
+{
+  "uid": "evo-coder",
+  "title": "Coder",
+  "description": "Coder's own telemetry: workspace build status, agent liveness, build durations, and the coderd API's request figures, scraped from coder:2112 by the coder job in observability/prometheus/prometheus.yml.",
+  "tags": ["evo-t1", "coder"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1m",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": { "list": [] },
+  "annotations": { "list": [] },
+  "panels": [
+    {
+      "type": "text",
+      "title": "How to read this page",
+      "id": 1,
+      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 0 },
+      "transparent": true,
+      "options": {
+        "mode": "markdown",
+        "content": "Coder publishes its own Prometheus surface at coder:2112 on the compose network, scraped by the coder job in observability/prometheus/prometheus.yml, and it exists only once CODER_PROMETHEUS_ENABLE=1 reaches the service - so a page of No data is that flag before it is a Coder fault. Everything here is Coder's own telemetry - workspace build status, agent liveness, build durations, and the API's request figures - with no workspace inventory from the Coder API, which a workspace cannot reach."
+      }
+    },
+    {
+      "type": "link",
+      "title": "Home",
+      "description": "Back to the landing page for the whole bundle.",
+      "id": 2,
+      "gridPos": { "h": 3, "w": 4, "x": 0, "y": 4 },
+      "targets": [],
+      "links": [
+        {
+          "title": "EVO-T1 stack",
+          "icon": "external link",
+          "url": "/d/evo-home/evo-t1-home",
+          "targetBlank": false,
+          "tooltip": "The landing page: what the stack is and where to go next"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Host",
+      "description": "CPU, memory, disk, and network on the box the bundle itself runs on.",
+      "id": 3,
+      "gridPos": { "h": 3, "w": 4, "x": 4, "y": 4 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Stack host task manager",
+          "icon": "cloud",
+          "url": "/d/evo-host-taskmanager/stack-host-task-manager",
+          "targetBlank": false,
+          "tooltip": "Load, memory, filesystem, and disk pressure on the stack host"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Containers",
+      "description": "Per-container CPU, memory, throttle, OOM, and network for the compose services.",
+      "id": 4,
+      "gridPos": { "h": 3, "w": 4, "x": 8, "y": 4 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Containers",
+          "icon": "dashboard",
+          "url": "/d/evo-containers/containers",
+          "targetBlank": false,
+          "tooltip": "cAdvisor view of every container on the stack host"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Sparks",
+      "description": "The GPU boxes: the fleet-wide view, then one box at a time with its GPUs.",
+      "id": 5,
+      "gridPos": { "h": 3, "w": 4, "x": 12, "y": 4 },
+      "targets": [],
+      "links": [
+        {
+          "title": "DGX Sparks overview",
+          "icon": "dashboard",
+          "url": "/d/evo-sparks-overview/dgx-sparks-overview",
+          "targetBlank": false,
+          "tooltip": "Every Spark side by side"
+        },
+        {
+          "title": "One DGX Spark",
+          "icon": "dashboard",
+          "url": "/d/evo-spark-host/one-dgx-spark",
+          "targetBlank": false,
+          "tooltip": "One box, its GPUs, and its exporters"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Spark fleet",
+      "description": "Cross-Spark comparison, which is where an outlier box shows up.",
+      "id": 6,
+      "gridPos": { "h": 3, "w": 4, "x": 16, "y": 4 },
+      "targets": [],
+      "links": [
+        {
+          "title": "DGX Spark fleet",
+          "icon": "bolt",
+          "url": "/d/evo-sparks-fleet/dgx-spark-fleet",
+          "targetBlank": false,
+          "tooltip": "Rank the Sparks against each other"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Models",
+      "description": "What is loaded where, and what it is doing to the GPUs.",
+      "id": 7,
+      "gridPos": { "h": 3, "w": 4, "x": 20, "y": 4 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Models",
+          "icon": "dashboard",
+          "url": "/d/evo-inference-models/models",
+          "targetBlank": false,
+          "tooltip": "Model-level load and GPU occupancy"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Backends",
+      "description": "The serving backends themselves, rather than the models they hold.",
+      "id": 8,
+      "gridPos": { "h": 3, "w": 4, "x": 0, "y": 7 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Inference backends",
+          "icon": "cloud",
+          "url": "/d/evo-inference-backends/inference-backends",
+          "targetBlank": false,
+          "tooltip": "Backend processes and their queues"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "LiteLLM proxy",
+      "description": "Token throughput, latency, fallbacks, and admission for the single model transport.",
+      "id": 9,
+      "gridPos": { "h": 3, "w": 4, "x": 4, "y": 7 },
+      "targets": [],
+      "links": [
+        {
+          "title": "LiteLLM proxy",
+          "icon": "bolt",
+          "url": "/d/evo-litellm/litellm-proxy",
+          "targetBlank": false,
+          "tooltip": "Every request to every model goes through this"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Stack overview",
+      "description": "The observability stack's own health: scrape coverage, TSDB size, and the write to Mimir.",
+      "id": 10,
+      "gridPos": { "h": 3, "w": 4, "x": 8, "y": 7 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Stack overview",
+          "icon": "dashboard",
+          "url": "/d/evo-stack-overview/stack-overview",
+          "targetBlank": false,
+          "tooltip": "Prometheus, Mimir, Loki, Tempo, and Grafana themselves"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Alerts",
+      "description": "What is firing now, for how long, and whether Alertmanager is still delivering it.",
+      "id": 11,
+      "gridPos": { "h": 3, "w": 4, "x": 12, "y": 7 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Alerts",
+          "icon": "info",
+          "url": "/d/evo-alerts/alerts",
+          "targetBlank": false,
+          "tooltip": "Firing alerts, severity counts, and alerting pipeline health"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Logs",
+      "description": "Loki lines per container, with the volume graph that says which one to read.",
+      "id": 12,
+      "gridPos": { "h": 3, "w": 4, "x": 16, "y": 7 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Container logs",
+          "icon": "doc",
+          "url": "/d/evo-stack-logs/container-logs",
+          "targetBlank": false,
+          "tooltip": "Log volume and the log browser"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "title": "Traces",
+      "description": "Span rate by service and the service map, with the hop into Explore for the spans themselves.",
+      "id": 13,
+      "gridPos": { "h": 3, "w": 4, "x": 20, "y": 7 },
+      "targets": [],
+      "links": [
+        {
+          "title": "Traces and service map",
+          "icon": "external link",
+          "url": "/d/evo-stack-traces/traces-and-service-map",
+          "targetBlank": false,
+          "tooltip": "Tempo span metrics and the service graph"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Workspaces",
+      "description": "Workspace state as coderd's build-status gauge reports it: one row per status, the running count, the total, and coderd's build-info presence. The status label carries Coder's own build-status names; a status with no workspaces simply has no row.",
+      "id": 14,
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 10 },
+      "panels": [
+        {
+          "type": "table",
+          "title": "Workspaces by latest build status",
+          "description": "One row per status label value: the number of workspaces whose latest build sits in that status, summed over everything coderd holds. A status with no workspaces has no row, which is how an empty fleet reads.",
+          "id": 15,
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (status) (coderd_workspace_latest_build_status)",
+              "legendFormat": "{{status}}",
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+          ],
+          "options": { "showHeader": true }
+        },
+        {
+          "type": "stat",
+          "title": "Running workspaces",
+          "description": "Workspaces whose latest build status is running, summed. A workspace that is starting, stopping, or stopped is not counted here; the table beside it names the statuses it left.",
+          "id": 16,
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "noValue": "no data", "unit": "short", "min": 0 }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(coderd_workspace_latest_build_status{status=\"running\"})",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        {
+          "type": "stat",
+          "title": "Workspaces, every status",
+          "description": "Every workspace coderd holds, in every latest-build status including stopped and failed. The gap between this number and the running count is the idle fleet, not a fault.",
+          "id": 17,
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "noValue": "no data", "unit": "short", "min": 0 }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(coderd_workspace_latest_build_status)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        {
+          "type": "stat",
+          "title": "coderd build info",
+          "description": "coderd publishes its build info only when CODER_PROMETHEUS_ENABLE=1 reaches the service: 0 is present and ok, 1 is missing. A missing reading here is the flag, not a crash, and it is the first thing to check when every other panel on this page is No data.",
+          "id": 18,
+          "gridPos": { "h": 5, "w": 12, "x": 12, "y": 4 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "missing",
+              "mappings": [
+                {
+                  "id": "liveness",
+                  "type": "value",
+                  "options": {
+                    "0": { "text": "ok", "color": "green" },
+                    "1": { "text": "missing", "color": "red" }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "(absent(coderd_build_info) or vector(0))",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Agents",
+      "description": "Coder's agent telemetry: how many agents are up and how many connections they hold, summed over the whole deployment.",
+      "id": 19,
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 11 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Agents up and connections",
+          "description": "Coder's own agent liveness and connection counts, summed over every series the two metrics carry: agents up is how many agent processes are reporting, connections is how many agent connections coderd holds. A drop in connections with agents up flat is a client or network change, not dead agents.",
+          "id": 20,
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(coderd_agents_up)",
+              "legendFormat": "agents up"
+            },
+            {
+              "refId": "B",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(coderd_agents_connections)",
+              "legendFormat": "connections"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "title": "Agents up now",
+          "description": "coderd_agents_up summed at this instant: the number of agents coderd currently holds up.",
+          "id": 21,
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "noValue": "no data", "unit": "short", "min": 0 }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(coderd_agents_up)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        {
+          "type": "stat",
+          "title": "Agent connections now",
+          "description": "coderd_agents_connections summed at this instant: the agent connections coderd currently holds.",
+          "id": 22,
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "noValue": "no data", "unit": "short", "min": 0 }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(coderd_agents_connections)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Builds",
+      "description": "Build throughput and duration: builds started and enqueued, builds completed per second off the two duration histograms, and the p95 of each.",
+      "id": 23,
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 12 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Builds started and enqueued per second",
+          "description": "Builds per second coderd started and enqueued, from the two build counters. Enqueued climbing while started stays flat is a provisioner that is not keeping up; both flat is an idle fleet, which is normal.",
+          "id": 24,
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rate(coderd_workspace_builds_total[15m]))",
+              "legendFormat": "started /s"
+            },
+            {
+              "refId": "B",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rate(coderd_workspace_builds_enqueued_total[15m]))",
+              "legendFormat": "enqueued /s"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Completed builds per second",
+          "description": "The count side of the two duration histograms: builds per second the provisioner and the template builder have finished. This is the completed-builds rate the p95 panel beside it describes.",
+          "id": 25,
+          "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rate(coderd_provisionerd_workspace_build_timings_seconds_count[15m]))",
+              "legendFormat": "provisioner /s"
+            },
+            {
+              "refId": "B",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rate(coderd_template_workspace_build_duration_seconds_count[15m]))",
+              "legendFormat": "template /s"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Build duration p95",
+          "description": "The 95th percentile of each build-duration histogram: how long a build takes in the tail, provisioner-side and template-side. A p95 climbing with the completion rate flat is slower builds, not more of them.",
+          "id": 26,
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 9 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 0, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(coderd_provisionerd_workspace_build_timings_seconds_bucket[15m])))",
+              "legendFormat": "provisioner p95"
+            },
+            {
+              "refId": "B",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(coderd_template_workspace_build_duration_seconds_bucket[15m])))",
+              "legendFormat": "template p95"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "API",
+      "description": "The coderd API's own figures: request latency quantiles, processed-request rate, and requests in flight.",
+      "id": 27,
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "API latency quantiles",
+          "description": "Request latencies at the coderd API, p50, p95, and p99 off its latency histogram. These are coderd's own served-request figures, not the proxy in front of it.",
+          "id": 28,
+          "gridPos": { "h": 9, "w": 8, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 0, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.5, sum by (le) (rate(coderd_api_request_latencies_seconds_bucket[15m])))",
+              "legendFormat": "p50"
+            },
+            {
+              "refId": "B",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(coderd_api_request_latencies_seconds_bucket[15m])))",
+              "legendFormat": "p95"
+            },
+            {
+              "refId": "C",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.99, sum by (le) (rate(coderd_api_request_latencies_seconds_bucket[15m])))",
+              "legendFormat": "p99"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "API request rate",
+          "description": "coderd_api_requests_processed_total per second: the rate at which coderd finishes requests. A rate that stops while latency climbs is the API stuck, not idle.",
+          "id": 29,
+          "gridPos": { "h": 9, "w": 8, "x": 8, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 12, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rate(coderd_api_requests_processed_total[15m]))",
+              "legendFormat": "processed /s"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "title": "API requests in flight",
+          "description": "coderd_api_concurrent_requests at this instant: requests coderd is holding right now. A small non-zero floor is the scrape and the UI's own polling; a climb is real backlog.",
+          "id": 30,
+          "gridPos": { "h": 9, "w": 8, "x": 16, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "noValue": "no data", "unit": "short", "min": 0 }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(coderd_api_concurrent_requests)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        }
+      ]
+    }
+  ]
+}
