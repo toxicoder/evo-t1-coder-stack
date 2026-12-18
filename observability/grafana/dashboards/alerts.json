@@ -9,13 +9,32 @@
   "editable": true,
   "refresh": "1m",
   "time": { "from": "now-6h", "to": "now" },
-  "templating": { "list": [] },
+  "templating": {
+    "list": [
+      {
+        "name": "tier",
+        "label": "Tier",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(ALERTS, tier)",
+        "query": "label_values(ALERTS, tier)",
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "current": {},
+        "options": [],
+        "hide": 0
+      }
+    ]
+  },
   "annotations": { "list": [] },
   "links": [
     {
       "type": "link",
       "title": "EVO-T1 stack",
-      "url": "/d/evo-home/evo-t1-stack",
+      "url": "/d/evo-home/evo-t1-home",
       "targetBlank": false,
       "asDashboard": false,
       "includeVars": false,
@@ -28,10 +47,182 @@
     {
       "type": "row",
       "title": "Firing now",
+      "description": "The alerts Prometheus holds in state firing right now: one row per alert with the time it entered firing, beside the three severity counts.",
       "id": 1,
-      "collapsed": false,
+      "collapsed": true,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
-      "panels": []
+      "panels": [
+        {
+          "type": "table",
+          "title": "Firing alerts",
+          "description": "One row per alert Prometheus holds in state firing. ALERTS carries alertstate while ALERTS_FOR_STATE carries the same labels without it, so the second query is filtered through ALERTS and joined on alertname; the since column is the time that alert first entered firing, which is what separates a new break from a known nuisance.",
+          "id": 4,
+          "gridPos": { "h": 10, "w": 16, "x": 0, "y": 5 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "ALERTS{alertstate=\"firing\"}",
+              "format": "table",
+              "instant": true
+            },
+            {
+              "refId": "B",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "ALERTS_FOR_STATE and on (alertname) ALERTS{alertstate=\"firing\"}",
+              "format": "table",
+              "instant": true
+            }
+          ],
+          "transformations": [
+            { "id": "joinByField", "options": { "byField": "alertname", "mode": "outer" } },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true,
+                  "Time 1": true,
+                  "Time 2": true,
+                  "Value #A": true,
+                  "__name__": true,
+                  "__name__ 1": true,
+                  "__name__ 2": true,
+                  "alertstate": true,
+                  "alertstate 1": true,
+                  "alertstate 2": true,
+                  "job": true,
+                  "job 1": true,
+                  "job 2": true,
+                  "rule": true,
+                  "rule 1": true,
+                  "rule 2": true,
+                  "rule_group": true,
+                  "rule_group 1": true,
+                  "rule_group 2": true,
+                  "severity 1": true,
+                  "severity 2": true,
+                  "tier 1": true,
+                  "tier 2": true,
+                  "spark 1": true,
+                  "spark 2": true,
+                  "instance 1": true,
+                  "instance 2": true,
+                  "hostname 1": true,
+                  "hostname 2": true
+                },
+                "renameByName": { "Value #B": "firing since" }
+              }
+            },
+            {
+              "id": "convertFieldType",
+              "options": { "conversions": [ { "targetField": "firing since", "destinationType": "time" } ] }
+            },
+            { "id": "sortBy", "options": { "sort": [ { "field": "severity", "desc": false } ] } }
+          ],
+          "options": { "showHeader": true, "footer": { "show": false } },
+          "fieldConfig": {
+            "defaults": {
+              "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "filterable": true }
+            },
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "firing since" },
+                "properties": [
+                  { "id": "unit", "value": "dateTimeAsIso" },
+                  { "id": "custom.width", "value": 190 }
+                ]
+              },
+              {
+                "matcher": { "id": "byName", "options": "severity" },
+                "properties": [
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "id": "severity",
+                        "type": "value",
+                        "options": {
+                          "critical": { "text": "critical", "color": "red" },
+                          "warning": { "text": "warning", "color": "orange" },
+                          "info": { "text": "info", "color": "blue" }
+                        }
+                      }
+                    ]
+                  },
+                  { "id": "custom.cellOptions", "value": { "type": "color-background" } }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "stat",
+          "title": "Critical firing",
+          "description": "severity=critical is the level the provisioned policy repeats every 15m, so anything above 0 here is something a person should be acting on rather than watching.",
+          "id": 5,
+          "gridPos": { "h": 3, "w": 8, "x": 16, "y": 5 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count(ALERTS{alertstate=\"firing\",severity=\"critical\"})",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ]
+          }
+        },
+        {
+          "type": "stat",
+          "title": "Warning firing",
+          "description": "severity=warning: the level that says something is degrading rather than broken, such as a filesystem filling or a rule group taking too long to evaluate.",
+          "id": 6,
+          "gridPos": { "h": 3, "w": 8, "x": 16, "y": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count(ALERTS{alertstate=\"firing\",severity=\"warning\"})",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 1 } ]
+          }
+        },
+        {
+          "type": "stat",
+          "title": "Info firing",
+          "description": "severity=info, kept so a page written against the three levels does not go blind if an operator adds one; no rule under observability/prometheus/rules/ ships at this level today, so 0 is the expected reading.",
+          "id": 7,
+          "gridPos": { "h": 3, "w": 8, "x": 16, "y": 11 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count(ALERTS{alertstate=\"firing\",severity=\"info\"})",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "blue", "value": 1 } ]
+          }
+        }
+      ]
     },
     {
       "type": "text",
@@ -55,333 +246,277 @@
       }
     },
     {
-      "type": "table",
-      "title": "Firing alerts",
-      "description": "One row per alert Prometheus holds in state firing. ALERTS carries alertstate while ALERTS_FOR_STATE carries the same labels without it, so the second query is filtered through ALERTS and joined on alertname; the since column is the time that alert first entered firing, which is what separates a new break from a known nuisance.",
-      "id": 4,
-      "gridPos": { "h": 10, "w": 16, "x": 0, "y": 5 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "ALERTS{alertstate=\"firing\"}",
-          "format": "table",
-          "instant": true
-        },
-        {
-          "refId": "B",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "ALERTS_FOR_STATE and on (alertname) ALERTS{alertstate=\"firing\"}",
-          "format": "table",
-          "instant": true
-        }
-      ],
-      "transformations": [
-        { "id": "joinByField", "options": { "byField": "alertname", "mode": "outer" } },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "Time 1": true,
-              "Time 2": true,
-              "Value #A": true,
-              "__name__": true,
-              "__name__ 1": true,
-              "__name__ 2": true,
-              "alertstate": true,
-              "alertstate 1": true,
-              "alertstate 2": true,
-              "job": true,
-              "job 1": true,
-              "job 2": true,
-              "rule": true,
-              "rule 1": true,
-              "rule 2": true,
-              "rule_group": true,
-              "rule_group 1": true,
-              "rule_group 2": true,
-              "severity 1": true,
-              "severity 2": true,
-              "tier 1": true,
-              "tier 2": true,
-              "spark 1": true,
-              "spark 2": true,
-              "instance 1": true,
-              "instance 2": true,
-              "hostname 1": true,
-              "hostname 2": true
-            },
-            "renameByName": { "Value #B": "firing since" }
-          }
-        },
-        {
-          "id": "convertFieldType",
-          "options": { "conversions": [ { "targetField": "firing since", "destinationType": "time" } ] }
-        },
-        { "id": "sortBy", "options": { "sort": [ { "field": "severity", "desc": false } ] } }
-      ],
-      "options": { "showHeader": true, "footer": { "show": false } },
-      "fieldConfig": {
-        "defaults": {
-          "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "filterable": true }
-        },
-        "overrides": [
-          {
-            "matcher": { "id": "byName", "options": "firing since" },
-            "properties": [
-              { "id": "unit", "value": "dateTimeAsIso" },
-              { "id": "custom.width", "value": 190 }
-            ]
-          },
-          {
-            "matcher": { "id": "byName", "options": "severity" },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "id": "severity",
-                    "type": "value",
-                    "options": {
-                      "critical": { "text": "critical", "color": "red" },
-                      "warning": { "text": "warning", "color": "orange" },
-                      "info": { "text": "info", "color": "blue" }
-                    }
-                  }
-                ]
-              },
-              { "id": "custom.cellOptions", "value": { "type": "color-background" } }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Critical firing",
-      "description": "severity=critical is the level the provisioned policy repeats every 15m, so anything above 0 here is something a person should be acting on rather than watching.",
-      "id": 5,
-      "gridPos": { "h": 3, "w": 8, "x": 16, "y": 5 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "count(ALERTS{alertstate=\"firing\",severity=\"critical\"})",
-          "instant": true
-        }
-      ],
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
-      "thresholds": {
-        "mode": "absolute",
-        "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ]
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Warning firing",
-      "description": "severity=warning: the level that says something is degrading rather than broken, such as a filesystem filling or a rule group taking too long to evaluate.",
-      "id": 6,
-      "gridPos": { "h": 3, "w": 8, "x": 16, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "count(ALERTS{alertstate=\"firing\",severity=\"warning\"})",
-          "instant": true
-        }
-      ],
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
-      "thresholds": {
-        "mode": "absolute",
-        "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 1 } ]
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Info firing",
-      "description": "severity=info, kept so a page written against the three levels does not go blind if an operator adds one; no rule under observability/prometheus/rules/ ships at this level today, so 0 is the expected reading.",
-      "id": 7,
-      "gridPos": { "h": 3, "w": 8, "x": 16, "y": 11 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "count(ALERTS{alertstate=\"firing\",severity=\"info\"})",
-          "instant": true
-        }
-      ],
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
-      "thresholds": {
-        "mode": "absolute",
-        "steps": [ { "color": "green", "value": null }, { "color": "blue", "value": 1 } ]
-      }
-    },
-    {
       "type": "row",
-      "title": "Alert volume",
-      "id": 8,
-      "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 15 },
-      "panels": []
-    },
-    {
-      "type": "timeseries",
-      "title": "Firing series by alert",
-      "description": "How many separate series each alertname is firing, so an alert that fans out across every Spark is visible as a wide band rather than a single line that looks calm.",
-      "id": 9,
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1, "stacking": { "mode": "none" } } }, "overrides": [] },
-      "targets": [
+      "title": "Tier drill-down",
+      "description": "The alert set cut by the tier label every rule stamps on its alerts: one count per tier with a deep-link that presets the Tier variable, beside a table counting firing alerts per tier and severity.",
+      "collapsed": true,
+      "id": 17,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "panels": [
         {
-          "refId": "A",
+          "type": "stat",
+          "title": "Host tier firing",
+          "description": "Firing alerts stack.rules.yml stamps tier=host, counted across every instance they fire on; anything above zero is a host-tier problem, and the tile re-opens this page with the tier filter preset to host.",
+          "id": 18,
+          "gridPos": { "h": 4, "w": 8, "x": 0, "y": 6 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "count by (alertname) (ALERTS{alertstate=\"firing\"})",
-          "legendFormat": "{{alertname}}"
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count(ALERTS{alertstate=\"firing\",tier=\"host\"}) or vector(0)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ]
+          },
+          "links": [
+            { "title": "Filter to the host tier", "icon": "dashboard", "url": "/d/evo-alerts/alerts?var-tier=host", "targetBlank": false, "tooltip": "Re-open this page with the tier variable preset to host" }
+          ]
+        },
+        {
+          "type": "stat",
+          "title": "Spark tier firing",
+          "description": "Firing alerts spark.rules.yml stamps tier=spark, counted across every box the fleet reports; the tile re-opens this page with the tier filter preset to spark.",
+          "id": 19,
+          "gridPos": { "h": 4, "w": 8, "x": 8, "y": 6 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count(ALERTS{alertstate=\"firing\",tier=\"spark\"}) or vector(0)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ]
+          },
+          "links": [
+            { "title": "Filter to the spark tier", "icon": "dashboard", "url": "/d/evo-alerts/alerts?var-tier=spark", "targetBlank": false, "tooltip": "Re-open this page with the tier variable preset to spark" }
+          ]
+        },
+        {
+          "type": "stat",
+          "title": "Inference tier firing",
+          "description": "Firing alerts inference.rules.yml stamps tier=inference, counted proxy-wide; the tile re-opens this page with the tier filter preset to inference.",
+          "id": 20,
+          "gridPos": { "h": 4, "w": 8, "x": 16, "y": 6 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count(ALERTS{alertstate=\"firing\",tier=\"inference\"}) or vector(0)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ]
+          },
+          "links": [
+            { "title": "Filter to the inference tier", "icon": "dashboard", "url": "/d/evo-alerts/alerts?var-tier=inference", "targetBlank": false, "tooltip": "Re-open this page with the tier variable preset to inference" }
+          ]
+        },
+        {
+          "type": "table",
+          "title": "Firing alerts by tier and severity",
+          "description": "Firing alerts counted per tier and severity, filtered by the Tier variable: one row per tier and severity pair that has anything firing.",
+          "id": 21,
+          "gridPos": { "h": 9, "w": 24, "x": 0, "y": 10 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count by (tier, severity) (ALERTS{alertstate=\"firing\",tier=~\"$tier\"})",
+              "format": "table",
+              "instant": true
+            }
+          ],
+          "transformations": [
+            { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+          ],
+          "options": { "showHeader": true, "footer": { "show": false } },
+          "fieldConfig": {
+            "defaults": { "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "filterable": true } },
+            "overrides": []
+          }
         }
       ]
     },
     {
-      "type": "timeseries",
-      "title": "Alertmanager intake",
-      "description": "Alerts per second Alertmanager has accepted, beside what it is holding. Intake climbing while the held line stays flat means alerts are arriving and resolving quickly, which is a flapping rule rather than an outage.",
-      "id": 10,
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 1 } }, "overrides": [] },
-      "targets": [
+      "type": "row",
+      "title": "Alert volume",
+      "description": "How the firing set moves over time: the series count per alertname, and Alertmanager's intake rate beside what it is holding.",
+      "id": 8,
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 6 },
+      "panels": [
         {
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Firing series by alert",
+          "description": "How many separate series each alertname is firing, so an alert that fans out across every Spark is visible as a wide band rather than a single line that looks calm.",
+          "id": 9,
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum(rate(alertmanager_alerts_received_total[5m]))",
-          "legendFormat": "received/s"
+          "fieldConfig": { "defaults": { "min": 0, "custom": { "fillOpacity": 12, "lineWidth": 1, "stacking": { "mode": "none" } } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "count by (alertname) (ALERTS{alertstate=\"firing\"})",
+              "legendFormat": "{{alertname}}"
+            }
+          ]
         },
         {
-          "refId": "B",
+          "type": "timeseries",
+          "title": "Alertmanager intake",
+          "description": "Alerts per second Alertmanager has accepted, beside what it is holding. Intake climbing while the held line stays flat means alerts are arriving and resolving quickly, which is a flapping rule rather than an outage.",
+          "id": 10,
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum by (state) (alertmanager_alerts)",
-          "legendFormat": "held {{state}}"
+          "fieldConfig": { "defaults": { "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rate(alertmanager_alerts_received_total[5m]))",
+              "legendFormat": "received/s"
+            },
+            {
+              "refId": "B",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (state) (alertmanager_alerts)",
+              "legendFormat": "held {{state}}"
+            }
+          ]
         }
       ]
     },
     {
       "type": "row",
       "title": "Alerting health",
+      "description": "The alerting pipeline watching itself: notifications Prometheus dropped, the rules it has loaded, what Alertmanager is holding, and the slowest rule-group evaluation.",
       "id": 11,
-      "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 24 },
-      "panels": []
-    },
-    {
-      "type": "stat",
-      "title": "Notifications dropped",
-      "description": "Alerts Prometheus gave up on sending. Anything above 0 means alerts are being discarded rather than delayed, and the stack is quietly deaf.",
-      "id": 12,
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 25 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 7 },
+      "panels": [
         {
-          "refId": "A",
+          "type": "stat",
+          "title": "Notifications dropped",
+          "description": "Alerts Prometheus gave up on sending. Anything above 0 means alerts are being discarded rather than delayed, and the stack is quietly deaf.",
+          "id": 12,
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 25 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum(prometheus_notifications_dropped_total)",
-          "instant": true
-        }
-      ],
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
-      "thresholds": {
-        "mode": "absolute",
-        "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ]
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Rules loaded",
-      "description": "Recording and alerting rules Prometheus has loaded from observability/prometheus/rules/. A number that drops after a deploy means a rule file stopped parsing and the old set is still in memory.",
-      "id": 13,
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 25 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(prometheus_notifications_dropped_total)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ]
+          }
+        },
         {
-          "refId": "A",
+          "type": "stat",
+          "title": "Rules loaded",
+          "description": "Recording and alerting rules Prometheus has loaded from observability/prometheus/rules/. A number that drops after a deploy means a rule file stopped parsing and the old set is still in memory.",
+          "id": 13,
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 25 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum(prometheus_rule_group_rules)",
-          "instant": true
-        }
-      ],
-      "options": { "colorMode": "none", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
-      "thresholds": {
-        "mode": "absolute",
-        "steps": [ { "color": "green", "value": null } ]
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Held by Alertmanager",
-      "description": "Alerts Alertmanager is holding across all states, which includes the ones silenced, so read this beside the firing count above rather than instead of it.",
-      "id": 14,
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 25 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(prometheus_rule_group_rules)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "none", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null } ]
+          }
+        },
         {
-          "refId": "A",
+          "type": "stat",
+          "title": "Held by Alertmanager",
+          "description": "Alerts Alertmanager is holding across all states, which includes the ones silenced, so read this beside the firing count above rather than instead of it.",
+          "id": 14,
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 25 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum(alertmanager_alerts)",
-          "instant": true
-        }
-      ],
-      "options": { "colorMode": "none", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
-      "thresholds": {
-        "mode": "absolute",
-        "steps": [ { "color": "green", "value": null } ]
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Slowest rule group",
-      "description": "The longest single rule-group evaluation, against the 15s evaluation_interval in observability/prometheus/prometheus.yml: once a group approaches that interval it runs back to back and alerts fire late.",
-      "id": 15,
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 25 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(alertmanager_alerts)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "none", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "noValue": "0", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null } ]
+          }
+        },
         {
-          "refId": "A",
+          "type": "stat",
+          "title": "Slowest rule group",
+          "description": "The longest single rule-group evaluation, against the 15s evaluation_interval in observability/prometheus/prometheus.yml: once a group approaches that interval it runs back to back and alerts fire late.",
+          "id": 15,
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 25 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "max(prometheus_rule_group_last_duration_seconds)",
-          "instant": true
-        }
-      ],
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "fieldConfig": { "defaults": { "unit": "s", "noValue": "n/a", "mappings": [] }, "overrides": [] },
-      "thresholds": {
-        "mode": "absolute",
-        "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 7 }, { "color": "red", "value": 15 } ]
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Rule group evaluation time",
-      "description": "Per-group evaluation time, one line per group. The group whose line sits highest is the rule file that has outgrown its interval, and splitting it is cheaper than raising the interval for everything.",
-      "id": 16,
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 29 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "min": 0, "unit": "s", "custom": { "fillOpacity": 10, "lineWidth": 1 } }, "overrides": [] },
-      "targets": [
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "max(prometheus_rule_group_last_duration_seconds)",
+              "instant": true
+            }
+          ],
+          "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "textMode": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "fieldConfig": { "defaults": { "unit": "s", "noValue": "n/a", "mappings": [] }, "overrides": [] },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 7 }, { "color": "red", "value": 15 } ]
+          }
+        },
         {
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Rule group evaluation time",
+          "description": "Per-group evaluation time, one line per group. The group whose line sits highest is the rule file that has outgrown its interval, and splitting it is cheaper than raising the interval for everything.",
+          "id": 16,
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 29 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "prometheus_rule_group_last_duration_seconds",
-          "legendFormat": "{{rule_group}}"
+          "fieldConfig": { "defaults": { "min": 0, "unit": "s", "custom": { "fillOpacity": 10, "lineWidth": 1 } }, "overrides": [] },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "prometheus_rule_group_last_duration_seconds",
+              "legendFormat": "{{rule_group}}"
+            }
+          ]
         }
       ]
     }
