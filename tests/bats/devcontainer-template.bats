@@ -606,6 +606,16 @@ setup() {
   [ "${status}" -eq 0 ]
   run grep -F 'source URL' "${common_md}"
   [ "${status}" -eq 0 ]
+  # The native lane is the default web lane and carries its own no-leak rule:
+  # the query rides to the hosted endpoint, so no secret, token, .env value,
+  # personal data, or stack-private detail may ride inside it. The quota gate
+  # that held the lane to questions the local lanes cannot answer is stale.
+  run grep -F 'a current fact, a news item, release notes, upstream behavior' "${common_md}"
+  [ "${status}" -eq 0 ]
+  run grep -F 'the query leaves the host' "${common_md}"
+  [ "${status}" -eq 0 ]
+  run grep -F 'spend it on questions the local lanes cannot answer' "${common_md}"
+  [ "${status}" -ne 0 ]
   # Stale wording: the old seed promised a parked key and called the native
   # tool off-limits; both phrasings must stay out of the new copy.
   run grep -F 'Native search is on by default' "${common_md}"
