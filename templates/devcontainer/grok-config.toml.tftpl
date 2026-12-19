@@ -106,7 +106,7 @@ default_reasoning_effort = "xhigh"
 # inferenceIdleTimeouts = 0 in every session whose compaction hung, so neither
 # this key nor the per-model copies below reach that call. The compaction
 # summary inherits the session lane's max_completion_tokens (73728 on the
-# Spark and 32768 on the turbo lanes, measured on the wire as max_tokens) and its only live bound is the
+# Spark and turbo lanes, measured on the wire as max_tokens) and its only live bound is the
 # proxy's request_timeout, which is why litellm/config.yaml declares one attempt
 # for a stream that died before its first chunk. The compaction wall-clock
 # budget that does exist is a separate 300 s default, is set from the
@@ -128,7 +128,7 @@ extra_headers = { "x-litellm-session-id" = "${workspace_affinity_key}" }
 
 # --- Spark output budget ---------------------------------------------------
 # The nine Spark lane blocks below this header carry
-# max_completion_tokens = 73728, unlike the turbo block below them at 32768; the bench and Arc
+# max_completion_tokens = 73728, as do the turbo blocks below them; the bench and Arc
 # blocks keep their own figures. The Spark backends serve with thinking on for every
 # call, and the engine spends the output budget on reasoning before the
 # answer - at max_tokens=500 a reply came back with all 500 tokens as
@@ -381,7 +381,8 @@ max_retries = 1
 inference_idle_timeout_secs = 1800
 
 # --- Turbo vLLM box and EVO-X2 llama.cpp bench boxes ------------------------
-# The turbo box answers a 131072-token window, as do the bench boxes, and all
+# The turbo box answers a 262144-token window -- it must run with
+# max_model_len >= 262144 -- while the bench boxes keep the 131072, and all
 # three return native tool_calls. The bench boxes ignore the requested model id
 # and reply with whichever GGUF is loaded, so no alias here names a model family.
 
@@ -392,8 +393,8 @@ name = "Agent (Turbo vLLM box)"
 description = "Turbo box agent lane; emits reasoning and native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
-context_window = 131072
-max_completion_tokens = 32768
+context_window = 262144
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -435,8 +436,8 @@ name = "Deep chat (turbo vLLM)"
 description = "Turbo box chat lane; emits reasoning and native tool_calls"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
-context_window = 131072
-max_completion_tokens = 32768
+context_window = 262144
+max_completion_tokens = 73728
 temperature = 1.0
 top_p = 0.95
 supports_backend_search = false
@@ -609,7 +610,7 @@ allow_local = false
 [session]
 # Auto-compaction fires at this percentage of the lane's declared window, so at
 # 70 a Spark session starts near 183,500 of its 262144 tokens and a turbo one
-# near 91,750 of its 131072. This is a load lever, not a correctness
+# near 183,500 of its 262144. This is a load lever, not a correctness
 # one: the summary is a full generation whose cost grows with the history it
 # reads, so firing earlier buys a smaller summary. Measured history and the
 # caveat that no size threshold separated the failures from the successes are in
@@ -665,6 +666,12 @@ limit_behavior = "queue"
 # and is never a number typed here: the echo in [subagents] above renders it, and
 # //scripts:subagent-check and the boot advisory both recompute it. The mapper pair and
 # the skeptic pair ride separate --vars, so no single knob moves the whole fleet.
+#
+# The fan-out obligation rides on top of these pins: a wave's width is
+# min(slots, ready tasks), a narrower wave needs a written narrow: reason, and a
+# writer left on a session-pinned lane must ride the pin-lifted fan-out alias
+# agent-swarm instead. The parent lane agent-turbo is the single warm-prefix box
+# and is not a child lane: no shipped default places one on it.
 general-purpose = "${grok_subagents_lane}"
 explore = "${grok_explore_lane}"
 plan = "${grok_plan_lane}"
