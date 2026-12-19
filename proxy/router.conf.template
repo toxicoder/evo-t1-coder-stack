@@ -1,4 +1,4 @@
-# EVO-T1 Coder stack -- Host-based router for the seven public names.
+# EVO-T1 Coder stack -- Host-based router for the ten public names.
 #
 # The server_name values below are composed, not typed here. proxy/router.conf.template
 # holds the same blocks with __EVO_HOST_*__ tokens, scripts/lib/domain.sh builds each
@@ -277,7 +277,7 @@ server {
         proxy_set_header X-Forwarded-Host  $host;
         # The same Upgrade/Connection pair every vhost in this file carries: inert
         # for a plain API call, and it is what any socket the UI opens rides, so it
-        # stays uniform across the seven blocks rather than trimmed per service.
+        # stays uniform across the ten blocks rather than trimmed per service.
         proxy_set_header Upgrade           $http_upgrade;
         proxy_set_header Connection        $connection_upgrade;
         add_header X-Evo-Proxy             infisical always;
@@ -285,6 +285,90 @@ server {
         # export the pull path runs answers with the project's whole secret set in
         # one response, and a 504 here would read as an Infisical fault, not a
         # proxy one.
+        proxy_read_timeout 300s;
+    }
+}
+
+server {
+    listen 8080;
+    server_name __EVO_HOST_NOTEDISCOVERY__;
+
+    location / {
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        # The container port, not the published one: compose maps
+        # ${NOTEDISCOVERY_PORT:-8183}:8000 for LAN use, so both paths hit one
+        # listener.
+        set $notediscovery_upstream http://notediscovery:8000;
+        proxy_pass $notediscovery_upstream$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $connection_upgrade;
+        add_header X-Evo-Proxy             notediscovery always;
+        # The coder/hermes/grafana/infisical floor rather than the dashboard's 60s:
+        # a search walks the whole markdown corpus behind one request, so a 504
+        # here would read as a NoteDiscovery fault, not a proxy one.
+        proxy_read_timeout 300s;
+    }
+}
+
+server {
+    listen 8080;
+    server_name __EVO_HOST_ANCHOR__;
+
+    location / {
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        # The container port, not the published one: compose maps
+        # ${ANCHOR_PORT:-8184}:3000 for LAN use, so both paths hit one listener.
+        set $anchor_upstream http://anchor:3000;
+        proxy_pass $anchor_upstream$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $connection_upgrade;
+        # Anchor's sync stream on /api/sync/events is SSE, and a buffered response is
+        # a stalled one: nginx would hold the events until the response completed, so
+        # the UI would show no change until something timed out. This vhost streams;
+        # the rest of the file does not, and needs no reason to.
+        proxy_buffering off;
+        add_header X-Evo-Proxy             anchor always;
+        # The coder/hermes/grafana/infisical floor, and here it is a floor for the
+        # stream itself: a quiet gap longer than this closes /api/sync/events and the
+        # UI goes stale until the browser reconnects.
+        proxy_read_timeout 300s;
+    }
+}
+
+server {
+    listen 8080;
+    server_name __EVO_HOST_DRAWIO__;
+
+    location / {
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        # The plain HTTP face, not the 8443 one the image also listens on: Traefik
+        # and this sidecar own TLS, the same split coder's plain 3000 face uses.
+        set $drawio_upstream http://drawio:8080;
+        proxy_pass $drawio_upstream$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $connection_upgrade;
+        add_header X-Evo-Proxy             drawio always;
+        # The coder/hermes/grafana/infisical floor rather than the dashboard's 60s:
+        # a large diagram export answers slowly, and a 504 there reads as a draw.io
+        # fault rather than the proxy's.
         proxy_read_timeout 300s;
     }
 }

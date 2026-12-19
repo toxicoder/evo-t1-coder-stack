@@ -3,7 +3,7 @@
 # ## domain.sh — composed public hostnames (sourced; never executed)
 #
 # One place that turns composable parts into the stack's public DNS names, so an
-# operator sets a zone and a box label once instead of typing seven long names into
+# operator sets a zone and a box label once instead of typing ten long names into
 # STACK_PUBLIC_HOSTS and again into the router's vhost table.
 #
 # The grammar is fixed: `<service>-<environment>-<suffix>.<base>`, always ONE label
@@ -44,6 +44,7 @@
 # Arguments:
 #   $1 - the naming key, one of STACK_CODER_NAME, STACK_KASM_NAME, STACK_LITELLM_NAME,
 #        STACK_HERMES_NAME, STACK_GRAFANA_NAME, STACK_INFISICAL_NAME,
+#        STACK_NOTEDISCOVERY_NAME, STACK_ANCHOR_NAME, STACK_DRAWIO_NAME,
 #        STACK_DASHBOARD_NAME
 # Outputs:
 #   The default label on stdout, or nothing for an unknown or unlabelled key
@@ -57,6 +58,9 @@ domain_service_default() {
     STACK_HERMES_NAME) printf 'hermes\n' ;;
     STACK_GRAFANA_NAME) printf 'grafana\n' ;;
     STACK_INFISICAL_NAME) printf 'infisical\n' ;;
+    STACK_NOTEDISCOVERY_NAME) printf 'notediscovery\n' ;;
+    STACK_ANCHOR_NAME) printf 'anchor\n' ;;
+    STACK_DRAWIO_NAME) printf 'drawio\n' ;;
     *) printf '\n' ;;
   esac
 }
@@ -141,9 +145,10 @@ public_host_for() {
 
 # @function public_hosts_default
 # Print the comma-separated name list STACK_PUBLIC_HOSTS carries, composed from the
-# parts: dashboard, coder, kasm, litellm, hermes, grafana, infisical. A service whose
-# name will not compose is left out rather than sent as an empty list item, and the line
-# is empty when the zone itself is missing, which is LAN-only.
+# parts: dashboard, coder, kasm, litellm, hermes, grafana, infisical, notediscovery,
+# anchor, drawio. A service whose name will not compose is left out rather than sent as
+# an empty list item, and the line is empty when the zone itself is missing, which is
+# LAN-only.
 # Grafana (observability) and Infisical (secrets) are the only roles behind a compose
 # profile, and this file reads no flag to hide them: domain.sh never opens .env, so the
 # name is composed whether or not that profile is on. A stack that runs without one
@@ -153,7 +158,8 @@ public_host_for() {
 # Globals:
 #   STACK_DOMAIN_BASE, STACK_SUBDOMAIN_SUFFIX, STACK_ENV_LABEL, STACK_DASHBOARD_NAME,
 #   STACK_CODER_NAME, STACK_KASM_NAME, STACK_LITELLM_NAME, STACK_HERMES_NAME,
-#   STACK_GRAFANA_NAME, STACK_INFISICAL_NAME
+#   STACK_GRAFANA_NAME, STACK_INFISICAL_NAME, STACK_NOTEDISCOVERY_NAME,
+#   STACK_ANCHOR_NAME, STACK_DRAWIO_NAME
 # Arguments:
 #   None
 # Outputs:
@@ -162,7 +168,8 @@ public_host_for() {
 #   0 always
 public_hosts_default() {
   local keys=('' STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
-    STACK_GRAFANA_NAME STACK_INFISICAL_NAME)
+    STACK_GRAFANA_NAME STACK_INFISICAL_NAME STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME
+    STACK_DRAWIO_NAME)
   local key name host out=""
   for key in "${keys[@]}"; do
     name="$(domain_part "${key:-STACK_DASHBOARD_NAME}" "$(domain_service_default "${key}")")" || continue
@@ -177,14 +184,15 @@ public_hosts_default() {
 }
 
 # @function public_urls_default
-# Print `key=value` lines for the seven derived origins a public deploy needs, one per
+# Print `key=value` lines for the ten derived origins a public deploy needs, one per
 # line, in the order bootstrap writes them into .env. An origin whose name will not
 # compose is emitted with an empty value, which is what clears the key and lets compose's
 # LAN fallback apply.
 # Globals:
 #   STACK_DOMAIN_BASE, STACK_SUBDOMAIN_SUFFIX, STACK_ENV_LABEL, STACK_DASHBOARD_NAME,
 #   STACK_CODER_NAME, STACK_KASM_NAME, STACK_LITELLM_NAME, STACK_HERMES_NAME,
-#   STACK_GRAFANA_NAME, STACK_INFISICAL_NAME
+#   STACK_GRAFANA_NAME, STACK_INFISICAL_NAME, STACK_NOTEDISCOVERY_NAME,
+#   STACK_ANCHOR_NAME, STACK_DRAWIO_NAME
 # Arguments:
 #   None
 # Outputs:
@@ -196,7 +204,8 @@ public_urls_default() {
   for pair in "STACK_DASHBOARD_URL:STACK_DASHBOARD_NAME" "STACK_CODER_URL:STACK_CODER_NAME" \
     "STACK_KASM_URL:STACK_KASM_NAME" "STACK_LITELLM_URL:STACK_LITELLM_NAME" \
     "STACK_HERMES_URL:STACK_HERMES_NAME" "STACK_GRAFANA_URL:STACK_GRAFANA_NAME" \
-    "STACK_INFISICAL_URL:STACK_INFISICAL_NAME"; do
+    "STACK_INFISICAL_URL:STACK_INFISICAL_NAME" "STACK_NOTEDISCOVERY_URL:STACK_NOTEDISCOVERY_NAME" \
+    "STACK_ANCHOR_URL:STACK_ANCHOR_NAME" "STACK_DRAWIO_URL:STACK_DRAWIO_NAME"; do
     key="${pair%%:*}"
     role="${pair##*:}"
     host="$(public_host_for "${role}" "$(domain_service_default "${role}")")" || host=""
@@ -207,14 +216,15 @@ public_urls_default() {
 
 # @function render_public_router_conf
 # Write the public router nginx config for the composed names by substituting the
-# __EVO_HOST_*__ tokens in the template. The token set is exactly the seven vhosts the
+# __EVO_HOST_*__ tokens in the template. The token set is exactly the ten vhosts the
 # router answers, so a rendered file cannot gain or lose a service on its own. Writes
 # nothing when a name will not compose or a token survived: half a vhost table would
 # answer 421 for a name Traefik is forwarding, which is worse than no render at all.
 # Globals:
 #   STACK_DOMAIN_BASE, STACK_SUBDOMAIN_SUFFIX, STACK_ENV_LABEL, STACK_DASHBOARD_NAME,
 #   STACK_CODER_NAME, STACK_KASM_NAME, STACK_LITELLM_NAME, STACK_HERMES_NAME,
-#   STACK_GRAFANA_NAME, STACK_INFISICAL_NAME
+#   STACK_GRAFANA_NAME, STACK_INFISICAL_NAME, STACK_NOTEDISCOVERY_NAME,
+#   STACK_ANCHOR_NAME, STACK_DRAWIO_NAME
 # Arguments:
 #   $1 - path to the tokenized template
 #   $2 - path to write
@@ -231,7 +241,8 @@ render_public_router_conf() {
   body="$(cat "${template}")"
   local roles=('dashboard:STACK_DASHBOARD_NAME' 'coder:STACK_CODER_NAME' 'kasm:STACK_KASM_NAME'
     'litellm:STACK_LITELLM_NAME' 'hermes:STACK_HERMES_NAME' 'grafana:STACK_GRAFANA_NAME'
-    'infisical:STACK_INFISICAL_NAME')
+    'infisical:STACK_INFISICAL_NAME' 'notediscovery:STACK_NOTEDISCOVERY_NAME'
+    'anchor:STACK_ANCHOR_NAME' 'drawio:STACK_DRAWIO_NAME')
   for role in "${roles[@]}"; do
     token="__EVO_HOST_${role%%:*}__"
     token="$(printf '%s' "${token}" | tr '[:lower:]' '[:upper:]')"
