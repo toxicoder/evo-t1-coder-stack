@@ -680,7 +680,10 @@ model_list:
   # 24.5 tok/s, bench box 2 15.6 tok/s, every one of them answering /health with
   # 200 and returning a real tool_calls array.
   #
-  # The fast vLLM box - one endpoint on :8000, 131072-token window.
+  # The fast vLLM box - one endpoint on :8000, 262144-token window. The box has to be
+  # started with --max-model-len >= 262144 for the three declarations below to be true:
+  # a shorter window clamps prompt plus completion on the server side, so the reply
+  # comes back truncated with finish_reason: length instead of failing.
   #
   # The leading slash in `model:` is not a typo and must not be "cleaned up": this
   # backend validates the requested id, and only the served id verbatim answers 200.
@@ -704,6 +707,7 @@ model_list:
       # xhigh on the same prompt. It matches what `agent` bakes so the two lanes
       # are interchangeable to a caller that asked for xhigh.
       reasoning_effort: xhigh
+      max_tokens: 73728
     model_info:
       # One deployment per group, so the id names the box rather than a box index:
       # health marks, cooldowns and the least-busy counters all attribute by this
@@ -714,9 +718,9 @@ model_list:
       # /v1/model/info report for an id absent from LiteLLM's cost map.
       supports_function_calling: true
       supports_tool_choice: true
-      # The box's measured window. Inert for routing while enable_pre_call_checks
-      # stays off (its default); it records the truth for /model_group/info.
-      max_input_tokens: 131072
+      # The box's window. Inert for routing while enable_pre_call_checks stays off
+      # (its default); it records the truth for /model_group/info.
+      max_input_tokens: 262144
       # The group's only deployment, so the health filter can never use a mark
       # against it -- dropping the single candidate is the "would leave no
       # candidate" case that makes it fail open -- while the mark still costs the
@@ -734,9 +738,9 @@ model_list:
   #
   # The leading-slash served id is the same deliberate string as `agent-turbo`'s,
   # for the reason measured under that group: this backend validates the requested
-  # id and answers 200 only to it verbatim. No `max_tokens` line, matching
-  # `agent-turbo` and `compaction-turbo` below: this group sets no output ceiling
-  # of its own.
+  # id and answers 200 only to it verbatim. The `max_tokens` line below sets the same
+  # 73728 output ceiling `agent-turbo` and `compaction-turbo` carry: the three groups
+  # answer from one box, so they carry one output budget.
   #
   # The tool flags are declaration, not hope, for the measured reason under
   # `agent-turbo`: the box returns a real tool_calls array. This group keeps the
@@ -749,12 +753,13 @@ model_list:
       api_base: os.environ/TURBO_OPENAI_URL
       api_key: os.environ/TURBO_API_KEY
       reasoning_effort: medium
+      max_tokens: 73728
     model_info:
       id: deep-chat-1
       supports_function_calling: true
       supports_tool_choice: true
-      # The box's measured window, same as the two groups above.
-      max_input_tokens: 131072
+      # The box's window, same as the two groups above.
+      max_input_tokens: 262144
       # Single deployment again; see `agent-turbo` above.
       disable_background_health_check: true
 
@@ -768,7 +773,7 @@ model_list:
   # to the Arc. The pairing rule for EVO_T1_FAST_COMPACTION_INPUT_LIMIT is stated
   # against THIS window too, in .env.example: the router forks at the smaller of
   # that key and this group's own max_input_tokens, and the recommended 98304 keeps
-  # 32768 tokens of this 131072 window free for the summary reply.
+  # 163840 tokens of this 262144 window free for the summary reply.
   #
   # Separate routing state is not a separate box. This group and `agent-turbo`
   # answer from one vLLM process, and the box caps at 4 concurrent streams on a
@@ -790,11 +795,12 @@ model_list:
       model: openai//models/Qwen3.8-27B-NVFP4
       api_base: os.environ/TURBO_OPENAI_URL
       api_key: os.environ/TURBO_API_KEY
+      max_tokens: 73728
     model_info:
       id: compaction-turbo-1
-      # 131072 is this box's measured window, against the Arc's 32768, and it is
-      # the denominator the compaction input limit is a fraction of.
-      max_input_tokens: 131072
+      # 262144 is this box's window, against the Arc's 32768, and it is the
+      # denominator the compaction input limit is a fraction of.
+      max_input_tokens: 262144
       # Single deployment again; see `agent-turbo` above.
       disable_background_health_check: true
 
