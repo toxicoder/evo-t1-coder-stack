@@ -569,7 +569,7 @@ resolve_public_case() {
   )
 }
 
-@test "bootstrap: auto resolves the six names from the parts in the file" {
+@test "bootstrap: auto resolves the ten names from the parts in the file" {
   run resolve_public_case 'STACK_PUBLIC_HOSTS=auto
 STACK_ENV_LABEL=dev
 '
@@ -674,7 +674,7 @@ STACK_GRAFANA_NAME=boards
   # Every consumer of the naming parts keeps its own fixed key list, so a key that joins
   # one list and not the next composes for one caller and stays the shipped prefix for
   # another: the router would answer boards-... while the deploy exported grafana-...
-  # Each of the three lists below names the five sibling parts, so the grafana key has to
+  # Each of the three lists below names every sibling part, so the grafana key has to
   # appear exactly as often as the hermes key does in the file that holds the loop.
   local holder hermes grafana
   for holder in "${REPO_ROOT}/scripts/lib/bootstrap.sh" "${REPO_ROOT}/scripts/dev-stack.sh" \
