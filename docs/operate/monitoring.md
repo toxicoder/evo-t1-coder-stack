@@ -33,6 +33,44 @@ Three rule files arrive with Prometheus and need no second registration:
 Prometheus evaluates them. The bundle now also runs Alertmanager
 (`prom/alertmanager:v0.35.0`) to group them, hold them, and decide who hears about them.
 
+### The alert rules
+
+Every rule the bundle ships, with its meaning and its first check. Five Spark
+alerts share one runbook: `bazelisk run //scripts:spark-monitor -- --status --box <n>`.
+
+| Rule | Meaning | First check |
+| --- | --- | --- |
+| `HostCpuPegged` | Host CPU over 90% of its cores for 10m | A workspace agent or a local model run that took the box |
+| `HostMemoryNearExhaustion` | Host memory over 95% for 5m; the OOM killer picks next | What is holding memory on the host |
+| `HostMemoryPressureStall` | Tasks waited on memory for over 20% of wall time | Memory reclaiming faster than it frees |
+| `HostFilesystemNearFull` | A mountpoint under 10% free for 15m | Compact or prune before the writer fails |
+| `HostFilesystemInodesNearFull` | Inodes under 10% free for 30m; writes fail with ENOSPC before space runs out | The mountpoint's inode count |
+| `HostDiskIoSaturated` | A device busy over 90% of every second for 15m | What is writing to that device |
+| `HostConntrackNearLimit` | Conntrack table over 80% in use for 10m | Raise `net.netfilter.nf_conntrack_max`, or find the connection leak |
+| `HostNodeExporterGap` | node_exporter silent 10m while cAdvisor answers | The node_exporter service on :9101 |
+| `HostCadvisorGap` | cAdvisor silent 10m while node_exporter answers | The cAdvisor service on :9290 |
+| `HostExportersSilent` | Both host exporters gone for 10m; the box is dark | The host from the LAN, then `bazelisk run //scripts:dev-stack -- status` |
+| `BlackboxProbeGap` | The blackbox prober down while the host is up | The blackbox_exporter service on :9115 - restart it |
+| `AlertmanagerGap` | Alertmanager unreachable; fired alerts land nowhere | The alertmanager service; its UI is loopback-only on :9093 |
+| `SparkDown` | The node_exporter scrape and the blackbox probe both fail | The runbook; it is the box, not one exporter |
+| `SparkHostMetricsSilent` | The probe answers but `spark:box_up` never reaches 1 | The runbook; then the stamped `exporter` label's spelling |
+| `SparkGpuTempNearSlowdown` | A GPU within 8 C of the 95 C slowdown point | The room's airflow, and what saturates the fleet |
+| `SparkGpuVramPressure` | Framebuffer above 95% used for 15m | The model that needs more fails to load, not slows down |
+| `SparkGpuEccUncorrectable` | Uncorrectable ECC row remaps: data was lost | The runbook; then take the box out of rotation |
+| `SparkGpuRowRemapFailure` | Spare rows exhausted; the card is at end of service | The DCGM remap report for that GPU |
+| `SparkGpuThrottling` | SM clock below 60% of its peak while the GPU stays busy | The runbook; then the power cap, a thermal hold, or a PCIe link |
+| `SparkGpuSeriesSilent` | The box answers node_exporter but its DCGM rows are gone | The runbook; then the DCGM container, or a card the driver lost |
+| `LiteLLMModelErrorRatioSustained` | A model group losing traffic to failed fallbacks, 15m | The serving box behind it, before the model alias |
+| `LiteLLMFallbacksFailing` | Fallbacks failing; no working path for the model | The failing fallback's exception class |
+| `LiteLLMDeploymentUnhealthy` | A deployment left the healthy state; the router skips it | Whether the model group still has a backend |
+| `LiteLLMDeploymentCoolingDownRepeatedly` | A deployment keeps recovering and failing again | The upstream's own log, rather than LiteLLM |
+| `LiteLLMQueueWaitGrowing` | Queue wait tripling hour over hour, above 0.1s | Add capacity, not a timeout raise |
+| `LiteLLMQueueWaitHigh` | Queue wait above 0.5s, sustained 10m | Every deployment staying busy |
+| `LiteLLMAdmissionRejections` | Admission is rejecting requests | The rejection reason: a budget reason is the binding constraint |
+| `LiteLLMAdmissionQueueSaturated` | The admission queue is holding requests | Queue depth, not the serving box, sets the latency |
+| `LiteLLMBackendSeriesGone` | A listed deployment recorded no request for 10m | Whether its box answers, or it left the model group |
+| `LiteLLMMetricsAbsent` | LiteLLM publishes no metrics at all | The scrape target and its bearer credential, before anything else |
+
 ### The alerts that cover the blind spots
 
 Three of the host alerts exist because the obvious design has a blind spot:
