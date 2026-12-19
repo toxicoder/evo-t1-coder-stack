@@ -81,7 +81,7 @@ swallowed.
 
 Run it through Bazel like every other CLI:
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- targets [pattern]
 bazelisk run //scripts:bazel-map -- tests-for <path>...
 bazelisk run //scripts:bazel-map -- owners <path>...
@@ -90,6 +90,16 @@ bazelisk run //scripts:bazel-map -- twins <path>...
 bazelisk run //scripts:bazel-map -- scope [--staged] [--untracked] [--ref <ref>]
 bazelisk run //scripts:bazel-map -- unlisted <dir>...
 ```
+
+| Verb | What it answers |
+| --- | --- |
+| `targets [pattern]` | which targets exist under a pattern, and which rule class each one is |
+| `tests-for <path>...` | which suites cover these paths, and in reverse what a suite covers |
+| `owners <path>...` | which filegroups claim these paths; an empty list means no gate ever opens them |
+| `files <target>` | every file the target's sandbox can actually open (the transitive closure of its `data`) |
+| `twins <path>...` | which payload trees hold a copy that must move with this file |
+| `scope [--staged] [--untracked] [--ref <ref>]` | the test list this checkout's changes imply |
+| `unlisted <dir>...` | which directories git tracks that no filegroup claims |
 
 ### Flags and exit codes
 
@@ -108,7 +118,7 @@ Exit codes:
 `summary:`) rides stderr and stdout carries only labels, one per line, which is the shape
 `bazelisk test` consumes:
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- --json tests-for tests/bats/common.bats 2>/dev/null \
   | xargs bazelisk test
 ```
@@ -126,7 +136,7 @@ mechanisms and each one is normally discovered by a failing gate.
 
 ### The suites that read a payload
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- tests-for litellm/config.yaml
 ```
 
@@ -155,7 +165,7 @@ Three payload trees are in play:
 The verb matches basenames over the union of the three payload groups, so the twin set is the
 graph's answer rather than a convention you have to remember:
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- twins templates/workspace/main.tf
 # -> //templates/devcontainer:main.tf
 
@@ -171,7 +181,7 @@ it: that asymmetry is the drift worth knowing about before you edit, not after.
 A file the graph does not know is a warning naming that path, and the usual cause is a file you just
 created that no filegroup claims yet. `owners` answers "is this visible to the harness at all":
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- owners litellm/config.yaml
 # -> //:stack_data
 # -> //litellm:config
@@ -192,7 +202,7 @@ source list. It skips Bazel's own declaration files:
 Bazel reads them implicitly and they only appear in the graph when a package deliberately exports
 them, so a directory holding nothing but a BUILD file reads as clean.
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- unlisted hermes proxy searxng
 # -> ok: unlisted
 # -> summary: 1 ok, 0 warnings, 0 failed
@@ -218,7 +228,7 @@ but it is not wired automatically. It needs two keys, both in `scripts/BUILD.baz
 Until those keys land the graph does not know the file at all, which is worth saying out loud:
 `rdeps` reads the graph, not the filesystem.
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- tests-for scripts/new-cli.sh
 # -> warning: the graph does not know scripts/new-cli.sh: no target declares it (a new
 #    file reaches the harness through a filegroup)
@@ -227,7 +237,7 @@ bazelisk run //scripts:bazel-map -- tests-for scripts/new-cli.sh
 That warning is the honest version of "nothing depends on this", and it is the reason to keep
 stderr with a query. Go to the gate that owns the map instead of guessing its label:
 
-```bash
+```sh
 bazelisk test //tests:bats_bazel_deps_test --test_output=errors
 ```
 
@@ -248,7 +258,7 @@ Every new function additionally owes:
 `scope` derives the test list from what this checkout changes, which is the loop that replaces
 re-running the whole fast gate after every edit:
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- scope --untracked
 # illustrative: the label list is whatever your working tree implies
 # -> 2 changed path(s)
@@ -302,7 +312,7 @@ sixty suites to learn one thing per edit.
 Seven logged sessions guessed a target name and got `ERROR: no such target`. A target is never
 guessed, it is listed:
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- targets //docs-site:* --label-kind
 # -> filegroup rule //docs-site:app
 # -> sh_binary rule //docs-site:build
@@ -319,7 +329,7 @@ target and is a `filegroup`, so `bazelisk test` on it fails to start; the real t
 The same listing filtered by a name fragment is how you find a Bats suite's target without knowing
 the stem convention:
 
-```bash
+```sh
 bazelisk query 'attr("name","bazel_deps",//tests:*)' --output=label_kind
 # -> sh_test rule //tests:bats_bazel_deps_test
 ```
@@ -335,7 +345,7 @@ has two depths worth keeping separate.
 The direct inputs are the `data` the dependency maps write, which is what you edit when a target
 needs one more payload group:
 
-```bash
+```sh
 bazelisk query 'labels("data", //tests:bats_bazel_deps_test)' | wc -l
 # -> 25
 ```
@@ -345,7 +355,7 @@ bazelisk query 'labels("data", //tests:bats_bazel_deps_test)' | wc -l
 The files it can actually open are the transitive closure of those groups, which is what the verb
 prints:
 
-```bash
+```sh
 bazelisk run //scripts:bazel-map -- files //tests:bats_bazel_deps_test | grep '^//' | head
 # -> //:BUILD.bazel
 # -> //:MODULE.bazel
@@ -395,7 +405,7 @@ All of these run warm in about 50 to 70 ms.
 The `kind` filter is what makes an `rdeps` usable. A bare `rdeps(//..., "litellm/config.yaml")`
 includes `//:test-fast`, which reaches every file and therefore tells you nothing about this one:
 
-```bash
+```sh
 bazelisk query 'kind("sh_test", rdeps(//..., "litellm/config.yaml"))'      # 7 suites to run
 bazelisk query 'kind("filegroup", rdeps(//..., "litellm/config.yaml"))'    # 2 owners
 ```
@@ -407,7 +417,7 @@ what the CLI filters on so `//:test-fast` cannot answer a per-file question, and
 `except kind("sh_test", //lints:*)` drops the two manual lint targets, `//lints:shell` and
 `//lints:shfmt`, that ride on every script:
 
-```bash
+```sh
 bazelisk query 'kind("sh_test", rdeps(//..., "scripts/lib/common.sh")) except kind("test_suite", //...) except kind("sh_test", //lints:*)'
 ```
 
@@ -415,7 +425,7 @@ bazelisk query 'kind("sh_test", rdeps(//..., "scripts/lib/common.sh")) except ki
 
 A reachability proof, for when you must know that a gate really does sit on top of a file:
 
-```bash
+```sh
 bazelisk query 'somepath(//:test-all, "tests/shell_inventory.sh")'
 # -> //:test-all
 # -> //tests:shell_inventory
@@ -428,7 +438,7 @@ bazelisk query 'somepath(//:test-all, "tests/shell_inventory.sh")'
 The whole-graph enumeration `unlisted` is built from, which is also the answer to "how much of the
 repo do the gates actually see":
 
-```bash
+```sh
 bazelisk query 'kind("source file", deps(//...))' | wc -l
 # -> on this checkout, 324 labels carry a // prefix and about 50 more come from external
 #    repositories (bazel_tools, bats_core, rules_java)
@@ -441,7 +451,7 @@ treat any absolute total in a document as a snapshot rather than a fact to asser
 
 And set algebra, for "is this payload covered by the suite I trust with it":
 
-```bash
+```sh
 bazelisk query 'kind("sh_test", rdeps(//..., "hermes/config.yaml")) intersect kind("sh_test", deps(//tests:bats_hermes_config_test))'
 # -> //tests:bats_hermes_config_test
 ```
@@ -452,7 +462,7 @@ This is the trap that makes a hand-check unreliable, and it is the reason the CL
 stderr instead of discarding it. A query can print `ERROR: no such target` and leave stdout empty,
 which looks exactly like "nothing depends on this":
 
-```bash
+```sh
 bazelisk query 'kind("sh_test", rdeps(//..., "litellm/config.yml"))'
 # ERROR: no such target '//litellm:config.yml': target 'config.yml' not declared in
 # package 'litellm' defined by .../litellm/BUILD.bazel (did you mean config.yaml?)
