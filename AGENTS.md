@@ -137,6 +137,17 @@ fleet after writing the profile and prints exactly one warning line when the ren
 the fleet - the baked box count against the live one - naming the re-push that re-measures
 it, and exactly one skip line when the probe cannot run.
 
+#### Pinning and wave width
+
+The parent conversation stays on `agent-turbo`: pinned, roughly one stream at a time,
+keeping its warm prefix there. Writers and the other fan-out roles ride the unpinned
+lanes - `agent-swarm` for the writers, `agent-explore` for the mappers, `agent-review`
+for the skeptics - so a wave spreads over every box its alias places. A session-pinned
+writer lane caps the useful width at that one box's `PARALLEL` streams: read the pins
+with `bazelisk run //scripts:subagent-check` and lift the pin (`agent-swarm`) for any
+wave of two or more children. Rollback: `--var grok_subagents_lane=agent` re-pins the
+writers to one box; the unpinned default is the normal path.
+
 ### The seeded rulebook, roles, and skills
 
 The rulebook a workspace boots with is the seed `templates/common/GROK_BUILD_AGENTS.md`,
