@@ -704,9 +704,9 @@ while the managed block is intact.
   `bench-1`, `bench-2` on the pair of EVO-X2 boxes running llama.cpp
   (`templates/workspace/grok-config.toml.tftpl:372`, `:415`, `:452`, `:469`, `:486`).
   Each is a selectable session model like any other key - nameable with `-m` and
-  `/model`. `agent-turbo` and `deep-chat` carry `context_window = 131072`, the window
-  the box launches with, and `max_completion_tokens = 32768`, the output budget the
-  bench entries carry; the three bench entries carry `context_window = 131072`, the
+  `/model`. `agent-turbo` and `deep-chat` carry `context_window = 262144`, the window
+  the box must run with, and `max_completion_tokens = 73728`, the output budget the
+  Spark entries carry; the three bench entries carry `context_window = 131072`, the
   window those boxes were launched with, where every Spark entry sits at 262144 and
   every Arc one at 32768.
 - `agent-turbo` and `deep-chat` are the only entries outside `agent` that advertise
@@ -1181,6 +1181,32 @@ workspace, because both sit in the Coder database on the host. So shrinking a sh
 is a two-knob job: dropping `grok_swarm_width` moves the ceiling alone, and
 `grok_subagent_max_concurrent` has to go with it in the same push, or a session still
 sized for the old ceiling meets `NoRoom` on a 10-stream fleet.
+
+### Pinning and wave width
+
+**The rule under the pins.** The pin column of
+[litellm-routing.md's alias table](litellm-routing.md#the-alias-table) is the whole of
+how wide a wave a session can actually run, and it reduces to four sentences:
+
+- The parent conversation stays on `agent-turbo`: the session lane is the pinned,
+  one-stream box by design - the warm prefix between turns is the reason the pin
+  exists, and the orchestrator conversation is the stream the box holds.
+- Writer and fan-out roles must ride unpinned lanes: `agent-swarm` for the writers,
+  `agent-explore` for the mappers and `agent-review` for the skeptics. Those three
+  groups carry no pin at all, so `least-busy` spreads a wave over every box the group
+  places instead of queueing it behind one.
+- A session-pinned writer lane silently caps the useful width at that one box's
+  `PARALLEL` streams: the wave dispatches at full width and the overflow waits on that
+  one box while the rest of the fleet stays reachable and idle. Check the lane a
+  session's writers ride with `bazelisk run //scripts:subagent-check` - its
+  `-> the lanes` phase names it - and lift the pin for any wave of two or more children.
+- The rollback is one variable: `--var grok_subagents_lane=agent` re-pins the writers
+  to one box. The unpinned `agent-swarm` default is the normal path.
+
+The cost of a pinned lane and the buy of the lifted one are already worked through the
+rendered keys under [What a pinned lane costs](#what-a-pinned-lane-costs) and
+[What the swarm lane buys](#what-the-swarm-lane-buys), and the lane-by-lane detail is
+[Lane choice and the review panel](#lane-choice-and-the-review-panel) below.
 
 ### Lane choice and the review panel
 
@@ -2747,9 +2773,9 @@ store, so it decides which alias serves *that* agent's summariser and title call
 
 It never reaches a Grok Build CLI: the CLI reads no Coder table, and its compaction
 summary is an **in-session call on the session model** - the `[models] default` alias,
-`agent-turbo` here - which is why the summary inherits that lane's output ceiling (32768
-on the turbo lane and 73728 on the Spark, measured on the wire as `max_tokens`) instead
-of a cheap helper lane's.
+`agent-turbo` here - which is why the summary inherits that lane's output ceiling (73728
+on the turbo lane as on the Spark, measured on the wire as `max_tokens`) instead of a
+cheap helper lane's.
 
 `[models] session_summary` is not that call either; the key serves titles and the
 session recap.
@@ -2768,7 +2794,8 @@ for the other:
   owns the measurement and the retry split that stops one hang being bought three times.
 - The thresholds are separate as well. `context_limit` above is Coder's own compaction
   budget with its 70 per cent default, while the CLI fires at
-  `[session] auto_compact_threshold_percent` (70) of its 131072-token window.
+  `[session] auto_compact_threshold_percent` (70) of its 262144-token window, about
+  183,500 tokens on the turbo lane.
 
 #### The two fast-compaction lanes
 
