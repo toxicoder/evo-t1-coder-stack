@@ -330,8 +330,12 @@ public_kasm_url=""
 public_litellm_url=""
 public_hermes_url=""
 public_grafana_url=""
+public_infisical_url=""
+public_notediscovery_url=""
+public_anchor_url=""
+public_drawio_url=""
 # STACK_PUBLIC_HOSTS has three states: empty is LAN-only, a comma-separated list is
-# used verbatim, and `auto` composes the seven names from the naming parts in .env
+# used verbatim, and `auto` composes the ten names from the naming parts in .env
 # (STACK_DOMAIN_BASE, STACK_SUBDOMAIN_SUFFIX, STACK_ENV_LABEL and the per-service
 # *_NAME keys). resolve_auto_public_hosts owns the auto path and the sentinel
 # bookkeeping: it lifts the parts out of the file, exports them for lib/domain.sh,
@@ -374,6 +378,10 @@ while IFS= read -r entry; do
     # so nothing routes for them here and a name that claims otherwise falls to the
     # dashboard branch, which is where an unknown prefix belongs.
     grafana) public_grafana_url="${url}" ;;
+    infisical) public_infisical_url="${url}" ;;
+    notediscovery) public_notediscovery_url="${url}" ;;
+    anchor) public_anchor_url="${url}" ;;
+    drawio) public_drawio_url="${url}" ;;
     *) public_dashboard_url="${url}" ;;
   esac
   public_entries+=("${entry}")
@@ -414,7 +422,7 @@ upsert_env STACK_PUBLIC_HOSTS_MODE "${public_hosts_mode}"
 # nginx holds, so a host that was renamed in .env but never added to the router's
 # vhost table would survive bootstrap and only show up as a 421 after the
 # recreate. That table is rendered here rather than hand-edited:
-# proxy/router.conf.template carries the seven blocks with __EVO_HOST_*__ tokens and the
+# proxy/router.conf.template carries the ten blocks with __EVO_HOST_*__ tokens and the
 # composed names fill them. The check then runs against the file compose will actually
 # mount, which STACK_ROUTER_CONF picks — an empty value leaves compose on the
 # checked-in proxy/router.conf.
@@ -474,6 +482,18 @@ upsert_env STACK_HERMES_URL "${public_hermes_url}"
 # half-composed public origin. Grafana's own GF_SERVER_ROOT_URL reads the separate
 # GRAFANA_URL key, which stays operator-set the way the other LAN ports are.
 upsert_env STACK_GRAFANA_URL "${public_grafana_url}"
+# Compose feeds this to the Infisical card (HOMEPAGE_VAR_INFISICAL_URL), so an empty
+# value here keeps that card on its LAN fallback rather than a half-composed origin.
+upsert_env STACK_INFISICAL_URL "${public_infisical_url}"
+# The notediscovery container reads this as SHARE_PUBLIC_ORIGIN for its share links;
+# the dashboard card rides HOMEPAGE_VAR_NOTEDISCOVERY_URL.
+upsert_env STACK_NOTEDISCOVERY_URL "${public_notediscovery_url}"
+# The anchor container reads this as APP_URL; the dashboard card rides
+# HOMEPAGE_VAR_ANCHOR_URL.
+upsert_env STACK_ANCHOR_URL "${public_anchor_url}"
+# The drawio container reads this as DRAWIO_SERVER_URL (the trailing slash is part of
+# the contract); the dashboard card rides HOMEPAGE_VAR_DRAWIO_URL.
+upsert_env STACK_DRAWIO_URL "${public_drawio_url}"
 
 # Coder builds every workspace link and the `coder login` target from
 # CODER_ACCESS_URL, so the public name is the whole point of public mode: the
