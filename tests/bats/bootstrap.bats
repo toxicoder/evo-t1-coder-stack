@@ -32,6 +32,7 @@ setup() {
   unset STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL STACK_DASHBOARD_NAME
   unset STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
   unset STACK_GRAFANA_NAME STACK_INFISICAL_NAME
+  unset STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME
   unset STACK_DOMAIN_BASE_DEFAULT STACK_SUBDOMAIN_SUFFIX_DEFAULT
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/domain.sh"
@@ -304,7 +305,7 @@ assert_no_router_vhost() {
   [ -z "${output}" ]
 }
 
-@test "bootstrap: render_public_router_conf fills the seven vhosts from the shipped defaults" {
+@test "bootstrap: render_public_router_conf fills the ten vhosts from the shipped defaults" {
   run render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" router.gen.conf
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
@@ -313,7 +314,8 @@ assert_no_router_vhost() {
     gmktecbeast.overeazy.io coder-gmktecbeast.overeazy.io
     kasm-gmktecbeast.overeazy.io litellm-gmktecbeast.overeazy.io
     hermes-gmktecbeast.overeazy.io grafana-gmktecbeast.overeazy.io
-    infisical-gmktecbeast.overeazy.io
+    infisical-gmktecbeast.overeazy.io notediscovery-gmktecbeast.overeazy.io
+    anchor-gmktecbeast.overeazy.io drawio-gmktecbeast.overeazy.io
   )
   local name served
   for name in "${names[@]}"; do
@@ -419,8 +421,10 @@ router_doc_cache_map() {
     gmktecbeast.overeazy.io coder-gmktecbeast.overeazy.io
     litellm-gmktecbeast.overeazy.io hermes-gmktecbeast.overeazy.io
     grafana-gmktecbeast.overeazy.io infisical-gmktecbeast.overeazy.io
+    notediscovery-gmktecbeast.overeazy.io anchor-gmktecbeast.overeazy.io
+    drawio-gmktecbeast.overeazy.io
   )
-  # The override belongs to kasm alone: the five other interactive names and
+  # The override belongs to kasm alone: the eight other interactive names and
   # the LiteLLM API keep whatever cache their own upstream sets.
   for name in "${others[@]}"; do
     block="$(router_server_block "${conf}" "${name}")"
@@ -538,6 +542,7 @@ resolve_public_case() {
     unset STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL STACK_DASHBOARD_NAME
     unset STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
     unset STACK_GRAFANA_NAME STACK_INFISICAL_NAME
+    unset STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME
     unset STACK_DOMAIN_BASE_DEFAULT STACK_SUBDOMAIN_SUFFIX_DEFAULT
     # shellcheck source=/dev/null
     source "${REPO_ROOT}/scripts/lib/common.sh"
