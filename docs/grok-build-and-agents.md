@@ -702,7 +702,7 @@ while the managed block is intact.
 - Five more `[model.*]` blocks join the twelve above, for the two machines outside the
   Spark fleet: `agent-turbo` and `deep-chat` on the vLLM turbo box, and `bench`,
   `bench-1`, `bench-2` on the pair of EVO-X2 boxes running llama.cpp
-  (`templates/workspace/grok-config.toml.tftpl:372`, `:415`, `:452`, `:469`, `:486`).
+  (`templates/workspace/grok-config.toml.tftpl:394`, `:437`, `:474`, `:491`, `:508`).
   Each is a selectable session model like any other key - nameable with `-m` and
   `/model`. `agent-turbo` and `deep-chat` carry `context_window = 262144`, the window
   the box must run with, and `max_completion_tokens = 73728`, the output budget the

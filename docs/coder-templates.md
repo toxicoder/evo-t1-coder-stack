@@ -1003,7 +1003,7 @@ alias (`templates/workspace/coder.tf:37-40`).
   below. The new tier's five selectable entries - `agent-turbo`, `deep-chat`, `bench`,
   `bench-1`, `bench-2`, the turbo pair at the 262144 and the bench trio at the 131072
   those boxes answer with - are in the catalog
-  (`templates/workspace/grok-config.toml.tftpl:393`, `:436`, `:473`, `:490`, `:507`).
+  (`templates/workspace/grok-config.toml.tftpl:394`, `:437`, `:474`, `:491`, `:508`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
   `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`,
   `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`, `switchyard`. That list is a
