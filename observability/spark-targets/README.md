@@ -19,8 +19,10 @@ already carries the mountpoint, which a generated, gitignored file never does.
 It is generated on the stack host and is gitignored, because it names the Spark
 boxes by hostname:
 
-    bazelisk run //scripts:spark-monitor -- --targets \
-      > observability/spark-targets/sparks.json
+```sh
+bazelisk run //scripts:spark-monitor -- --targets \
+  > observability/spark-targets/sparks.json
+```
 
 `//scripts:spark-monitor` prints the document rather than writing it so a run from a
 laptop cannot rewrite the host's target set, and `SPARK_MONITOR_ENABLED=false` makes
