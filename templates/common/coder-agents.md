@@ -7,9 +7,9 @@
 
 ## Small asks and big multi-file work
 
-- Small asks (single file, short-read, one-off command): handle them directly
-  with `read_file` / `edit_files` / `execute`. Do not delegate what you can
-  read and edit yourself.
+- Small asks (single file, one-off command): the `grok-build-delegation`
+  route below covers them. Keep one only when the two `subagent-check`
+  figures cannot hold it, naming which one bound.
 
 - Big multi-file work (refactors, framework adoption, test suites, new apps):
   route it through the `grok-build-delegation` skill — delegate to the Grok

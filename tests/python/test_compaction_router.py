@@ -107,7 +107,7 @@ NO_DEFAULT_LANES: Final = (
 # declare yet: compaction-spark joins the Spark section and deep-chat the turbo tier in
 # the routing change this lane is written against. A case that needs one of them declares
 # it here rather than depend on that file having landed.
-UNLANDED: Final = {SPARK_COMPACTION: 262144, DEEP_CHAT: 131072}
+UNLANDED: Final = {SPARK_COMPACTION: 262144, DEEP_CHAT: 262144}
 DROPPED_KEYS: Final = ("tools", "tool_choice", "reasoning_effort")
 FAST_LANES: Final = ("agent-xhigh-fast", "agent-swarm-fast", "agent-turbo", DEEP_CHAT)
 ORDINARY_LANES: Final = ("agent-xhigh", "agent-swarm", "agent", "coder", "chat")

@@ -368,7 +368,7 @@ does not wipe it (`docker-compose.yml:1859-1860`).
 
 The decision box is off-stack: it is not a compose service, and the proxy reaches it
 through the two `pass_through_endpoints` entries under `litellm_settings:` in
-`litellm/config.yaml:1069-1079` - `/v1/decisions` and `/v1/systemone`, both forwarding to
+`litellm/config.yaml` - `/v1/decisions` and `/v1/systemone`, both forwarding to
 `os.environ/DECISION_OPENAI_URL` with `include_subpath: true` and the header
 `Authorization: "Bearer os.environ/DECISION_API_KEY"`.
 
@@ -401,7 +401,7 @@ mechanism that keeps a plain `docker compose up` clean without the service
 (`docker-compose.yml:544-545`). With the profile unselected the door's container does not
 start and its port stops answering.
 
-What stays is inert. The two pass-through entries in `litellm/config.yaml:1069-1079` and
+What stays is inert. The two pass-through entries in `litellm/config.yaml` and
 the `DECISION_*` keys on the `litellm` service are not profile-gated: they stay in place
 and stay resolved at startup whatever the flags say. At the shipped defaults the decision
 URL is the loopback address that answers nothing (`docker-compose.yml:446-448`), so an off
@@ -435,11 +435,32 @@ whole group instead of queueing behind one box.
 | `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the cross-family summary target - `EVO_T1_FAST_COMPACTION_TARGET=compaction-fast` still moves every default lane's summary here, and the shipped default names no family on it: the Spark lanes compact on `compaction-spark`, the turbo lanes on `compaction-turbo`; not a client choice - no `[model.*]` block, no `local.model_choices` entry, and no Coder Agents chat model row names it | kept the same way, and one Arc deployment named `compaction-fast-arc` in `litellm/config.yaml`, so there is nothing for a pin to decide | no (measured on these weights, as on `coder-fast`) |
 | `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | kept the same way, and one Arc deployment (`model_name: chat`), so the pin decides nothing here either | yes (measured) |
 | `agent-turbo` | `/models/Qwen3.8-27B-NVFP4` - the served id verbatim, because this box validates it | vLLM on the turbo box (`TURBO_OPENAI_URL`, one deployment `model_info.id` `agent-turbo-1` in `litellm/config.yaml`); thinking baked to `xhigh` | kept - no entry in `model_group_affinity_config`, so the global `optional_pre_call_checks: ["session_affinity"]` applies and, with one deployment, decides nothing; that is the shape the box needs, since it holds roughly one stream and joining a multi-deployment group would make `least-busy` prefer it; its conversation-summary call hops to `compaction-turbo` | yes (measured) |
-| `deep-chat` | `/models/Qwen3.8-27B-NVFP4` - the served id verbatim, same as `agent-turbo` | vLLM on the turbo box (`TURBO_OPENAI_URL`, one deployment `model_info.id` `deep-chat-1` in `litellm/config.yaml`); thinking baked to `medium`, the shape the alias stands for on a box where the bake is a label; no `max_tokens` line, matching the two turbo groups | kept - no entry in `model_group_affinity_config`, and one deployment leaves the pin nothing to choose; it is registered as a Coder Agents chat model and offered in both create-form dropdowns, and its conversation-summary call hops to `compaction-turbo` | yes (same box and weights as `agent-turbo`) |
+| `deep-chat` | `/models/Qwen3.8-27B-NVFP4` - the served id verbatim, same as `agent-turbo` | vLLM on the turbo box (`TURBO_OPENAI_URL`, one deployment `model_info.id` `deep-chat-1` in `litellm/config.yaml`); thinking baked to `medium`, the shape the alias stands for on a box where the bake is a label; the same `max_tokens: 73728` output ceiling the other two turbo groups carry, since the three groups answer from one box | kept - no entry in `model_group_affinity_config`, and one deployment leaves the pin nothing to choose; it is registered as a Coder Agents chat model and offered in both create-form dropdowns, and its conversation-summary call hops to `compaction-turbo` | yes (same box and weights as `agent-turbo`) |
 | `compaction-turbo` | `/models/Qwen3.8-27B-NVFP4`, the same weights as `agent-turbo` with no baked `reasoning_effort`; the turbo family's compaction target - the shipped default for `agent-turbo`'s and `deep-chat`'s summary calls - and the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`; not a client choice | the same turbo box (`TURBO_OPENAI_URL`), as its own group; one deployment `model_info.id` `compaction-turbo-1` | kept - absent from that map, and one deployment again leaves the pin nothing to choose | yes (same box and weights as `agent-turbo`) |
 | `bench` | whatever GGUF that box has loaded - the runtime never reads the request id, so `model: openai/evo-x2-bench` is a deliberate placeholder | llama.cpp `llama-server` on both EVO-X2 boxes (`EVOX2_1_OPENAI_URL`, `EVOX2_2_OPENAI_URL`); two deployments, `model_info.id` `bench-llama-1` and `bench-llama-2` | lifted - `bench: []` in `model_group_affinity_config` replaces the affinity flags for this group alone, so `least-busy` places each request on the box with fewer requests in flight; with a box that may be down for a model swap that is what keeps the alias answering | yes (measured) |
 | `bench-1` | whatever GGUF the first box has loaded - same inert request id | llama.cpp on the first EVO-X2 box (`EVOX2_1_OPENAI_URL`); one deployment `model_info.id` `bench-1-llama-1` | kept - no entry in that map, and one deployment on one machine leaves the pin nothing to choose; it is the first hop of `bench`'s chain, so being a fixed address is the job | yes (measured) |
 | `bench-2` | whatever GGUF the second box has loaded - same inert request id | llama.cpp on the second EVO-X2 box (`EVOX2_2_OPENAI_URL`); one deployment `model_info.id` `bench-2-llama-1` | kept the same way, the second hop of `bench`'s chain | yes (measured) |
+
+### Pinning and wave width
+
+The pin column above is the whole of a wave's width, and the rule a fleet dispatch
+rests on is four sentences:
+
+- The parent conversation stays on `agent-turbo`: the session lane is the pinned,
+  one-stream box by design, and its warm prefix between turns is the reason the pin
+  exists ([the turbo tier](#the-turbo-tier-agent-turbo-deep-chat-and-compaction-turbo)).
+- Writer and fan-out roles must ride unpinned lanes: `agent-swarm` for the writers,
+  `agent-explore` for the mappers and `agent-review` for the skeptics. Those three are
+  the lifted rows, so `least-busy` spreads a wave over every box the group places
+  instead of queueing it behind one.
+- A session-pinned writer lane silently caps the useful width at that one box's
+  `PARALLEL` streams: the wave goes out at full width and everything past that box
+  waits on it while the other boxes stay reachable and idle. Check the lane a session's
+  writers ride with `bazelisk run //scripts:subagent-check` - its `-> the lanes` phase
+  names it - and lift the pin for any wave of two or more children. The split is worked
+  at 12 wide under [the Spark rows](#the-spark-rows).
+- The rollback is one variable: `--var grok_subagents_lane=agent` re-pins the writers
+  to one box. The unpinned `agent-swarm` default is the normal path.
 
 ### Reading the table
 
@@ -891,8 +912,9 @@ it picks a tier rather than ending the hop.
 
 Below it the summary goes to the family target - `compaction-spark` for the Spark
 lanes, which declares the 262144-token window, and `compaction-turbo` for the turbo
-lanes, which declares 131072 (`litellm/config.yaml:797`) - so the guard is the fork
-that binds for both.
+lanes, which declares the same 262144 (the `max_input_tokens` line the
+`compaction-turbo-1` deployment carries in `litellm/config.yaml`) - so the guard is
+the fork that binds for both.
 
 When `EVO_T1_FAST_COMPACTION_TARGET` names an Arc group instead, the 32768-token
 window of those weights is the ceiling: Ollama clamps an over-long input instead of
@@ -938,15 +960,15 @@ Every one of them errs toward the larger number, and the larger number means the
 #### Where the guard sits against the client
 
 Where the guard sits against the client: the shipped `[session]` block sets
-`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:622`),
-and the four default lanes do not share one window. The two Spark ones declare a
+`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:623`),
+and all four default lanes share one window. The two Spark ones declare a
 `context_window` of 262144 (`:361` and `:378` for `agent-xhigh-fast` and
 `agent-swarm-fast`) and reach their auto-compaction at about 183,500 tokens; the two
-turbo ones declare 131072 (`:400` and `:443` for `agent-turbo` and `deep-chat`) and
-reach theirs at about 91,750. Both sit over the guard, and the turbo figure still
-leaves the summary's own reply room: 91750 plus the 32768 completion budget those two
-blocks carry (`:401`) is 124518, under the 131072 the box clamps at, so a turbo session
-compacts before the box can truncate it.
+turbo ones declare the same 262144 (`:401` and `:444` for `agent-turbo` and
+`deep-chat`) and reach theirs at about 183,500 too. Both sit over the guard, and the
+turbo figure still leaves the summary's own reply room: 183,500 plus the 73,728
+completion budget those two blocks carry (`:402`) is 257,228, under the 262,144 the
+box clamps at, so a turbo session compacts before the box can truncate it.
 
 A summary that size cannot be read faithfully by a 32768-token
 model, so the guard is what stops the Arc override trying: on
@@ -962,15 +984,17 @@ the writers want, at a thinking level turned down from the one the lane exists t
 
 The known limit on that tier is its fallback, and it is the stack's standing one: every
 Spark group's last resort is the Arc, so `agent-low: ["coder"]`
-(`litellm/config.yaml:1404`, and the same shape under `agent-xhigh-fast: ["agent-xhigh",
-"coder"]` and `agent-swarm-fast: ["agent-swarm", "coder"]`) means that when all three Sparks
+(`litellm/config.yaml`'s `router_settings.fallbacks`, and the same shape under
+`agent-xhigh-fast: ["agent-xhigh", "coder"]` and
+`agent-swarm-fast: ["agent-swarm", "coder"]`) means that when all three Sparks
 are cooled an oversized summary lands on `coder` - a 32768-token group - and is answered
 from a truncated reading, which is the outcome the fork exists to prevent.
 
 Nothing here makes that worse: the pair's own chains end at `coder` too, and so do
 `compaction-fast: ["agent-low", "coder"]` and the Spark summary target's own
 `compaction-spark: ["agent-low", "coder"]`
-(`litellm/config.yaml:1435` and `:1439`). The fork changes who tries first.
+(`litellm/config.yaml`'s `router_settings.fallbacks` holds both). The fork changes who
+tries first.
 
 What an operator holds is the choice of who tries second: blank
 `EVO_T1_FAST_COMPACTION_SPARK_TARGET` to leave the summary on the lane it arrived on,
@@ -1242,12 +1266,14 @@ whatever GGUF each was handed.
 ### The turbo tier: `agent-turbo`, `deep-chat` and `compaction-turbo`
 
 - Three groups, one deployment each, on `TURBO_OPENAI_URL` (`TURBO_HOST`:`TURBO_PORT`,
-  shipped `192.168.86.83:8000`), at the 131072 window that box reports
-  (`bazelisk run //scripts:bench -- status`).
+  shipped `192.168.86.83:8000`), at the 262144 window the box must run with: vLLM has
+  to launch it with `max_model_len >= 262144`. `bazelisk run //scripts:bench -- status`
+  reports what it answers.
 - `agent-turbo` bakes `reasoning_effort: xhigh`; `deep-chat` bakes `medium` - the
   dense conversational alias of the tier, registered as a Coder Agents chat model and
-  offered in both create-form dropdowns, with no `max_tokens` line and the served id
-  verbatim for the same reasons as its neighbour; `compaction-turbo` is that box with
+  offered in both create-form dropdowns, with the same `max_tokens: 73728` ceiling as
+  its neighbours and the served id verbatim for the same reasons as its neighbour;
+  `compaction-turbo` is that box with
   the level line removed, and is the family-matched target of the two lanes' summary
   calls by default plus the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`, and none
   of the three is a client choice for a compaction.
@@ -1389,7 +1415,7 @@ whatever GGUF each was handed.
 - The two fan-out lanes degrade the way the swarm lane does, one step further than the
   pinned lanes, and each hops through the lane that bakes its own level:
   - `agent-explore: ["agent-low", "coder"]` and `agent-review: ["agent-xhigh", "coder"]`
-    (`litellm/config.yaml:1424-1425`).
+    (`litellm/config.yaml`'s `router_settings.fallbacks`).
   - The extra step is worth taking for the same reason - these groups' own three
     deployments can all be cooling while the same boxes are healthy under the pinned alias,
     since health state and cooldowns are kept per group - and the hop is chosen so a parent
@@ -1401,13 +1427,14 @@ whatever GGUF each was handed.
 - Each fast lane hops to the lane it is the twin of:
   `- agent-xhigh-fast: ["agent-xhigh", "coder"]` and
   `- agent-swarm-fast: ["agent-swarm", "coder"]`
-  (`litellm/config.yaml:1429-1430`). Same boxes, same baked level, same pin behaviour, so a
-  session that lost its own group keeps everything except that group's routing state. Both
-  chains are acyclic and end at `coder` like every other here: agent-xhigh-fast ->
-  agent-xhigh -> coder, agent-swarm-fast -> agent-swarm -> coder.
+  (`litellm/config.yaml`'s `router_settings.fallbacks`). Same boxes, same baked level,
+  same pin behaviour, so a session that lost its own group keeps everything except that
+  group's routing state. Both chains are acyclic and end at `coder` like every other
+  here: agent-xhigh-fast -> agent-xhigh -> coder, agent-swarm-fast -> agent-swarm ->
+  coder.
 - `compaction-fast` degrades to a Spark rather than to another Arc alias -
   `- compaction-fast: ["agent-low", "coder"]`
-  (`litellm/config.yaml:1435`) - and that direction is the point.
+  (`litellm/config.yaml`'s `router_settings.fallbacks`) - and that direction is the point.
   - `coder`, `coder-fast` and `compaction-fast` all answer from the one Ollama container
     on the Arc, so a hop between them is a hop to whatever is already down. `agent-low` is
     the quickest answer the fleet has, which is what a summary was after on this lane in
@@ -1417,18 +1444,19 @@ whatever GGUF each was handed.
     `EVO_T1_FAST_COMPACTION_TARGET` names it, not to an alias anyone types.
 - The Spark summary target hops the same way -
   `- compaction-spark: ["agent-low", "coder"]`
-  (`litellm/config.yaml:1439`) - and for the same reason from the Spark side: a hop
-  between the compaction groups is a hop to whatever is already down, while `agent-low`
-  is the quickest answer the fleet has. Acyclic: compaction-spark -> agent-low -> coder.
+  (`litellm/config.yaml`'s `router_settings.fallbacks`) - and for the same reason from
+  the Spark side: a hop between the compaction groups is a hop to whatever is already
+  down, while `agent-low` is the quickest answer the fleet has. Acyclic:
+  compaction-spark -> agent-low -> coder.
 
 - The two new tiers degrade inside their own hardware first, and that ordering is what
   each chain says:
   - `agent-turbo: ["agent", "coder"]`, `deep-chat: ["agent", "coder"]` and
-    `compaction-turbo: ["agent-low", "coder"]` (`litellm/config.yaml:1447-1449`) - that
-    tier is one box, so when it is down there is no second turbo deployment to try and
-    the hop goes straight to the fleet, on the level the alias bakes: `agent` for both
-    conversations, whatever level they bake, and `agent-low` for a summary, which is the
-    same hop `compaction-fast` takes.
+    `compaction-turbo: ["agent-low", "coder"]` (`litellm/config.yaml`'s
+    `router_settings.fallbacks`) - that tier is one box, so when it is down there is no
+    second turbo deployment to try and the hop goes straight to the fleet, on the level
+    the alias bakes: `agent` for both conversations, whatever level they bake, and
+    `agent-low` for a summary, which is the same hop `compaction-fast` takes.
   - `bench: ["bench-1", "bench-2"]` - the two singles exist so that this chain has
     somewhere to go: the pair's own health filter can drop a dead box while the live one
     answers, and when the group itself is cooled both boxes are still named directly,
@@ -1508,7 +1536,8 @@ router answers "No deployments available" rather than falling back.
 The rollback is one variable per lane, and
 it does not need the proxy at all: `--var grok_subagents_lane=agent` re-pins the writers to
 one box, and `--var grok_explore_lane=agent-low` and `--var grok_review_lane=agent` put each
-reader role back on a pinned alias that every config version already carries.
+reader role back on a pinned alias that every config version already carries. What the
+writer re-pin costs a wave is [Pinning and wave width](#pinning-and-wave-width).
 
 Neither stack runner has a `restart` subcommand (`up`, `down`, `status`, `logs`, `reset`
 are the whole set), so the proxy restart stays a direct compose call. Stable stack:

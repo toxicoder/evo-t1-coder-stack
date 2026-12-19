@@ -872,7 +872,7 @@ picks it per workspace.
 | `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | no (measured) |
 | `compaction-spark` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`, one group of three deployments with `low` baked and no session pin - `compaction-spark: []` in `model_group_affinity_config`, so the three deployments spread - the Spark family's compaction target: the group the proxy callback serves the Spark lanes' summary calls to by default; not a client choice - no `[model.*]` block in the templates, no `local.model_choices` entry, and no Coder Agents chat model row names it | none declared - the hop strips `tools` and `tool_choice` from the call it moves and a summary wants plain text; the weights themselves answer tool calls, measured under `agent` |
 | `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the cross-family summary target - `EVO_T1_FAST_COMPACTION_TARGET=compaction-fast` still moves every default lane's summary here, and the shipped default names no family on it: the Spark lanes compact on `compaction-spark`, the turbo lanes on `compaction-turbo`; not a client choice - no `[model.*]` block in the templates, no `local.model_choices` entry, and no Coder Agents chat model row names it | no (measured on these weights, as on `coder-fast`) |
-| `compaction-turbo` | `Qwen3.8-27B-NVFP4` | same turbo box as `agent-turbo` and `deep-chat`, with no baked thinking level; the turbo family's compaction target - the shipped default for the two turbo lanes' summary calls - and the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`, whose documented pairing is `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304` - which keeps 32768 tokens of the 131072 window free for the summary reply, the router forking at the smaller of that key and the declared window of whichever group `_TARGET` names, so the figure to keep is the reply room a limit leaves rather than a fixed fraction of the window | yes (measured on these weights, as on `agent-turbo`) |
+| `compaction-turbo` | `Qwen3.8-27B-NVFP4` | same turbo box as `agent-turbo` and `deep-chat`, with no baked thinking level; the turbo family's compaction target - the shipped default for the two turbo lanes' summary calls - and the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`, whose documented pairing is `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304` - which keeps 163840 tokens of the 262144 window free for the summary reply, the router forking at the smaller of that key and the declared window of whichever group `_TARGET` names, so the figure to keep is the reply room a limit leaves rather than a fixed fraction of the window | yes (measured on these weights, as on `agent-turbo`) |
 | `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | yes (measured) |
 | `bench` | whichever GGUF the box has loaded - the two boxes can hold different ones, so no alias in this family names a model family | llama.cpp on the two EVO-X2 bench boxes (`EVOX2_1_HOST`/`EVOX2_2_HOST` with `EVOX2_PORT`, shipped `192.168.86.98` and `192.168.86.45` on `8080`; `EVOX2_n_OPENAI_URL` overrides a whole URL; `EVOX2_n_API_KEY` must be non-empty); two deployments, so the health filter drops whichever box is down and keeps the live one; each box serves one GGUF at a time and ignores the requested model id, so `bazelisk run //scripts:bench -- status` is what tells you what is actually there; measured 24.5 tok/s and 15.6 tok/s | yes (measured on both boxes) |
 | `bench-1` | whichever GGUF that box has loaded | the first EVO-X2 bench box only (`EVOX2_1_HOST`/`EVOX2_PORT`, shipped `192.168.86.98`/`8080`); one model per box at a time, swapped by `MODEL_FILE` in the `llama-server` unit, and the box may be down - `bazelisk run //scripts:bench -- status` prints what is loaded and whether the box answers; measured 24.5 tok/s | yes (measured) |
@@ -1070,7 +1070,7 @@ into the Agents dropdown.
 
 Each degrades one step deeper than a pinned lane, hopping through the alias that bakes its
 own level before Arc - `agent-explore` -> `agent-low` -> `coder`, `agent-review` ->
-`agent-xhigh` -> `coder` (`litellm/config.yaml:1424-1425`) - so a parent that dispatched a
+`agent-xhigh` -> `coder` (`litellm/config.yaml`'s `router_settings.fallbacks`) - so a parent that dispatched a
 mapper at `low` gets a `low` answer from the fallback rather than an `xhigh` it did not ask
 for.
 
@@ -1111,7 +1111,7 @@ four lanes, and `EVO_T1_FAST_COMPACTION=0` is the kill switch beside it.
 
 Both family targets declare a window - `compaction-spark` on
 all three Spark deployments at 262144, `compaction-turbo` on the one turbo
-deployment at 131072 - so the guard is the fork that binds for both.
+deployment at 262144 - so the guard is the fork that binds for both.
 
 A summary estimated above `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000) goes to
 `agent-low` instead - a Spark group with the 262144-token window a full-size summary
@@ -1134,14 +1134,14 @@ here; what changes without a stopwatch is who answers.
 
 Each fast lane degrades to the lane it is the twin of - `agent-xhigh-fast` ->
 `agent-xhigh` -> `coder`, `agent-swarm-fast` -> `agent-swarm` -> `coder`
-(`litellm/config.yaml:1429-1430`) - keeping its baked level and its pin behaviour.
+(`litellm/config.yaml`'s `router_settings.fallbacks`) - keeping its baked level and its pin behaviour.
 `deep-chat` degrades the way every turbo lane does: `deep-chat` -> `agent` ->
-`coder` (`litellm/config.yaml:1448`).
+`coder` (`litellm/config.yaml`'s `router_settings.fallbacks`).
 
 The two compaction chains nobody types hop to a Spark rather than to an alias of
 the box they already share: `compaction-fast` -> `agent-low` -> `coder`
-(`litellm/config.yaml:1435`) and `compaction-spark` -> `agent-low` -> `coder`
-(`litellm/config.yaml:1439`), because `coder`, `coder-fast` and `compaction-fast`
+(`litellm/config.yaml`'s `router_settings.fallbacks`) and `compaction-spark` -> `agent-low` -> `coder`
+(`litellm/config.yaml`'s `router_settings.fallbacks`), because `coder`, `coder-fast` and `compaction-fast`
 all answer from the one Ollama container and a hop between them is a hop to
 whatever is already down.
 
