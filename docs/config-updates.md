@@ -730,7 +730,7 @@ decide. A dotenv line overrides each one.
     handed over to be quietly truncated.
   - The guard is a ceiling the module may lower and never raise: the target
     group's own `max_input_tokens` in `litellm/config.yaml` caps it - `compaction-spark`
-    declares 262144, `compaction-turbo` 131072, and the Arc's `compaction-fast` declares
+    and `compaction-turbo` both declare 262144, and the Arc's `compaction-fast` declares
     32768 - and a value set above that window forks to `_SPARK_TARGET` anyway with one
     warning line naming both numbers. A group that declares no window leaves the guard
     whole, and the module logs one line saying the fork runs on this key alone.
@@ -744,12 +744,11 @@ decide. A dotenv line overrides each one.
 
 ### The guard and the client threshold
 
-**Read the guard beside the client threshold: that pairing picks the tier.** The two
-Spark default lanes declare a `context_window` of 262144 and the two turbo ones 131072,
-and the shipped `[session]` block sets `auto_compact_threshold_percent` to 70, so a Spark
-session reaches its auto-compaction at about 183,500 tokens and a turbo one at about
-91750 - over the shipped guard either way, so the family target is not what reads that
-call and it goes to `EVO_T1_FAST_COMPACTION_SPARK_TARGET` instead.
+**Read the guard beside the client threshold: that pairing picks the tier.** All four
+default lanes declare a `context_window` of 262144, and the shipped `[session]` block sets
+`auto_compact_threshold_percent` to 70, so a session reaches its auto-compaction at about
+183,500 tokens on either family - over the shipped guard either way, so the family target
+is not what reads that call and it goes to `EVO_T1_FAST_COMPACTION_SPARK_TARGET` instead.
 
 `agent-low` is what makes that work cheaper
 than the lane it arrived on: the 262144-token window stays and the baked thinking goes,
@@ -855,8 +854,8 @@ it is a property of the backend rather than of this config:
     model family: a family-named alias could silently answer with a different model.
 
 Measured on 2026-12-06 from this workspace against each box's own `/v1`: 59.8 tok/s on
-turbo, 24.5 on bench box 1, 15.6 on bench box 2 - the turbo at its 131072-token window,
-the two bench boxes at their 131072-token windows - each emitting real tool calls.
+turbo, 24.5 on bench box 1, 15.6 on bench box 2 - the two bench boxes at their 131072-token
+windows - each emitting real tool calls.
 
 [litellm-routing.md](litellm-routing.md) owns the alias table, the picker, and why the
 turbo box never joins a fan-out lane.
@@ -899,19 +898,18 @@ to leave that group room to answer.**
   slow one it replaced.
 - The module caps the guard at the target group's own declared `max_input_tokens` and
   can only lower it, never raise it (`litellm/compaction_router.py:498-523`,
-  `:464-478`). `compaction-turbo` declares 131072, so a limit above that forks to
+  `:464-478`). `compaction-turbo` declares 262144, so a limit above that forks to
   `_SPARK_TARGET` with one warning line naming both numbers. That cap catches a
   mistake; the margin below it is the part you choose.
 - What to choose: the room a summary reply needs on top of the history it summarises.
   Every figure the stack ships reserves room for that reply inside the window it is clamped
-  against - `24000` of the family targets' windows (262144 on `compaction-spark`, 131072
-  on `compaction-turbo`), `98304` of the turbo's 131072 leaves 32768 under the override
-  above, and `24000` of the Arc's 32768 leaves 8768 tokens when `_TARGET` names
+  against - `24000` of the family targets' windows (262144 on both `compaction-spark`
+  and `compaction-turbo`), `98304` of the turbo's 262,144 leaves 163,840 under the
+  override above, and `24000` of the Arc's 32768 leaves 8768 tokens when `_TARGET` names
   `compaction-fast` - and the effective ceiling is only ever the smaller of the key and
-  the declared window. Raise
-  the key and the reserve is what you give up; push it past the window and the cap
-  catches you with one warning line, which is why the pairing can be safe at a figure a
-  bare fraction-of-window rule would have refused.
+  the declared window. Raise the key and the reserve is what you give up; push it past the
+  window and the cap catches you with one warning line, which is why the pairing can be
+  safe at a figure a bare fraction-of-window rule would have refused.
 - Set `_TARGET` to a group that declares no window and the guard runs whole on this key
   alone, with one log line saying so - the same hazard the Arc tier carries, so name a
   group that declares its window.
