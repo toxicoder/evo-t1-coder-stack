@@ -22,7 +22,7 @@ when it ships no file of its own -- that rule binds the in-session child, not
 this skill's headless `grok -p` run, which is a separate CLI process rather
 than a `spawn_subagent` child.
 
-## Small ask -- delegate unless a wave cannot hold
+## Small ask -- delegate it unless the wave cannot hold
 
 The default is delegation, and a small ask is no exception. A single-file tweak or a
 one-line change is one child, and one child fits a slot, so it is no reason to keep the
