@@ -960,14 +960,14 @@ Every one of them errs toward the larger number, and the larger number means the
 #### Where the guard sits against the client
 
 Where the guard sits against the client: the shipped `[session]` block sets
-`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:622`),
-and the four default lanes do not share one window. The two Spark ones declare a
+`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:623`),
+and all four default lanes share one window. The two Spark ones declare a
 `context_window` of 262144 (`:361` and `:378` for `agent-xhigh-fast` and
 `agent-swarm-fast`) and reach their auto-compaction at about 183,500 tokens; the two
-turbo ones declare the same 262144 (`:400` and `:443` for `agent-turbo` and
+turbo ones declare the same 262144 (`:401` and `:444` for `agent-turbo` and
 `deep-chat`) and reach theirs at about 183,500 too. Both sit over the guard, and the
 turbo figure still leaves the summary's own reply room: 183,500 plus the 73,728
-completion budget those two blocks carry (`:401`) is 257,228, under the 262,144 the
+completion budget those two blocks carry (`:402`) is 257,228, under the 262,144 the
 box clamps at, so a turbo session compacts before the box can truncate it.
 
 A summary that size cannot be read faithfully by a 32768-token
@@ -1271,8 +1271,9 @@ whatever GGUF each was handed.
   reports what it answers.
 - `agent-turbo` bakes `reasoning_effort: xhigh`; `deep-chat` bakes `medium` - the
   dense conversational alias of the tier, registered as a Coder Agents chat model and
-  offered in both create-form dropdowns, with no `max_tokens` line and the served id
-  verbatim for the same reasons as its neighbour; `compaction-turbo` is that box with
+  offered in both create-form dropdowns, with the same `max_tokens: 73728` ceiling as
+  its neighbours and the served id verbatim for the same reasons as its neighbour;
+  `compaction-turbo` is that box with
   the level line removed, and is the family-matched target of the two lanes' summary
   calls by default plus the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`, and none
   of the three is a client choice for a compaction.
