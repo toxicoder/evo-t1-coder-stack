@@ -165,6 +165,28 @@ LAN clients (laptops, phones, the EVO-T1 itself)
   |               Compose itself never dials it: `bazelisk run //scripts:infisical -- pull`
   |               writes `.env`, and compose reads that file as it always has.
   |
+  +-- :8183 ----> NoteDiscovery (markdown notes, no database: its files are the
+  |               notediscovery-data volume on /app/data). Auth is off upstream, so the
+  |               stack ships it on with the NOTEDISCOVERY_PASSWORD /
+  |               NOTEDISCOVERY_SECRET_KEY change-me placeholders - replace both before
+  |               the name is public. Always on, no Compose profile gates it, and
+  |               `GET /health` is what its badge probes.
+  |
+  +-- :8184 ----> Anchor (the first account created becomes admin, and signup is open as
+  |               shipped: ANCHOR_USER_SIGNUP=review is the tightening knob and stays
+  |               unset). Its whole state is the anchor-data volume on /data - an
+  |               embedded Postgres 18, the uploads and `.jwt_secret`. Always on, no
+  |               Compose profile gates it, and `GET /api/health` is its probe. The sync
+  |               stream is SSE on /api/sync/events, so that one vhost carries buffering
+  |               off and a 300s read timeout.
+  |
+  +-- :8185 ----> drawio (the diagram editor). It serves plain HTTP on 8080 and self-signed
+  |               HTTPS on 8443; only the plain face is published, Traefik and the router
+  |               owning TLS as they do for Coder on :3000. The instance stores no
+  |               diagrams, so it carries no volume, and it has no login of its own - the
+  |               public face sits behind the router edge. Health is the image's own
+  |               HEALTHCHECK on `/`.
+  |
   +-- :3005 ----> Grafana (the read path for metrics, logs and traces; one login from
   |               GRAFANA_ADMIN_USER / GRAFANA_ADMIN_PASSWORD). The only observability
   |               name that is published
@@ -202,10 +224,10 @@ LAN clients (laptops, phones, the EVO-T1 itself)
    cannot load a certificate, so the nginx sidecar owns :80 and :443 and proxies to it
    over the compose network.
 6. **Public subdomains are opt-in and additive.** The LAN shape above is the default
-   and stays intact when the public names are on - all six, `grafana-*` among them.
-   `scripts/lib/domain.sh` composes that last name whatever the bundle's flag says, so a
-   stack started with `OBSERVABILITY_ENABLED=false` still has the vhost and nothing
-   behind it.
+   and stays intact when the public names are on - all ten, `grafana-*` among them.
+   `scripts/lib/domain.sh` composes the `grafana-*` name whatever the bundle's flag
+   says, so a stack started with `OBSERVABILITY_ENABLED=false` still has the vhost and
+   nothing behind it.
 7. **Hermes publishes `:9119` with HTTP basic auth.** The public `hermes-*` name is
    the supported opt-in in that same list: Authelia in front, basic auth still on
    (LAN `:9119` and a matching Host on `:8080` never see Authelia), and the docker
@@ -248,6 +270,9 @@ port binds once, so two stacks on one box need two sets.
 | 9119 | 19119 | Hermes | Host-assistant Web Dashboard (`HERMES_DASHBOARD_PORT`) - Chat tab + approvals; LAN listener with HTTP basic auth. The public name is opt-in and reaches it through the router on 8080 |
 | 8181 | 18181 | SearXNG | Metasearch (`STACK_SEARCH_PORT`) - published, because a workspace reaches the host through its gateway, where the compose network does not help. `push-template.sh` reads this key and pushes `--var searxng_url=http://host.docker.internal:<that port>`, so a remapped port reaches each new workspace's config |
 | 8182 | 18182 | Infisical | Secrets manager UI and API on one port (`INFISICAL_PORT`) - a whole Compose profile, so nothing listens here until `INFISICAL_ENABLED=true`. Published rather than loopback-bound for the same host-gateway reason as 8181, and not a Prometheus target |
+| 8183 | 18183 | NoteDiscovery | Markdown notes store (`NOTEDISCOVERY_PORT`) - no database, its files are the `notediscovery-data` volume on `/app/data`. Auth is off upstream, so the stack ships it on behind the `NOTEDISCOVERY_PASSWORD` / `NOTEDISCOVERY_SECRET_KEY` change-me placeholders; replace both before the name is public. Always on, no Compose profile gates it |
+| 8184 | 18184 | Anchor | Self-hosted workspace app (`ANCHOR_PORT`) - the first account becomes admin and signup is open as shipped (`ANCHOR_USER_SIGNUP=review` tightens it and is unset). One `anchor-data` volume on `/data` carries the embedded Postgres 18, the uploads and `.jwt_secret`. Always on, no Compose profile gates it |
+| 8185 | 18185 | drawio | Diagram editor (`DRAWIO_PORT`) - publishes the plain HTTP face on 8080 only, the self-signed 8443 listener left to Traefik and the router as for Coder on :3000. Stores no diagrams, so it carries no volume, and has no login of its own |
 | 3005 | 13005 | Grafana | The observability read path - metrics, logs and traces behind one login (`GRAFANA_PORT`; credentials are `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`). The only bundle UI that is published |
 | 9090 | 19090 | Prometheus | Scrape and `remote_write` (`PROMETHEUS_PORT`) - bound to 127.0.0.1, so the graph UI needs a shell on the stack host |
 | 9093 | 19093 | Alertmanager | Grouping, silences and the notification route (`OBS_ALERTMANAGER_PORT`) - bound to 127.0.0.1, because that UI can silence a firing alert, and nothing leaves the box while `ALERTMANAGER_WEBHOOK_URL` is empty |
@@ -761,10 +786,10 @@ strings.
 
 The default shape is LAN-only. Set the naming parts in `.env` (`STACK_DOMAIN_BASE`,
 `STACK_SUBDOMAIN_SUFFIX`, `STACK_ENV_LABEL`, the per-service `STACK_*_NAME` keys) and
-`STACK_PUBLIC_HOSTS=auto`, and `bazelisk run //scripts:bootstrap` composes the seven
-public names from them and serves the same seven services over real TLS.
+`STACK_PUBLIC_HOSTS=auto`, and `bazelisk run //scripts:bootstrap` composes the ten
+public names from them and serves the same ten services over real TLS.
 
-Grafana and Infisical are the last two and the only ones behind a Compose profile:
+Grafana and Infisical are the only two behind a Compose profile:
 `scripts/lib/domain.sh` reads no flag, so each name composes with
 `OBSERVABILITY_ENABLED=false` and `INFISICAL_ENABLED=false` too and the router answers
 that Host with no container behind it.
@@ -807,9 +832,9 @@ are on [docs/public-access.md](docs/public-access.md):
 - why the interactive names 302 to Authelia while workspace agents never reach it and
   LiteLLM stays an API bypass
 
-The other machine needs one file: the paste-ready Traefik config - seven routers, TLS
-on all of them, `passHostHeader: true`, Authelia on the six interactive names and the
-long-lived timeouts - is
+The other machine needs one file: the paste-ready Traefik config - ten routers, TLS
+on all of them, `passHostHeader: true`, Authelia on every name except LiteLLM, and
+the long-lived timeouts - is
 [docs/public-access.md#traefik-configuration](docs/public-access.md#traefik-configuration).
 
 ## LiteLLM model aliases
@@ -1732,7 +1757,7 @@ The full version of these three: [docs/litellm-routing.md](docs/litellm-routing.
 ├── proxy/homepage.conf    # nginx TLS terminator for the dashboard
 ├── proxy/router.conf      # nginx Host-header router for the public subdomains (no cert):
 │                          #   the render below, under the shipped defaults
-├── proxy/router.conf.template # the same seven vhosts with __EVO_HOST_*__ tokens; bootstrap
+├── proxy/router.conf.template # the same ten vhosts with __EVO_HOST_*__ tokens; bootstrap
 │                          #   renders them into proxy/router.gen.conf (gitignored), and
 │                          #   STACK_ROUTER_CONF tells compose which one to mount
 ├── searxng/settings.yml   # SearXNG metasearch config, mounted read-only
