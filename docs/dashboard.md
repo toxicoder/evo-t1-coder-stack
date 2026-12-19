@@ -43,28 +43,29 @@ keyless) and a search box.
 #### The turbo and bench cards
 
 Two inference tiers sit off-stack, so these cards are the only place their health is
-automatic: the vLLM box (`TURBO_HOST` on `TURBO_PORT`) and the two llama.cpp EVO-X2
-bench boxes (`EVOX2_1_HOST` and `EVOX2_2_HOST`, both on `EVOX2_PORT`). Compose DNS
-cannot reach any of them, so each badge polls the box's own `/health` over the LAN
-through a token - `{{HOMEPAGE_VAR_TURBO_HEALTH}}`, `{{HOMEPAGE_VAR_EVOX2_1_HEALTH}}`,
-`{{HOMEPAGE_VAR_EVOX2_2_HEALTH}}` - that compose composes from those host and port keys,
-which is why the keys live in `.env` and no card carries a `192.168.*` literal. The
-cards open the boxes themselves through `{{HOMEPAGE_VAR_TURBO_URL}}` and
-`{{HOMEPAGE_VAR_EVOX2_URL}}`. Move a box and the card follows the key; see
-[config-updates.md](config-updates.md).
+automatic: the vLLM box and the two llama.cpp EVO-X2 bench boxes. Compose DNS cannot
+reach any of them, so each badge polls the box's own `/health` over the LAN through a
+token that compose composes from those host and port keys, which is why the keys live
+in `.env` and no card carries a `192.168.*` literal. Move a box and the card follows
+the key; see [config-updates.md](config-updates.md).
 
-A green badge proves one thing: that box answered `/health`. On the turbo card that is
-less than it looks, because the box carries roughly one stream at a time (measured
-2026-12-06), so a second session queueing behind the first while the badge reads up is
-the box working as shipped, not a stalled proxy.
+| Card | What it shows | Where the data comes from |
+|---|---|---|
+| **Turbo** | The vLLM box answered `/health` | `TURBO_HOST` on `TURBO_PORT`; badge `{{HOMEPAGE_VAR_TURBO_HEALTH}}`; opens `{{HOMEPAGE_VAR_TURBO_URL}}` |
+| **Bench box 1** | Health badge plus a served-model row | `EVOX2_1_HOST` on `EVOX2_PORT`; badge `{{HOMEPAGE_VAR_EVOX2_1_HEALTH}}`; opens `{{HOMEPAGE_VAR_EVOX2_URL}}` |
+| **Bench box 2** | Health badge plus a served-model row | `EVOX2_2_HOST` on `EVOX2_PORT`; badge `{{HOMEPAGE_VAR_EVOX2_2_HEALTH}}`; opens `{{HOMEPAGE_VAR_EVOX2_URL}}` |
 
-The two bench cards carry a served-model row, and that row is the one to trust. Both
-boxes ignore the model id a request asks for and answer with whatever GGUF is loaded,
-carrying the real id in the reply's `model` field - which is exactly why no `bench`
-alias names a model family (see [litellm-routing.md](litellm-routing.md)). The operator
-swaps a model by changing `MODEL_FILE` in the `llama-server` systemd unit and restarting
-it, so a card read a few minutes after a swap states what the box is actually serving
-while the alias name says nothing about it. Ask the card, not the alias.
+- A green badge proves one thing: that box answered `/health`. On the turbo card that is
+  less than it looks, because the box carries roughly one stream at a time (measured
+  2026-12-06), so a second session queueing behind the first while the badge reads up is
+  the box working as shipped, not a stalled proxy.
+- The bench cards' served-model row is the one to trust: both boxes ignore the model id
+  a request asks for and answer with whatever GGUF is loaded, carrying the real id in
+  the reply's `model` field - which is exactly why no `bench` alias names a model family
+  (see [litellm-routing.md](litellm-routing.md)).
+- The operator swaps a model by changing `MODEL_FILE` in the `llama-server` systemd unit
+  and restarting it, so a card read a few minutes after a swap states what the box is
+  actually serving while the alias name says nothing about it. Ask the card, not the alias.
 
 Read a bench box in the error state as "someone stopped this box" before reading it as
 "the stack is broken": one model per box at a time, a box may be down, and a box stopped

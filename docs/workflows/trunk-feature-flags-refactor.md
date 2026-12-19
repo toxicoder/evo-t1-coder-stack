@@ -24,10 +24,9 @@ tags: [git, branching, ci, feature-flags, environments, refactor]
 - Running the same procedure in any of this fleet's repositories with `/trunk-refactor`
 
 This is the human-readable twin of the `trunk-refactor` skill
-(`templates/common/trunk-refactor.SKILL.md`). The skill is what an agent session follows; this page is
-what a person reads, with the examples the skill leaves out to stay short. The branch rules
-themselves live in [Branching](../branching.md) - this page is about getting a repository *onto*
-those rules.
+(`templates/common/trunk-refactor.SKILL.md`): the skill is what an agent session follows, this
+page what a person reads, with the examples the skill leaves out to stay short. The branch
+rules live in [Branching](../branching.md); this page gets a repository *onto* those rules.
 
 ## The model, in six statements
 
@@ -214,16 +213,12 @@ revision; do not fork a template per environment.
 
 Climb as far as you need and stop.
 
-1. **One env var, read at one seam**, documented in the dotenv sample with its off default. This
-   carries most needs: `FEATURE_AGENT_TUNNEL_V2=0`.
-2. **Compose `profiles:`** when what you are hiding is a whole service.
-3. **A checked-in `config/flags.yaml`** once there are enough switches that a reviewer cannot
-   hold them, or when one tree runs in several environments with different settings. Copy
-   `config/flags.yaml.example` from this repository. Keep the schema - `default`, `owner`,
-   `description`, `expires`, `environments`, optional `stacks` overrides - and keep the real
-   process environment winning, so CI and an operator can still force a value.
-4. **The platform's parameters** (Terraform variables, Helm values, Ansible vars, Coder template
-   variables) when the flag selects infrastructure.
+| Mechanism | When it fits | Example |
+| --- | --- | --- |
+| One env var, read at one seam, documented in the dotenv sample with its off default | Carries most needs: a single behaviour switch | `FEATURE_AGENT_TUNNEL_V2=0` |
+| Compose `profiles:` | What you are hiding is a whole service | `profiles: ["experimental"]`, the Compose block above |
+| A checked-in `config/flags.yaml` | Enough switches that a reviewer cannot hold them, or one tree running in several environments with different settings | Copy `config/flags.yaml.example` from this repository; keep the schema (`default`, `owner`, `description`, `expires`, `environments`, optional `stacks` overrides) and keep the real process environment winning, so CI and an operator can still force a value |
+| The platform's parameters | The flag selects infrastructure | Terraform variables, Helm values, Ansible vars, Coder template variables |
 
 ### A flag service is an operator decision
 
