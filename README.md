@@ -1070,7 +1070,7 @@ into the Agents dropdown.
 
 Each degrades one step deeper than a pinned lane, hopping through the alias that bakes its
 own level before Arc - `agent-explore` -> `agent-low` -> `coder`, `agent-review` ->
-`agent-xhigh` -> `coder` (`litellm/config.yaml:1424-1425`) - so a parent that dispatched a
+`agent-xhigh` -> `coder` (`litellm/config.yaml`'s `router_settings.fallbacks`) - so a parent that dispatched a
 mapper at `low` gets a `low` answer from the fallback rather than an `xhigh` it did not ask
 for.
 
@@ -1134,14 +1134,14 @@ here; what changes without a stopwatch is who answers.
 
 Each fast lane degrades to the lane it is the twin of - `agent-xhigh-fast` ->
 `agent-xhigh` -> `coder`, `agent-swarm-fast` -> `agent-swarm` -> `coder`
-(`litellm/config.yaml:1429-1430`) - keeping its baked level and its pin behaviour.
+(`litellm/config.yaml`'s `router_settings.fallbacks`) - keeping its baked level and its pin behaviour.
 `deep-chat` degrades the way every turbo lane does: `deep-chat` -> `agent` ->
-`coder` (`litellm/config.yaml:1448`).
+`coder` (`litellm/config.yaml`'s `router_settings.fallbacks`).
 
 The two compaction chains nobody types hop to a Spark rather than to an alias of
 the box they already share: `compaction-fast` -> `agent-low` -> `coder`
-(`litellm/config.yaml:1435`) and `compaction-spark` -> `agent-low` -> `coder`
-(`litellm/config.yaml:1439`), because `coder`, `coder-fast` and `compaction-fast`
+(`litellm/config.yaml`'s `router_settings.fallbacks`) and `compaction-spark` -> `agent-low` -> `coder`
+(`litellm/config.yaml`'s `router_settings.fallbacks`), because `coder`, `coder-fast` and `compaction-fast`
 all answer from the one Ollama container and a hop between them is a hop to
 whatever is already down.
 

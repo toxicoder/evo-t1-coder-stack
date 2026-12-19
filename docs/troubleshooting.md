@@ -1010,13 +1010,15 @@ checked against. "Between the two routes" is the exact state the error names: a 
 enough to reach the box, small enough that the declaration lets the request through, so it
 is served clamped instead of refused.
 
-#### The fix that landed: declare the box's measured window
+#### The fix that landed: declare the window the box is required to serve
 
-The declaration reads the window the box is required to serve, 262144, which `2b1de91a` and
-PR #249 raised it to after `9bb6d647` ("fix: declare the turbo box's measured
-131072-token window") had it matched to the shorter figure the box then measured. Every file
-that carries a turbo-family window moves with it, so a future re-declare works from this
-list, in the three groups that drift differently.
+The declaration reads the window the box is required to serve, 262144. The figure moved
+twice before this change re-declared it: `9bb6d647` ("fix: declare the turbo box's measured
+131072-token window") matched it to the shorter window the box then measured, `2b1de91a`
+and PR #249 raised it to 262144, and `e5ffc3ce` ("fix: declare the turbo lanes' measured
+131072-token window") reverted that raise, leaving the lanes at the measured 131072.
+Every file that carries a turbo-family window moves with it, so a future re-declare works
+from this list, in the three groups that drift differently.
 
 The declarations, which are what changes what a session may send:
 
