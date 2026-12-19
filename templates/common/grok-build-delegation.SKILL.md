@@ -22,14 +22,17 @@ when it ships no file of its own -- that rule binds the in-session child, not
 this skill's headless `grok -p` run, which is a separate CLI process rather
 than a `spawn_subagent` child.
 
-## Small ask -- handle it yourself
+## Small ask -- delegate unless a wave cannot hold
 
-Single-file or short-readable work (read a file, tweak one file, run one
-command): do it yourself with the tools your host names - `read_file` /
-`edit_files` / `execute` for the Coder Agents chat agent, `read_file` /
-`search_replace` / `write` / `run_terminal_command` for the Grok Build CLI.
-
-Do not delegate - delegation costs a review pass and buys nothing on a small ask.
+The default is delegation, and a small ask is no exception. A single-file tweak or a
+one-line change is one child, and one child fits a slot, so it is no reason to keep the
+work. Read the two figures `bazelisk run //scripts:subagent-check` prints -- the
+`slot ceiling = <n>` line, the cap a spawn actually queues behind, and its `-> the width`
+verdict for the fleet's own stream total -- and handle it yourself only when those two
+figures cannot hold a wave for the ask, naming both in the reply and which one bound it.
+When you do keep it, the tools your host names are `read_file` / `edit_files` / `execute`
+for the Coder Agents chat agent and `read_file` / `search_replace` / `write` /
+`run_terminal_command` for the Grok Build CLI.
 
 ## Big task -- delegate through your shell tool
 

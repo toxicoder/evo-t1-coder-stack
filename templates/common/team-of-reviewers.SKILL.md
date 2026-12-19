@@ -39,8 +39,9 @@ explicitly accepted. Approval is per-role, not a mood: a role either signs off o
 checklist or it names what blocks it.
 
 This is the final-polish pass on a completed change, and the deep pass on a high-risk one. A
-trivial diff gets a lighter review -- one head over the diff is enough, and a panel spent on
-a rename is a panel that earned nothing.
+trivial diff sits below this pattern's floor: a rename leaves the specialist roles no surface
+worth their streams, so no panel is dispatched for it, and the change rides the owning flow's
+own gate instead.
 
 ## How to run the blocks
 

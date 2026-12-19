@@ -190,11 +190,14 @@ three-angle panel against a wide session clears the gate without a `narrow:` lin
 exemption does not buy is a half crew: the panel still goes out three angles deep in one turn,
 with none of them waiting on the next.
 
-### When one reviewer is enough
+### Narrowing to one reviewer
 
-One reviewer is enough, and cheaper, when the change is a single-file fix or small enough for
-one head to hold: dispatch a single skeptic over all three angles and spend the streams you
-saved where they pay.
+The panel is the default and goes out at the width the session holds, read off
+`bazelisk run //scripts:subagent-check` -- the `slot ceiling = <n>` line and its `-> the
+width` verdict for the fleet's stream total -- never off a figure this session carries over.
+One skeptic over all three angles is a narrower wave, so it owes a written reason, not a
+preference: a single-file fix whose angles one head genuinely holds is a reason, and the
+streams you free go where they pay, but "cheaper" on its own is not.
 
 ## Step 4 -- report kept and broken, each with its proof (1 call)
 
