@@ -675,8 +675,9 @@ STACK_GRAFANA_NAME=boards
   # one list and not the next composes for one caller and stays the shipped prefix for
   # another: the router would answer boards-... while the deploy exported grafana-...
   # Each of the three lists below names every sibling part, so the grafana key has to
-  # appear exactly as often as the hermes key does in the file that holds the loop.
-  local holder hermes grafana
+  # appear exactly as often as the hermes key does in the file that holds the loop, and
+  # the same holds for each newest naming key the loop now checks.
+  local holder hermes grafana key count
   for holder in "${REPO_ROOT}/scripts/lib/bootstrap.sh" "${REPO_ROOT}/scripts/dev-stack.sh" \
     "${REPO_ROOT}/scripts/prod-stack.sh"; do
     assert_file_exists "the naming loop lives in a file that exists" "${holder}"
@@ -688,6 +689,15 @@ STACK_GRAFANA_NAME=boards
       grep -n 'STACK_[A-Z]*_NAME' "${holder}" >&2
       return 1
     fi
+    for key in STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME; do
+      count="$(grep -c "${key}" "${holder}" || true)"
+      if [ "${hermes}" -ne "${count}" ]; then
+        printf 'FAIL: %s lists STACK_HERMES_NAME %s time(s) but %s %s time(s):\n  that file never lifts the new service prefix\n' \
+          "${holder#"${REPO_ROOT}/"}" "${hermes}" "${key}" "${count}" >&2
+        grep -n 'STACK_[A-Z]*_NAME' "${holder}" >&2
+        return 1
+      fi
+    done
   done
 }
 

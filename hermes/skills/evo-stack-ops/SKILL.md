@@ -60,7 +60,7 @@ docker compose -p evo-t1-prod -f "$ROOT/docker-compose.yml" logs --tail 100 code
 Services:
 
 - `coder`, `db`, `litellm`, `ollama`, `searxng`, `kasm`, `homepage`, `homepage-proxy`,
-  `router`, `hermes`, `hermes-init`
+  `router`, `hermes`, `hermes-init`, `notediscovery`, `anchor`, `drawio`
 - `switchyard`, `switchyard-api`, `pair` (the profile-gated routing options beside the
   LiteLLM front door, on only while their env flags are set, off by default)
 - `prometheus`, `mimir`, `loki`, `tempo`, `grafana`, `alloy`

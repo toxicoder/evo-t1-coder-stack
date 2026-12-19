@@ -282,7 +282,7 @@ warn_missing_router_hosts() {
 # Turn the STACK_PUBLIC_HOSTS sentinel into the names the naming parts compose.
 # `auto`, written in either STACK_PUBLIC_HOSTS or the bookkeeping key
 # STACK_PUBLIC_HOSTS_MODE, asks for derived names so an operator sets a zone and a
-# box label once instead of typing five long names into .env and again into the
+# box label once instead of typing ten long names into .env and again into the
 # router's vhost table. The sentinel stays out of STACK_PUBLIC_HOSTS itself, because
 # compose appends that raw value to HOMEPAGE_ALLOWED_HOSTS and a literal "auto" in an
 # allow list answers nothing; the intent lives in STACK_PUBLIC_HOSTS_MODE instead, so

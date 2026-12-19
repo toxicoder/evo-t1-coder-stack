@@ -267,7 +267,7 @@ default_env_file() {
 # Arguments:
 #   $1 - env file compose will read; empty resolves it the way report_urls does
 # Outputs:
-#   STACK_ENV_LABEL, STACK_PUBLIC_HOSTS, the six STACK_*_URL keys and any naming
+#   STACK_ENV_LABEL, STACK_PUBLIC_HOSTS, the ten STACK_*_URL keys and any naming
 #   part the file carries, exported into the process environment; note:/warning:
 #   lines when no name composes
 # Returns:
