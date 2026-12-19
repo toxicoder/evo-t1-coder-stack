@@ -224,13 +224,13 @@ logs_absent() {
   # The five rows the turbo box and the two EVO-X2 boxes ship: the pool plus
   # each box named one by one, with deep-chat as the turbo box's second alias
   # row. Each must be IN the roster (this is what a deleted row fails, by
-  # name), each must carry its own box's window - the turbo box's 131072, the
-  # bench trio's 131072 too - and each must reach the plan with its own picker
+  # name), each must carry its own box's window - the turbo box's 262144, the
+  # bench trio's 131072 - and each must reach the plan with its own picker
   # text. The plan line itself is checked for every row by the test above;
   # this one pins that these five exist at all.
   chat_roster >"${BATS_TEST_TMPDIR}/roster"
   local spec want ctx_want alias ctx display found
-  for spec in "agent-turbo 131072" "deep-chat 131072" "bench 131072" "bench-1 131072" "bench-2 131072"; do
+  for spec in "agent-turbo 262144" "deep-chat 262144" "bench 131072" "bench-1 131072" "bench-2 131072"; do
     want="${spec%% *}"
     ctx_want="${spec##* }"
     found=0
