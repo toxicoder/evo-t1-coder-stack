@@ -8,6 +8,7 @@ tags: [secrets, infisical, operate, credentials]
 
 **What's on this page**
 
+- Quick actions: the inspection and rotation commands, one copy-paste row each
 - What the integration is, and the one property it deliberately does not change
 - The flag that decides whether the bundle exists, and the second gate on the workspace side
 - What the workspace boot publishes into `~/.infisical/agent.env`, what it refuses, and the residual it cannot refuse
@@ -23,6 +24,24 @@ tags: [secrets, infisical, operate, credentials]
 - Holding the stack's credentials in one place instead of in twelve lines of a dotenv file
 - Rotating a key without opening an editor, and knowing when the running service picks it up
 - Deciding whether adopting the vault is worth it, from what is actually wired
+
+## Quick actions
+
+The inspection and rotation verbs. `check` first; `rotate KEY` mints one new value;
+`up` is what applies it.
+
+| Task | Command | When |
+|---|---|---|
+| Ask every precondition at once | `bazelisk run //scripts:infisical -- check` | First: the CLI binary, the required keys, and the machine identity's token exchange. Exits 0 even on a stack that never adopted Infisical. |
+| See what this box is configured to do | `bazelisk run //scripts:infisical -- status` | The flag, the port, the vault URL, the inventory size, and which required keys are still empty. Contacts nothing. |
+| Install the CLI binary | `bazelisk run //scripts:infisical -- install-cli` | Once per host, before `bootstrap`; it fetches the pinned release and nothing else changes. |
+| Create the super admin, organization, and machine identity | `bazelisk run //scripts:infisical -- bootstrap` | On a fresh instance, after the vault's own bootstrap credentials are in `.env`. |
+| Seed or migrate the managed keys into the vault | `bazelisk run //scripts:infisical -- push` | After the identifiers exist; it reads the vault back and compares a hash per key. |
+| Reconcile the keys from the vault into the env file | `bazelisk run //scripts:infisical -- pull` | The read path: run it before you trust `push`, and again after a failed `rotate` to converge. |
+| Rotate one managed key | `bazelisk run //scripts:infisical -- rotate KEY` | Mints a fresh value, vault first, env file second; `CODER_PG_PASSWORD` is the documented case. |
+| Apply a rotation or a pull | `bazelisk run //scripts:dev-stack -- up` | Compose reads `.env` only when it recreates a container; nothing hot-reloads a rotated value. |
+
+The full adoption sequence, one command per step: [Adopting the vault](#adopting-the-vault).
 
 ## What the integration is
 
@@ -168,16 +187,16 @@ not limited to those twelve names, and two filters run on the key name before a 
   `bash_env` and `Bash_Env` all fall in one arm. The list is what a shell, the dynamic loader, an
   interpreter or git treats as code or as loader configuration rather than as data:
 
-    - `BASH_ENV` and `ENV` (executed by every non-interactive bash), `PROMPT_COMMAND` (by every
-      interactive one)
-    - `PS4` and `IFS` (how the sourcing shell parses itself), `PATH` and `HOME` (which binary
-      and which config the next command reads)
-    - the `LD_*` group (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `LD_DEBUG`)
-    - the interpreter-option group (`NODE_OPTIONS`, `PYTHONPATH`, `PYTHONSTARTUP`, `PERL5OPT`,
-      `PERL5LIB`, `RUBYOPT`)
-    - the `GIT_*` group (`GIT_SSH_COMMAND`, `GIT_CONFIG_GLOBAL`, `GIT_EXTERNAL_DIFF`, `GIT_DIR`)
-    - the program-choice group (`PAGER`, `LESS`, `EDITOR`, `VISUAL`, `SSH_ASKPASS`,
-      `SUDO_ASKPASS`)
+| What treats it as code | Names |
+|---|---|
+| every non-interactive bash | `BASH_ENV`, `ENV` |
+| every interactive bash | `PROMPT_COMMAND` |
+| the sourcing shell's own parsing | `PS4`, `IFS` |
+| which binary and which config the next command reads | `PATH`, `HOME` |
+| the dynamic loader, the `LD_*` group | `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `LD_DEBUG` |
+| the interpreter-option group | `NODE_OPTIONS`, `PYTHONPATH`, `PYTHONSTARTUP`, `PERL5OPT`, `PERL5LIB`, `RUBYOPT` |
+| the `GIT_*` group | `GIT_SSH_COMMAND`, `GIT_CONFIG_GLOBAL`, `GIT_EXTERNAL_DIFF`, `GIT_DIR` |
+| the program-choice group | `PAGER`, `LESS`, `EDITOR`, `VISUAL`, `SSH_ASKPASS`, `SUDO_ASKPASS` |
 
 ### The pre-publish refusal
 
@@ -301,15 +320,12 @@ reads. `--help` prints the usage block above.
 Exit codes, which are how a script tells "the vault said no" from "the vault is switched
 off":
 
-- **0** - the verb did its job. Always for `status` and `check`: a check that fails on a
-  stack that never adopted Infisical is a check nobody runs. `run` exits 0 on the
-  flag-off refusal too, having printed the `note:`; every other mutating verb exits 5.
-- **1** - a real failure. The CLI errored, a read-back hash disagreed, a `rotate` target
-  is not a managed key. A `rotate` or `run` that names no key and no command lands here as
-  well, on an `error:` line.
-- **2** - an unknown subcommand, always raised before any work starts.
-- **5** - refused, because `INFISICAL_ENABLED` is off or a prerequisite is empty. Printed
-  as a `note:` that names the key to set.
+| Code | Meaning |
+|---|---|
+| `0` | The verb did its job. Always for `status` and `check`: a check that fails on a stack that never adopted Infisical is a check nobody runs. `run` exits 0 on the flag-off refusal too, having printed the `note:`. |
+| `1` | A real failure. The CLI errored, a read-back hash disagreed, a `rotate` target is not a managed key. A `rotate` or `run` that names no key and no command lands here as well, on an `error:` line. |
+| `2` | An unknown subcommand, always raised before any work starts. |
+| `5` | Refused, because `INFISICAL_ENABLED` is off or a prerequisite is empty: printed as a `note:` that names the key to set. Every mutating verb other than `run` exits 5 on that refusal. |
 
 There is deliberately no `--json` mode: a JSON answer about a credential is an answer that
 leaks it in a different font.
@@ -494,34 +510,22 @@ Two lists sit outside the inventory, and they are outside for different reasons.
 Four secret-shaped keys compose interpolates are among them, and each one is
 outside for a reason worth knowing before you add it:
 
-- `INFISICAL_DB_PASSWORD`, `INFISICAL_ENCRYPTION_KEY`, `INFISICAL_AUTH_SECRET` - the
-  vault's own bootstrap credentials. By definition they cannot come from the vault: it
-  needs them to start. They live in `.env`, and you set them.
-- `CODER_DEFAULT_TOKEN_LIFETIME` - a duration, not a secret.
+| Key | Why it is outside |
+|---|---|
+| `INFISICAL_DB_PASSWORD`, `INFISICAL_ENCRYPTION_KEY`, `INFISICAL_AUTH_SECRET` | The vault's own bootstrap credentials. By definition they cannot come from the vault: it needs them to start. They live in `.env`, and you set them. |
+| `CODER_DEFAULT_TOKEN_LIFETIME` | A duration, not a secret. |
 
-### The three that travel by CLI
+### The four that travel by CLI
 
-Three more are credentials that never appear in a compose interpolation, so they
+Four more are credentials that never appear in a compose interpolation, so they
 travel to their consumer through a CLI rather than through `${VAR}`:
 
-- `INFISICAL_ADMIN_PASSWORD` - the login `bootstrap` uses to create the project and the
-  machine identity (`scripts/lib/infisical.sh:1216`), minted by
-  `scripts/bootstrap.sh:119`. It is spent before the project exists, so there is no
-  vault to read it from yet.
-- `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET` - the machine identity's Universal Auth
-  secret, which is the credential every fetch authenticates with
-  (`scripts/lib/infisical.sh:803`). Storing it in the project it unlocks would make the
-  vault a precondition of reading the vault.
-- `CONTEXT7_API_KEY` - the optional Context7 MCP lane's upstream key, forwarded as
-  `context7_api_key` by `scripts/push-template.sh:573-577` and seeded into
-  `~/.grok/config.toml` by `//scripts:seed-dev-env`. Most operators never set it, and
-  `pull` prints one `warning:` per inventory key the vault does not carry, so shipping
-  it in the inventory would make the default state a warning on every fetch.
-- `XAI_API_KEY` - the key for the hosted `grok-web-search` model that the
-  native `web_search` role dials, forwarded as the sensitive `xai_api_key`
-  template variable by `scripts/push-template.sh`. The rendered config names
-  `XAI_API_KEY` and never the value. Empty leaves the role to a signed-in
-  session on the xAI-host base_url.
+| Key | Why it travels by CLI |
+|---|---|
+| `INFISICAL_ADMIN_PASSWORD` | The login `bootstrap` uses to create the project and the machine identity (`scripts/lib/infisical.sh:1216`), minted by `scripts/bootstrap.sh:119`. It is spent before the project exists, so there is no vault to read it from yet. |
+| `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET` | The machine identity's Universal Auth secret, which is the credential every fetch authenticates with (`scripts/lib/infisical.sh:803`). Storing it in the project it unlocks would make the vault a precondition of reading the vault. |
+| `CONTEXT7_API_KEY` | The optional Context7 MCP lane's upstream key, forwarded as `context7_api_key` by `scripts/push-template.sh:573-577` and seeded into `~/.grok/config.toml` by `//scripts:seed-dev-env`. Most operators never set it, and `pull` prints one `warning:` per inventory key the vault does not carry, so shipping it in the inventory would make the default state a warning on every fetch. |
+| `XAI_API_KEY` | The key for the hosted `grok-web-search` model that the native `web_search` role dials, forwarded as the sensitive `xai_api_key` template variable by `scripts/push-template.sh`. The rendered config names `XAI_API_KEY` and never the value. Empty leaves the role to a signed-in session on the xAI-host base_url. |
 
 Anything compose interpolates that looks like a credential and appears nowhere on this
 page is either a bug in the inventory or a bug in the compose file, and `check` is the
