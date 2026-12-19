@@ -604,6 +604,41 @@
               - field: data.result.0.value.1
                 label: hot spot C
 
+- Notes:
+    # Both are always-on services (no compose profile), so a card here reads DOWN only
+    # when its container is stopped, which is the honest signal the rest of the page
+    # gives. The hrefs ride the tokens because both publish a port on the LAN face; the
+    # badges probe compose DNS, the address this container can itself follow.
+    #
+    # Anchor's badge is /api/health, its JSON liveness route. It answers only after the
+    # image's own initdb and prisma migrate finish, so the first minutes after a start
+    # read DOWN on a service that is coming up, not one that is broken.
+    - NoteDiscovery:
+        icon: mdi-note-text
+        href: "{{HOMEPAGE_VAR_NOTEDISCOVERY_URL}}"
+        description: Self-hosted notes and knowledge base - linking, full-text search,
+          graph view, single-user password login
+        siteMonitor: http://notediscovery:8000/health
+    - Anchor:
+        icon: mdi-anchor
+        href: "{{HOMEPAGE_VAR_ANCHOR_URL}}"
+        description: Offline-first notes with mobile sync and an MCP door for AI apps,
+          first account becomes admin
+        siteMonitor: http://anchor:3000/api/health
+
+- Diagrams:
+    # One card, one column. drawio carries no health route of its own - the image's own
+    # HEALTHCHECK requests "/" on its listening port, so "/" is the badge target. There
+    # is no login upstream either, which is why the description names the router edge as
+    # the front door rather than leaving an operator to discover it.
+    - drawio:
+        icon: si-diagrams
+        href: "{{HOMEPAGE_VAR_DRAWIO_URL}}"
+        description: Self-hosted draw.io editor - diagrams stored in the user's browser
+          or their own cloud, nothing on this box, no login of its own (the router edge
+          is the front door)
+        siteMonitor: http://drawio:8080/
+
 - Observability:
     # The whole bundle is one flag (OBSERVABILITY_ENABLED, see README "Observability"):
     # off, compose brings up none of these containers, and all five cards read `down`

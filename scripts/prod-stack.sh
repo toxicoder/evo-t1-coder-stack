@@ -336,7 +336,7 @@ report_stack() {
 # Arguments:
 #   $1 - env file compose will read; empty resolves it the way report_urls does
 # Outputs:
-#   STACK_ENV_LABEL, STACK_PUBLIC_HOSTS, the six STACK_*_URL keys and any naming
+#   STACK_ENV_LABEL, STACK_PUBLIC_HOSTS, the ten STACK_*_URL keys and any naming
 #   part the file carries, exported into the process environment; note:/warning:
 #   lines when no name composes
 # Returns:
@@ -369,7 +369,8 @@ public_deploy_env() {
   # defaults while the file names another zone would export names nobody owns.
   for key in STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_DASHBOARD_NAME \
     STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME \
-    STACK_GRAFANA_NAME STACK_INFISICAL_NAME; do
+    STACK_GRAFANA_NAME STACK_INFISICAL_NAME \
+    STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME; do
     if [[ -z ${!key+set} ]]; then
       value="$(env_get "${env_src}" "${key}")"
       if [[ -n ${value} ]]; then
@@ -404,6 +405,10 @@ public_deploy_env() {
       STACK_LITELLM_URL) export STACK_LITELLM_URL="${value}" ;;
       STACK_HERMES_URL) export STACK_HERMES_URL="${value}" ;;
       STACK_GRAFANA_URL) export STACK_GRAFANA_URL="${value}" ;;
+      STACK_INFISICAL_URL) export STACK_INFISICAL_URL="${value}" ;;
+      STACK_NOTEDISCOVERY_URL) export STACK_NOTEDISCOVERY_URL="${value}" ;;
+      STACK_ANCHOR_URL) export STACK_ANCHOR_URL="${value}" ;;
+      STACK_DRAWIO_URL) export STACK_DRAWIO_URL="${value}" ;;
     esac
   done < <(public_urls_default)
   return 0

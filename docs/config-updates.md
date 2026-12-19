@@ -529,7 +529,7 @@ reseeds `~/.grok/config.toml` for exactly that reason.
 `STACK_PUBLIC_HOSTS` is the one switch, and it has three states:
 
 - Empty keeps everything below LAN-only and every derived `STACK_*_URL` stays empty.
-- `auto` composes the seven names from the naming parts - `STACK_DOMAIN_BASE`,
+- `auto` composes the ten names from the naming parts - `STACK_DOMAIN_BASE`,
   `STACK_SUBDOMAIN_SUFFIX`,
   `STACK_ENV_LABEL` and the per-service `STACK_*_NAME` prefixes, all documented in
   `.env.sample`.
@@ -573,7 +573,7 @@ reseeds `~/.grok/config.toml` for exactly that reason.
   as `421`.
 
   - That box needs one file, and the paste-ready version of it - one `loadBalancer`
-    at `:8080`, a router per name, Authelia on the six interactive names, the
+    at `:8080`, a router per name, Authelia on every name except LiteLLM, and the
     long-lived timeouts - is
     [public-access.md#traefik-configuration](public-access.md#traefik-configuration).
 

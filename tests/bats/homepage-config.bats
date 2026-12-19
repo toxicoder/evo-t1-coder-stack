@@ -20,7 +20,10 @@
 # bundle card is pinned too: one card under Host, its link a compose token, its badge the
 # container's own root path over compose DNS. The two inference cards are pinned the same
 # way: two cards in the Models row, their links and badges tokens, the five compose keys
-# behind them, and an operator override key in front of each of those five.
+# behind them, and an operator override key in front of each of those five. The two
+# always-on notes groups are pinned the same way: three cards across Notes and Diagrams,
+# each link a compose token, each badge the container's own health path over compose DNS,
+# and each row exactly as wide as the cards it holds.
 #
 # Usage: bazelisk test //tests:bats_homepage_config_test   (from any cwd)
 # Safety: reads homepage/config/*.yaml, docker-compose.yml and the checker; writes only
@@ -334,6 +337,77 @@ PY
   assert_match "browser link rides the token" 'href: "{{HOMEPAGE_VAR_INFISICAL_URL}}"' "${services}"
   assert_match "badge is the container root" "siteMonitor: http://infisical:8080/" "${services}"
   assert_match "compose declares the link" 'HOMEPAGE_VAR_INFISICAL_URL: \$\{STACK_INFISICAL_URL' "${compose}"
+}
+
+# notes_diagram_cards - one `group|title|href|siteMonitor` line per card of the Notes
+# and Diagrams groups, read through YAML for the reason the observability helper above
+# gives: a card that drifted into another group must not answer for this lane's coverage.
+notes_diagram_cards() {
+  python3 - "${CONFIG_DIR}/services.yaml" <<'PY'
+import sys
+
+import yaml
+
+wanted = {"Notes", "Diagrams"}
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    document = yaml.safe_load(handle) or []
+for entry in document:
+    for name, cards in (entry or {}).items():
+        if name not in wanted:
+            continue
+        for card in cards or []:
+            for title, fields in (card or {}).items():
+                body = fields or {}
+                print(f"{name}|{title}|{body.get('href', '')}|{body.get('siteMonitor', '')}")
+PY
+}
+
+# The two always-on notes groups are the same seam in three files as every lane above:
+# the token compose fills from STACK_<SVC>_URL, the card that links with it, and the
+# badge that stays on compose DNS. drawio carries no health route of its own - the
+# image's HEALTHCHECK requests "/" on its listening port - so its badge is the
+# container root, the shape the Infisical card gives.
+@test "each notes and diagram card probes its own service over the compose network" {
+  local cards; cards="$(notes_diagram_cards)"
+  assert_eq "two notes cards" "2" "$(printf '%s\n' "${cards}" | grep -c '^Notes[|]')"
+  assert_eq "one diagram card" "1" "$(printf '%s\n' "${cards}" | grep -c '^Diagrams[|]')"
+  assert_match "notediscovery badge" '^Notes[|]NoteDiscovery[|].*[|]http://notediscovery:8000/health$' "${cards}"
+  assert_match "anchor badge" '^Notes[|]Anchor[|].*[|]http://anchor:3000/api/health$' "${cards}"
+  assert_match "drawio badge is the container root" '^Diagrams[|]drawio[|].*[|]http://drawio:8080/$' "${cards}"
+}
+
+@test "every notes and diagram href is a browser token and compose declares the three link keys" {
+  local cards hrefs monitors compose
+  cards="$(notes_diagram_cards)"
+  hrefs="$(printf '%s\n' "${cards}" | cut -d'|' -f3)"
+  monitors="$(printf '%s\n' "${cards}" | cut -d'|' -f4)"
+  assert_eq "every href rides a HOMEPAGE_VAR token" "3" "$(printf '%s\n' "${hrefs}" | grep -c '^[{][{]HOMEPAGE_VAR_')"
+  assert_not_match "no probe bakes a loopback or LAN address" 'https?://(localhost|127\.|192\.168\.|10\.|172\.)' "${monitors}"
+  # Scoped to the three link lines, for the reason the grafana token test above gives.
+  compose="$(grep -E '^[[:space:]]+HOMEPAGE_VAR_(NOTEDISCOVERY|ANCHOR|DRAWIO)_URL:' "${REPO_ROOT}/docker-compose.yml" || true)"
+  assert_eq "compose declares all three tokens" "3" "$(printf '%s\n' "${compose}" | grep -c .)"
+  assert_match "notediscovery link reads its stack key" 'HOMEPAGE_VAR_NOTEDISCOVERY_URL: \$\{STACK_NOTEDISCOVERY_URL' "${compose}"
+  assert_match "anchor link reads its stack key" 'HOMEPAGE_VAR_ANCHOR_URL: \$\{STACK_ANCHOR_URL' "${compose}"
+  assert_match "drawio link reads its stack key" 'HOMEPAGE_VAR_DRAWIO_URL: \$\{STACK_DRAWIO_URL' "${compose}"
+}
+
+@test "the notes and diagram groups are rows between Host and Observability" {
+  local block
+  block="$(grep -A 4 '^  Notes:' "${CONFIG_DIR}/settings.yaml")"
+  assert_match "the Notes group has a layout entry" '^  Notes:$' "${block}"
+  assert_match "it renders as one band" '^    style: row$' "${block}"
+  assert_match "its row is as wide as its two cards" '^    columns: 2$' "${block}"
+  block="$(grep -A 4 '^  Diagrams:' "${CONFIG_DIR}/settings.yaml")"
+  assert_match "the Diagrams group has a layout entry" '^  Diagrams:$' "${block}"
+  assert_match "it renders as one band" '^    style: row$' "${block}"
+  assert_match "its row is as wide as its one card" '^    columns: 1$' "${block}"
+  # Placement is the reading order: the two groups sit between Host and Observability
+  # in both files, the way the observability band's own placement test pins it.
+  assert_eq "Notes and Diagrams sit between Host and Observability in settings.yaml" "ok" \
+    "$(awk '/^  Host:/{host=NR} /^  Notes:/{notes=NR} /^  Diagrams:/{diagrams=NR} /^  Observability:/{obs=NR} END{print (host<notes && notes<diagrams && diagrams<obs)?"ok":"Notes and Diagrams must sit between Host and Observability in settings.yaml"}' "${CONFIG_DIR}/settings.yaml")"
+  assert_eq "the groups sit between Host and Observability in the payload" "ok" \
+    "$(awk '/^- Host:/{host=NR} /^- Notes:/{notes=NR} /^- Diagrams:/{diagrams=NR} /^- Observability:/{obs=NR} END{print (host<notes && notes<diagrams && diagrams<obs)?"ok":"Notes and Diagrams must sit between Host and Observability in services.yaml"}' "${CONFIG_DIR}/services.yaml")"
 }
 
 # inference_cards - one `group|title|href|siteMonitor` line per inference card, read

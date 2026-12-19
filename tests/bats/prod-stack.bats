@@ -1351,20 +1351,26 @@ composed_public_env() {
     COMPOSE_FILE="${REPO_ROOT}/docker-compose.yml"
     unset STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL STACK_DASHBOARD_NAME
     unset STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
-    unset STACK_GRAFANA_NAME
+    unset STACK_GRAFANA_NAME STACK_INFISICAL_NAME
+    unset STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME
     unset STACK_PUBLIC_HOSTS STACK_PUBLIC_HOSTS_MODE
     unset STACK_DASHBOARD_URL STACK_CODER_URL STACK_KASM_URL STACK_LITELLM_URL STACK_HERMES_URL
-    unset STACK_GRAFANA_URL
+    unset STACK_GRAFANA_URL STACK_INFISICAL_URL
+    unset STACK_NOTEDISCOVERY_URL STACK_ANCHOR_URL STACK_DRAWIO_URL
     if [ -n "${process_label}" ]; then
       export STACK_ENV_LABEL="${process_label}"
     fi
     load_shell_function "${REPO_ROOT}/scripts/prod-stack.sh" public_deploy_env
     # The function only ever speaks on the failure path, so its stderr travels with
-    # the four printed facts and a test can assert on the warning it emits.
+    # the printed facts and a test can assert on the warning it emits.
     public_deploy_env "${envf}" 2>&1
     printf 'hosts=%s\n' "${STACK_PUBLIC_HOSTS:-<unset>}"
     printf 'coder=%s\n' "${STACK_CODER_URL:-<unset>}"
     printf 'hermes=%s\n' "${STACK_HERMES_URL:-<unset>}"
+    printf 'infisical=%s\n' "${STACK_INFISICAL_URL:-<unset>}"
+    printf 'notediscovery=%s\n' "${STACK_NOTEDISCOVERY_URL:-<unset>}"
+    printf 'anchor=%s\n' "${STACK_ANCHOR_URL:-<unset>}"
+    printf 'drawio=%s\n' "${STACK_DRAWIO_URL:-<unset>}"
     # Bracketed, and with a sentinel only for a genuinely unset variable, so an
     # exported empty label (the stable shape) reads differently from no label at all.
     printf 'label=[%s]\n' "${STACK_ENV_LABEL-<unset>}"
@@ -1378,7 +1384,12 @@ composed_public_env() {
   assert_match "no label is invented" '^label=\[\]$' "${output}"
   assert_match "coder sits on the apex name" '^coder=https://coder-gmktecbeast\.overeazy\.io$' "${output}"
   assert_match "hermes sits on the apex name" '^hermes=https://hermes-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "the secrets UI sits on the apex name too" '^infisical=https://infisical-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "notediscovery sits on the apex name" '^notediscovery=https://notediscovery-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "anchor sits on the apex name" '^anchor=https://anchor-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "drawio sits on the apex name" '^drawio=https://drawio-gmktecbeast\.overeazy\.io$' "${output}"
   assert_match "the allow list carries it too" 'coder-gmktecbeast\.overeazy\.io' "${output}"
+  assert_match "and it ends with the three new names" ',notediscovery-gmktecbeast\.overeazy\.io,anchor-gmktecbeast\.overeazy\.io,drawio-gmktecbeast\.overeazy\.io$' "${output}"
 }
 
 @test "prod-stack: a dev project name never pulls a dev label into the stable stack" {
@@ -1413,6 +1424,7 @@ STACK_ENV_LABEL=blue
   [ "${status}" -eq 0 ]
   assert_match "hosts stay unset" '^hosts=<unset>$' "${output}"
   assert_match "no coder url" '^coder=<unset>$' "${output}"
+  assert_match "no composed drawio url either" '^drawio=<unset>$' "${output}"
   assert_match "no invented label" '^label=\[<unset>\]$' "${output}"
 }
 
