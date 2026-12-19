@@ -17,6 +17,9 @@
 #   hermes-init     one-shot seed of the hermes-data volume (config.yaml, SOUL.md)
 #   hermes          Hermes Agent + Web Dashboard (host 9119 stays published;
 #                   public access is additive via the router)
+#   notediscovery   NoteDiscovery markdown notes (host port 8183)
+#   anchor          Anchor notes and sync (host port 8184)
+#   drawio          draw.io diagram editor (host port 8185)
 #
 #
 # Observability bundle (one compose profile; OBSERVABILITY_ENABLED=false drops
@@ -712,6 +715,95 @@ services:
     # `bazelisk run //scripts:search-check` is the check that means something:
     # it counts results per engine, so an empty answer and no answer stay apart.
 
+  # NoteDiscovery: markdown notes kept as files under /app/data, no database
+  # behind them. Always-on like searxng: no profile, and no healthcheck
+  # override, because the image ships its own on GET /health.
+  notediscovery:
+    image: ghcr.io/gamosoft/notediscovery:0.37.0
+    # Named log stream: Alloy ships this container to Loki under `container=notediscovery`
+    # (observability/alloy/config.alloy reads the tag out of each json-file line),
+    # which is how a Loki query says `coder` without anyone mounting the daemon
+    # socket. max-size/max-file are the caps the daemon default leaves unset,
+    # and this box's disk also holds model weights.
+    logging:
+      driver: json-file
+      options: { tag: notediscovery, max-size: "10m", max-file: "3" }
+    hostname: notediscovery
+    restart: unless-stopped
+    ports:
+      # Published plainly, the way 8181 and 8182 are: a `127.0.0.1:` prefix
+      # would satisfy the compose layer and still answer nothing to a workspace
+      # reaching the host through the host-gateway, which is the host's LAN
+      # address.
+      - "${NOTEDISCOVERY_PORT:-8183}:8000"
+    environment:
+      # Auth is off upstream; this stack ships it on with the placeholder shape
+      # .env.sample uses, so a default deploy asks for a password instead of
+      # handing an open editor to the LAN.
+      AUTHENTICATION_ENABLED: "true"
+      AUTHENTICATION_PASSWORD: ${NOTEDISCOVERY_PASSWORD:-change-me-notediscovery}
+      AUTHENTICATION_SECRET_KEY: ${NOTEDISCOVERY_SECRET_KEY:-change-me-notediscovery-secret}
+      # The app sits behind the router, so every request arrives already
+      # forwarded; trust the whole chain instead of one hop.
+      FORWARDED_ALLOW_IPS: "*"
+      # Public origin for share links, empty until STACK_NOTEDISCOVERY_URL
+      # names one (scripts/lib/domain.sh composes it).
+      SHARE_PUBLIC_ORIGIN: ${STACK_NOTEDISCOVERY_URL:-}
+    volumes:
+      - notediscovery-data:/app/data
+
+  # Anchor: notes, sync and uploads over an embedded Postgres, all of it under
+  # /data. The image's own HEALTHCHECK carries a 2m start-period for initdb and
+  # prisma migrate; it ships in the image and is deliberately not overridden.
+  anchor:
+    image: ghcr.io/zhfahim/anchor:0.18.1
+    # Named log stream: Alloy ships this container to Loki under `container=anchor`
+    # (observability/alloy/config.alloy reads the tag out of each json-file line),
+    # which is how a Loki query says `coder` without anyone mounting the daemon
+    # socket. max-size/max-file are the caps the daemon default leaves unset,
+    # and this box's disk also holds model weights.
+    logging:
+      driver: json-file
+      options: { tag: anchor, max-size: "10m", max-file: "3" }
+    hostname: anchor
+    restart: unless-stopped
+    ports:
+      - "${ANCHOR_PORT:-8184}:3000"
+    environment:
+      # Absolute origin, scheme and host included: the first account to register
+      # becomes admin and the app writes this value into the links and callbacks
+      # it hands a browser. STACK_ANCHOR_URL is the public name
+      # scripts/lib/domain.sh composes; the fallback is the LAN face on the
+      # published port, so the service still starts with no public name.
+      # ANCHOR_USER_SIGNUP=review is the tightening knob for the open signup;
+      # it is deliberately not set here.
+      APP_URL: ${STACK_ANCHOR_URL:-http://${STACK_LAN_HOST:-localhost}:${ANCHOR_PORT:-8184}}
+    volumes:
+      - anchor-data:/data
+
+  # draw.io: the plain HTTP face only. Traefik and the router own TLS (the same
+  # arrangement as coder's plain 3000), so the self-signed HTTPS on 8443 stays
+  # unpublished, and there is no auth upstream: the public face sits behind the
+  # router edge.
+  drawio:
+    image: jgraph/drawio:33.0.3
+    # Named log stream: Alloy ships this container to Loki under `container=drawio`
+    # (observability/alloy/config.alloy reads the tag out of each json-file line),
+    # which is how a Loki query says `coder` without anyone mounting the daemon
+    # socket. max-size/max-file are the caps the daemon default leaves unset,
+    # and this box's disk also holds model weights.
+    logging:
+      driver: json-file
+      options: { tag: drawio, max-size: "10m", max-file: "3" }
+    hostname: drawio
+    restart: unless-stopped
+    ports:
+      - "${DRAWIO_PORT:-8185}:8080"
+    environment:
+      # Base URL the app builds its own links from; the trailing slash is part
+      # of the contract. Fallback is the LAN face on the published port.
+      DRAWIO_SERVER_URL: ${STACK_DRAWIO_URL:-http://${STACK_LAN_HOST:-localhost}:${DRAWIO_PORT:-8185}}/
+
   kasm:
     image: lscr.io/linuxserver/kasm:latest
     # Named log stream: Alloy ships this container to Loki under `container=kasm`
@@ -836,6 +928,12 @@ services:
       # Prometheus pair above, because this is an href a browser off the box has
       # to resolve, so it is never the compose hostname `infisical`.
       HOMEPAGE_VAR_INFISICAL_URL: ${STACK_INFISICAL_URL:-http://${STACK_LAN_HOST:-localhost}:${INFISICAL_PORT:-8182}}
+      # The three always-on note and diagram services, the same shape as the
+      # infisical token above: the public name when STACK_*_URL carries one,
+      # the LAN face on the published port otherwise.
+      HOMEPAGE_VAR_NOTEDISCOVERY_URL: ${STACK_NOTEDISCOVERY_URL:-http://${STACK_LAN_HOST:-localhost}:${NOTEDISCOVERY_PORT:-8183}}
+      HOMEPAGE_VAR_ANCHOR_URL: ${STACK_ANCHOR_URL:-http://${STACK_LAN_HOST:-localhost}:${ANCHOR_PORT:-8184}}
+      HOMEPAGE_VAR_DRAWIO_URL: ${STACK_DRAWIO_URL:-http://${STACK_LAN_HOST:-localhost}:${DRAWIO_PORT:-8185}}
       # The three opt-in routing cards, filled whether or not the profile is
       # up: an off option shows a dead card, which is the honest state, the
       # same way the secrets card above reads. The Decision card names the
@@ -1855,6 +1953,12 @@ volumes:
   # PAIR's state (model inventory, node settings) on a named volume so the
   # pair profile's image rebuilds and dev-stack resets do not wipe it.
   pair-data:
+  # The always-on services' stores, one volume each so `dev-stack -- reset` and
+  # //scripts:storage-clean can name them individually: NoteDiscovery's markdown
+  # files and Anchor's embedded Postgres, uploads and jwt secret. drawio declares
+  # none; the upstream wiki says an instance stores no diagrams.
+  notediscovery-data:
+  anchor-data:
 
 # ---------------------------------------------------------------------------
 # configs: file payloads compose materialises for a container, from the

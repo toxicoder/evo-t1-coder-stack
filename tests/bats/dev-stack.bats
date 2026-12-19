@@ -539,7 +539,7 @@ ENV
   assert_match "fallback prometheus" '^prom: +http://127\.0\.0\.1:9090 \(loopback-only' "${output}"
 
   # An exported GRAFANA_URL / PROMETHEUS_URL outranks the file, the same way the
-  # five STACK_*_URL keys do: that is what an auto deploy composes for itself.
+  # six STACK_*_URL keys do: that is what an auto deploy composes for itself.
   export GRAFANA_URL='https://grafana.example' PROMETHEUS_URL='http://127.0.0.1:29090'
   run report_urls
   assert_match "grafana override" '^grafana: +https://grafana\.example$' "${output}"
@@ -1675,17 +1675,23 @@ composed_public_env() {
     COMPOSE_FILE="${REPO_ROOT}/docker-compose.yml"
     unset STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL STACK_DASHBOARD_NAME
     unset STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
-    unset STACK_GRAFANA_NAME
+    unset STACK_GRAFANA_NAME STACK_INFISICAL_NAME
+    unset STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME
     unset STACK_PUBLIC_HOSTS STACK_PUBLIC_HOSTS_MODE
     unset STACK_DASHBOARD_URL STACK_CODER_URL STACK_KASM_URL STACK_LITELLM_URL STACK_HERMES_URL
-    unset STACK_GRAFANA_URL
+    unset STACK_GRAFANA_URL STACK_INFISICAL_URL
+    unset STACK_NOTEDISCOVERY_URL STACK_ANCHOR_URL STACK_DRAWIO_URL
     load_shell_function "${REPO_ROOT}/scripts/dev-stack.sh" public_deploy_env
     # The function only ever speaks on the failure path, so its stderr travels with
-    # the four printed facts and a test can assert on the warning it emits.
+    # the printed facts and a test can assert on the warning it emits.
     public_deploy_env "${envf}" 2>&1
     printf 'hosts=%s\n' "${STACK_PUBLIC_HOSTS:-<unset>}"
     printf 'coder=%s\n' "${STACK_CODER_URL:-<unset>}"
     printf 'hermes=%s\n' "${STACK_HERMES_URL:-<unset>}"
+    printf 'infisical=%s\n' "${STACK_INFISICAL_URL:-<unset>}"
+    printf 'notediscovery=%s\n' "${STACK_NOTEDISCOVERY_URL:-<unset>}"
+    printf 'anchor=%s\n' "${STACK_ANCHOR_URL:-<unset>}"
+    printf 'drawio=%s\n' "${STACK_DRAWIO_URL:-<unset>}"
     printf 'label=%s\n' "${STACK_ENV_LABEL:-<unset>}"
   )
 }
@@ -1697,7 +1703,12 @@ composed_public_env() {
   assert_match "label defaults to dev" '^label=dev$' "${output}"
   assert_match "coder is dev-labelled" '^coder=https://coder-dev-gmktecbeast\.overeazy\.io$' "${output}"
   assert_match "hermes is dev-labelled" '^hermes=https://hermes-dev-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "the secrets UI is dev-labelled too" '^infisical=https://infisical-dev-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "notediscovery is dev-labelled" '^notediscovery=https://notediscovery-dev-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "anchor is dev-labelled" '^anchor=https://anchor-dev-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "drawio is dev-labelled" '^drawio=https://drawio-dev-gmktecbeast\.overeazy\.io$' "${output}"
   assert_match "the allow list carries it too" 'coder-dev-gmktecbeast\.overeazy\.io' "${output}"
+  assert_match "and it ends with the three new names" ',notediscovery-dev-gmktecbeast\.overeazy\.io,anchor-dev-gmktecbeast\.overeazy\.io,drawio-dev-gmktecbeast\.overeazy\.io$' "${output}"
 }
 
 @test "dev-stack: an empty STACK_PUBLIC_HOSTS exports nothing at all" {
@@ -1706,6 +1717,7 @@ composed_public_env() {
   [ "${status}" -eq 0 ]
   assert_match "hosts stay unset" '^hosts=<unset>$' "${output}"
   assert_match "no coder url" '^coder=<unset>$' "${output}"
+  assert_match "no composed drawio url either" '^drawio=<unset>$' "${output}"
   assert_match "no invented label" '^label=<unset>$' "${output}"
 }
 

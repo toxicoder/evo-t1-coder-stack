@@ -9,6 +9,8 @@ tags: [homepage, kasm, dashboard, operate]
 **What's on this page**
 
 - What each dashboard card shows and which API it reads, the search lane included
+- The **Notes** and **Diagrams** groups: the three always-on cards and the one fact each
+  description carries
 - The turbo and bench cards: what a green badge proves, and why the served-model row
   outranks the alias name
 - The header tiles: CPU, memory, temperature, disk, interface throughput, clock, search
@@ -102,6 +104,35 @@ The bundle is one flag, `INFISICAL_ENABLED`, off as shipped:
 with it off compose starts none of the three containers and the badge reads down with
 them, so run `bazelisk run //scripts:infisical -- status` before chasing the card.
 
+#### The Notes group
+
+The **Notes** group sits between **Host** and **Observability**: one `style: row` band of
+two cards, so its `columns` is 2.
+
+The NoteDiscovery card's badge probes `http://notediscovery:8000/health`, the endpoint the
+image answers `200` on, and its `href` rides `{{HOMEPAGE_VAR_NOTEDISCOVERY_URL}}`, which
+bootstrap fills from `STACK_NOTEDISCOVERY_URL` when the public names are set. The one fact
+its description carries: it is a single-user instance - the login is on as shipped, and
+both the password and the signing secret default to a `change-me-*` placeholder that
+`NOTEDISCOVERY_PASSWORD` and `NOTEDISCOVERY_SECRET_KEY` replace.
+
+The Anchor card's badge probes `http://anchor:3000/api/health`, which answers `200` JSON,
+and its `href` rides `{{HOMEPAGE_VAR_ANCHOR_URL}}` from `STACK_ANCHOR_URL`. Its description
+carries the fact that decides who owns it: the first account to sign up becomes admin, and
+signup is open by default - `ANCHOR_USER_SIGNUP` is the tightening knob, unset as shipped.
+
+#### The Diagrams group
+
+The **Diagrams** group is the other new band, one card and `columns: 1`, placed with
+**Notes** between **Host** and **Observability**.
+
+The drawio card's badge probes `http://drawio:8080/` - the plain HTTP face on the
+container port, and the path the image's own HEALTHCHECK calls live. Its `href` rides
+`{{HOMEPAGE_VAR_DRAWIO_URL}}` from `STACK_DRAWIO_URL`. Its description carries what makes
+it unlike the other two: drawio is stateless. The instance stores no diagrams, mounts no
+volume, and has no login of its own, so the router edge in front of the public name is
+the only gate it has.
+
 #### Card links
 
 Card `href`s come from `STACK_CODER_URL` / `STACK_KASM_URL` / `STACK_LITELLM_URL` /
@@ -115,9 +146,9 @@ follows `STACK_HERMES_URL` when bootstrap sets it, and stays on
 `http://<STACK_LAN_HOST>:9119` when that key is empty. See [hermes.md](hermes.md).
 
 The search card and the header box share `STACK_SEARCH_URL`. The router composes public
-names for the dashboard, coder, kasm, litellm and hermes only, so search has no public
-name to fall to: leave the key empty and both stay on the LAN, where the card's status
-still reports for anyone who can reach the dashboard.
+names for every service on the box except search, so search has no public name to fall
+to: leave the key empty and both stay on the LAN, where the card's status still reports
+for anyone who can reach the dashboard.
 
 #### The Observability group
 
