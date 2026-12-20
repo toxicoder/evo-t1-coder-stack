@@ -31,9 +31,9 @@ no bazelisk and no `jq`, and neither is needed:
 
 ```sh
 CS="${STACK_HOST_PATH:-/opt/stack}/scripts/coder-sessions.sh"
-bash "$CS" list
-bash "$CS" show <workspace>
-bash "$CS" tail <workspace> <session> 40
+bash "$CS" list                          # T0
+bash "$CS" show <workspace>              # T0
+bash "$CS" tail <workspace> <session> 40 # T0
 ```
 
 On a host shell the same thing is `bazelisk run //scripts:coder-sessions -- list`.
@@ -46,6 +46,10 @@ Global options go **before** the subcommand:
 - `--dry-run`
 
 Mutating verbs are `send`, `launch`, and `stop`; everything else reads.
+
+The tiers bind here too: the reads (`list`, `show`, `tail`, `watch`, `check`) are
+T0, free. `send` and `launch` are T1, the approval card: show the exact text or
+command and get the yes first. `stop` is T2 - the operator names the session.
 
 ## What "the agent" is here
 
@@ -91,9 +95,9 @@ session and quote the last lines.
 This is the phone use case, so do it in one pass:
 
 ```sh
-bash "$CS" show <workspace>
-bash "$CS" tail <workspace> <session> 40     # read what it is asking
-bash "$CS" send <workspace> <session> "yes"  # types it and presses Enter
+bash "$CS" show <workspace>                             # T0
+bash "$CS" tail <workspace> <session> 40                # T0 - read what it is asking
+bash "$CS" send <workspace> <session> "yes"             # T1 - types it and presses Enter
 ```
 
 `send` types literally (`send-keys -l`), so text with spaces, quotes, and flags
@@ -105,8 +109,8 @@ press Enter themselves — that is the right answer for anything irreversible.
 ## Starting an agent
 
 ```sh
-bash "$CS" launch --dir /home/coder/<repo> <workspace>          # the shipped profile
-bash "$CS" launch --dir /home/coder/<repo> <workspace> -- pytest -q
+bash "$CS" launch --dir /home/coder/<repo> <workspace>          # T1, the shipped profile
+bash "$CS" launch --dir /home/coder/<repo> <workspace> -- pytest -q   # T1
 ```
 
 With no command it runs `grok --cwd DIR`, which is what the workspace's own terminal
@@ -128,7 +132,7 @@ you are unsure the target is right.
 To end one, name it:
 
 ```sh
-bash "$CS" stop <workspace> <session>
+bash "$CS" stop <workspace> <session>   # T2, the operator names it
 ```
 
 ## "Wake me when it's done"
@@ -136,7 +140,7 @@ bash "$CS" stop <workspace> <session>
 `watch` is the blocking half, and the reason a phone is enough:
 
 ```sh
-bash "$CS" watch <workspace> <session> 1800   # up to 30 minutes
+bash "$CS" watch <workspace> <session> 1800   # T0, up to 30 minutes
 ```
 
 It returns 0 the moment the session stops working - `quiet`, `idle-shell`,
@@ -173,10 +177,14 @@ It is a read, but it blocks:
 
 ## Do not
 
-- Do not create, start, or stop a *workspace* from here. That is Coder's job:
-  `coder-workspace` covers inspecting and restarting one, and provisioning happens
-  in the Coder UI. This skill only drives sessions inside a workspace that is
-  already running.
+- Do not create, start, stop, or delete a *workspace* from here. That is
+  workspace-ops's job (the `coder-workspace` skill): T0 to inspect, T1 for
+  create/start/stop behind the approval card, T2 for delete with `--yes`. This
+  skill only drives sessions inside a workspace that is already running.
+
+- Never hand-roll a `docker exec` at the agent. The coder-sessions verbs above
+  are the only door: a raw exec finds no session - the per-uid enumeration above
+  is why - and it bypasses the state words entirely.
 
 - Do not type into a session you have not tailed. Approving an unseen prompt is
   how a delete gets run. And do not type into a `waiting` session at all: that
@@ -185,10 +193,13 @@ It is a read, but it blocks:
 - Do not `stop` a session the operator did not name, and never kill the tmux
   server: that takes their editor terminals with it.
 
-- Do not reach for a Coder API token. This CLI deliberately answers from the
-  Docker daemon so a chat turn never mints the root-equivalent credential; where
-  a question genuinely belongs to Coder it prints the hand-off command, and you
-  pass that to the operator.
+- Do not reach for a Coder API token, and never make a direct Coder HTTP call.
+  The no-static-token rule stands: this CLI deliberately answers from the Docker
+  daemon so a chat turn never mints the root-equivalent credential, and
+  workspace-ops reaches Coder through the same daemon seams with an ephemeral
+  DB-minted session token that is deleted on the way out. Where a question
+  genuinely belongs to Coder it prints the hand-off command, and you pass that
+  to the operator.
 
 - Do not treat an empty `list` as an outage. Inside a Coder workspace this shell
   talks to that workspace's own DinD sidecar, so run it on the stack host or here.

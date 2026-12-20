@@ -21,6 +21,35 @@ restart a service, or read logs.
 2. `git pull` (feature branches off `main`; `main` is the trunk).
 3. Then act on the stack. Propose the plan, say what goes down, wait for the yes.
 
+## The mutation door: host-ops
+
+Every stack mutation from this container goes through `scripts/host-ops.sh`, the
+allowlisted runner. It is bash and docker only, so it runs from here:
+
+```sh
+bash "$STACK_HOST_PATH/scripts/host-ops.sh" check      # T0: daemon, image, checkout
+bash "$STACK_HOST_PATH/scripts/host-ops.sh" list       # T0: the allowlist, one line each
+bash "$STACK_HOST_PATH/scripts/host-ops.sh" run <stem> # T2: the operator names it
+```
+
+The tiers: `check` and `list` are T0, free reads. `run` is T2 - the exact command
+and its blast radius go to the operator first, and `--dry-run` prints the exact
+docker run line before anything starts. `check` before `run`, every time: it
+names what is missing.
+
+The allowlist is the only path to stack mutations. The update flow:
+
+- Pull the repo and deploy it: `run update-stack` (T2).
+- Model weights: `run pull-models` (T2).
+- Rendered config after a payload or template change: `run refresh-configs` (T2).
+
+The other stems - `push-template`, `update-configs`, `storage-clean`,
+`new-workspace`, `new-repo`, `github-auth`, `test-in-image`, `subagent-check`,
+`build-dev-image` - ride the same door under the same rules. Every verb also takes
+the globals `--dry-run`, `--json`, and `-h`. On a host shell it is
+`bazelisk run //scripts:host-ops -- <verb>`; this image has no bazelisk, so from
+here the bash form above is the one you run.
+
 ## Preferred: Bazel targets (stack host)
 
 ### The bazelisk commands
@@ -44,8 +73,10 @@ Both take `-p/--project-name`, `-f/--file`, `-e/--env-file`.
 
 ### The docker compose commands
 
-The official image has no bazelisk. Same project, same file, same `.env` beside
-that file:
+The official image has no bazelisk. These are the operator's host-shell lines:
+from this container a mutation is not yours to run - that is host-ops's door
+above - but `ps` and `logs` are the reads you may run here. Same project, same
+file, same `.env` beside that file:
 
 ```sh
 ROOT="${STACK_HOST_PATH:-/opt/stack}"
@@ -116,8 +147,10 @@ reports this container's state, its seed, and the model lane.
 
 ## Do not
 
-- Do not run `storage-clean`, `pull-models`, or any `reset` unless the operator
-  named that command. `reset` destroys volumes.
+- Do not run a stack mutation outside host-ops. `storage-clean` and `pull-models`
+  are allowlist stems: they ride the T2 door above, the operator names the run
+  and `--dry-run` shows its blast radius first. `reset` is not on the allowlist
+  at all - it destroys volumes and stays an operator act on the host.
 - Do not edit bind-mounted payloads (`litellm/config.yaml`, `searxng/settings.yml`,
   `homepage/**`, `proxy/*.conf`) in the running container — edit the checkout and
   recreate the service.
