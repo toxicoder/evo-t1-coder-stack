@@ -242,9 +242,14 @@ the CLIs' own help:
 | T2 - the operator names it | `delete` (always `--yes`) and every host-ops `run` of a mutating stem | the exact command and its blast radius are shown first, and the operator names it before it executes |
 
 Underneath the table the seed keeps `approvals.mode: manual`, and
-`approvals.deny` is an absolute floor: six destructive globs - named-volume
-destruction, container removal, and both force-push forms - block even under
-`--yolo`, and the operator performs those in a host shell.
+`approvals.deny` is an absolute floor: seven destructive globs - named-volume
+destruction in its docker and compose forms (the compose form is
+`docker compose down -v*`), container removal, and both force-push forms -
+block even under `--yolo`, and the operator performs those in a host shell. The
+floor is an anchored case-insensitive fnmatch over the deobfuscated command, so
+the same acts in other shapes stay with the tier table and
+`approvals.mode: manual`: a `+refspec` push, `git push origin --force`, or the
+`--force` long form of `docker rm`.
 
 ### workspace-ops: the workspace lifecycle
 
@@ -916,7 +921,7 @@ One gate on both doors, and the one place its mode and `--yolo` are explained.
 | `approvals.mode` | `manual` | a mutating command stops for a card. `off` is `--yolo`: every mutating command executes on the host with no card |
 | `approvals.cron_mode` | `deny` | a scheduled run cannot approve anything either |
 | `approvals.unattended_mode` | `deny` | same, unattended |
-| `approvals.deny` | six destructive globs | an absolute floor beneath the tier table: named-volume destruction, container removal, and both force-push forms block even under `--yolo` / `mode=off`, and the operator performs those in a host shell |
+| `approvals.deny` | seven destructive globs | an absolute floor beneath the tier table: named-volume destruction in its docker and compose forms (`docker compose down -v*`), container removal, and both force-push forms block even under `--yolo` / `mode=off`, and the operator performs those in a host shell |
 | `terminal.backend` | `local` | keeps the dangerous-command checker active. The `docker` backend skips that checker, because it treats the container as the safety boundary - and here the container is mounted onto the host, so that boundary is not real |
 
 - Working agreement with the assistant: it explains the plan in chat, then waits for the

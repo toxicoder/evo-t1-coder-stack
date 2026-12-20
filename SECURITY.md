@@ -153,10 +153,15 @@ lifecycle) and `host-ops` (the allowlisted stack runner):
 | T1 - the approval card | reversible lifecycle: `create`, `start`, `stop`; and every host-ops `run` of a stem that mutates no stack state | the exact verb is proposed and the approval card is answered first |
 | T2 - the operator names it | `delete` (always `--yes`) and every host-ops `run` of a mutating stem | the exact command and its blast radius are shown, and the operator names it, before it runs |
 
-The seed's `approvals.deny` floor sits beneath the table: six destructive globs -
-named-volume destruction, container removal, and both force-push forms - block even
-under `--yolo`, and the operator performs those in a host shell. The full contract
-is [docs/hermes.md](docs/hermes.md).
+The seed's `approvals.deny` floor sits beneath the table: seven destructive
+globs - named-volume destruction in its docker and compose forms (the compose
+form is `docker compose down -v*`), container removal, and both force-push
+forms - block even under `--yolo`, and the operator performs those in a host
+shell. The floor is an anchored case-insensitive fnmatch over the deobfuscated
+command, so the same acts in other shapes stay with the tier table and
+`approvals.mode: manual`: a `+refspec` push, `git push origin --force`, or the
+`--force` long form of `docker rm`. The full contract is
+[docs/hermes.md](docs/hermes.md).
 
 ### Hermes web search lane
 
@@ -321,13 +326,14 @@ Each secret, where it lives, and who can read it.
   and for the same reason: no static Coder token is read from the environment, a
   file, or the tree. Every verb mints its own session token straight from the
   stack's Postgres - a hashed `api_keys` row scoped `coder:all` with a roughly
-  ten-minute life, named `stack-workspace-ops` so a concurrent run's pre-clean
-  never deletes a live token another run still needs - passes it to the coder CLI
-  as an environment variable rather than argv, where `ps` would show it, and
-  deletes the row on the way out (the EXIT/INT/HUP traps).
-- A run killed by SIGKILL leaves the row until it expires; the next mint's
-  pre-clean replaces it, and the same query as the template push token above finds
-  any survivor.
+  ten-minute life, named `stack-workspace-ops-$$` so each run's rows carry its
+  own PID and a concurrent run's pre-clean can only ever target its own rows -
+  passes it to the coder CLI as an environment variable rather than argv,
+  where `ps` would show it, and deletes the row on the way out (the EXIT/INT/HUP
+  traps).
+- A run killed by SIGKILL leaves the row until it expires; the run-unique name
+  means no later run's pre-clean matches it, and the same query as the template
+  push token above finds any survivor.
 
 ## Metrics and the observability bundle
 
