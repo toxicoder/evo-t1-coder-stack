@@ -3,7 +3,7 @@
 # Copies the upstream example build (examples/litellm/deployment/Dockerfile at
 # the pinned commit below): stage 1 builds the switchyard wheel with maturin
 # from a checkout-only library (no pip package), stage 2 lays the wheel into
-# the LiteLLM 1.102.0 image -- the exact version the plugin asserts -- with
+# the LiteLLM 1.102.1 image -- the exact version the plugin asserts -- with
 # the plugin source on PYTHONPATH. The compose service (parent-owned) mounts
 # ./switchyard/profiles/<profile> read-only at /app/deployment; the default
 # CMD loads /app/deployment/litellm.yaml from that mount and serves :4000.
@@ -49,7 +49,7 @@ EXPOSE 4000
 RUN python -c "from importlib.metadata import version; \
 from switchyard.libsy import algorithms; \
 from switchyard_litellm import SwitchyardRoutingPlugin; \
-assert version('litellm') == '1.102.0'; \
+assert version('litellm') == '1.102.1'; \
 SwitchyardRoutingPlugin(algorithms.random())"
 
 RUN addgroup -S -g 10001 litellm \
