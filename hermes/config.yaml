@@ -181,9 +181,12 @@ approvals:
   timeout: 300
   cron_mode: deny
   unattended_mode: deny
-  # The T2 floor from the tier table in hermes/SOUL.md: destructive operations
-  # the assistant must never run through Hermes even with an approval card -
-  # the operator performs those in a host shell. Upstream reads `deny` as a
+  # An absolute floor beneath the tier table in hermes/SOUL.md, not its
+  # enumeration: the table's T2 row names the chat flow (show the exact
+  # command, the operator names it), while these globs block even under
+  # --yolo - destructive operations the assistant never runs through Hermes
+  # at all; the operator performs those in a host shell. Upstream reads
+  # `deny` as a
   # list of case-insensitive fnmatch globs against the terminal command
   # (hermes_cli/config_defaults.py:1637: "a match blocks even under --yolo /
   # mode=off"), over the deobfuscated variants of the line - quote removal,

@@ -140,8 +140,10 @@ from either.
 
 ### The tiers
 
-- T0 free: read-only state - list, show, auth-check, check, list.
-- T1 approval card: reversible lifecycle - create, start, stop.
+- T0 free: read-only state - list, show, auth-check, check.
+- T1 approval card: reversible lifecycle - create, start, stop - and every
+  host-ops run of a stem that mutates no stack state (the CLI marks those
+  read or local-only).
 - T2 operator names it: delete (always --yes) and every host-ops run of a mutating
   entry; the exact command and blast radius are shown to the operator first.
 
