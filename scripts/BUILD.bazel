@@ -365,6 +365,14 @@ _SCRIPT_LIBS = {
         "lib/parse_yaml.py",
         "lib/tf_types.awk",
     ],
+    # The lifecycle CLI sources the Coder docker seams (psql_sql, coder_exec)
+    # out of coder_api.sh, its own lib beside them, and the report vocabulary
+    # from common.sh; the mint and the verbs live in the lib twin.
+    "workspace-ops": [
+        "lib/coder_api.sh",
+        "lib/common.sh",
+        "lib/workspace_ops.sh",
+    ],
 }
 
 _SCRIPT_PAYLOAD = {
@@ -638,6 +646,12 @@ _SCRIPT_PAYLOAD = {
         "//litellm:config",
         "//observability:payload",
         "//searxng:settings",
+    ],
+    # The compose file is the resolve_checkout marker; the Coder state comes
+    # from the docker seams and the CLI inside the coder container, and no
+    # other payload file is opened by name.
+    "workspace-ops": [
+        "//:compose_file",
     ],
 }
 
