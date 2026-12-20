@@ -8,6 +8,7 @@ tags: [contributing, devcontainer, bazel, ci, docker]
 
 **What's on this page**
 
+- Quick actions: the three `configure.sh` modes
 - The single golden image, and the file that pins it
 - Opening the repo as a contributor container in VS Code or a compatible editor
 - The cache seam: the mounted volumes, the `~/.bazelrc` block, and when to drop them
@@ -25,7 +26,18 @@ tags: [contributing, devcontainer, bazel, ci, docker]
 - Recreating the container without paying for a cold Bazel cache again
 - Telling the contributor container, the Coder workspace and the stack host apart in one look
 
-One image — `images/dev/Dockerfile`, built as `evo-t1-dev:latest` — is the contributor and
+## Quick actions
+
+The container's own operations. Every mode is safe to re-run by hand.
+
+| Task | Command | When |
+| --- | --- | --- |
+| Create the container's state: cache seam, seed, git hooks, socket ACL, warm-up | `bash .devcontainer/library-scripts/configure.sh create` | First open, or after editing `.devcontainer/` or `images/dev/`; `postCreateCommand` runs it |
+| Start with the cheap checks and a warm-up retry | `bash .devcontainer/library-scripts/configure.sh start` | Every later start; `postStartCommand` runs it |
+| Report container state: cache, git hooks, warm-up | `bash .devcontainer/library-scripts/configure.sh status` | When a warm-up or a failed step is the suspect |
+| Daily gate, test, and operator-CLI commands | [Daily commands](building-with-bazel.md#daily-commands) | The canonical table lives on the sibling page |
+
+One image - `images/dev/Dockerfile`, built as `evo-t1-dev:latest` - is the contributor and
 test runtime on macOS, on Linux, and on GitHub. The same Dockerfile serves three things:
 
 - the Coder workspaces the stack provisions
@@ -47,19 +59,23 @@ is the checklist the PR follows.
 - `bazelisk run //scripts:build-dev-image` refuses to build when a pin has no matching
   `ARG`, or when an `ARG` default drifted from the pin. Add both sides of a new pin in the
   same change.
-- `GH_STACK_ENABLED` is the one build-time choice that sits outside that file, because it
-  is a flag rather than a pin. The image installs the official `github/gh-stack` GitHub CLI
-  extension (stacked pull requests, invoked as `gh stack`) only for a build that passes
-  `GH_STACK_ENABLED=true`, so it ships **off by default** and a normal build says nothing
-  about it. Turn it on with `GH_STACK_ENABLED=true bazelisk run //scripts:build-dev-image`:
-  the script forwards the flag to the guarded `RUN` in `images/dev/Dockerfile`, only an
-  exact `true` enables the layer, and what it installs stays pinned by `GH_STACK_VERSION` in
-  `tool-versions.env`. Owner: the stack image build (that script and that layer). Expiry:
-  2027-02-23, by which point the extension is either on by default or the flag and its
-  off-path are deleted in one `chore:`.
 - The image ships the Docker client only. The build ends with `test ! -x
   /usr/local/bin/dockerd` (plus `containerd`, `runc`, `docker-proxy`), so the merge-gate
   container drives a daemon it is given rather than owning one.
+
+`GH_STACK_ENABLED` is the one build-time choice outside that file, because it is a flag
+rather than a pin. It installs the official `github/gh-stack` GitHub CLI extension (stacked
+pull requests, invoked as `gh stack`), **off by default**: only a build that passes
+`GH_STACK_ENABLED=true` gets the layer, and a normal build says nothing about it.
+
+Turn it on with `GH_STACK_ENABLED=true bazelisk run //scripts:build-dev-image`: the script
+forwards the flag to the guarded `RUN` in `images/dev/Dockerfile`, only an exact `true`
+enables the layer, and what it installs stays pinned by `GH_STACK_VERSION` in
+`tool-versions.env`.
+
+Owner: the stack image build (that script and that layer). Expiry: 2027-02-23, by which
+point the extension is either on by default or the flag and its off-path are deleted in one
+`chore:`.
 
 Build it locally when you want the tag in the local store (the Coder docker provider
 resolves `evo-t1-dev:latest` from there and never pulls):
@@ -88,7 +104,7 @@ Command Palette → Dev Containers: Reopen in Container
 | --- | --- | --- |
 | `build.context` / `build.dockerfile` | `../images/dev` / `Dockerfile` | The Dockerfile the Coder workspaces boot and CI builds; `ARG` defaults are the pins, so no build args are needed. |
 | `build.cacheFrom` | `ghcr.io/toxicoder/evo-t1-coder-stack/evo-t1-dev:latest` | Seeds BuildKit's layer cache from the image CI publishes on every merge to `main`, so a fresh clone pulls finished layers. An unreachable registry is a buildx warning, not a failed build. |
-| `remoteUser` | `coder` | uid/gid 1000, bash as its login shell — the user the Coder agent runs as. |
+| `remoteUser` | `coder` | uid/gid 1000, bash as its login shell - the user the Coder agent runs as. |
 | `updateRemoteUserUID` | `true` | The container's `coder` uid matches the host user's, so the bind-mounted checkout stays writable without a `chmod` dance. |
 | `containerEnv` / `remoteEnv` | `EVO_T1_DEVCONTAINER=1` | The marker that says *contributor container*, not Coder workspace. Also carries `SEARXNG_URL`, `EVO_T1_BAZEL_CACHE_ROOT`, and the `BAZELISK_HOME` / `NPM_CONFIG_CACHE` / `UV_CACHE_DIR` / `PIP_CACHE_DIR` download dirs. |
 | `mounts` | `/var/run/docker.sock` + four named volumes | The socket is the workstation's own daemon, which is how a `docker run` inside it is a real one. The volumes are Bazel's disk, repository and output caches plus the package-manager download cache; see [The cache seam](#the-cache-seam). A host whose daemon is not on that path (a remote or TCP `DOCKER_HOST`, or a Docker Desktop with no `/var/run/docker.sock` compatibility symlink) drops that one entry: the build, the seed and every gate work without it, and only `docker` commands in here lose their daemon. |
@@ -129,8 +145,10 @@ makes the whole thing editable without a rebuild.
 
 `.bazelrc` points `--disk_cache` and `--repository_cache` at `~/.cache`, and Bazel's
 output base lives under `~/.cache/bazel` as well. Inside a container `$HOME` is the
-image's own filesystem, so all three die with the container, and a recreation - which
-is what every edit to this config or the Dockerfile causes - repays the whole cost:
+image's own filesystem, so all three die with the container.
+
+A recreation - which is what every edit to this config or the Dockerfile causes - repays
+the whole cost:
 
 - re-fetch every external archive
 - re-analyze the graph
@@ -184,8 +202,7 @@ the Dev Containers CLI's teardown of the postCreate process group does not take 
 with it). It runs two commands, in this order:
 
 1. `bazelisk test //:test-fast`
-2. `bazelisk run
-//docs-site:install`
+2. `bazelisk run //docs-site:install`
 
 That is where a cold container actually spends its time:
 
@@ -220,10 +237,19 @@ These are the moments that oblige a contributor to touch it, and each has a gate
 | --- | --- |
 | A pin moves or is added in `images/dev/tool-versions.env` | The matching `ARG` in `images/dev/Dockerfile`, or `bazelisk run //scripts:build-dev-image` refuses the build. `build.cacheFrom` keeps the rebuild cheap. |
 | A gate gains a tool (`//:lint`, `//:validate`, a coverage target) | The tool belongs in the image and its pins in `tool-versions.env`; a container-only convenience belongs in `configure.sh`, never in the image. |
-| A new language or lint runner appears | The extension and its formatter path and flags in `customizations.vscode` (`shellcheck.executablePath` + `shellcheck.customArgs`, `shellformat.path` + `shellformat.flag`), set to the exact binary and flags the gate runs - the Bats suite reads those flags out of `lints/run_shellcheck.sh` and `lints/run_shfmt.sh` rather than repeating them, so a gate change goes red here, and `//lints:runners` stays declared for that suite in `_SUITE_PAYLOAD_ALLOW` (`tests/BUILD.bazel`) or the comparison loses the files it reads. Keys must belong to an extension the config actually installs: `bashIde.*` configures a different shellcheck extension and is inert here. |
+| A new language or lint runner appears | The extension and its formatter path and flags in `customizations.vscode` (`shellcheck.executablePath` + `shellcheck.customArgs`, `shellformat.path` + `shellformat.flag`), set to the exact binary and flags the gate runs (details below). |
 | A new top-level payload directory of shell | `lints/run_shellcheck.sh`, `lints/run_shfmt.sh` and `fix.sh` scan sets, plus the matching entry in `lints/BUILD.bazel`. `.devcontainer` joined all three; a fourth directory is a one-line change to each. |
 | A new contributor-facing env var | `containerEnv` (and `remoteEnv` when a VS Code terminal or task must see it), never a shell profile the image writes. |
 | A new cache worth keeping across recreations | A named volume in `mounts`, a download-cache env var pointed inside it, and the path asserted in the Bats suite. |
+
+The lint-runner row is checked two ways: the Bats suite reads the formatter flags out of
+`lints/run_shellcheck.sh` and `lints/run_shfmt.sh` rather than repeating them, so a gate
+change goes red here until the keys match; and `//lints:runners` stays declared for that
+suite in `_SUITE_PAYLOAD_ALLOW` (`tests/BUILD.bazel`) or the comparison loses the files
+it reads.
+
+Keys must belong to an extension the config actually installs: `bashIde.*` configures a
+different shellcheck extension and is inert here.
 
 `.devcontainer/library-scripts/*.sh` is first-party shell: it carries
 `# @function` blocks, is linted by `//:lint` (shellcheck `-x --severity=warning`, shfmt
@@ -242,7 +268,7 @@ than a surprise on someone's laptop:
 ### How the container seeds it
 
 `scripts/seed-dev-env.sh` materializes, into a laptop or CI home, the same stack-owned
-files a Coder workspace writes at startup — from the same template payloads, with no
+files a Coder workspace writes at startup - from the same template payloads, with no
 Terraform and no docker.
 
 The contributor container runs it for you: `postCreateCommand` calls
@@ -330,17 +356,18 @@ seeder to push a fresh edit to the canonical copy in this container.
 Two rules decide every write, and they are the same rules the workspace startup applies:
 
 - A file carrying the stack marker - the `managed-by: evo-t1-coder-stack` comment, the
-  `"__evoT1Stack": true` JSON key, or the `__evoT1Stack = true` TOML key - is
-  stack-owned and is reseeded when the seed in this repo drifted. Taking
-  `~/.grok/config.toml` over means deleting both its marker lines, since the Grok CLI
-  deletes comments when it rewrites that file:
-  [../grok-build-and-agents.md](../grok-build-and-agents.md#the-rendered-grok-config).
+  `"__evoT1Stack": true` JSON key, or the `__evoT1Stack = true` TOML key - is stack-owned
+  and is reseeded when the seed in this repo drifted.
 - A marker-free file is user-owned and stays untouched unless `--force` says otherwise.
-  The terminal helpers and `notes-setup.sh` are the exception: startup rewrites those on
-  every boot, so this script does too.
+  The terminal helpers and `notes-setup.sh` are the exception: startup rewrites them every
+  boot, so this script does too.
+
+Taking `~/.grok/config.toml` over means deleting both its marker lines, since the Grok CLI
+deletes comments when it rewrites that file:
+[../grok-build-and-agents.md](../grok-build-and-agents.md#the-rendered-grok-config).
 
 It never writes a secret, never writes a GitHub token or a PAT, and never installs the
-Grok CLI — the golden image already carries `/usr/local/bin/grok`.
+Grok CLI - the golden image already carries `/usr/local/bin/grok`.
 
 Exit `5` means no proven checkout was found (it wants `docker-compose.yml` where it is
 looking), which is the same repo-root probe every other script in the repo makes.
@@ -348,7 +375,7 @@ looking), which is the same repo-root probe every other script in the repo makes
 ## GitHub auth in the container
 
 The contributor container is its own credential chain, so the doctor runs in SELF mode
-there — exactly as it does inside a Coder workspace:
+there - exactly as it does inside a Coder workspace:
 
 ```sh
 bazelisk run //scripts:github-auth -- check https://github.com/toxicoder/evo-t1-coder-stack.git
@@ -385,7 +412,7 @@ bazelisk run //scripts:github-auth -- check https://github.com/toxicoder/evo-t1-
 
 The merge gate is the Linux image, so run it in the contributor container:
 
-```bash
+```sh
 bazelisk test //:test-fast
 bazelisk test //:lint --test_tag_filters=manual
 bazelisk run //:validate
@@ -463,7 +490,7 @@ reproducible without a Linux box or a workflow rerun.
 `.devcontainer/contributor-env` is a sentinel, not a config file.
 
 It is tracked in this repository, and `probe_repo` (in `scripts/lib/workspace.sh`) treats a
-clone that tracks it as a **miss** — exit `3` — even when the same clone also tracks
+clone that tracks it as a **miss** - exit `3` - even when the same clone also tracks
 `.devcontainer/devcontainer.json`.
 
 ```sh
@@ -486,18 +513,17 @@ bazelisk run //scripts:new-workspace -- --dry-run https://github.com/toxicoder/e
   `bash scripts/setup-host.sh`, and it cannot be this container: it owns the daemon that
   runs Coder, LiteLLM, Ollama, Kasm, Homepage and Hermes. See
   [../project-conventions.md](../project-conventions.md) for the ingress rule that keeps
-  that script the single documented `bash scripts/…`.
+  that script the single documented `bash scripts/...`.
 - **Not a template change.** `templates/workspace/startup.sh.tftpl` and
   `templates/devcontainer/startup.sh.tftpl` are untouched by any of this; the contributor
   seed reads them as payloads, it does not rewrite the twins.
 - **Not a second toolchain.** Nothing in the contributor path installs pins onto a laptop
-  or a runner — that is what the image is for.
+  or a runner - that is what the image is for.
 - **Not a place for contributor-only behavior in the image.** The image is shared with Coder
-  workspaces and CI, so anything that only a person at a keyboard wants (the Bazel volume
-  seam, the warm-up, the git hooks, the socket ACL) lives in
+  workspaces and CI, so anything only a person at a keyboard wants (the Bazel volume seam,
+  the warm-up, the git hooks, the socket ACL) lives in
   `.devcontainer/library-scripts/configure.sh`, which only this container runs. An `ENV` or
-  `RUN` line added to `images/dev/Dockerfile` for the same purpose changes what a workspace
-  gets, which is the mistake this split exists to prevent.
+  `RUN` line in `images/dev/Dockerfile` for the same purpose changes what a workspace gets.
 - **Not a credential store.** GitHub auth stays Coder External Auth; no static token and no
   PAT appears in any file this page describes.
 
