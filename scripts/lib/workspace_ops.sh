@@ -67,8 +67,9 @@ WORKSPACE_OPS_ROWS=""
 
 # @function workspace_ops_cleanup_token
 # Delete this run's minted api_keys row. A database error is ignored: the row is
-# minutes-lived and the next mint's pre-clean replaces it, so a failed delete must
-# not mask the verb's own verdict.
+# minutes-lived and expires on its own, and the run-unique name means no later
+# run's pre-clean would match it anyway, so a failed delete must not mask the
+# verb's own verdict.
 # Globals:
 #   TOKEN_NAME, psql_sql
 # Arguments:
