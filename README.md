@@ -47,23 +47,121 @@ On a laptop, reopen this repo in the
 [contributor dev container](docs/contribute/devcontainer.md) or run
 `bazelisk run //scripts:test-in-image`.
 
+## Quick start
+
+One path from a fresh clone to a working stack. Every step is one copy-paste
+command, quoted from the detailed section it came from; run them from a
+**host** shell.
+
+1. Clone the stack:
+
+   ```sh
+   git clone https://github.com/toxicoder/evo-t1-coder-stack.git ~/evo-t1-coder-stack
+   ```
+
+2. Work from the checkout:
+
+   ```sh
+   cd ~/evo-t1-coder-stack
+   ```
+
+3. Create the env file - the one file holding real secrets:
+
+   ```sh
+   cp .env.sample .env
+   ```
+
+4. Lock it down - it stays mode 600 and never gets committed:
+
+   ```sh
+   chmod 600 .env
+   ```
+
+5. Bootstrap the host - Bazelisk plus the lint toolchain; one-time, and the only
+   step that runs straight from a shell:
+
+   ```sh
+   bash scripts/setup-host.sh
+   ```
+
+6. Check the box - read-only: missing tools, placeholder secrets, certs, images:
+
+   ```sh
+   bazelisk run //scripts:bootstrap -- --check
+   ```
+
+7. Prepare the box: rotate secrets, set `CODER_ACCESS_URL`, issue the self-signed
+   certs, build `evo-t1-dev:latest`, pull `docker:29.8.1-dind`:
+
+   ```sh
+   bazelisk run //scripts:bootstrap
+   ```
+
+8. Start the **stable** (production) stack, as the compose project `evo-t1-prod`
+   on the default ports:
+
+   ```sh
+   bazelisk run //scripts:prod-stack -- up
+   ```
+
+9. Pull the models named by `OLLAMA_MODELS` in `.env` (a big download):
+
+   ```sh
+   bazelisk run //scripts:pull-models
+   ```
+
+10. Once Coder answers, push both workspace templates - `workspace` first,
+    `devcontainer` last:
+
+    ```sh
+    bazelisk run //scripts:push-template
+    ```
+
+Then register the first account, wire the control-plane chat agent and create your
+first workspace: [Spin up the stack](#spin-up-the-stack) has them in order. The
+dev stack beside the stable one is [Two stacks on one box](#two-stacks-on-one-box),
+and the gates a change has to pass are under [Develop](#develop).
+
+## Quick actions
+
+The commands operators run most. Each row is one copy-paste command; the section
+it came from carries the flags and the rules.
+
+| Task | Command | When |
+|---|---|---|
+| Start the stable stack | `bazelisk run //scripts:prod-stack -- up` | after `bootstrap`, on the stack host |
+| Start the dev stack | `bazelisk run //scripts:dev-stack -- up` | beside the stable one; its ports shift by 10000 |
+| See what is running | `bazelisk run //scripts:prod-stack -- status` | before `down` or `reset`; each runner reports its own project, so ask both |
+| Deploy a pull | `bazelisk run //scripts:update-stack` | host shell, in the checkout; `--dry-run` to plan |
+| Port the env files, reseed the workspaces | `bazelisk run //scripts:update-configs -- all` | when a pull added env keys or touched workspace config |
+| Create a workspace from a git URL | `bazelisk run //scripts:new-workspace -- https://github.com/foo/bar.git` | `--dry-run` first to see the template it picks |
+| Push the workspace templates | `bazelisk run //scripts:push-template` | after a template change, or when bootstrap skipped the push |
+| Pull the local models | `bazelisk run //scripts:pull-models` | after naming them in `OLLAMA_MODELS` |
+| Probe the search lane | `bazelisk run //scripts:search-check` | after a SearXNG change; an empty answer is not an answered one |
+| Read the fan-out sizing | `bazelisk run //scripts:subagent-check` | before a fleet wave; `-- --all` sweeps every workspace on the host |
+| Fix GitHub auth in a workspace | `bazelisk run //scripts:github-auth -- check <repo-url>` | on any push or `gh` auth error; its last line is the verdict |
+| Audit the branch topology | `bazelisk run //scripts:branch-hygiene` | before deleting a branch; it reports and never deletes |
+| Check the MCP lanes | `bazelisk run //scripts:mcp-check` | after a config change; binaries, credentials and handshake |
+
 ## Read me first
 
-1. [Hardware](#hardware) and [Shape](#shape)
-2. [Spin up the stack](#spin-up-the-stack) - first boot, top to bottom
-3. [Two stacks on one box](#two-stacks-on-one-box) - the dev/prod split and its commands
-4. [Develop](#develop) - the gates a change has to pass
-5. [After a git pull](#after-a-git-pull) - the two things that go stale, and the one
+1. [Quick start](#quick-start) and [Quick actions](#quick-actions) - the commands,
+   up top
+2. [Hardware](#hardware) and [Shape](#shape)
+3. [Spin up the stack](#spin-up-the-stack) - first boot, top to bottom
+4. [Two stacks on one box](#two-stacks-on-one-box) - the dev/prod split and its commands
+5. [Develop](#develop) - the gates a change has to pass
+6. [After a git pull](#after-a-git-pull) - the two things that go stale, and the one
    command that refreshes them
-6. [Ports](#ports)
-7. [Public subdomains (optional)](#public-subdomains-optional)
-8. [LiteLLM model aliases](#litellm-model-aliases)
-9. [Coder workspace templates](#coder-workspace-templates)
-10. [Workspaces, terminals and agents](#workspaces-terminals-and-agents)
-11. [Kasm](#kasm), [Homepage dashboard](#homepage-dashboard),
+7. [Ports](#ports)
+8. [Public subdomains (optional)](#public-subdomains-optional)
+9. [LiteLLM model aliases](#litellm-model-aliases)
+10. [Coder workspace templates](#coder-workspace-templates)
+11. [Workspaces, terminals and agents](#workspaces-terminals-and-agents)
+12. [Kasm](#kasm), [Homepage dashboard](#homepage-dashboard),
    [Hermes host assistant](#hermes-host-assistant),
    [Memory budget](#memory-budget), [What not to run here](#what-not-to-run-here)
-12. [Why this shape](#why-this-shape), [Repo layout](#repo-layout),
+13. [Why this shape](#why-this-shape), [Repo layout](#repo-layout),
     [Troubleshooting](#troubleshooting)
 
 The long version of each topic is a page of its own, published at
@@ -85,8 +183,8 @@ reading it lets you do:
 - [spark-monitoring.md](docs/spark-monitoring.md)
 - [troubleshooting.md](docs/troubleshooting.md)
 
-That address only serves once the repository's **Settings → Pages → Source** is set to
-`gh-pages` (root `/`) — a one-time flip, since the first successful *Deploy
+That address only serves once the repository's **Settings -> Pages -> Source** is set to
+`gh-pages` (root `/`) - a one-time flip, since the first successful *Deploy
 Documentation* run is what creates the branch.
 
 ## Hardware
@@ -253,38 +351,38 @@ LAN clients (laptops, phones, the EVO-T1 itself)
 Default numbers, plus the shifted set a dev stack uses when `dev-stack.env` exists. A
 port binds once, so two stacks on one box need two sets.
 
-| Host port | Dev port | Service | Purpose (env var) |
-|---:|---:|---|---|
-| 80 / 443 | 10080 / 10443 | Homepage | Dashboard - 80 redirects to HTTPS (`HOMEPAGE_HTTP_PORT` / `HOMEPAGE_HTTPS_PORT`) |
-| 8080 | 18080 | Router | Plain-HTTP Host router for the public subdomains (`STACK_PROXY_HTTP_PORT`) - runs in both modes, Traefik is its only real client |
-| 3001 | 13001 | Coder | Web UI + control plane over TLS (`CODER_HTTP_PORT`) |
-| 3002 | 13002 | Coder | Second path to Coder's plain listener, for workspace agents via `host.docker.internal` (`CODER_AGENT_TUNNEL_PORT`) |
-| 2112 | 12112 | Coder | Prometheus `/metrics` (`CODER_METRICS_PORT`) - bound to 127.0.0.1, so point a scraper at it from the stack host |
-| 3000 | 13000 | Kasm | First-boot install wizard (`KASM_WIZARD_PORT`) |
-| 4443 | 14443 | Kasm | Workspaces UI after install (`KASM_UI_PORT`) |
-| 4000 | 14000 | LiteLLM | OpenAI-compatible proxy (`LITELLM_PORT`) |
-| 4001 | 14001 | Switchyard | Opt-in routing front door (`SWITCHYARD_PORT`) - the NVIDIA NeMo door beside LiteLLM; nothing listens here until `SWITCHYARD_ENABLED=true` selects the `switchyard` profile |
-| 4002 | 14002 | Switchyard API | Opt-in API-shaped front door (`SWITCHYARD_API_PORT`) - scores each chat request against the decision classifier and routes it to the winning alias; nothing listens here until `SWITCHYARD_API_ENABLED=true` selects the `switchyard-api` profile |
-| 1234 | 11234 | PAIR | Opt-in Personal AI Router broker (`PAIR_PORT`) - rides the host network, so its listen port is the host port and compose carries no publish line; nothing listens here until `PAIR_ENABLED=true` selects the `pair` profile |
-| -- | -- | Decision box (off-stack) | The Nemotron 3.5 Decision classifier at `DECISION_HOST:DECISION_PORT` (default `8889`) - off-stack, reached through the LiteLLM pass-through paths `/v1/decisions` and `/v1/systemone`, not by a direct host port of this stack |
-| 9119 | 19119 | Hermes | Host-assistant Web Dashboard (`HERMES_DASHBOARD_PORT`) - Chat tab + approvals; LAN listener with HTTP basic auth. The public name is opt-in and reaches it through the router on 8080 |
-| 8181 | 18181 | SearXNG | Metasearch (`STACK_SEARCH_PORT`) - published, because a workspace reaches the host through its gateway, where the compose network does not help. `push-template.sh` reads this key and pushes `--var searxng_url=http://host.docker.internal:<that port>`, so a remapped port reaches each new workspace's config |
-| 8182 | 18182 | Infisical | Secrets manager UI and API on one port (`INFISICAL_PORT`) - a whole Compose profile, so nothing listens here until `INFISICAL_ENABLED=true`. Published rather than loopback-bound for the same host-gateway reason as 8181, and not a Prometheus target |
-| 8183 | 18183 | NoteDiscovery | Markdown notes store (`NOTEDISCOVERY_PORT`) - no database, its files are the `notediscovery-data` volume on `/app/data`. Auth is off upstream, so the stack ships it on behind the `NOTEDISCOVERY_PASSWORD` / `NOTEDISCOVERY_SECRET_KEY` change-me placeholders; replace both before the name is public. Always on, no Compose profile gates it |
-| 8184 | 18184 | Anchor | Self-hosted workspace app (`ANCHOR_PORT`) - the first account becomes admin and signup is open as shipped (`ANCHOR_USER_SIGNUP=review` tightens it and is unset). One `anchor-data` volume on `/data` carries the embedded Postgres 18, the uploads and `.jwt_secret`. Always on, no Compose profile gates it |
-| 8185 | 18185 | drawio | Diagram editor (`DRAWIO_PORT`) - publishes the plain HTTP face on 8080 only, the self-signed 8443 listener left to Traefik and the router as for Coder on :3000. Stores no diagrams, so it carries no volume, and has no login of its own |
-| 3005 | 13005 | Grafana | The observability read path - metrics, logs and traces behind one login (`GRAFANA_PORT`; credentials are `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`). The only bundle UI that is published |
-| 9090 | 19090 | Prometheus | Scrape and `remote_write` (`PROMETHEUS_PORT`) - bound to 127.0.0.1, so the graph UI needs a shell on the stack host |
-| 9093 | 19093 | Alertmanager | Grouping, silences and the notification route (`OBS_ALERTMANAGER_PORT`) - bound to 127.0.0.1, because that UI can silence a firing alert, and nothing leaves the box while `ALERTMANAGER_WEBHOOK_URL` is empty |
-| 9101 / 9290 / 9115 | 19101 / 19290 / 19115 | Stack exporters | node_exporter, cAdvisor and blackbox_exporter (`OBS_NODE_EXPORTER_PORT` / `OBS_CADVISOR_PORT` / `OBS_BLACKBOX_PORT`) - all three bound to 127.0.0.1 and scraped by the Prometheus above |
-| — | — | Mimir | `8080` on the compose network only - long-term metrics, queried through Grafana |
-| — | — | Loki | `3100` on the compose network only - logs, queried through Grafana |
-| — | — | Tempo | `3200` (query) and `4317` (OTLP/gRPC) on the compose network only - traces |
-| — | — | Alloy | `12345` on the compose network only - the collector's own UI |
-| — | — | Homepage app | `3000` on the compose network only - reached through the proxy |
-| — | — | Infisical Postgres | `5432` on the compose network only - the vault's own database; Infisical supports no other |
-| — | — | Infisical Redis | `6379` on the compose network only - the vault's job queue and locks, which is why it needs the `noeviction` policy |
-| — | — | Ollama | `11434` on the compose network only - deliberately not published |
+| Host | Dev | Service | Env key | Notes |
+|---:|---:|---|---|---|
+| 80 / 443 | 10080 / 10443 | Homepage | `HOMEPAGE_HTTP_PORT` / `HOMEPAGE_HTTPS_PORT` | dashboard; 80 redirects to HTTPS |
+| 8080 | 18080 | Router | `STACK_PROXY_HTTP_PORT` | plain-HTTP Host router for the public subdomains; runs in both modes, Traefik is its only real client |
+| 3001 | 13001 | Coder | `CODER_HTTP_PORT` | web UI + control plane over TLS |
+| 3002 | 13002 | Coder | `CODER_AGENT_TUNNEL_PORT` | second path to Coder's plain listener, for workspace agents via `host.docker.internal` |
+| 2112 | 12112 | Coder | `CODER_METRICS_PORT` | Prometheus `/metrics`, bound to 127.0.0.1; point a scraper at it from the stack host |
+| 3000 | 13000 | Kasm | `KASM_WIZARD_PORT` | first-boot install wizard |
+| 4443 | 14443 | Kasm | `KASM_UI_PORT` | workspaces UI after install |
+| 4000 | 14000 | LiteLLM | `LITELLM_PORT` | the OpenAI-compatible proxy; the default front door |
+| 4001 | 14001 | Switchyard | `SWITCHYARD_PORT` | the NVIDIA NeMo door beside LiteLLM; nothing listens until `SWITCHYARD_ENABLED=true` selects the `switchyard` profile |
+| 4002 | 14002 | Switchyard API | `SWITCHYARD_API_PORT` | scores each chat request against the decision classifier and routes it to the winning alias; nothing listens until `SWITCHYARD_API_ENABLED=true` selects the `switchyard-api` profile |
+| 1234 | 11234 | PAIR | `PAIR_PORT` | the Personal AI Router broker; rides the host network, so its listen port is the host port; nothing listens until `PAIR_ENABLED=true` selects the `pair` profile |
+| -- | -- | Decision box | `DECISION_HOST` / `DECISION_PORT` (default `8889`) | the Nemotron 3.5 Decision classifier, off-stack, reached through the LiteLLM pass-through paths `/v1/decisions` and `/v1/systemone`, not a direct host port of this stack |
+| 9119 | 19119 | Hermes | `HERMES_DASHBOARD_PORT` | host-assistant Web Dashboard, Chat tab + approvals; LAN listener with HTTP basic auth; the public name is opt-in and reaches it through the router on 8080 |
+| 8181 | 18181 | SearXNG | `STACK_SEARCH_PORT` | metasearch, published because a workspace reaches the host through its gateway; `push-template.sh` reads this key and pushes `--var searxng_url=http://host.docker.internal:<that port>`, so a remapped port reaches each new workspace's config |
+| 8182 | 18182 | Infisical | `INFISICAL_PORT` | secrets UI and API on one port; a whole Compose profile, so nothing listens until `INFISICAL_ENABLED=true`; published for the same host-gateway reason as 8181, and not a Prometheus target |
+| 8183 | 18183 | NoteDiscovery | `NOTEDISCOVERY_PORT` | markdown notes, no database - its files are the `notediscovery-data` volume on `/app/data`; auth is off upstream, so it ships with the `NOTEDISCOVERY_PASSWORD` / `NOTEDISCOVERY_SECRET_KEY` change-me placeholders; replace both before the name is public; always on |
+| 8184 | 18184 | Anchor | `ANCHOR_PORT` | the first account becomes admin and signup is open as shipped (`ANCHOR_USER_SIGNUP=review` tightens it and stays unset); one `anchor-data` volume on `/data` carries the embedded Postgres 18, the uploads and `.jwt_secret`; always on |
+| 8185 | 18185 | drawio | `DRAWIO_PORT` | diagram editor; publishes the plain HTTP face on 8080 only, the self-signed 8443 listener left to Traefik and the router as for Coder on :3000; stores no diagrams, so it carries no volume, and has no login of its own |
+| 3005 | 13005 | Grafana | `GRAFANA_PORT` | the observability read path - metrics, logs and traces behind one login (`GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`); the only bundle UI that is published |
+| 9090 | 19090 | Prometheus | `PROMETHEUS_PORT` | scrape and `remote_write`, bound to 127.0.0.1, so the graph UI needs a shell on the stack host |
+| 9093 | 19093 | Alertmanager | `OBS_ALERTMANAGER_PORT` | grouping, silences and the notification route; bound to 127.0.0.1, because that UI can silence a firing alert, and nothing leaves the box while `ALERTMANAGER_WEBHOOK_URL` is empty |
+| 9101 / 9290 / 9115 | 19101 / 19290 / 19115 | Stack exporters | `OBS_NODE_EXPORTER_PORT` / `OBS_CADVISOR_PORT` / `OBS_BLACKBOX_PORT` | node_exporter, cAdvisor and blackbox_exporter; all three bound to 127.0.0.1 and scraped by the Prometheus above |
+| - | - | Mimir | `8080` on the compose network only | long-term metrics, queried through Grafana |
+| - | - | Loki | `3100` on the compose network only | logs, queried through Grafana |
+| - | - | Tempo | `3200` (query) and `4317` (OTLP/gRPC) on the compose network only | traces |
+| - | - | Alloy | `12345` on the compose network only | the collector's own UI |
+| - | - | Homepage app | `3000` on the compose network only | reached through the proxy |
+| - | - | Infisical Postgres | `5432` on the compose network only | the vault's own database; Infisical supports no other |
+| - | - | Infisical Redis | `6379` on the compose network only | the vault's job queue and locks, which is why it needs the `noeviction` policy |
+| - | - | Ollama | `11434` on the compose network only | deliberately not published |
 
 Change a port in `.env` for the stable stack and in `dev-stack.env` for the dev one. A
 dev stack still carrying the stable numbers cannot start beside it, and `.env` does not
@@ -750,7 +848,7 @@ so `git pull` still resolves `github.com`. `make prod-stack-up` runs `--repair` 
 
 `update-configs env` on a TTY keeps every value you already set, reuses a sibling
 env file (`.env` filling `dev-stack.env`) for a new key, and walks you through new
-keys, placeholders (`change-me…`, `NOTSET`, `YOUR_LAN_IP`) and empty values.
+keys, placeholders (`change-me...`, `NOTSET`, `YOUR_LAN_IP`) and empty values.
 `--dry-run` is the report-only shape.
 
 `workspace` re-materialises the stack-owned copies inside running workspaces; a file you
@@ -880,28 +978,30 @@ Which door a workspace rides is the `model_front_door` create-form parameter, de
 `litellm`: a flag is what makes a door exist on the box, and the parameter is what
 picks it per workspace.
 
-| Alias | Model | Backend | Structured tool calls |
+| Alias | Model | Backend | Tool calls |
 |---|---|---|---|
-| `agent` | `qwen4-35b-a3b-nvfp4` | `SPARK1_HOST`/`SPARK2_HOST`/`SPARK3_HOST` (TensorFold on `SPARK_HTTP_PORT`, optional; `SPARKn_OPENAI_URL` overrides a whole URL; the box count is the `SPARKn_HOST` roster in `.env`, which `scripts/spark-configure.sh` enumerates and `bazelisk run //scripts:subagent-check` counts); thinking `xhigh` by default, request can pick `low` / `medium` / `high` / `xhigh` | yes (measured) |
-| `agent-low` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `low` | yes (same as `agent`) |
-| `agent-medium` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `medium` | yes (same as `agent`) |
-| `agent-xhigh` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh` | yes (same as `agent`) |
-| `agent-swarm` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh`, and this group carries no session pin, so every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares; `bazelisk run //scripts:subagent-check` prints the in-flight ceiling the pins allow | yes (same as `agent`) |
-| `agent-explore` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `low`, and no session pin either, so a wave of read-only fleet children is placed across every box the fleet declares; the default `grok_explore_lane`, and not a Coder Agents chat model | yes (same as `agent`) |
-| `agent-review` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-explore`; the default `grok_review_lane` for the skeptical roles, and not a Coder Agents chat model | yes (same as `agent`) |
-| `agent-xhigh-fast` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh` and the session pin kept, so deployment for deployment it is `agent-xhigh` - the one difference is the CLI's conversation-summary call, which the proxy re-serves from `compaction-spark`, the Spark family's own compaction group | yes (same as `agent`) |
-| `agent-swarm-fast` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`; thinking baked to `xhigh`, and no session pin like `agent-swarm`, so the same fan-out placement - with the same summary hop to `compaction-spark` | yes (same as `agent`) |
-| `agent-turbo` | `Qwen3.8-27B-NVFP4` | vLLM on the turbo box (`TURBO_HOST`/`TURBO_PORT`, shipped `192.168.86.83`/`8000`; `TURBO_OPENAI_URL` overrides a whole URL; `TURBO_API_KEY` must be non-empty); thinking baked to `xhigh`; measured 59.8 tok/s from this workspace at roughly one concurrent stream, so it is one deep conversation and not a fan-out lane; it is the default `grok_default_model` session lane of both templates, the home of the orchestrator conversation, whose subagent waves ride the Spark fan-out lanes; it always emits a `reasoning` field and accepts `reasoning_effort` without changing output length or speed (measured 59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`); it validates the requested model id, so only the served `/models/Qwen3.8-27B-NVFP4` answers; its conversation-summary call hops to `compaction-turbo` | yes (measured) |
-| `deep-chat` | `Qwen3.8-27B-NVFP4` | same turbo box as `agent-turbo` and `compaction-turbo` (`TURBO_HOST`/`TURBO_PORT`, one deployment `deep-chat-1`), with `medium` baked rather than `xhigh` - the dense conversational alias of the tier; the box always emits a `reasoning` field and answers `low` / `medium` / `xhigh` at the same measured speed, so `medium` is the shape the alias stands for; it is registered as a Coder Agents chat model and offered in both create-form dropdowns, and its conversation-summary call hops to `compaction-turbo` | yes (same box and weights as `agent-turbo`) |
+| `agent` | `qwen4-35b-a3b-nvfp4` | the Spark boxes (TensorFold); thinking `xhigh` by default, a request can pick `low` / `medium` / `high` / `xhigh` | yes (measured) |
+| `agent-low` / `agent-medium` / `agent-xhigh` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, thinking baked to the name | yes (same as `agent`) |
+| `agent-swarm` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, `xhigh`, no session pin: every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares | yes (same as `agent`) |
+| `agent-explore` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, `low`, no session pin either; the default `grok_explore_lane`; not a Coder Agents chat model | yes (same as `agent`) |
+| `agent-review` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, `xhigh`, no session pin like `agent-explore`; the default `grok_review_lane`; not a Coder Agents chat model | yes (same as `agent`) |
+| `agent-xhigh-fast` | `qwen4-35b-a3b-nvfp4` | `agent-xhigh` with the session pin kept; the conversation-summary call hops to `compaction-spark` | yes (same as `agent`) |
+| `agent-swarm-fast` | `qwen4-35b-a3b-nvfp4` | `agent-swarm` with the pin lifted; the same summary hop | yes (same as `agent`) |
+| `agent-turbo` | `Qwen3.8-27B-NVFP4` | vLLM on the turbo box, `xhigh`; measured 59.8 tok/s at roughly one concurrent stream, so one deep conversation and not a fan-out lane; the default `grok_default_model` session lane | yes (measured) |
+| `deep-chat` | `Qwen3.8-27B-NVFP4` | the same turbo box at `medium` baked, the dense conversational alias; registered as a Coder Agents chat model; the summary hops to `compaction-turbo` | yes (same box and weights as `agent-turbo`) |
 | `coder` | `qwen2.5-coder:32b` | local IPEX-LLM Ollama (Arc 140T) | no (measured) |
 | `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | no (measured) |
-| `compaction-spark` | `qwen4-35b-a3b-nvfp4` | same Spark boxes as `agent`, one group of three deployments with `low` baked and no session pin - `compaction-spark: []` in `model_group_affinity_config`, so the three deployments spread - the Spark family's compaction target: the group the proxy callback serves the Spark lanes' summary calls to by default; not a client choice - no `[model.*]` block in the templates, no `local.model_choices` entry, and no Coder Agents chat model row names it | none declared - the hop strips `tools` and `tool_choice` from the call it moves and a summary wants plain text; the weights themselves answer tool calls, measured under `agent` |
-| `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the cross-family summary target - `EVO_T1_FAST_COMPACTION_TARGET=compaction-fast` still moves every default lane's summary here, and the shipped default names no family on it: the Spark lanes compact on `compaction-spark`, the turbo lanes on `compaction-turbo`; not a client choice - no `[model.*]` block in the templates, no `local.model_choices` entry, and no Coder Agents chat model row names it | no (measured on these weights, as on `coder-fast`) |
-| `compaction-turbo` | `Qwen3.8-27B-NVFP4` | same turbo box as `agent-turbo` and `deep-chat`, with no baked thinking level; the turbo family's compaction target - the shipped default for the two turbo lanes' summary calls - and the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`, whose documented pairing is `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304` - which keeps 163840 tokens of the 262144 window free for the summary reply, the router forking at the smaller of that key and the declared window of whichever group `_TARGET` names, so the figure to keep is the reply room a limit leaves rather than a fixed fraction of the window | yes (measured on these weights, as on `agent-turbo`) |
+| `compaction-spark` | `qwen4-35b-a3b-nvfp4` | the Spark family's compaction target: three deployments at `low` baked, no session pin; not a client choice | none declared - the hop strips `tools` and `tool_choice` from the call it moves |
+| `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the cross-family summary target of `EVO_T1_FAST_COMPACTION_TARGET`; not a client choice | no (measured on these weights, as on `coder-fast`) |
+| `compaction-turbo` | `Qwen3.8-27B-NVFP4` | the turbo box with no baked thinking level; the turbo family's compaction target and the opt-in `EVO_T1_FAST_COMPACTION_TARGET` target | yes (measured on these weights, as on `agent-turbo`) |
 | `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | yes (measured) |
-| `bench` | whichever GGUF the box has loaded - the two boxes can hold different ones, so no alias in this family names a model family | llama.cpp on the two EVO-X2 bench boxes (`EVOX2_1_HOST`/`EVOX2_2_HOST` with `EVOX2_PORT`, shipped `192.168.86.98` and `192.168.86.45` on `8080`; `EVOX2_n_OPENAI_URL` overrides a whole URL; `EVOX2_n_API_KEY` must be non-empty); two deployments, so the health filter drops whichever box is down and keeps the live one; each box serves one GGUF at a time and ignores the requested model id, so `bazelisk run //scripts:bench -- status` is what tells you what is actually there; measured 24.5 tok/s and 15.6 tok/s | yes (measured on both boxes) |
-| `bench-1` | whichever GGUF that box has loaded | the first EVO-X2 bench box only (`EVOX2_1_HOST`/`EVOX2_PORT`, shipped `192.168.86.98`/`8080`); one model per box at a time, swapped by `MODEL_FILE` in the `llama-server` unit, and the box may be down - `bazelisk run //scripts:bench -- status` prints what is loaded and whether the box answers; measured 24.5 tok/s | yes (measured) |
-| `bench-2` | whichever GGUF that box has loaded | the second EVO-X2 bench box only (`EVOX2_2_HOST`/`EVOX2_PORT`, shipped `192.168.86.45`/`8080`); same one-model-per-box swap as `bench-1`, and the same chance the box is down - `bazelisk run //scripts:bench -- status` prints what is loaded and whether the box answers; measured 15.6 tok/s | yes (measured) |
+| `bench` / `bench-1` / `bench-2` | whichever GGUF the box has loaded | llama.cpp on the two EVO-X2 bench boxes; one model per box at a time and the box may be down, so `bazelisk run //scripts:bench -- status` says what is loaded; measured 24.5 / 15.6 tok/s | yes (measured on both boxes) |
+
+The box roster keys (`SPARK1_HOST` / `SPARK2_HOST` / `SPARK3_HOST`, `SPARK_HTTP_PORT`,
+`TURBO_HOST`, `TURBO_PORT`, `EVOX2_1_HOST`, `EVOX2_2_HOST`, `EVOX2_PORT`), the
+`*OPENAI_URL` / `*API_KEY` overrides, the compaction window arithmetic and every
+measured figure are in [docs/litellm-routing.md](docs/litellm-routing.md), which owns
+the full alias table.
 
 ### What the measured tool calls decide
 
@@ -922,274 +1022,30 @@ routing, the `agent` -> `coder` fallback, the burst that produced it, and the tw
 alias edited here moves in the Agents dropdowns too. The Spark lane answers `low` /
 `medium` / `high` / `xhigh` per request, and `high` has no baked alias of its own.
 
-### The Spark aliases that carry no session pin
+### Fan-out sizing and the fast lanes
 
-The Spark aliases are what `litellm/config.yaml` registers - the deployment ids there are
-the roster, and `bazelisk run //scripts:subagent-check` prints the verdict against it. The
-conversation lanes the session pin does not cover are `agent-swarm`, `agent-explore`,
-`agent-review`, and `agent-swarm-fast`, and `agent-swarm` itself shares with them:
+The fleet's fan-out is a seam, not numbers to remember. The lane pins
+(`grok_subagents_lane` for the writers, `grok_explore_lane` for the read-only
+mappers, `grok_review_lane` for the skeptics), the width pair
+(`grok_subagent_max_concurrent` per session, `grok_swarm_width` as the fleet's own
+ceiling) and the depth all live in the rendered profile, and
+[docs/grok-build-and-agents.md](docs/grok-build-and-agents.md#the-fan-out-seam)
+covers the seam, the three readings of the rendered pair, and the `/ez-micro-plan`
+plan that fills the slots.
 
-- same boxes
-- same baked `xhigh`
-- each request placed on the box carrying the fewest in flight
-- the lane a parallel subagent fan-out wants
-- the shipped default for the writers
+- `bazelisk run //scripts:subagent-check` reads one workspace's pins, width and
+  depth against the fleet; `bazelisk run //scripts:subagent-check -- --all` sweeps
+  every workspace container on the stack host.
+- `--var grok_subagents_lane=agent` is the rollback that re-pins the writers to one
+  box.
+- Depth ships at 2 and only `reviewer`, `security-auditor`, `tester` and
+  `documenter` name `spawn_subagent`, so a deeper wave is read-only work; every
+  in-flight child holds one of the fleet's streams.
 
-`compaction-spark` carries no session pin either - the affinity map lifts it the
-same way - but it is a summary target rather than a lane a conversation or a
-child rides, and it bakes `low`, not `xhigh`.
-
-Rolling them back to one box is `--var grok_subagents_lane=agent`.
-
-### The placement switch
-
-That one variable is the whole placement switch: it pins the writer types in
-`[subagents.models]`:
-
-- `general-purpose`, which is the type a spawn gets when it names none and the one every
-  writer in a fan-out runs as, plus the seeded `implementer` and `tester`
-- the read-only `explore` and `plan` follow their own lane variables below
-
-### Two sizing knobs
-
-The width is a separate knob and
-does not follow the lane: `grok_subagent_max_concurrent` ships its own default outright
-(`default = 24` at `templates/workspace/coder.tf:67`) and `main.tf` renders that
-number into `[subagents] max_concurrent` on every lane, because
-`agent-swarm` stays selectable on any spawn even when the default lane is pinned.
-
-That width is priced against the fleet rather than remembered here: `recipe_parallel` in
-`scripts/lib/spark_recipe.sh` reads the per-box `PARALLEL` off the recipe
-`scripts/spark-configure.sh` writes, and `bazelisk run //scripts:subagent-check` prints the
-fleet's stream count against the lane this session's pins actually put the children on - so
-the shipped width asks every box for all of its streams.
-
-`grok_swarm_width` (its own `default = 24`,
-`templates/workspace/coder.tf:57`) is the fleet's own ceiling, rendered as the
-`# fleet-width:` line beside `max_concurrent`, and the width a workspace gets only when
-it sets `grok_subagent_max_concurrent = null` on purpose.
-
-On a pinned lane only one box is reachable, so the useful width there is that box's
-`PARALLEL` itself - the figure `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads off the
-recipe `scripts/spark-configure.sh` writes, which `bazelisk run //scripts:subagent-check` also
-reports as that lane's ceiling, nothing reserved out of it for the parent's own conversation -
-and going past it deepens LiteLLM's queue rather than buying capacity, so an operator who pins
-every lane narrows the number by hand. Read those pins before wave 1 rather than trust the
-shipped default - `grep -A14 '^\[subagents.models\]' ~/.grok/config.toml`, or `bazelisk run
-//scripts:subagent-check`, whose lanes phase does more than name the two. On a profile the
-stack marker still claims, a writer set whose every key names a session-pinned alias while the
-declared width sits past that box's own figure is an `error:` counted in the summary and exit 1
-- the run that found it closed `summary: 2 ok, 0 warnings, 1 failed` - while the same finding on
-a profile no marker claims stays a `warning:`, because nothing rendered that file to drift. A workspace whose pins name `agent` is that pinned case
-whatever `grok_subagents_lane` defaults to, and the remedy there is the lane variable, not
-a narrower wave.
-
-### Overriding the pair
-
-`--var grok_subagent_max_concurrent=N` overrules that shipped default
-(`templates/workspace/coder.tf:67`) whenever one workspace
-wants a number of its own, `--var grok_subagent_max_depth=N` sets how deep the tree may
-go.
-
-[docs/grok-build-and-agents.md](docs/grok-build-and-agents.md#the-fan-out-seam) covers
-the seam, the three readings of the rendered pair, and the `/ez-micro-plan` plan that
-fills the slots.
-
-Nothing else moves that width: the
-variable ships its own `default`
-(`templates/workspace/coder.tf:67`), `grok_swarm_width` feeds the ceiling line alone,
-and only an
-explicit `grok_subagent_max_concurrent = null` hands the width to that ceiling, so naming a
-number is the only way a rendered width lands under the fleet's.
-
-The two knobs are also independent going the other way: `grok_swarm_width` is what
-`subagent-check` and the boot compare against, and past the fleet's streams a box refuses
-the extra spawn with `NoRoom`, so shrinking a shared fleet is a two-knob job:
-
-- drop `grok_swarm_width`
-- move `grok_subagent_max_concurrent` in the same push, or a session still sized for the
-  old ceiling meets `NoRoom` on the smaller fleet
-
-The profile keeps the pair side by side: `[subagents]` carries its `# fleet-width:` above
-`max_concurrent` (`templates/workspace/grok-config.toml.tftpl`, fed from
-`var.grok_swarm_width` in `coder_agent "main"`'s `grok_config` map). Its figure is the
-fleet's stream count - the box count times the recipe's `PARALLEL` - which
-`fleet_stream_count` and `recipe_parallel` in `scripts/lib/spark_recipe.sh` derive and
-`//scripts:subagent-check` prints on `-> the width`, so a fleet figure over a narrower
-`max_concurrent` reads as a `--var` that outlived its template - on the template, or on the
-workspace, whose copy sits in the Coder database, out of reach from inside the container.
-
-### Reading a rendered profile
-
-`bazelisk run //scripts:subagent-check` reads the pair and names which one you have,
-beside the writers' lane and the depth.
-
-`bazelisk run //scripts:subagent-check -- --all` does the same read over the whole stack
-from a stack-host shell, where `docker` addresses the daemon holding the workspace
-containers.
-
-It prints one verdict per workspace so the few still rendering a width under the fleet's
-surface in one command instead of one visit each.
-
-That read is one `docker ps -a` on the `coder.workspace_id` label, then a read-only `cat`
-of each running container's own rendered profile through `docker exec --`: like
-`//scripts:branch-hygiene` the sweep starts nothing, stops nothing, rewrites nothing, and
-runs no `coder` command, and it needs the docker CLI and `timeout(1)` on that host.
-
-A row the daemon listed that the sweep could not judge is counted and named in
-a closing `note:` rather than dropped in silence, and the DinD sidecar row is excluded from
-that count.
-
-Each offender it names keeps the number Coder stored for that
-workspace, not one off the template, and the fix is the
-`coder templates push <template> --directory templates/workspace --yes --var
-grok_subagent_max_concurrent=<n>` line it prints, run on that same host shell, then a
-build on that template version and a restart - the width is a plain Terraform variable
-(`templates/workspace/coder.tf:64`), not a `coder_parameter`, so no
-`coder update --parameter` binds it (`docs/coder-templates.md:750`).
-
-### Depth, spawns and the review panel
-
-Depth 2, the shipped default,
-lets a child spawn read-only mappers of its own, so a skeptic scopes out its own evidence
-and the parent skips a round trip; 1 keeps nesting off, which is the rollback, and 3 is
-the operator's experiment ceiling.
-
-Only `reviewer`, `security-auditor`, `tester` and `documenter` name
-`spawn_subagent` in their `tools`, so a deeper wave is read-only work.
-
-Every in-flight
-child holds one of the fleet's streams, so a parent sums `1 + spawns` per task and keeps
-that total at or below the fleet's stream count - the total `bazelisk run
-//scripts:subagent-check` prints over the boxes whose per-box `PARALLEL` `recipe_parallel`
-in `scripts/lib/spark_recipe.sh` reads - rather than a number this page remembers (it is
-the `fleet:` figure in a micro-plan), a separate figure from the session's `slots`.
-
-The mandatory review that ends
-a multi-file change is a panel of skeptics dispatched in one turn - requirements, proof,
-adversary - each on `agent-review`, each owning no file, each running three read-only
-mappers of its own at minimum and as many more as the tree budget leaves free.
-
-### The two role lanes
-
-The sixth and seventh, `agent-explore` and `agent-review`, are that same pin lift cut for
-the two one-shot roles a fleet dispatches rather than for a conversation: a child that
-answers once carries no warm prefix into a next turn, so the pin protects nothing here and
-only costs a box's admission slots.
-
-The read-only mappers - the built-in `explore` type and the seeded `explorer` agent - ride
-`agent-explore`, which bakes `low` because mapping work is a lookup.
-
-The skeptical roles `reviewer` and `security-auditor`, which carry the mandatory
-independent review of a multi-file change, ride `agent-review`, which bakes the `xhigh`
-that `agent` itself carries.
-
-Both defaults are template variables (`--var grok_explore_lane=`,
-`--var grok_review_lane=`, declared in `templates/workspace/coder.tf`).
-
-Each is the single seam for its role's cost: name `agent-low` or `agent-xhigh` there to
-put that role back on a pinned lane at the same thinking level.
-
-Neither is registered as a Coder Agents chat model, because neither is meant to be typed
-into the Agents dropdown.
-
-Each degrades one step deeper than a pinned lane, hopping through the alias that bakes its
-own level before Arc - `agent-explore` -> `agent-low` -> `coder`, `agent-review` ->
-`agent-xhigh` -> `coder` (`litellm/config.yaml`'s `router_settings.fallbacks`) - so a parent that dispatched a
-mapper at `low` gets a `low` answer from the fallback rather than an `xhigh` it did not ask
-for.
-
-### The four fast compaction lanes
-
-Four lanes ask the proxy to answer one call of their conversation somewhere
-else: the eighth and ninth Spark groups, `agent-xhigh-fast` and
-`agent-swarm-fast`, and the two turbo lanes, `agent-turbo` and `deep-chat`.
-The two Spark aliases are not new lanes: each is its parent deployment for
-deployment - `agent-xhigh` with the session pin kept, `agent-swarm` with the
-pin lifted for it alone. What differs is where the CLI's conversation-summary
-call is answered: the summary of a session on any of the four goes to the
-compaction group of its own family - `compaction-spark` for the Spark lanes,
-`compaction-turbo` for the turbo lanes - and every other call of the
-conversation stays where it was.
-
-The Grok Build CLI has no compaction-model key, so the summary it asks for when a
-session nears its context window rides the session model and inherits that model's
-thinking level: a long session's summary is qwen4-35b-a3b-nvfp4 answering at `xhigh` -
-measured on the previous weights at 107 s to 1915 s, with 18 of the 36 sampled successes
-running past the CLI's 300 s wall-clock budget.
-
-#### Why the summary call moves
-
-A summary needs no thinking, so the four aliases ask the proxy
-callback `litellm/compaction_router.py` to move that one call to the compaction
-group of the alias's own family - `compaction-spark`, three Spark deployments
-at thinking baked `low`, for the Spark lanes, and `compaction-turbo`, the turbo
-box without its baked level, for the two turbo lanes - before the router picks
-a deployment.
-
-Every other call of the same conversation stays on its box, and
-a session on any other alias compacts exactly as it always has: the hop is
-armed by `EVO_T1_FAST_COMPACTION_LANES`, whose shipped default names those
-four lanes, and `EVO_T1_FAST_COMPACTION=0` is the kill switch beside it.
-
-#### The family targets and the guard rails
-
-Both family targets declare a window - `compaction-spark` on
-all three Spark deployments at 262144, `compaction-turbo` on the one turbo
-deployment at 262144 - so the guard is the fork that binds for both.
-
-A summary estimated above `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000) goes to
-`agent-low` instead - a Spark group with the 262144-token window a full-size summary
-needs, at thinking baked `low` - rather than be handed to Ollama to clamp, because a slow
-summary beats a truncated one.
-
-That window also caps the key: a guard set above the
-`max_input_tokens` the target group declares is overruled and forks at the
-declared window, with one warning line naming both numbers. A group that
-declares no window leaves the key whole, and prints one line saying so. The Arc's
-32768 is the tightest such ceiling, and it is the one that binds when
-`EVO_T1_FAST_COMPACTION_TARGET` names an Arc group.
-
-Blank `EVO_T1_FAST_COMPACTION_SPARK_TARGET` and an oversized
-summary stays on the lane it arrived on, which is the pre-hop behaviour.
-Nothing has been measured on the hop yet, so no speed-up figure is quoted
-here; what changes without a stopwatch is who answers.
-
-#### The degradation chains
-
-Each fast lane degrades to the lane it is the twin of - `agent-xhigh-fast` ->
-`agent-xhigh` -> `coder`, `agent-swarm-fast` -> `agent-swarm` -> `coder`
-(`litellm/config.yaml`'s `router_settings.fallbacks`) - keeping its baked level and its pin behaviour.
-`deep-chat` degrades the way every turbo lane does: `deep-chat` -> `agent` ->
-`coder` (`litellm/config.yaml`'s `router_settings.fallbacks`).
-
-The two compaction chains nobody types hop to a Spark rather than to an alias of
-the box they already share: `compaction-fast` -> `agent-low` -> `coder`
-(`litellm/config.yaml`'s `router_settings.fallbacks`) and `compaction-spark` -> `agent-low` -> `coder`
-(`litellm/config.yaml`'s `router_settings.fallbacks`), because `coder`, `coder-fast` and `compaction-fast`
-all answer from the one Ollama container and a hop between them is a hop to
-whatever is already down.
-
-#### The keys and the Agents dropdown
-
-The other four `EVO_T1_FAST_COMPACTION*` keys are read in that module and nowhere else,
-which makes the litellm service's `environment:` block the whole policy:
-
-- the kill switch
-- `EVO_T1_FAST_COMPACTION_LANES` (default
-  `agent-xhigh-fast,agent-swarm-fast,agent-turbo,deep-chat`)
-- `EVO_T1_FAST_COMPACTION_TARGET` (default empty: the family map decides; naming a
-  group overrides the map for every default lane, which is how the cross-family
-  policy of every summary landing on `compaction-fast` stays reachable)
-- the input limit above
-
-The two Spark fast lanes are not registered as Coder Agents chat models: the hop
-keys on the summary instruction the CLI appends, that dropdown's aibridge never
-sends one, and an Agents chat there would be its parent lane under a longer
-name. `deep-chat` is registered - it is a chat a person picks, and the hop only
-fires on a CLI summary call - while `compaction-spark` and `compaction-turbo`
-stay out of every picker: they are summarisation targets, not chats anyone asks
-for.
+The four fast compaction lanes - `agent-xhigh-fast`, `agent-swarm-fast`,
+`agent-turbo` and `deep-chat` - and their `EVO_T1_FAST_COMPACTION*` keys are owned
+by [docs/litellm-routing.md](docs/litellm-routing.md#the-fast-compaction-lanes-agent-xhigh-fast-agent-swarm-fast-agent-turbo-and-deep-chat):
+the summary hop, the family targets, the guard rails and the degradation chains.
 
 ## Coder workspace templates
 
@@ -1824,8 +1680,8 @@ The full version of these three: [docs/litellm-routing.md](docs/litellm-routing.
 
 ## Troubleshooting
 
-The symptom-first list — the error string, the cause, the recipe, and what the fix costs
-— is one page: [docs/troubleshooting.md](docs/troubleshooting.md). The four entries an
+The symptom-first list - the error string, the cause, the recipe, and what the fix costs
+- is one page: [docs/troubleshooting.md](docs/troubleshooting.md). The four entries an
 operator hits most:
 
 - **Grok agent mode narrates instead of calling tools** - an Arc alias answered. Check
@@ -1834,7 +1690,7 @@ operator hits most:
 - **Workspace stuck in *starting*** - startup is blocking by design, so the reason is in
   the workspace startup log (`coder logs <workspace>`), where each boot body narrates
   itself; which body failed, which stage it died in, and what a truncated log means is
-  [How do I read the workspace start log?](docs/troubleshooting.md#how-do-i-read-the-workspace-start-log--the-body-header-the-last-stage-line-and-the-truncated-tail).
+  [How do I read the workspace start log?](docs/troubleshooting.md#how-do-i-read-the-workspace-start-log---the-body-header-the-last-stage-line-and-the-truncated-tail).
 - **Any `git push` or `gh` failure inside a workspace** - start with
   `bazelisk run //scripts:github-auth -- check <repo-url>`, once, and read its last line.
 
