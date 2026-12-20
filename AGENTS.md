@@ -97,6 +97,8 @@ workspace's own DinD sidecar). Assume all of this until you prove otherwise:
     sentinel into another repo.
   - `scripts/setup-host.sh` remains the stack-host bootstrap only.
 
+- - -
+
 ## Agent fleet
 
 ### Model lanes
@@ -104,19 +106,20 @@ workspace's own DinD sidecar). Assume all of this until you prove otherwise:
 Local lanes only, every one of them an alias in `litellm/config.yaml` over the three Spark
 boxes, the Arc, or the Turbo vLLM box:
 
-- `agent-turbo` (the Turbo vLLM box, roughly one stream: the default session lane,
-  `grok_default_model` in both templates - the orchestrator conversation keeps its warm
-  prefix there while the subagent waves ride the Spark lanes)
-- `deep-chat` (the same Turbo vLLM box at a baked medium thinking level: the dense
-  conversational alias)
-- `agent` (xhigh, session-pinned)
-- `agent-low` / `agent-medium` / `agent-xhigh` (that group at a baked thinking level)
-- `agent-swarm` (xhigh, pin lifted: the fan-out lane)
+| Lane | Notes |
+| - | - |
+| `agent-turbo` | (the Turbo vLLM box, roughly one stream: the default session lane, `grok_default_model` in both templates - the orchestrator conversation keeps its warm prefix there while the subagent waves ride the Spark lanes) |
+| `deep-chat` | (the same Turbo vLLM box at a baked medium thinking level: the dense conversational alias) |
+| `agent` | (xhigh, session-pinned) |
+| `agent-low` / `agent-medium` / `agent-xhigh` | (that group at a baked thinking level) |
+| `agent-swarm` | (xhigh, pin lifted: the fan-out lane) |
 
 plus the two role lanes:
 
-- `agent-explore` (low, pin lifted: mapping and evidence)
-- `agent-review` (xhigh, pin lifted: the mandatory independent-review phase)
+| Lane | Notes |
+| - | - |
+| `agent-explore` | (low, pin lifted: mapping and evidence) |
+| `agent-review` | (xhigh, pin lifted: the mandatory independent-review phase) |
 
 The two `-fast` aliases, `agent-xhigh-fast` and `agent-swarm-fast`, are their namesake lane
 deployment for deployment; the compaction family map they ride - `compaction-spark` for the
@@ -182,6 +185,8 @@ has to clear are the skill trio:
 - `feature-implementation` (Plan Mode to verified change)
 - `skeptical-review` (the independent pass every multi-file change ends with)
 
+- - -
+
 ## GitHub auth
 
 Read this before you touch a credential. Across 222 past sessions in this workspace 29 hit
@@ -206,40 +211,44 @@ parts:
 - Full usage: `bazelisk run //scripts:github-auth -- -h`. The measured background and the
   per-verdict remedies live in `docs/troubleshooting.md`.
 
+- - -
+
 ## Commands
 
 Prefer Bazelisk. Make is a shim.
 
 ### The gate
 
-- test: `bazelisk test //:test-fast`
-- one suite: `bazelisk test //tests:bats_<stem>_test` (dashes -> underscores)
-- lint: `bazelisk test //:lint --test_tag_filters=manual`
-- fmt: `bazelisk run //:fix`
-- gate: `bazelisk run //:validate`
-- full gate (what pre-push and CI run): `bazelisk test //:test-all`
+| Purpose | Command |
+| - | - |
+| test: | `bazelisk test //:test-fast` |
+| one suite: | `bazelisk test //tests:bats_<stem>_test` (dashes -> underscores) |
+| lint: | `bazelisk test //:lint --test_tag_filters=manual` |
+| fmt: | `bazelisk run //:fix` |
+| gate: | `bazelisk run //:validate` |
+| full gate (what pre-push and CI run): | `bazelisk test //:test-all` |
+
 - gate on demand: `bazelisk run //scripts:pre-commit -- [--all|--image]`
 - install the commit/push hooks once: `bazelisk run //scripts:install-hooks -- [--check|--uninstall]`
 
 ### Coverage and script targets
 
-- coverage: `bazelisk test //tests:shell_coverage` (every production shell function
-  executed), `//tests:py_coverage` (Python statements+branches),
-  `//docs-site:unit_coverage` (docs-site functions)
-- scripts: `bazelisk run //scripts:<stem> -- <args>` (keep dashes)
+| Purpose | Command |
+| - | - |
+| coverage: | `bazelisk test //tests:shell_coverage` (every production shell function executed), `//tests:py_coverage` (Python statements+branches), `//docs-site:unit_coverage` (docs-site functions) |
+| scripts: | `bazelisk run //scripts:<stem> -- <args>` (keep dashes) |
 
 ### Stack and workspace CLIs
 
 - dev stack: `bazelisk run //scripts:dev-stack -- up|down|status|logs|reset`
 - prod (stable) stack: `bazelisk run //scripts:prod-stack -- up|down|status|logs|reset`
-- pull + deploy in one step (host shell; `--dry-run` to plan):
-  `bazelisk run //scripts:update-stack`
-- new workspace: `bazelisk run //scripts:new-workspace -- --dry-run <git-url>`
-- new repository from the scaffold (host shell; `--dry-run` to render locally only):
-  `bazelisk run //scripts:new-repo -- --dry-run <name> [--lane <lane>]` (the scaffold
-  offers the lane ids; the run prints what is available)
-- MCP lanes: `bazelisk run //scripts:mcp-check` (declared lanes, `command=` binaries,
-  lane credentials, and each server's handshake; runs inside a workspace or on the host)
+
+| Purpose | Command |
+| - | - |
+| pull + deploy in one step (host shell; `--dry-run` to plan): | `bazelisk run //scripts:update-stack` |
+| new workspace: | `bazelisk run //scripts:new-workspace -- --dry-run <git-url>` |
+| new repository from the scaffold (host shell; `--dry-run` to render locally only): | `bazelisk run //scripts:new-repo -- --dry-run <name> [--lane <lane>]` (the scaffold offers the lane ids; the run prints what is available) |
+| MCP lanes: | `bazelisk run //scripts:mcp-check` (declared lanes, `command=` binaries, lane credentials, and each server's handshake; runs inside a workspace or on the host) |
 
 ### Cleanup, config, and the container
 
@@ -259,14 +268,10 @@ Prefer Bazelisk. Make is a shim.
   (`workspace` addresses docker, and inside a workspace the CLI only reaches that
   workspace's own DinD sidecar - run it in a host shell or name `--container`/`--home`)
 
-- contributor seed (laptop/CI home, devcontainer postCreate):
-  `bazelisk run //scripts:seed-dev-env -- [--home DIR] [--litellm-url URL] [--context7-mcp] [--devcontainer] [--force] [--dry-run]`
-  (`--context7-mcp` keeps the `[mcp_servers.context7]` block even with no
-  `CONTEXT7_API_KEY` in the environment, which is what the contributor
-  devcontainer passes so a laptop home matches what a workspace gets)
-
-- gate inside the golden image, from a host that is not the contributor container:
-  `bazelisk run //scripts:test-in-image --`
+| Purpose | Command |
+| - | - |
+| contributor seed (laptop/CI home, devcontainer postCreate): | `bazelisk run //scripts:seed-dev-env -- [--home DIR] [--litellm-url URL] [--context7-mcp] [--devcontainer] [--force] [--dry-run]` (`--context7-mcp` keeps the `[mcp_servers.context7]` block even with no `CONTEXT7_API_KEY` in the environment, which is what the contributor devcontainer passes so a laptop home matches what a workspace gets) |
+| gate inside the golden image, from a host that is not the contributor container: | `bazelisk run //scripts:test-in-image --` |
 
 - contributor container self-config (the Bazel cache seam, the home seed, the git hooks, the
   detached warm-up): `bash .devcontainer/library-scripts/configure.sh create|start|status`
@@ -298,6 +303,8 @@ re-running the gate on a hunch.
 
 Stack changes must be verified on the dev stack first.
 
+- - -
+
 ## Read the graph before you grep
 
 The BUILD files are the machine-readable record of who reads what, and
@@ -306,17 +313,13 @@ structural question here already has a ground truth, and `bazelisk query` answer
 under a second. Derive it instead of re-deriving it with a recursive grep or a pile of
 BUILD reads:
 
-- which tests to run for what you touched:
-  `bazelisk run //scripts:bazel-map -- scope --untracked` (or `-- tests-for <path>...`)
-- is this new payload file visible to the gates at all:
-  `bazelisk run //scripts:bazel-map -- owners <path>`, and `-- unlisted <dir>` for a
-  directory that may never have joined `//:stack_data`
-- what a target actually reads (its declared runfiles):
-  `bazelisk run //scripts:bazel-map -- files <target>`
-- the twin that has to move with a template payload file:
-  `bazelisk run //scripts:bazel-map -- twins <path>`
-- a target name you are not sure of: `bazelisk run //scripts:bazel-map -- targets <spec>`.
-  A guessed label costs a wasted `ERROR: no such target` turn; the query costs none.
+| Question | Command |
+| - | - |
+| which tests to run for what you touched: | `bazelisk run //scripts:bazel-map -- scope --untracked` (or `-- tests-for <path>...`) |
+| is this new payload file visible to the gates at all: | `bazelisk run //scripts:bazel-map -- owners <path>`, and `-- unlisted <dir>` for a directory that may never have joined `//:stack_data` |
+| what a target actually reads (its declared runfiles): | `bazelisk run //scripts:bazel-map -- files <target>` |
+| the twin that has to move with a template payload file: | `bazelisk run //scripts:bazel-map -- twins <path>` |
+| a target name you are not sure of: | `bazelisk run //scripts:bazel-map -- targets <spec>`. A guessed label costs a wasted `ERROR: no such target` turn; the query costs none. |
 
 ### Scoping the run
 
@@ -327,6 +330,8 @@ uncached pass before the PR, and iterate on the derived list.
 For anything the verbs do not cover (predicates, `somepath`, `intersect`, the caveat that an
 empty query is not proof that nothing depends on a file) see
 `docs/contribute/navigate-with-bazel.md`.
+
+- - -
 
 ## Structure
 
@@ -357,59 +362,19 @@ empty query is not proof that nothing depends on a file) see
     remaining three are `grok-build-delegation` (manifest only) and the two repo-tier
     seeds the next body below lays inside a converted repository:
 
-    - `stack-skills.sh.tftpl` (the `coder_script "stack_skills"` body) -- the single-agent
-      procedures over the operator's own session and notes data: `ez-learn.SKILL.md`,
-      `ez-skillify.SKILL.md`, `ez-create-skill.SKILL.md`, and
-      `reflect-and-evolve-repo.SKILL.md` with its checklist companion into a
-      `references/` subdir of the same skill directory
-    - `stack-repo-skills.sh.tftpl` (the `coder_script "stack_repo_skills"` body) -- the
-      repository-conversion procedures: `ez-bazel-first.SKILL.md` with its
-      `ez-bazel-first.owned_files_check.py` and `ez-bazel-first.glob_budget.py` helpers,
-      `stack-repo-commands.SKILL.md`, `ez-strong-types.SKILL.md` with its
-      `ez-strong-types.type_baseline.py` helper, and `ez-trunk-based-repo.SKILL.md`. Each helper
-      sits in a `scripts/` subdir of its own skill directory. The first two of those land
-      repo-local, not in a skill home: both are built from `$evo_t1_repo` at
-      `templates/common/stack-repo-skills.sh.tftpl:119` and `:197`, so a reader who greps
-      only `$HOME/.coder/skills` gets the wrong inventory of this family
-    - `stack-fleet.sh.tftpl`, the body that also seeds the six role definitions and the
-      three persona overlays -- the fan-out checkpoints: `feature-implementation.SKILL.md`,
-      `skeptical-review.SKILL.md`, `security-audit.SKILL.md`, `bug-hunt.SKILL.md`
-    - `stack-advisors.sh.tftpl`, the body that also seeds the `documenter` role -- the
-      advisor runbooks: `documenter.SKILL.md`, `performance-optimizer.SKILL.md`,
-      `debugger.SKILL.md`, `migrator.SKILL.md`, and `ez-code-index.SKILL.md` with its
-      `ez-code-index.code_index.py` helper
-    - `stack-patterns.sh.tftpl` (the `coder_script "stack_patterns"` body) -- the five
-      pattern skills: `builder-verifier.SKILL.md`, `parallel-lanes.SKILL.md`,
-      `best-of-n.SKILL.md`, `council-of-models.SKILL.md`, and
-      `team-of-reviewers.SKILL.md`
-    - `reflect-seed.sh.tftpl` (the `coder_script "reflect_and_evolve"` body) -- the
-      reflection runbook on its own, `reflect-and-evolve.SKILL.md`, with the working
-      checklist into `references/` (`templates/common/reflect-seed.sh.tftpl:60`)
-    - `reflect-sweeper-seed.sh.tftpl` (the `coder_script "reflect_and_evolve_sweeper"`
-      body) -- the family's session sweeper, `session_signals.py` into a `scripts/` subdir
-      of the same skill directory
-      (`templates/common/reflect-sweeper-seed.sh.tftpl:43`), on its own for the
-      one-argument ceiling its header gives: the sweeper is wide enough that all three
-      payloads compose past the bound a single exec'd body holds to
-    - `trunk-refactor-seed.sh.tftpl` (the `coder_script "trunk_refactor_command"` body,
-      declared by that resource name in `templates/workspace/main.tf`) -- `/trunk-refactor`,
-      the repository-conversion procedure, on its own for the one-argument ceiling its
-      header gives
-    - `ez-micro-plan-seed.sh.tftpl` (the `coder_script "ez_micro_plan_command"` body,
-      display_name "Seed the dispatch planner") -- `/ez-micro-plan`, the dispatch planner's
-      own `ez-micro-plan.SKILL.md`, from one `chomp(file())` entry of that body's map into a
-      quoted here-doc, marker-aware in both homes. Its `ez-micro-plan.plan_check.py` helper,
-      into a `scripts/` subdir of the same skill directory, rides the sibling
-      `ez-micro-plan-check-seed.sh.tftpl` (the `coder_script "ez_micro_plan_check"` body,
-      display_name "Seed the dispatch readiness checker"), which takes that one
-      `chomp(file())` entry and nothing else. Both left `stack-repo-skills.sh.tftpl` for the
-      usual ceiling reason: the agent execs each `coder_script.script` as one argument, so a
-      second resource buys a second ceiling under the 131072-byte single-argument limit, and
-      those two payloads had pushed the repository-skills body past the 126976-byte budget
-      `//tests:bats_startup_script_size_test` weighs every body against.
-    - not a body: `grok-build-delegation.SKILL.md`, which the `config_seed` manifest in
-      `scripts/lib/config_seed.sh` writes into both skill homes beside the other config
-      seeds
+    | Seed body | What it lays |
+    | - | - |
+    | `stack-skills.sh.tftpl` | (the `coder_script "stack_skills"` body) -- the single-agent procedures over the operator's own session and notes data: `ez-learn.SKILL.md`, `ez-skillify.SKILL.md`, `ez-create-skill.SKILL.md`, and `reflect-and-evolve-repo.SKILL.md` with its checklist companion into a `references/` subdir of the same skill directory |
+    | `stack-repo-skills.sh.tftpl` | (the `coder_script "stack_repo_skills"` body) -- the repository-conversion procedures: `ez-bazel-first.SKILL.md` with its `ez-bazel-first.owned_files_check.py` and `ez-bazel-first.glob_budget.py` helpers, `stack-repo-commands.SKILL.md`, `ez-strong-types.SKILL.md` with its `ez-strong-types.type_baseline.py` helper, and `ez-trunk-based-repo.SKILL.md`. Each helper sits in a `scripts/` subdir of its own skill directory. The first two of those land repo-local, not in a skill home: both are built from `$evo_t1_repo` at `templates/common/stack-repo-skills.sh.tftpl:119` and `:197`, so a reader who greps only `$HOME/.coder/skills` gets the wrong inventory of this family |
+    | `stack-fleet.sh.tftpl`, | the body that also seeds the six role definitions and the three persona overlays -- the fan-out checkpoints: `feature-implementation.SKILL.md`, `skeptical-review.SKILL.md`, `security-audit.SKILL.md`, `bug-hunt.SKILL.md` |
+    | `stack-advisors.sh.tftpl`, | the body that also seeds the `documenter` role -- the advisor runbooks: `documenter.SKILL.md`, `performance-optimizer.SKILL.md`, `debugger.SKILL.md`, `migrator.SKILL.md`, and `ez-code-index.SKILL.md` with its `ez-code-index.code_index.py` helper |
+    | `stack-patterns.sh.tftpl` | (the `coder_script "stack_patterns"` body) -- the five pattern skills: `builder-verifier.SKILL.md`, `parallel-lanes.SKILL.md`, `best-of-n.SKILL.md`, `council-of-models.SKILL.md`, and `team-of-reviewers.SKILL.md` |
+    | `reflect-seed.sh.tftpl` | (the `coder_script "reflect_and_evolve"` body) -- the reflection runbook on its own, `reflect-and-evolve.SKILL.md`, with the working checklist into `references/` (`templates/common/reflect-seed.sh.tftpl:60`) |
+    | `reflect-sweeper-seed.sh.tftpl` | (the `coder_script "reflect_and_evolve_sweeper"` body) -- the family's session sweeper, `session_signals.py` into a `scripts/` subdir of the same skill directory (`templates/common/reflect-sweeper-seed.sh.tftpl:43`), on its own for the one-argument ceiling its header gives: the sweeper is wide enough that all three payloads compose past the bound a single exec'd body holds to |
+    | `trunk-refactor-seed.sh.tftpl` | (the `coder_script "trunk_refactor_command"` body, declared by that resource name in `templates/workspace/main.tf`) -- `/trunk-refactor`, the repository-conversion procedure, on its own for the one-argument ceiling its header gives |
+    | `ez-micro-plan-seed.sh.tftpl` | (the `coder_script "ez_micro_plan_command"` body, display_name "Seed the dispatch planner") -- `/ez-micro-plan`, the dispatch planner's own `ez-micro-plan.SKILL.md`, from one `chomp(file())` entry of that body's map into a quoted here-doc, marker-aware in both homes. Its `ez-micro-plan.plan_check.py` helper, into a `scripts/` subdir of the same skill directory, rides the sibling `ez-micro-plan-check-seed.sh.tftpl` (the `coder_script "ez_micro_plan_check"` body, display_name "Seed the dispatch readiness checker"), which takes that one `chomp(file())` entry and nothing else. Both left `stack-repo-skills.sh.tftpl` for the usual ceiling reason: the agent execs each `coder_script.script` as one argument, so a second resource buys a second ceiling under the 131072-byte single-argument limit, and those two payloads had pushed the repository-skills body past the 126976-byte budget `//tests:bats_startup_script_size_test` weighs every body against. |
+    | not a body: `grok-build-delegation.SKILL.md`, | which the `config_seed` manifest in `scripts/lib/config_seed.sh` writes into both skill homes beside the other config seeds |
+
   - `coder-agents.md`, `mcp-cache-proxy.json`, and `gh-token-refresh.sh.tftpl`
   - `infisical-secrets.sh.tftpl` (the `coder_script "infisical_secrets"` body that fetches the
     workspace's credentials at boot)
@@ -533,6 +498,8 @@ mounted ro at
   by `github-auth auth` from the stack host, and only after `check` has answered
   `REFUSED-GRANT`, `NOT VISIBLE` or `REJECTED`.
 
+- - -
+
 ## Working rules
 
 - Agent behaviour, the branch / commit / push discipline, and the GitHub auth procedure are
@@ -544,6 +511,8 @@ mounted ro at
   per-workspace PAT that `github-auth auth` installs after `check` proved the minted
   credential cannot write, is the seed's **GitHub auth** section's sanctioned credential.
 
+- - -
+
 ## Tests
 
 Ship tests with the shell they cover.
@@ -552,6 +521,8 @@ Ship tests with the shell they cover.
   `//tests:shell_inventory` and `//tests:doc_coverage` enforce this.
 - No `eval`.
 - Prefer `"${var}"`, `[[ ]]`, `$(...)`.
+
+- - -
 
 ## Branching
 
