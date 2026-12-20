@@ -865,10 +865,12 @@ check_agent_verbs() {
 # This change adds scripts/workspace-ops.sh, the door the assistant and the
 # operator use to list and shape Coder workspaces. The audit confirms the door
 # exists and opens without walking through it: the file is on the checkout, it
-# parses, and its read-only list verb answers 0. list only reads, so the check
-# stays read-only by construction - no mint, no create, no run. A box that has
-# not pulled this change yet holds no such file, and that is a warning, not a
-# failure: the stack can be healthy while the new door is simply not here.
+# parses, and its read-only list verb answers 0. list creates and changes no
+# workspace state; the CLI mints its ephemeral session token for that one call
+# and deletes the row on its own exit, so the check leaves no trace and no
+# standing credential. A box that has not pulled this change yet holds no such
+# file, and that is a warning, not a failure: the stack can be healthy while
+# the new door is simply not here.
 # Globals:
 #   ROOT, DRY_RUN
 # Arguments:
