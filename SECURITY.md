@@ -141,6 +141,23 @@ sends it to `hermes:9119`. See [docs/hermes.md](docs/hermes.md).
   `unattended_mode: deny`, and `terminal.backend: local` (the `docker` backend
   skips dangerous-command checks). Never set the mode to `off`.
 
+### The hermes tier contract
+
+The assistant's verbs ride three tiers, and the contract binds in chat (the seeded
+`hermes/SOUL.md`) and in the two CLIs it drives - `workspace-ops` (the workspace
+lifecycle) and `host-ops` (the allowlisted stack runner):
+
+| Tier | Verbs | What happens first |
+|---|---|---|
+| T0 - free | read-only state: `list`, `show`, `auth-check` (workspace-ops); `check`, `list` (host-ops) | nothing; it just runs |
+| T1 - the approval card | reversible lifecycle: `create`, `start`, `stop`; and every host-ops `run` of a stem that mutates no stack state | the exact verb is proposed and the approval card is answered first |
+| T2 - the operator names it | `delete` (always `--yes`) and every host-ops `run` of a mutating stem | the exact command and its blast radius are shown, and the operator names it, before it runs |
+
+The seed's `approvals.deny` floor sits beneath the table: six destructive globs -
+named-volume destruction, container removal, and both force-push forms - block even
+under `--yolo`, and the operator performs those in a host shell. The full contract
+is [docs/hermes.md](docs/hermes.md).
+
 ### Hermes web search lane
 
 - Its web lane is local too: `web.search_backend: searxng` dials the stack's own
@@ -297,6 +314,20 @@ Each secret, where it lives, and who can read it.
 - If a run is SIGKILLed mid-push the row survives until it expires; check with
   `docker compose exec db psql -U coder -d coder -c "select id, token_name,
   scopes, expires_at from api_keys where login_type = 'token';"`.
+
+### The ephemeral Coder session mint
+
+- `scripts/workspace-ops.sh` reaches Coder the same way `push-template.sh` does,
+  and for the same reason: no static Coder token is read from the environment, a
+  file, or the tree. Every verb mints its own session token straight from the
+  stack's Postgres - a hashed `api_keys` row scoped `coder:all` with a roughly
+  ten-minute life, named `stack-workspace-ops` so a concurrent run's pre-clean
+  never deletes a live token another run still needs - passes it to the coder CLI
+  as an environment variable rather than argv, where `ps` would show it, and
+  deletes the row on the way out (the EXIT/INT/HUP traps).
+- A run killed by SIGKILL leaves the row until it expires; the next mint's
+  pre-clean replaces it, and the same query as the template push token above finds
+  any survivor.
 
 ## Metrics and the observability bundle
 

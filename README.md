@@ -1446,11 +1446,14 @@ Full detail (mounts, `custom.css`, widget URLs, the wallpaper trick):
 ## Hermes host assistant
 
 [Hermes Agent](https://github.com/nousresearch/hermes-agent) is the on-device assistant
-for this host, and it has two doors: the official Web Dashboard on `:9119` (dev
-`:19119`), Chat tab with approval prompts, and this machine's own terminal.
+for this host, and its primary entry point is the official Web Dashboard's Chat tab on
+`:9119` (dev `:19119`), with approval prompts; this machine's own terminal opens the
+same agent.
 
 Both doors reach one agent, one memory store, and one approval gate, with models going
-through LiteLLM.
+through LiteLLM. Through them the assistant drives two CLIs - `workspace-ops` (the
+Coder workspace lifecycle) and `host-ops` (the allowlisted stack-host runner) - each
+verb in its tier; the full contract is in [docs/hermes.md](docs/hermes.md).
 
 It mounts the stack checkout at `STACK_HOST_PATH` and
 the docker socket (root-equivalent, same standing as Coder), so approvals stay `manual`.
@@ -1499,16 +1502,19 @@ the docker socket (root-equivalent, same standing as Coder), so approvals stay `
   - the dashboard door
   - the anywhere door (the gateway API server and the push channel)
   - the coding-agent verbs
+  - the workspace-ops and host-ops doors (the lifecycle CLI and the allowlisted runner)
 
   Read-only, and it prints key names with no value.
 
 ### Skills, approvals and the web lane
 
-- **Skills:** eight tracked under `hermes/skills/` - stack ops, Coder workspaces,
-  the coding-agent door (`coding-agents`: watch, answer, launch, and stop the Grok
-  Build sessions inside a running workspace, over `//scripts:coder-sessions`),
-  model routing, the web lane (`web-research`: what to look up and what the lane refuses),
-  plus the host-ops trio:
+- **Skills:** eight tracked under `hermes/skills/` - stack ops (mutations ride the
+  `host-ops` allowlist, `check` before `run`, `--dry-run` first), Coder workspaces
+  (the lifecycle is `workspace-ops`, each verb in its tier), the coding-agent door
+  (`coding-agents`: watch, answer, launch, and stop the Grok Build sessions inside
+  a running workspace, over `//scripts:coder-sessions`), model routing, the web lane
+  (`web-research`: what to look up and what the lane refuses), plus the host-side
+  trio:
 
   - `host-linux-ops` (the right command, and what each flag does)
   - `host-diagnostics` (read-only triage playbooks)

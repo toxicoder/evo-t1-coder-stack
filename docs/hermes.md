@@ -1,6 +1,6 @@
 ---
 title: Hermes host assistant
-description: "The on-host assistant with two doors - the Web Dashboard on :9119 and the host terminal via hermes-shell: how to reach it, what it may touch, and how approvals gate a mutating command from either."
+description: "The on-host assistant with the Web Dashboard Chat tab as its primary entry point, the host terminal via hermes-shell as the second door, and the workspace-ops and host-ops CLIs as the doors it drives: how to reach it, what it may touch, and how approvals and the tiers gate a mutating command."
 tags: [hermes, dashboard, terminal, operate, safety]
 ---
 
@@ -10,6 +10,7 @@ tags: [hermes, dashboard, terminal, operate, safety]
 
 - How to reach the dashboard, on the LAN and on the public name
 - Opening the same assistant in your own terminal with `hermes-shell`
+- The lifecycle and stack doors: `workspace-ops` and `host-ops`, and the tiers that bind them
 - Sign-in: HTTP basic auth, with Authelia in front of the public name
 - The models it calls through LiteLLM
 - Web research through the stack's own SearXNG, with the third-party fallback off
@@ -19,7 +20,9 @@ tags: [hermes, dashboard, terminal, operate, safety]
 
 **What this enables**
 
-- Running stack operations by conversation with a plan and an approval first
+- Running stack operations by conversation with a plan and an approval first - the
+  workspace lifecycle through `workspace-ops` and the stack mutations through the
+  `host-ops` allowlist, each verb in its tier
 - Reaching the assistant on the LAN, and on the public name `auto` composes from the parts
 - Asking from a terminal you already have - the right Linux command, a triage, a
   GitHub project deployed into the deploy workspace - with the same skills, memory
@@ -64,6 +67,8 @@ Related:
 | The volume copy against the seed | `bazelisk run //scripts:hermes-doctor -- diff` | a box that ran an earlier seed |
 | Two named checks only | `bazelisk run //scripts:hermes-doctor -- --check approvals --check web-lane` | a short re-run |
 | Print the compose line, inspect nothing | `bazelisk run //scripts:hermes-doctor -- --dry-run` | on a box you may not touch |
+| List the stack's Coder workspaces | `bazelisk run //scripts:workspace-ops -- list` | T0, read-only: the lifecycle door in one line |
+| Can a stack-host run start? | `bazelisk run //scripts:host-ops -- check` | T0: proves the daemon, the golden image, and the checkout before any run |
 | Bring up the stable stack | `bazelisk run //scripts:prod-stack -- up` | `hermes` comes up with the rest |
 | Dev sandbox | `bazelisk run //scripts:dev-stack -- up` | the dashboard lands on 19119, and every published port shifts the same way |
 | Re-seed the volume deliberately | `bazelisk run //scripts:hermes-bootstrap -- --data <mount> --force` | `restart` keeps the old mounts |
@@ -216,18 +221,126 @@ bazelisk run //scripts:hermes-shell -- --dry-run    # print the compose command,
   To have the assistant edit files on the host, name the directory:
   `--writable "${STACK_DEPLOY_PATH:-/opt/stack-deploy}"` or the checkout path.
 
+## The lifecycle and stack doors: workspace-ops and host-ops
+
+Two CLIs join the stack, and they are the doors the assistant drives when you ask
+it - from the Chat tab or the terminal - to shape your workspaces or run a
+stack-host command: `workspace-ops` manages the Coder workspace lifecycle, and
+`host-ops` runs the allowlisted stack-host commands from inside the golden dev
+image. Both are bash-and-docker CLIs over the same seams the rest of the stack
+uses, and both ship on the host and inside the Hermes container.
+
+### The tiers
+
+The tier table is the contract, and it binds in chat (`hermes/SOUL.md`) and in
+the CLIs' own help:
+
+| Tier | Verbs | What happens first |
+|---|---|---|
+| T0 - free | read-only state: `list`, `show`, `auth-check` (workspace-ops); `check`, `list` (host-ops) | nothing; it just runs |
+| T1 - the approval card | reversible lifecycle: `create`, `start`, `stop`; and every host-ops `run` of a stem that mutates no stack state | the assistant proposes the exact verb and waits for the card |
+| T2 - the operator names it | `delete` (always `--yes`) and every host-ops `run` of a mutating stem | the exact command and its blast radius are shown first, and the operator names it before it executes |
+
+Underneath the table the seed keeps `approvals.mode: manual`, and
+`approvals.deny` is an absolute floor: six destructive globs - named-volume
+destruction, container removal, and both force-push forms - block even under
+`--yolo`, and the operator performs those in a host shell.
+
+### workspace-ops: the workspace lifecycle
+
+| Verb | Tier | What it does |
+|---|---|---|
+| `list` | T0 | every workspace the minted identity can see |
+| `show WORKSPACE` | T0 | one workspace: owner, template, status |
+| `auth-check [WORKSPACE]` | T0 | verify the minted token, and a workspace if named |
+| `create [--template T] [--param k=v]... NAME` | T1 | create a workspace (default template: `workspace`) |
+| `start WORKSPACE` | T1 | start a stopped workspace |
+| `stop WORKSPACE` | T1 | stop a running workspace (waits for the build) |
+| `delete WORKSPACE --yes` | T2 | delete a workspace (irreversible; `--yes` required) |
+
+Every verb authenticates with a short-lived session token minted straight from
+Coder's own database - a hashed `api_keys` row scoped `coder:all` with a roughly
+ten-minute life, handed to the coder CLI as an environment variable and deleted
+on the way out - so no static token is read from the environment, a file, or
+this tree, and no HTTP client is added. The globals `--json`, `--dry-run`, and
+`--as USER` go before the verb; exit codes are 0 (ran or dry run), 1 (a
+workspace is missing or the token was denied), 2 (bad subcommand or argument),
+and 5 (the Docker daemon does not answer).
+
+Two forms, the same verbs:
+
+```sh
+# on the stack host
+bazelisk run //scripts:workspace-ops -- list
+bazelisk run //scripts:workspace-ops -- --dry-run create --template devcontainer myrepo
+
+# inside the Hermes container, whose image ships no bazelisk
+bash "$STACK_HOST_PATH/scripts/workspace-ops.sh" list
+```
+
+The habit that matters: `auth-check` before `create` - a workspace whose GitHub
+auth is broken is one the operator has to repair by hand later, and the check is
+free.
+
+### host-ops: the allowlisted stack runner
+
+`host-ops` runs the stack's host commands inside the golden dev image
+(`evo-t1-dev:latest`) with the checkout bind-mounted at its identical host path
+and the host's docker socket mounted, so a stem sees the daemon and the tree it
+would see on the host. The allowlist is closed - twelve stems and nothing else -
+because the container runs with the host's docker socket, which is
+root-equivalent on the daemon:
+
+| Stem | Tier | Purpose |
+|---|---|---|
+| `update-stack` | T2 | pull the latest stack code and deploy it, in one step |
+| `push-template` | T2 | push the Coder templates and their routing descriptions |
+| `refresh-configs` | T2 | re-materialize the stack's managed workspace configs |
+| `update-configs` | T2 | bring a checkout's config in line after a git pull |
+| `pull-models` | T2 | pull `OLLAMA_MODELS` into the IPEX-LLM container |
+| `storage-clean` | T2 | sweep stale files and re-sync configs in workspace storage |
+| `new-workspace` | T2 | create a Coder workspace for one git repository, in one command |
+| `new-repo` | T2 | create a new GitHub repository from the project template, in one command |
+| `github-auth` | T1 | workspace GitHub credential doctor and one-line auth |
+| `test-in-image` | T1 | run the Bazel gates inside the golden dev image |
+| `subagent-check` | T1 | prove the subagent width a session actually gets |
+| `build-dev-image` | T1 | build the local golden Coder workspace image |
+
+The verbs are `check` (T0: the daemon, the golden image, and the checkout - exit
+0 only when all three hold), `list` (T0: the allowlist), and `run STEM [-- ARGS...]`
+(T1 for a read-or-local-only stem, T2 for a mutating one; every word after the
+stem belongs to the stem). Two habits bind: `check` before `run`, every time -
+it names what is missing - and `--dry-run` first on a mutating stem, which
+prints the exact docker run line and starts nothing. The dry-run carries no
+secret by construction: the container receives `HOME` and `USER` only, never a
+credential-bearing variable, and the argv is the whole contract.
+
+```sh
+# on the stack host
+bazelisk run //scripts:host-ops -- check
+bazelisk run //scripts:host-ops -- --dry-run run update-stack
+
+# inside the Hermes container
+bash "$STACK_HOST_PATH/scripts/host-ops.sh" check
+bash "$STACK_HOST_PATH/scripts/host-ops.sh" run update-stack
+```
+
+`reset` is not on the allowlist at all: it destroys volumes and stays an
+operator act on the host.
+
 ## From a phone, or anywhere
 
 The point of the assistant is that the operator leaves the desk and the box keeps
-working for them. Four doors reach the same agent, the same seeded config, the same
-skills and the same memory store; which one is open is a decision in `.env`, not a
-rebuild.
+working for them. The Chat tab is the primary door - the browser session where the
+plan, the approval cards, and the lifecycle and stack verbs above all meet - and
+four doors reach the same agent, the same seeded config, the same skills and the
+same memory store; which one is open is a decision in `.env`, not a rebuild.
 
 ### The four doors
 
 | door | what it is | shipped state | open it with |
 |---|---|---|---|
-| Dashboard | browser chat + PTY, basic auth, LAN `:9119` or the public name | on | `STACK_PUBLIC_HOSTS` for remote |
+| Dashboard | the Chat tab: browser chat + PTY, basic auth, LAN `:9119` or the public name - the primary entry point | on | `STACK_PUBLIC_HOSTS` for remote |
 | Terminal | `hermes-shell` on the host: `ask`, `chat`, `shell`, `check` | always | nothing |
 | API server | `POST /v1/chat/completions`, `/v1/runs`, `/api/sessions/*` on `:8642` | **off** | `HERMES_API_SERVER_ENABLED=true` |
 | Push | ntfy notifications to a phone app | **off** | keys in `/opt/data/.env` |
@@ -288,10 +401,49 @@ warning is that every publisher to a topic is treated as the same user.
 `NTFY_SERVER_URL` defaults to `https://ntfy.sh`; a self-hosted ntfy keeps the notices
 on your hardware.
 
+The `anywhere-door` doctor check reports the channel's state without printing it:
+`push: an ntfy channel is configured (topic and token not printed)` once
+`NTFY_TOPIC` is set in the volume's `.env`; `push: push-only (no NTFY_ALLOWED_USERS),
+so nobody can answer through the topic` while the allowlist stays unset; a warning
+when `NTFY_ALLOWED_USERS` is set, because inbound is then open on the topic; and a
+warning when `NTFY_SERVER_URL` is unset, because the notices then go to the public
+ntfy.sh. A box with no channel at all answers `push: no ntfy channel configured, so
+nothing reaches a phone unprompted`.
+
+### The mobile app door (not opened here)
+
+The official Hermes Mobile app - iOS and Android, from the same vendor as the agent -
+is a remote control for this assistant, not a second agent: it connects to the
+gateway and drives the same sessions, memory, and approvals. This stack does not
+wire it, by the operator's decision, and it reads here as a door not yet opened.
+
+What adopting it takes, in order:
+
+- **The Webapp listener.** The app talks to the gateway's Webapp listener - the
+  second listener v0.23.0 added, which serves the Desktop workspace single-user,
+  acting as the signed-in operator. The seed ships `webapp.enabled: false` and
+  pins it as a fact in the file, the dashboard basic-auth triple guards the
+  dashboard door only, and the `webapp-door` doctor check refuses a `true` in the
+  seed, in the volume copy, or in the container env.
+- **Reach.** This stack publishes no port for that listener and puts no credential
+  in front of it, so a phone's reach is the operator's to provide: upstream's own
+  path is a tunnel or Tailscale in front of the listener, never the listener
+  published directly
+  (https://hermesagent.com/docs/user-guide/mobile).
+- **The connector plugin.** The app pairs through the official
+  `hermes-mobile-app-connector` plugin
+  (https://github.com/NousResearch/hermes-official-plugins), which this stack does
+  not install: the seed carries no plugin configuration.
+
+Until an operator opens all three, the phone story is the Chat tab over the public
+name or LAN, the push channel above, and the coding-agent verbs - every one of
+them already wired.
+
 ### The questions you ask, and the verbs that answer them
 
 **What to ask from a phone** is the same list you would run at the desk, and the
-`coding-agents` skill is what teaches the assistant to answer it:
+`coding-agents`, `coder-workspace`, and `evo-stack-ops` skills are what teach the
+assistant to answer it:
 
 - *what are my agents doing* -> `//scripts:coder-sessions -- list` / `show`
 - *what did it get stuck on* -> `tail <workspace> <session> 40`, then quote the pane
@@ -299,6 +451,9 @@ on your hardware.
 - *start one on repo X* -> `launch --dir /home/coder/<repo> <workspace>`
 - *wake me when it finishes* -> `watch <workspace> <session> 1800`, then `hermes send`
   to the ntfy topic above
+- *what workspaces are up, and can I start one* -> `//scripts:workspace-ops -- list` /
+  `show`, then `start <workspace>` (T1, the approval card)
+- *is the stack host ready for a run* -> `//scripts:host-ops -- check`
 - *is the box healthy* -> `//scripts:hermes-shell -- check`, and the `host-diagnostics` skill
 
 Session control needs no credential and no open browser: the verbs read the Docker
@@ -340,7 +495,7 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 
 ### The check names, and the exit codes
 
-**The fifteen checks:**
+**The seventeen checks:**
 
 | Check | What it reports |
 |---|---|
@@ -349,9 +504,14 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 | `anywhere-door` | the API server's enabled/keyed/bound state, and whether the push channel can be answered by strangers |
 | `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is off, and the dashboard basic-auth triple does not cover that door |
 | `agent-verbs` | whether the assistant can still reach `scripts/coder-sessions.sh` and the socket those verbs read |
+| `workspace-ops` | whether `scripts/workspace-ops.sh` is on the checkout, parses, and its read-only `list` verb answers 0 |
+| `host-ops` | whether `scripts/host-ops.sh` is on the checkout, parses, and its read-only `check` verb answers 0 |
 
-The last two are the ones that keep the phone story honest: an open door nobody
-configured, and a closed door nobody can find, are the same class of surprise.
+The `webapp-door` and `agent-verbs` rows are the ones that keep the phone story
+honest: an open door nobody configured, and a closed door nobody can find, are the
+same class of surprise. The two new rows confirm the lifecycle and stack doors are
+on the box; each is read-only by construction, and a box that has not pulled the
+CLIs yet warns instead of failing.
 
 **It reports, it does not gate.** Exit 0 on a clean bill (warnings allowed), 1 when a
 check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
@@ -756,6 +916,7 @@ One gate on both doors, and the one place its mode and `--yolo` are explained.
 | `approvals.mode` | `manual` | a mutating command stops for a card. `off` is `--yolo`: every mutating command executes on the host with no card |
 | `approvals.cron_mode` | `deny` | a scheduled run cannot approve anything either |
 | `approvals.unattended_mode` | `deny` | same, unattended |
+| `approvals.deny` | six destructive globs | an absolute floor beneath the tier table: named-volume destruction, container removal, and both force-push forms block even under `--yolo` / `mode=off`, and the operator performs those in a host shell |
 | `terminal.backend` | `local` | keeps the dangerous-command checker active. The `docker` backend skips that checker, because it treats the container as the safety boundary - and here the container is mounted onto the host, so that boundary is not real |
 
 - Working agreement with the assistant: it explains the plan in chat, then waits for the
@@ -818,9 +979,9 @@ What ships, and which question each one answers:
 
 | Skill | Which question it answers |
 |---|---|
-| `evo-stack-ops` | pull, status, restart, logs for this stack |
-| `coder-workspace` | workspaces and their GitHub auth |
-| `coding-agents` | what the coding agents in those workspaces are doing right now, and how to answer, start, or stop one - the `//scripts:coder-sessions` verbs |
+| `evo-stack-ops` | pull, status, restart, logs for this stack - and stack mutations ride the `host-ops` allowlist, `check` before `run`, `--dry-run` first |
+| `coder-workspace` | workspaces and their GitHub auth - the lifecycle is `workspace-ops`, each verb in its tier, with `auth-check` before `create` |
+| `coding-agents` | what the coding agents in those workspaces are doing right now, and how to answer, start, or stop one - the `//scripts:coder-sessions` verbs, each in its tier |
 | `model-routing` | which LiteLLM alias, and how to switch it |
 | `host-linux-ops` | the right Linux command, what each flag does, and the blast radius before it runs |
 | `host-diagnostics` | read-only triage for a slow, hot, full or failing box |
@@ -945,6 +1106,14 @@ this checkout (`report`, `posture`, `web`, `diff`; `--check` narrows to one):
 
 ```sh
 bazelisk run //scripts:hermes-doctor -- posture
+```
+
+The two doors the assistant drives - the workspace lifecycle and the allowlisted
+stack runner, each verb in its tier (the tiers and both CLIs above):
+
+```sh
+bazelisk run //scripts:workspace-ops -- list
+bazelisk run //scripts:host-ops -- check
 ```
 
 Stable stack - `hermes` comes up with the rest:
