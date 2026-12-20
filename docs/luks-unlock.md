@@ -8,6 +8,7 @@ tags: [operate, luks, disk-encryption, boot, headless, ssh]
 
 **What's on this page**
 
+- The quick actions table: every command at a glance, and when to run it
 - Why a reboot is the dangerous moment on an encrypted headless box
 - The one command that answers "can I unlock this from a laptop"
 - What `install` writes, and which file each line belongs to
@@ -19,6 +20,17 @@ tags: [operate, luks, disk-encryption, boot, headless, ssh]
 - Rebooting a server nobody is standing next to
 - Catching a config that looks right and boots dead, before the reboot
 - Reading the exact ssh command and host key fingerprint to expect
+
+## Quick actions
+
+| Task | Command | When |
+| --- | --- | --- |
+| Prove the box can be unlocked from a laptop (`check`, the default verb) | `bazelisk run //scripts:luks-unlock` | Before every reboot of an encrypted box, and after any kernel or `initramfs-tools` update |
+| Install the unlock path: two packages, the config, the initramfs, then the same check | `bazelisk run //scripts:luks-unlock -- install --pubkey ~/.ssh/id_ed25519.pub` | Once per box, before the first reboot; add `--dry-run` first to print every write |
+| Pin the unlock identity, so a stranger's key cannot be mistaken for it later | `bazelisk run //scripts:luks-unlock -- fingerprint` | While the box is still up, before a reboot |
+| Unlock the sealed disks | `cryptroot-unlock` | After the reboot, in the initramfs ssh session on port 2222 |
+
+## Why the reboot is the dangerous moment
 
 An Ubuntu server with a LUKS root stops in the initramfs on every reboot and
 waits for a passphrase. With no keyboard attached, that wait is the outage:

@@ -8,6 +8,7 @@ tags: [public, tls, traefik, authelia, hermes, operate]
 
 **What's on this page**
 
+- The naming keys at a glance: compose key, URL key, and composed name per service
 - The path a public request takes, from the browser to the container
 - The naming rule, and what `auto` composes from the parts you set
 - What `bootstrap.sh` changes when the names are set
@@ -31,6 +32,39 @@ Hermes) are Grafana, Infisical and the three always-on ones - NoteDiscovery, Anc
 drawio. The observability backends behind Grafana (Prometheus, Loki, Tempo, Mimir) stay
 unexposed, because [SECURITY.md](https://github.com/toxicoder/evo-t1-coder-stack/blob/main/SECURITY.md)
 keeps metrics and logs off the LAN, let alone the WAN.
+
+## Naming keys at a glance
+
+The grammar is `<service>-<environment>-<suffix>.<base>`, always one label under
+the zone: the operator sets the parts, never the composed strings. The parts:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `STACK_DOMAIN_BASE` | `overeazy.io` | the zone the edge terminates TLS for |
+| `STACK_SUBDOMAIN_SUFFIX` | `gmktecbeast` | this box's label, shared by every name |
+| `STACK_ENV_LABEL` | empty for the stable stack; `dev` for a dev stack | goes on every name, **after** the service prefix |
+| `STACK_PUBLIC_HOSTS` | empty (LAN-only) | `auto` composes the ten names; a comma-separated list is used verbatim |
+| `STACK_PUBLIC_HOSTS_MODE` | empty unless the names were derived | `auto` records that the names are derived; leave it empty or the key keeps re-deriving |
+
+Per service, the compose key, the URL key `bootstrap` fills, and the name the
+shipped defaults compose:
+
+| Service | Compose key (default) | URL key | Composed public name |
+| --- | --- | --- | --- |
+| Dashboard | `STACK_DASHBOARD_NAME` (empty: zone apex) | `STACK_DASHBOARD_URL` | `gmktecbeast.overeazy.io` |
+| Coder | `STACK_CODER_NAME` (`coder`) | `STACK_CODER_URL` | `coder-gmktecbeast.overeazy.io` |
+| Kasm | `STACK_KASM_NAME` (`kasm`) | `STACK_KASM_URL` | `kasm-gmktecbeast.overeazy.io` |
+| LiteLLM | `STACK_LITELLM_NAME` (`litellm`) | `STACK_LITELLM_URL` | `litellm-gmktecbeast.overeazy.io` |
+| Hermes | `STACK_HERMES_NAME` (`hermes`) | `STACK_HERMES_URL` | `hermes-gmktecbeast.overeazy.io` |
+| Grafana | `STACK_GRAFANA_NAME` (`grafana`) | `STACK_GRAFANA_URL` | `grafana-gmktecbeast.overeazy.io` |
+| Infisical | `STACK_INFISICAL_NAME` (`infisical`) | `STACK_INFISICAL_URL` | `infisical-gmktecbeast.overeazy.io` |
+| NoteDiscovery | `STACK_NOTEDISCOVERY_NAME` (`notediscovery`) | `STACK_NOTEDISCOVERY_URL` | `notediscovery-gmktecbeast.overeazy.io` |
+| Anchor | `STACK_ANCHOR_NAME` (`anchor`) | `STACK_ANCHOR_URL` | `anchor-gmktecbeast.overeazy.io` |
+| drawio | `STACK_DRAWIO_NAME` (`drawio`) | `STACK_DRAWIO_URL` | `drawio-gmktecbeast.overeazy.io` |
+
+The compose profiles, the flags, and the full derivation are in
+[Getting the naming right](#getting-the-naming-right) and
+[What `bootstrap` changes when the names are set](#what-bootstrap-changes-when-the-names-are-set).
 
 ## The path a public request takes
 
@@ -118,20 +152,15 @@ too; Authelia is the extra public gate. See [hermes.md](hermes.md).
 
 `scripts/lib/domain.sh` owns the grammar and every part is normalized before it is
 joined, so a value copied out of a browser bar cannot leak into an origin or a
-`server_name`:
+`server_name`. The keys, their defaults, and the composed names are the tables
+under [Naming keys at a glance](#naming-keys-at-a-glance); the behavior worth
+knowing:
 
-- `STACK_DOMAIN_BASE` (default `overeazy.io`) is the zone the edge terminates TLS for;
-  `STACK_SUBDOMAIN_SUFFIX` (default `gmktecbeast`) is this box's label, shared by every
-  name.
-- `STACK_CODER_NAME` / `STACK_KASM_NAME` / `STACK_LITELLM_NAME` / `STACK_HERMES_NAME` /
-  `STACK_GRAFANA_NAME` / `STACK_INFISICAL_NAME` / `STACK_NOTEDISCOVERY_NAME` /
-  `STACK_ANCHOR_NAME` / `STACK_DRAWIO_NAME` (defaults `coder` / `kasm` / `litellm` /
-  `hermes` / `grafana` / `infisical` / `notediscovery` / `anchor` / `drawio`) are the
-  service prefixes. `STACK_GRAFANA_NAME` names the observability UI only: the metrics
-  backends it fronts get no key of their
-  own, and stay unexposed.
-  `STACK_DASHBOARD_NAME` is empty by default, which puts the dashboard on the zone apex.
-- `STACK_INFISICAL_NAME` (default `infisical`) is one of the two prefixes behind a compose
+- The nine `STACK_*_NAME` keys are the service prefixes. `STACK_GRAFANA_NAME`
+  names the observability UI only: the metrics backends it fronts get no key of
+  their own, and stay unexposed. `STACK_DASHBOARD_NAME` is empty by default,
+  which puts the dashboard on the zone apex.
+- `STACK_INFISICAL_NAME` is one of the two prefixes behind a compose
   profile - `STACK_GRAFANA_NAME` is the other, whose `grafana` service sits under
   `profiles: ["observability"]`. The three newest prefixes are the opposite case:
   `notediscovery`, `anchor` and `drawio` sit under no compose profile, so all three are up
