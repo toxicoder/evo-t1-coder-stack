@@ -101,11 +101,79 @@ hermes_declared_aliases() {
   hermes_alias_rows | cut -f1 | sort -u
 }
 
+# The value of a two-space key inside the `approvals:` block, and nothing else.
+# Scoped rather than grepped by substring: `mode: manual` also matches inside
+# `cron_mode: manual`, so a substring assertion cannot tell the operator gate from
+# the timer gate.
+hermes_approvals_key() {
+  awk -v key="${1}" '
+    /^approvals:[[:space:]]*$/        { in_app = 1; next }
+    in_app && /^[^[:space:]#]/        { in_app = 0 }
+    in_app && $0 ~ "^[[:space:]]+" key ":" {
+      v = $0; sub("^[[:space:]]+" key ":[[:space:]]*", "", v); sub(/[[:space:]]*$/, "", v)
+      print v
+    }
+  ' "${CONFIG}"
+}
+
+# Every entry of the `approvals.deny` floor, in file order, unquoted. Read
+# positionally for the same reason as the alias rows: no YAML parser in the bats
+# sandbox, and the shape proven is the one the loader reads. Comment lines between
+# entries are skipped, and the block ends at the next key at column 0.
+hermes_deny_globs() {
+  awk '
+    /^approvals:[[:space:]]*$/                       { in_app = 1; next }
+    in_app && /^[^[:space:]#]/                       { in_app = 0 }
+    in_app && /^[[:space:]]*deny:[[:space:]]*$/      { in_deny = 1; next }
+    in_app && in_deny && /^[[:space:]]*#/            { next }
+    in_app && in_deny && !/^[[:space:]]*-/           { in_deny = 0 }
+    in_app && in_deny && /^[[:space:]]*-[[:space:]]*"/ {
+      v = $0; sub(/^[[:space:]]*-[[:space:]]*"/, "", v); sub(/".*$/, "", v); print v
+    }
+  ' "${CONFIG}"
+}
+
 @test "hermes config: approvals stay manual and cron/unattended stay deny" {
   assert_contains_file "manual mode" "${CONFIG}" 'mode: manual'
   assert_contains_file "cron deny" "${CONFIG}" 'cron_mode: deny'
   assert_contains_file "unattended deny" "${CONFIG}" 'unattended_mode: deny'
   run grep -E '^[[:space:]]*mode:[[:space:]]*off' "${CONFIG}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "hermes config: the deny floor carries exactly the six destructive globs" {
+  # T08's floor, pinned by value and in file order. The gateway matches these as
+  # case-insensitive fnmatch globs over the deobfuscated command, so a reworded
+  # glob is a hole and a seventh entry is a decision no one has reviewed here.
+  local want='docker volume rm *
+docker volume prune*
+docker system prune *--volumes*
+docker rm -f*
+git push --force*
+git push -f*'
+  assert_eq "the deny floor is the six destructive globs" "${want}" "$(hermes_deny_globs)"
+  # Every entry carries a wildcard. One without it matches only that literal
+  # command line, and quoting the command sidesteps it.
+  local blunt
+  blunt="$(hermes_deny_globs | grep -cv '\*$' || true)"
+  assert_eq "every glob carries a wildcard, so quoting cannot sidestep it" "0" "${blunt}"
+}
+
+@test "hermes config: the approvals block's own mode is manual" {
+  # The assertion above matches `mode: manual` as a substring, which `cron_mode:
+  # manual` would also satisfy. This reads the key inside the block by position,
+  # so the operator gate is pinned on its own.
+  assert_eq "approvals.mode" "manual" "$(hermes_approvals_key mode)"
+  assert_eq "approvals.cron_mode" "deny" "$(hermes_approvals_key cron_mode)"
+  assert_eq "approvals.unattended_mode" "deny" "$(hermes_approvals_key unattended_mode)"
+}
+
+@test "hermes config: the seed ships no top-level command_allowlist" {
+  # The sibling key is top-level, and the gateway populates it at runtime from
+  # "always" approvals. A seed carrying one would be a permanent allowlist entry
+  # the operator never granted. Anchored at column 0: the word also appears in the
+  # comment above the deny floor, and that mention is prose, not the key.
+  run grep -E '^command_allowlist:' "${CONFIG}"
   [ "${status}" -ne 0 ]
 }
 
@@ -308,6 +376,34 @@ hermes_declared_aliases() {
   assert_contains_file "deploy workspace" "${SOUL}" 'STACK_DEPLOY_PATH'
   assert_contains_file "manual approvals stay" "${SOUL}" 'approvals\.mode. is .manual'
   assert_contains_file "one writer on /opt/data" "${SOUL}" 'second container'
+}
+
+@test "hermes SOUL: the tier table sits under Hard limits and names all three tiers" {
+  # The tier table is the contract the deny floor in config.yaml sits beneath, so
+  # it has to live under the Hard limits heading, where an agent reading the
+  # persona meets it as a limit. Anchored on the headings rather than on line
+  # numbers: the brief's :141-149 shifts with every edit above it.
+  local hardlimits tiers block
+  hardlimits="$(grep -n '^## Hard limits$' "${SOUL}" | cut -d: -f1)"
+  tiers="$(grep -n '^### The tiers$' "${SOUL}" | cut -d: -f1)"
+  [ -n "${hardlimits}" ] || fail "SOUL.md carries no '## Hard limits' heading"
+  [ -n "${tiers}" ] || fail "SOUL.md carries no '### The tiers' heading"
+  [ "${tiers}" -gt "${hardlimits}" ] ||
+    fail "the tier table is not under Hard limits: limits at line ${hardlimits}, tiers at line ${tiers}"
+  block="$(sed -n "${tiers},\$p" "${SOUL}")"
+  assert_match "T0 is the free read-only tier" \
+    '^- T0 free: read-only state - list, show, auth-check, check\.$' "${block}"
+  assert_match "T1 is the approval card over reversible lifecycle" \
+    '^- T1 approval card: reversible lifecycle - create, start, stop' "${block}"
+  assert_match "T2 is the one the operator names" \
+    '^- T2 operator names it: delete \(always --yes\)' "${block}"
+  # The runner door's mutating verbs live in T1 and T2 by whether the stem mutates
+  # stack state, which is the rule the host-ops skill and the CLI's own tier marks
+  # both read off this block.
+  assert_match "a non-mutating runner verb is T1" 'host-ops run of a stem that mutates no stack state' "${block}"
+  assert_match "a mutating runner verb is T2" 'host-ops run of a mutating' "${block}"
+  assert_match "and a T2 action is shown before it runs" \
+    '^A T2 action is shown as the exact command with its blast radius before it runs,$' "${block}"
 }
 
 @test "hermes compose: dashboard basic-auth interpolation defaults stay non-empty" {

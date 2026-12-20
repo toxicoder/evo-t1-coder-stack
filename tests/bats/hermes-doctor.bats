@@ -275,6 +275,33 @@ STUB
   chmod 755 "${target}"
 }
 
+# plant_door_stub <name> - the workspace-ops.sh / host-ops.sh door the audit is
+# meant to confirm, replaced by a recording stub so the check can be run without
+# the real CLI reaching Coder or the daemon. The stub answers 0 to whatever verb
+# it is handed and records that verb, which is what the read-only promise is read
+# off: the audit is allowed exactly one read-only verb per door.
+# Globals:
+#   CHECKOUT, STUB_LOG
+# Arguments:
+#   $1 - the script basename, workspace-ops or host-ops
+# Outputs:
+#   One executable stub in the scratch checkout's scripts/ directory, and one
+#   line per invocation in ${STUB_LOG}/<name>.log
+# Returns:
+#   0
+plant_door_stub() {
+  local name="${1}" target
+  target="${CHECKOUT}/scripts/${name}.sh"
+  mkdir -p "${CHECKOUT}/scripts" "${STUB_LOG}"
+  cat >"${target}" <<STUB
+#!/usr/bin/env bash
+set -u
+printf '%s\n' "${name} \$*" >>"${STUB_LOG}/${name}.log"
+exit 0
+STUB
+  chmod 755 "${target}"
+}
+
 # run_doctor <args...> - audit the scratch project with the data directory in
 # reach, which is what an operator on the stack host gets.
 # Globals:
@@ -926,6 +953,147 @@ assert_report_lacks() {
   assert_report_has "says it did not look" 'the assistant'"'"'s container is not running'
 }
 
+# -- the two doors: workspace-ops and host-ops -------------------------------
+
+@test "doctor: the roster carries exactly two new checks, workspace-ops and host-ops" {
+  load_shell_function "${SCRIPT}" checks_for || fail "could not load checks_for"
+  # The fifteen checks that were here before this change, in the order they were
+  # already in, with the two door checks appended: workspace-ops is the Coder
+  # lifecycle door, host-ops the allowlisted stack runner. A name landing anywhere
+  # else in that list would be a third change wearing these two's clothes.
+  local want='approvals
+terminal-cwd
+write-root
+web-lane
+keyless-egress
+mcp-servers
+seed-drift
+mount-identity
+image-pin
+model-key
+dashboard
+webapp-door
+memories
+anywhere-door
+agent-verbs
+workspace-ops
+host-ops'
+  assert_eq "the report roster is the old fifteen plus the two doors" "${want}" \
+    "$(checks_for report)"
+  local view
+  for view in posture web diff; do
+    # A door check is a whole-report fact. Folding it into a narrow view would
+    # quietly change what that view means.
+    assert_not_match "${view} does not draw the lifecycle door" '^workspace-ops$' \
+      "$(checks_for "${view}")"
+    assert_not_match "${view} does not draw the runner door" '^host-ops$' \
+      "$(checks_for "${view}")"
+  done
+}
+
+@test "doctor: each door runs under its own name, and only on its read-only verb" {
+  plant_door_stub workspace-ops
+  plant_door_stub host-ops
+  run_doctor --check workspace-ops --check host-ops
+  assert_status 0 "both doors present and answering"
+  assert_report_has "opened the lifecycle door" '^== workspace ops ==$'
+  assert_report_has "opened the runner door" '^== host ops ==$'
+  assert_report_has "blesses the lifecycle door" \
+    '^ok: workspace-ops: scripts/workspace-ops[.]sh is present, bash -n clean, and list answers 0$'
+  assert_report_has "blesses the runner door" \
+    '^ok: host-ops: scripts/host-ops[.]sh is present, bash -n clean, and check answers 0$'
+  # The audit confirms a door without walking through it. One verb each, and each
+  # one the read-only face: list reads Coder, check reads the daemon and the
+  # checkout. Anything else here is a lifecycle act smuggled into a report.
+  local verbs
+  verbs="$(cat "${STUB_LOG}/workspace-ops.log" "${STUB_LOG}/host-ops.log" |
+    tr ' ' '\n' | grep -vxF 'workspace-ops' | grep -vxF 'host-ops' | sort -u)"
+  assert_eq "the only verbs the audit reached for were list and check" "check
+list" "${verbs}"
+  assert_eq "the two doors were asked once each" "1" "$(stub_log_count workspace-ops)"
+  assert_eq "the daemon was never asked by either door" "0" "$(stub_log_count docker)"
+}
+
+@test "doctor: the door check bodies carry no mint, no write, and no run" {
+  load_cli_fn check_workspace_ops check_host_ops || fail "could not load the two door checks"
+  local fn body
+  for fn in check_workspace_ops check_host_ops; do
+    body="$(declare -f "${fn}")"
+    assert_match "${fn} takes the door's path from the checkout" \
+      'local cli="\$\{ROOT\}/scripts/(workspace|host)-ops[.]sh"' "${body}"
+    assert_match "${fn} confirms the file is on the checkout" '\[ ! -f "\$\{cli\}" \]' "${body}"
+    # bash -n parses; it does not execute. That is the whole parse step.
+    assert_match "${fn} parses the door without running it" 'bash -n "\$\{cli\}"' "${body}"
+    case "${fn}" in
+      check_workspace_ops)
+        assert_match "asks the lifecycle door to list" 'bash "\$\{cli\}" list' "${body}"
+        ;;
+      check_host_ops)
+        assert_match "asks the runner door to check" 'bash "\$\{cli\}" check' "${body}"
+        ;;
+    esac
+    # The count is the promise. The door's path is read three ways - the existence
+    # test, the parse, and the one verb - and a fourth use would be a write path
+    # the report never admits to.
+    assert_eq "${fn} reads the door exactly three times" "3" \
+      "$(printf '%s\n' "${body}" | grep -cF '${cli}')"
+    assert_not_match "${fn} mints a credential or leaves the box" 'token|curl|https?://' "${body}"
+    assert_not_match "${fn} shapes anything" 'create|delete|prune|restart|docker|--yes' "${body}"
+    # The door is executed twice, both times read-only: parsed once with bash -n,
+    # then asked for its one verb. A third execution would be a stack stem run or
+    # a lifecycle verb, and neither has a place in a report. The quoted verdict
+    # strings come off first: the phrase "bash -n" also appears in the report text,
+    # and a count taken over prose is not a count of executions.
+    local code
+    code="$(printf '%s\n' "${body}" | sed 's/"[^"]*"//g')"
+    assert_eq "${fn} executes the door exactly twice" "2" \
+      "$(printf '%s\n' "${code}" | grep -cE '(^|[;{[:space:]])bash ')"
+  done
+}
+
+@test "doctor: a door that is not on the checkout is a warning, not a failure" {
+  # A box that has not pulled this change yet holds neither CLI. The stack can be
+  # perfectly healthy while the new door is simply not here, so the report names
+  # the missing file and keeps the exit code clean.
+  run_doctor --check workspace-ops --check host-ops
+  assert_status 0 "the two doors missing"
+  assert_report_has "names the lifecycle file it looked for" \
+    'workspace-ops: scripts/workspace-ops[.]sh is not on the checkout'
+  assert_report_has "names the runner file it looked for" \
+    'host-ops: scripts/host-ops[.]sh is not on the checkout'
+  assert_report_lacks "called neither a failure" '^summary: [0-9]+ ok, [0-9]+ warnings, [1-9]'
+}
+
+@test "doctor: --dry-run leaves both doors unopened" {
+  plant_door_stub workspace-ops
+  plant_door_stub host-ops
+  run_doctor --check workspace-ops --check host-ops --dry-run
+  assert_status 0 "the dry run"
+  assert_report_has "says the lifecycle verb was not run" \
+    'workspace-ops: the list verb was not run under --dry-run'
+  assert_report_has "says the runner verb was not run" \
+    'host-ops: the check verb was not run under --dry-run'
+  assert_eq "the lifecycle door was never invoked" "0" "$(stub_log_count workspace-ops)"
+  assert_eq "the runner door was never invoked" "0" "$(stub_log_count host-ops)"
+}
+
+@test "doctor: the two new checks leave the push and inbound verdicts where they were" {
+  # The doors are appended to a report that already carried an anywhere-door
+  # section, so adding them has to leave the ntfy facts where an operator last
+  # read them: the absent push channel still a note, the closed api server still
+  # an ok, and no token minted to make a door answer.
+  plant_door_stub workspace-ops
+  plant_door_stub host-ops
+  seed_volume
+  run_doctor --check anywhere-door --check workspace-ops --check host-ops
+  assert_status 0 "the three checks together"
+  assert_report_has "the absent push channel is still a note" 'push: no ntfy channel configured'
+  assert_report_has "the closed api server is still an ok" 'api server: closed'
+  assert_report_has "the lifecycle door is blessed" '^ok: workspace-ops: '
+  assert_report_has "the runner door is blessed" '^ok: host-ops: '
+  assert_report_lacks "no credential was minted for either door" 'token'
+}
+
 # ── the read-only promise ────────────────────────────────────────────────────
 
 @test "doctor: a full report asks the daemon only to look" {
@@ -1213,6 +1381,11 @@ load_cli_fn() {
 # function no roster entry reaches, fails here by name.
 @test "doctor: every check on the roster is a function that reports its verdict" {
   seed_volume
+  # The two door checks read the checkout for their CLIs, so the clean-bill half
+  # of their verdict needs the doors on it. Planting the recording stubs keeps the
+  # unit hermetic: the real CLIs would reach Coder and the daemon.
+  plant_door_stub workspace-ops
+  plant_door_stub host-ops
   container_env "SEARXNG_URL=http://searxng:8181" "LITELLM_MASTER_KEY=real-model-key-value" \
     "HERMES_WRITE_SAFE_ROOT=/opt/data"
   export STUB_PS_OUT="cafebabe01" STUB_IMAGE="nousresearch/hermes-agent:v0.23.2"
@@ -1220,7 +1393,7 @@ load_cli_fn() {
     check_keyless_egress check_mcp_servers check_seed_drift check_mount_identity \
     check_image_pin check_model_key check_dashboard check_webapp_door \
     check_memories \
-    check_anywhere_door check_agent_verbs \
+    check_anywhere_door check_agent_verbs check_workspace_ops check_host_ops \
     doctor_compose doctor_container doctor_container_running doctor_env_of \
     doctor_volume_dir doctor_pinned_image doctor_same_file || \
     fail "could not load the check functions"
@@ -1240,7 +1413,9 @@ load_cli_fn() {
     'check_webapp_door|^ok: webapp door: closed' \
     'check_anywhere_door|^ok: api server: closed' \
     'check_agent_verbs|^ok: agent verbs: scripts/coder-sessions[.]sh is on the checkout' \
-    'check_memories|^note: memories: no SQLite store yet'; do
+    'check_memories|^note: memories: no SQLite store yet' \
+    'check_workspace_ops|^ok: workspace-ops: ' \
+    'check_host_ops|^ok: host-ops: '; do
     fn="${pair%%|*}"
     want="${pair#*|}"
     out="$("${fn}")"

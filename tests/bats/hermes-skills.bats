@@ -154,6 +154,22 @@ hs_skill_alias_row() {
   ' "${SKILLS}/model-routing/SKILL.md"
 }
 
+# hs_door_verb_tiers <skill-dir> <cli> - the `verb=T<n>` pairs a skill's own
+# examples carry for one door CLI. The tier comes from the trailing comment on the
+# same line, which is what the assistant reads as the permission for that verb.
+hs_door_verb_tiers() {
+  awk -v cli="${2}" '
+    index($0, "scripts/" cli ".sh\"") {
+      verb = ""; tier = ""
+      if (match($0, /scripts\/[a-z-]+\.sh" [a-z][a-z0-9-]*/)) {
+        verb = substr($0, RSTART, RLENGTH); sub(/^scripts\/[a-z-]+\.sh" /, "", verb)
+      }
+      if (match($0, /#[[:space:]]*T[012]/)) { tier = substr($0, RSTART, RLENGTH); sub(/#[[:space:]]*/, "", tier) }
+      if (verb != "" && tier != "") print verb "=" tier
+    }
+  ' "${SKILLS}/${1}/SKILL.md" | sort -u
+}
+
 # --- 1. service names ------------------------------------------------------
 
 @test "hermes skills: the compose service list evo-stack-ops names is the compose file's own set" {
@@ -796,4 +812,95 @@ HS_IMAGE_MISSING_TOOLS=(bazelisk jq sqlite3 sensors iotop sar)
   done
   [[ -z ${offenders} ]] \
     || { printf 'FAIL: coding-agents verbs not both shown and dispatched:\n%s' "${offenders}" >&2; return 1; }
+}
+
+# --- 8. the three doors -----------------------------------------------------
+
+@test "hermes skills: each door skill names its own CLI as the way through" {
+  # A prohibition is only obeyable when the skill says where the act goes instead.
+  # These three lines are the doors: the lifecycle CLI for a workspace, the
+  # allowlisted runner for a stack mutation, and the sessions CLI for a session.
+  assert_contains_file "the lifecycle door" "${SKILLS}/coder-workspace/SKILL.md" \
+    'Every workspace lifecycle act goes through `scripts/workspace-ops\.sh`'
+  assert_contains_file "the runner door" "${SKILLS}/evo-stack-ops/SKILL.md" \
+    'Every stack mutation from this container goes through `scripts/host-ops\.sh`'
+  assert_contains_file "the sessions door" "${SKILLS}/coding-agents/SKILL.md" \
+    'scripts/coder-sessions\.sh'
+}
+
+@test "hermes skills: the dead-end prohibitions are gone from all three skills" {
+  # What these lines used to say was that the act belonged somewhere else and the
+  # assistant had no way to reach it: the Coder UI, with no CLI named anywhere in
+  # the sentence. A prohibition with no door behind it is the one an assistant
+  # works around, so each dead-end phrase has to be absent from every skill.
+  local skill dead_ends
+  for skill in coder-workspace evo-stack-ops coding-agents; do
+    dead_ends="$(grep -nE 'Do not create workspaces by hand|Creation happens in the Coder UI|Coder UI|bypasses Coder.s provisioning|That is Coder.s job' \
+      "${SKILLS}/${skill}/SKILL.md" || true)"
+    [ -z "${dead_ends}" ] ||
+      fail "${skill}/SKILL.md still carries a dead-end prohibition:$(printf '\n%s' "${dead_ends}")"
+  done
+}
+
+@test "hermes skills: the lifecycle door shows verbs the CLI dispatches, each tiered" {
+  local skill="${SKILLS}/coder-workspace/SKILL.md" cli="${REPO_ROOT}/scripts/workspace-ops.sh"
+  assert_file_exists "the lifecycle CLI" "${cli}"
+  # The verbs are shown in the skill and answered by the CLI. A verb the skill
+  # demonstrates but the CLI does not dispatch is a command the assistant is told
+  # to run and that answers a usage error.
+  local verb offenders=""
+  for verb in list show auth-check create start stop delete; do
+    grep -qF -- "bash \"\$STACK_HOST_PATH/scripts/workspace-ops.sh\" ${verb}" "${skill}" \
+      || offenders+="  ${verb} is not shown"$'\n'
+    hs_script_has_subcommand "${cli}" "${verb}" || offenders+="  ${verb} is not dispatched"$'\n'
+  done
+  [[ -z ${offenders} ]] \
+    || { printf 'FAIL: lifecycle verbs not both shown and dispatched:\n%s' "${offenders}" >&2; return 1; }
+  # The tier column is the permission. T0 is free, T1 waits on the approval card,
+  # T2 waits on the operator naming it - so delete is the one verb that carries it.
+  assert_eq "the lifecycle door's verb tiers" \
+    'auth-check=T0
+create=T1
+delete=T2
+list=T0
+show=T0
+start=T1
+stop=T1' "$(hs_door_verb_tiers coder-workspace workspace-ops)"
+}
+
+@test "hermes skills: the runner door shows verbs the CLI dispatches, each tiered" {
+  local cli="${REPO_ROOT}/scripts/host-ops.sh"
+  assert_file_exists "the runner CLI" "${cli}"
+  local verb offenders=""
+  for verb in check list run; do
+    grep -qF -- "bash \"\$STACK_HOST_PATH/scripts/host-ops.sh\" ${verb}" \
+      "${SKILLS}/evo-stack-ops/SKILL.md" || offenders+="  ${verb} is not shown"$'\n'
+    hs_script_has_subcommand "${cli}" "${verb}" || offenders+="  ${verb} is not dispatched"$'\n'
+  done
+  [[ -z ${offenders} ]] \
+    || { printf 'FAIL: runner verbs not both shown and dispatched:\n%s' "${offenders}" >&2; return 1; }
+  # `run` is the only verb that changes anything, so it is the only T2 here: the
+  # operator names the stem and the blast radius before it executes.
+  assert_eq "the runner door's verb tiers" \
+    'check=T0
+list=T0
+run=T2' "$(hs_door_verb_tiers evo-stack-ops host-ops)"
+}
+
+@test "hermes skills: the no-static-token rule stands and now names a door" {
+  # The one prohibition this run kept. A Coder API token is still never the way
+  # in - the Docker daemon is the seam, and a chat turn never mints the
+  # root-equivalent credential. What changed is that the line no longer ends at
+  # the refusal: it sends the question to workspace-ops, which reaches Coder
+  # through the same daemon seams on an ephemeral DB-minted session token.
+  local skill="${SKILLS}/coding-agents/SKILL.md"
+  assert_contains_file "the rule stands" "${skill}" \
+    'Do not reach for a Coder API token, and never make a direct Coder HTTP call'
+  assert_contains_file "and it names the door the question goes to" "${skill}" \
+    'workspace-ops reaches Coder through the same daemon seams with an ephemeral'
+  assert_contains_file "whose credential is gone on the way out" "${skill}" \
+    'DB-minted session token that is deleted on the way out'
+  # The old sentence ended at the refusal and offered nothing behind it.
+  run grep -F 'Do not reach for a Coder API token. This CLI deliberately' "${skill}"
+  [ "${status}" -ne 0 ]
 }
