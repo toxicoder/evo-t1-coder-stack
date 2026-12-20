@@ -141,17 +141,21 @@ hermes_deny_globs() {
   [ "${status}" -ne 0 ]
 }
 
-@test "hermes config: the deny floor carries exactly the six destructive globs" {
-  # T08's floor, pinned by value and in file order. The gateway matches these as
-  # case-insensitive fnmatch globs over the deobfuscated command, so a reworded
-  # glob is a hole and a seventh entry is a decision no one has reviewed here.
+@test "hermes config: the deny floor carries exactly the seven destructive globs" {
+  # T08's floor plus the reviewed T14 remediation, pinned by value and in file
+  # order. The gateway matches these as case-insensitive fnmatch globs over the
+  # deobfuscated command, so a reworded glob is a hole and an eighth entry is
+  # a decision no one has reviewed here. The seventh is that review's fix:
+  # `docker compose down -v*`, the compose form of named-volume destruction,
+  # which no other entry in the floor reaches.
   local want='docker volume rm *
 docker volume prune*
 docker system prune *--volumes*
+docker compose down -v*
 docker rm -f*
 git push --force*
 git push -f*'
-  assert_eq "the deny floor is the six destructive globs" "${want}" "$(hermes_deny_globs)"
+  assert_eq "the deny floor is the seven destructive globs" "${want}" "$(hermes_deny_globs)"
   # Every entry carries a wildcard. One without it matches only that literal
   # command line, and quoting the command sidesteps it.
   local blunt
