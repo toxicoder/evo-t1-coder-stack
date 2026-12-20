@@ -435,6 +435,13 @@ _SUITE_PAYLOAD = {
         "homepage_config_check.py",
         "//homepage:config",
     ],
+    # The suite drives scripts/host-ops.sh through the per-test docker and
+    # timeout stubs. The CLI, its lib twin and the compose file it reads all
+    # arrive with _BATS_COMMON (//scripts:doc_sources, //:compose_file), so the
+    # suite declares no group of its own: //:compose_file already rides in with
+    # _BATS_COMMON, and naming it twice is a duplicate label in the generated
+    # rule's data attribute.
+    "host-ops.bats": [],
     "host-state.bats": [
         "//homepage:icons",
     ],
@@ -848,6 +855,13 @@ _SUITE_PAYLOAD = {
     "workspace-notes.bats": [
         "//:templates_payload",
     ],
+    # The suite drives scripts/workspace-ops.sh through the docker and timeout
+    # stubs plus the psql and coder stubs it writes inline. The CLI, its lib
+    # twins and the compose file all arrive with _BATS_COMMON
+    # (//scripts:doc_sources, //:compose_file), so no group of its own is
+    # declared here: naming //:compose_file twice is a duplicate label in the
+    # generated rule's data attribute.
+    "workspace-ops.bats": [],
     "workspace-restart.bats": [
         "//templates/devcontainer:payload",
         "//templates/workspace:payload",
