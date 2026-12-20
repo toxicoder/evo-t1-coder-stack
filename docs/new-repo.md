@@ -52,16 +52,10 @@ copy: it fetches them at run time and renders them.
 The scaffold is language-neutral at the core, with optional per-language lanes. Everything below
 was chosen from what is measurably missing across the account, not from taste.
 
-Across a sample of eleven ordinary projects these were each present in none of them, and no
-repository in the surveyed set had a single release or tag:
-
-- `SECURITY.md`
-- `CONTRIBUTING.md`
-- issue templates
-- a pull-request template
-- `dependabot.yml`
-- `CODEOWNERS`
-- `.editorconfig`
+Everything below was chosen from what is measurably missing across the account, not from taste:
+across a sample of eleven ordinary projects, `SECURITY.md`, `CONTRIBUTING.md`, issue templates, a
+pull-request template, `dependabot.yml`, `CODEOWNERS`, and `.editorconfig` were each present in
+none of them, and no repository in the surveyed set had a single release or tag.
 
 | Area | What ships |
 |---|---|
@@ -100,7 +94,7 @@ lanes it does offer.
 
 ## Rendering a repository
 
-```bash
+```sh
 bazelisk run //scripts:new-repo -- --dry-run demo-tool
 bazelisk run //scripts:new-repo -- demo-tool --description "Does the thing" --lane python
 bazelisk run //scripts:new-repo -- --private my-tool --lane go --lane shell
@@ -155,13 +149,15 @@ and 1 on a render failure, a bad argument, or a scaffold that cannot be fetched.
 
 Placeholders are substituted in file contents *and* in file and directory names:
 
-- `__PROJECT_NAME__`
-- `__PROJECT_SLUG__`
-- `__PROJECT_MODULE__`
-- `__PROJECT_DESCRIPTION__`
-- `__PROJECT_OWNER__`
-- `__PROJECT_LICENSE_HOLDER__`
-- `__PROJECT_YEAR__`
+| Token | Renders from |
+|---|---|
+| `__PROJECT_NAME__` | the repository name |
+| `__PROJECT_SLUG__` | the repository name folded with `-` |
+| `__PROJECT_MODULE__` | the repository name folded with `_` |
+| `__PROJECT_DESCRIPTION__` | `--description` |
+| `__PROJECT_OWNER__` | `--owner` (defaults to the authenticated account) |
+| `__PROJECT_LICENSE_HOLDER__` | `--holder` |
+| `__PROJECT_YEAR__` | `--year` |
 
 Those seven are named once, in `NEW_REPO_TOKENS`, and they are the whole contract between this
 script and the scaffold -- a ceiling rather than an equality, so the template may use a subset of
@@ -176,16 +172,15 @@ the scaffold actually uses, in either spelling, is the scaffold's own invariant 
 
 ### Paths removed on the way out
 
-Two kinds of path are removed on the way out:
+Two kinds of path are removed on the way out: a lane's reserved metadata, and the
+generator-owned paths in `NEW_REPO_TEMPLATE_META`, stripped from every render.
 
-- a lane's reserved metadata (`LANE.md`, `gitignore.fragment`, whose contents are consumed rather
-  than copied)
-- the generator-owned paths in `NEW_REPO_TEMPLATE_META`, stripped from every render:
-
-  - `.template-lanes/` (the overlay source this script reads)
-  - `.self-check/` (the scaffold's conformance suite, which goes stale the moment a real project
-    diverges from the template it was checked against)
-  - `.git` (which would hand the new repository the template's history and origin remote)
+| Removed | Why |
+|---|---|
+| `LANE.md`, `gitignore.fragment` | the lane's reserved metadata, whose contents are consumed rather than copied |
+| `.template-lanes/` | the overlay source this script reads |
+| `.self-check/` | the scaffold's conformance suite, which goes stale the moment a real project diverges from the template it was checked against |
+| `.git` | would hand the new repository the template's history and origin remote |
 
 ## What each GitHub step needs
 
