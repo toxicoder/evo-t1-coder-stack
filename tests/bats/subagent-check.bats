@@ -3539,7 +3539,11 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   [ "${status}" -eq 0 ]
   assert_match "the [subagents] pair is what gets judged" \
     "ok: max_concurrent = 15, the fleet's own width" "${output}"
-  assert_not_match "the foreign key never reads as the width" '999' "${output}"
+  # Matched as a width assignment, not the bare digits: run_check pins HOME to
+  # the bats tmpdir, and a harness path like test/2999/sessions carries the
+  # test's own global number, which would trip a bare '999' without the CLI
+  # having read the foreign key.
+  assert_not_match "the foreign key never reads as the width" '= 999' "${output}"
   assert_not_match "and the foreign ceiling never outranks the render's line" \
     'fleet width 100' "${output}"
 }
