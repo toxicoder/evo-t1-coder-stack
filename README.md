@@ -270,9 +270,9 @@ LAN clients (laptops, phones, the EVO-T1 itself)
   |               the name is public. Always on, no Compose profile gates it, and
   |               `GET /health` is what its badge probes.
   |
-  +-- :8184 ----> Anchor (the first account created becomes admin, and signup is open as
-  |               shipped: ANCHOR_USER_SIGNUP=review is the tightening knob and stays
-  |               unset). Its whole state is the anchor-data volume on /data - an
+  +-- :8184 ----> Anchor (the first account created becomes admin, and signup is locked
+  |               to review as shipped: `USER_SIGNUP` is the knob; `USER_SIGNUP=enabled`
+  |               opens it). Its whole state is the anchor-data volume on /data - an
   |               embedded Postgres 18, the uploads and `.jwt_secret`. Always on, no
   |               Compose profile gates it, and `GET /api/health` is its probe. The sync
   |               stream is SSE on /api/sync/events, so that one vhost carries buffering
@@ -369,7 +369,7 @@ port binds once, so two stacks on one box need two sets.
 | 8181 | 18181 | SearXNG | `STACK_SEARCH_PORT` | metasearch, published because a workspace reaches the host through its gateway; `push-template.sh` reads this key and pushes `--var searxng_url=http://host.docker.internal:<that port>`, so a remapped port reaches each new workspace's config |
 | 8182 | 18182 | Infisical | `INFISICAL_PORT` | secrets UI and API on one port; a whole Compose profile, so nothing listens until `INFISICAL_ENABLED=true`; published for the same host-gateway reason as 8181, and not a Prometheus target |
 | 8183 | 18183 | NoteDiscovery | `NOTEDISCOVERY_PORT` | markdown notes, no database - its files are the `notediscovery-data` volume on `/app/data`; auth is off upstream, so it ships with the `NOTEDISCOVERY_PASSWORD` / `NOTEDISCOVERY_SECRET_KEY` change-me placeholders; replace both before the name is public; always on |
-| 8184 | 18184 | Anchor | `ANCHOR_PORT` | the first account becomes admin and signup is open as shipped (`ANCHOR_USER_SIGNUP=review` tightens it and stays unset); one `anchor-data` volume on `/data` carries the embedded Postgres 18, the uploads and `.jwt_secret`; always on |
+| 8184 | 18184 | Anchor | `ANCHOR_PORT` | the first account becomes admin and signup is locked to review as shipped (`USER_SIGNUP` is the knob; `USER_SIGNUP=enabled` opens it); one `anchor-data` volume on `/data` carries the embedded Postgres 18, the uploads and `.jwt_secret`; always on |
 | 8185 | 18185 | drawio | `DRAWIO_PORT` | diagram editor; publishes the plain HTTP face on 8080 only, the self-signed 8443 listener left to Traefik and the router as for Coder on :3000; stores no diagrams, so it carries no volume, and has no login of its own |
 | 3005 | 13005 | Grafana | `GRAFANA_PORT` | the observability read path - metrics, logs and traces behind one login (`GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`); the only bundle UI that is published |
 | 9090 | 19090 | Prometheus | `PROMETHEUS_PORT` | scrape and `remote_write`, bound to 127.0.0.1, so the graph UI needs a shell on the stack host |

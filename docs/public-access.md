@@ -324,8 +324,8 @@ http:
       rule: "Host(`anchor-gmktecbeast.overeazy.io`)"
       entryPoints: [websecure]
       service: evo-t1-router
-      # Anchor carries an account per user and its signup is open by default, so it gets
-      # the interactive policy the dashboard and Coder get.
+      # Anchor carries an account per user and its signup is locked to review as
+      # shipped, so it gets the interactive policy the dashboard and Coder get.
       middlewares: [authelia@file]
       tls: {}
     evo-t1-drawio:
