@@ -8,6 +8,7 @@ tags: [litellm, models, routing, spark]
 
 **What's on this page**
 
+- Quick actions: the restart, health and arithmetic commands this page is read for
 - The one front door every client dials, and why nothing else is published
 - The three opt-in front doors beside it: which flag opens each, how the decision box is
   reached, and how one is turned off again
@@ -31,13 +32,6 @@ tags: [litellm, models, routing, spark]
 - Moving a workload between the Arc iGPU and a Spark box without touching a workspace
 - Diagnosing a wrong-backend answer from the routing rather than from the client
 
-Deep reference for the model lane:
-
-- the aliases in `litellm/config.yaml`
-- how a request picks a backend
-- what a pinned conversation does
-- what happens when a Spark box goes down
-
 Short version lives in [README.md](https://github.com/toxicoder/evo-t1-coder-stack/blob/main/README.md) ("LiteLLM model aliases"); this file is
 the long version behind it. Symptom-first checks live in
 [troubleshooting.md](troubleshooting.md).
@@ -45,6 +39,15 @@ the long version behind it. Symptom-first checks live in
 Related: [coder-templates.md](coder-templates.md) (the templates that render
 `~/.grok/config.toml`), [grok-build-and-agents.md](grok-build-and-agents.md) (the CLI and
 the control-plane chat), [project-conventions.md](project-conventions.md).
+
+## Quick actions
+
+| Task | Command | When |
+|---|---|---|
+| Restart the proxy (stable stack) | `docker compose -p evo-t1-coder-stack -f docker-compose.yml restart litellm` | after editing `litellm/config.yaml`; restart before booting a workspace that needs a new alias |
+| Restart the proxy (dev stack) | `docker compose -p evo-t1-dev --env-file dev-stack.env -f docker-compose.yml restart litellm` | the same edit on the dev sandbox |
+| Check model health | `bazelisk run //scripts:subagent-check` | prints the deployment ids and the roster verdict; the proxy's own `/health` endpoint lists every deployment |
+| Read the routing arithmetic | `bazelisk run //scripts:subagent-check` | `-> the ceiling` prints the slot cap, `-> the width` the fleet's stream count, `-> the lanes` which lane a session's writers pin place on |
 
 ## One front door
 
@@ -100,61 +103,16 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
   - Without the key the vendor's rate rule decides when a box stops being a candidate; see
     [what `cooldown_time: 60` is for](#what-cooldown_time-60-is-for-now).
 
-#### What the health sweep does
+#### Health-check keys
 
 - `background_health_checks: true` and `enable_health_check_routing: true` do the
-  re-probing and then make the result decide routing, so recovery does not wait for
-  user traffic to rediscover it.
-  - They sit beside `health_check_interval: 120`, `health_check_staleness_threshold: 900`
-    and `health_check_concurrency: 2`.
-  - Those keys have to sit in `general_settings:`; `health_check_interval` and
-    `health_check_concurrency` under `router_settings:` make the proxy raise `ValueError`
-    at boot.
-  - The concurrency is deliberately small: a probe is a real generation that carries the
-    lane's baked `reasoning_effort`, and on a box whose prompt cache sits full it evicts
-    a warm conversation to fit itself. See the TensorFold log section of
-    [troubleshooting.md](troubleshooting.md).
-- `health_check_ignore_transient_errors: true` is load-bearing rather than tidy. A box
-  that is merely busy can answer a 16-token probe with a 429 or a 408, and with the
-  key on those endpoints are dropped before the state is written
-  (`proxy_server.py:3971-3974`) and again before the cooldown loop takes them
-  (`proxy_server.py:4002-4006`). Flipping it off would cost a session-pinned
-  conversation its warm box and that box's prompt cache its next prefill, over one
-  slow probe.
-- The nine single-deployment groups - the four Arc ones (`coder`, `coder-fast`, `chat`,
-  `compaction-fast`) and the five new ones (`agent-turbo`, `deep-chat`, `compaction-turbo`,
-  `bench-1`, `bench-2`) - carry `model_info.disable_background_health_check: true`, so the sweep
-  drops them (`proxy_server.py:4116-4118`).
-- A group's only deployment can never be pulled out by the health filter anyway - dropping
-  it empties the candidate list, which is the `router.py:14177` fail-open - so the mark buys
-  no routing, and it is not free: the same cycle cools what it marked
-  (`proxy_server.py:4013`) and the cooldown list has no fail-open under this config, because
-  the bypass at `router.py:12774` needs a policy the file refuses to set.
-- `coder` is the terminal hop of every Spark lane, so a 401 or a 404 from a probe would park
-  the fallback for `cooldown_time` with no user request having failed.
-- Read the two functions in order and the family is exact: that pair clears
-  `_is_cooldown_required` on its own named arms (`cooldown_handlers.py:239` and `:243`), and
-  the arm at `:400-401` then cools it on the bare question of whether LiteLLM would retry
-  the status, with no single-deployment guard -- `_should_retry` returns False for
-  everything outside 408/409/429/5xx (`utils.py:6854-6880`).
-- No other probe reply strands anything: 429 and 408 are skipped at the call site by
-  `health_check_ignore_transient_errors` (`proxy_server.py:4001-4004`), any other 4xx is
-  refused at `:248`, and a genuine 5xx clears the catch-all at `:252` only to fall through
-  every base-case arm.
-- That reading is the source's, not the harness's -- the arm which recorded
-  `exception_status` 500 had the Arc unreachable, and `proxy_server.py:3999` derives the
-  status with `getattr(original_exception,
-  "status_code", 500)`, so a box answering no HTTP at all arrives pre-labelled retryable, and is
-  vetoed at `:223-227` on its `APIConnectionError` text besides.
-- The consequence that is measured, and which stands without the stranding argument: those
-  eight no longer appear in the cached `/health` report at all, and eight of the 37 probes a
-  cycle stop being paid.
-- `health_check_staleness_threshold` has to be named because the shipped default does
-  not follow the interval: it is `DEFAULT_HEALTH_CHECK_INTERVAL * 2`, 600 s whatever
-  `health_check_interval` says (`router.py:993`), and it is the window the health filter
-  trusts before it stops filtering. 900 s is what keeps a slow sweep from opening that
-  window; see [how long it takes, and how it comes
-  back](#how-long-it-takes-and-how-it-comes-back).
+  re-probing and make the result decide routing, beside `health_check_interval: 120`,
+  `health_check_staleness_threshold: 900` and `health_check_concurrency: 2`.
+- Those keys have to sit in `general_settings:`; `health_check_interval` and
+  `health_check_concurrency` under `router_settings:` make the proxy raise `ValueError`
+  at boot.
+- The sweep's source-level behavior - what it drops, cools, and fails open on - is
+  [the health sweep](#what-the-health-sweep-does) in the vendor appendix.
 
 #### Retries and timeouts
 
@@ -168,28 +126,12 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
 
 ### When a box answers `NoRoom`
 
-#### Why the router sees a connection error
-
-TensorFold on the Spark boxes refuses an over-admitted stream with the Zig error value
-`NoRoom`, delivered as an HTTP 500 body.
-
-The OpenAI SDK hands that to LiteLLM with no int
-`status_code`, which at the pinned `v1.102.1` puts it on the status-less branch of
-`exception_mapping_utils`, so the router sees `APIConnectionError`.
-
-`RetryPolicy` in that tag has no `APIConnectionErrorRetries` field.
-
-`DefaultRetries` is the only field that can reach the error,
-which is why each agent lane declares one:
-
-```yaml
-model_group_retry_policy:
-  # one block per Spark group: agent, agent-low, agent-medium, agent-xhigh,
-  # agent-swarm, agent-explore, agent-review, agent-xhigh-fast, agent-swarm-fast
-  agent:
-    DefaultRetries: 2
-    ...
-```
+A shedding box refuses the over-admitted stream with TensorFold's `NoRoom`, an HTTP 500
+body the router sees as a connection error; the vendor-side mapping, the retry block that
+answers it, and the pinned-tag caveats are in
+[why the router sees a connection error](#why-the-router-sees-a-connection-error) in the
+vendor appendix. What follows is what to read before changing that block, and the two
+levers that move load.
 
 #### What to read before changing the block
 
@@ -308,6 +250,15 @@ Two knobs that look right and do nothing here:
 
 ## The opt-in front doors
 
+**The four doors at a glance:**
+
+| Door | Host port | Flag that opens it | Env key that moves the port |
+|---|---|---|---|
+| LiteLLM, the default | `:4000` | none - always on | none |
+| Switchyard | `:4001` | `SWITCHYARD_ENABLED` | `SWITCHYARD_PORT` |
+| Switchyard-api | `:4002` | `SWITCHYARD_API_ENABLED` | `SWITCHYARD_API_PORT` |
+| PAIR | `:1234` | `PAIR_ENABLED` | `PAIR_PORT` |
+
 The least-busy proxy on `:4000` that [One front door](#one-front-door) describes is the
 default front door, and it stays the default and unchanged: a workspace that names no
 other door gets exactly the door it got before these shipped. Three more doors land beside
@@ -418,28 +369,28 @@ one box's streams. A `lifted` row runs with no pin at all, so `least-busy` place
 request on the healthy box with the fewest requests in flight and a wave spreads over the
 whole group instead of queueing behind one box.
 
-| Alias | Model | Backend | Session pin, and what that placement buys | Structured tool calls |
+| Alias | Model | Box | Pin | Lane role |
 |---|---|---|---|---|
-| `agent` | `qwen4-35b-a3b-nvfp4` | `SPARK1/2/3_OPENAI_URL` (TensorFold on :8888 - one deployment per Spark box, optional; the box count is the `SPARKn_HOST` roster in `.env`, which `scripts/spark-configure.sh` enumerates and `bazelisk run //scripts:subagent-check` counts) | kept - no entry in `model_group_affinity_config` in `router_settings` in `litellm/config.yaml`, so the global `optional_pre_call_checks: ["session_affinity"]` in that same block resolves one conversation to one box; that buys that box's warm prefix cache, and it costs every subagent the session spawns that same one box; the default `grok_plan_lane` in both `templates/*/coder.tf` twins, which `[subagents.models]` in both `templates/*/grok-config.toml.tftpl` twins gives `plan` and `architect` | yes (measured) |
-| `agent-low` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent`, as its own group; thinking baked to `low` | kept - no entry in that map either, so the conversation holds the box its session id first reached, at `low` | yes (same model and boxes as `agent`) |
-| `agent-medium` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent`, as its own group; thinking baked to `medium` | kept - no entry in that map either, so the conversation holds one box, at `medium` | yes (same model and boxes as `agent`) |
-| `agent-xhigh` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent`, as its own group; thinking baked to `xhigh` | kept - no entry in that map, so the conversation holds one box at `xhigh`; `agent-review` is this lane with that one key removed | yes (same model and boxes as `agent`) |
-| `agent-swarm` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent`, as its own group of three deployments - `model_info.id` `agent-swarm-spark-1`, `agent-swarm-spark-2`, `agent-swarm-spark-3` in `litellm/config.yaml`; thinking baked to `xhigh` | lifted - `agent-swarm: []` in `model_group_affinity_config` replaces the affinity flags for this group alone, so no pin resolves and `least-busy` places each request on the healthy box with the fewest requests in flight; that is what lets a fan-out fill every box instead of one box's streams, and the width that wave meets is that triple of deployments times the `PARALLEL` each box serves - the figure `recipe_parallel` (`scripts/lib/spark_recipe.sh`) derives off the recipe `scripts/spark-configure.sh` writes and `bazelisk run //scripts:subagent-check` prints, never a number this page carries; the default `grok_subagents_lane` in both `templates/*/coder.tf` twins, which `[subagents.models]` in both `templates/*/grok-config.toml.tftpl` twins gives `general-purpose`, `implementer`, `documenter` and `tester` | yes (same model and boxes as `agent`) |
-| `agent-explore` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent`, as its own group; thinking baked to `low` | lifted - `agent-explore: []` in `model_group_affinity_config`, over the three deployments `agent-explore-spark-1/2/3`, so a wave of one-shot read-only children is placed across the fleet rather than queueing behind one box; the default `grok_explore_lane` in both twins, which `[subagents.models]` gives `explore` and `explorer` | yes (same model and boxes as `agent`) |
-| `agent-review` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent`, as its own group; thinking baked to `xhigh` like `agent` | lifted - `agent-review: []` in `model_group_affinity_config`, over the three deployments `agent-review-spark-1/2/3`, the same spread as `agent-swarm` at `xhigh`, so the skeptics dispatched in one turn land on every box at once; the default `grok_review_lane` in both twins, which `[subagents.models]` gives `reviewer` and `security-auditor` | yes (same model and boxes as `agent`) |
-| `agent-xhigh-fast` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent-xhigh`, as its own group; the same deployments, the same baked `xhigh`, and one call of the conversation the proxy callback moves to `compaction-spark`, the Spark family's own compaction group | kept - no entry in `model_group_affinity_config`, on purpose, as the comment beside `agent-swarm-fast: []` there says, so it pins exactly like `agent-xhigh` and keeps its warm box between turns; only the summary call leaves | yes (same model and boxes as `agent`) |
-| `agent-swarm-fast` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent-swarm`, as its own group; baked `xhigh`, and the same summary hop to `compaction-spark` | lifted - `agent-swarm-fast: []` in `model_group_affinity_config`, over the three deployments `agent-swarm-fast-spark-1/2/3`, the same spread as `agent-swarm`, with the summary hop on top | yes (same model and boxes as `agent`) |
-| `compaction-spark` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes as `agent`, as its own group of three deployments - `model_info.id` `compaction-spark-spark-1/2/3` in `litellm/config.yaml`; thinking baked to `low`, the output ceiling every Spark group carries at 73728; the Spark family's compaction target - the group the proxy callback serves the Spark lanes' summary calls to by default | lifted - `compaction-spark: []` in `model_group_affinity_config`: the hop's call carries the session's id, so a kept pin would send every summary of one workspace to the one box that answered its last one, and a summary is one shot with no warm prefix to keep; least-busy spreads the three | none declared - the router strips `tools`, `tool_choice` and `reasoning_effort` from the call it moves, and a summary wants plain text |
-| `coder` | `qwen2.5-coder:32b` | local IPEX-LLM Ollama (Arc 140T) | kept the same way - no entry in that map - but it is one deployment on the one Arc box (`model_name: coder` in `litellm/config.yaml`), so the pin has no second box to choose between | no (measured) |
-| `coder-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama | kept the same way, and likewise a single Arc deployment (`model_name: coder-fast`), so placement is fixed either way | no (measured) |
-| `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the cross-family summary target - `EVO_T1_FAST_COMPACTION_TARGET=compaction-fast` still moves every default lane's summary here, and the shipped default names no family on it: the Spark lanes compact on `compaction-spark`, the turbo lanes on `compaction-turbo`; not a client choice - no `[model.*]` block, no `local.model_choices` entry, and no Coder Agents chat model row names it | kept the same way, and one Arc deployment named `compaction-fast-arc` in `litellm/config.yaml`, so there is nothing for a pin to decide | no (measured on these weights, as on `coder-fast`) |
-| `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | kept the same way, and one Arc deployment (`model_name: chat`), so the pin decides nothing here either | yes (measured) |
-| `agent-turbo` | `/models/Qwen3.8-27B-NVFP4` - the served id verbatim, because this box validates it | vLLM on the turbo box (`TURBO_OPENAI_URL`, one deployment `model_info.id` `agent-turbo-1` in `litellm/config.yaml`); thinking baked to `xhigh` | kept - no entry in `model_group_affinity_config`, so the global `optional_pre_call_checks: ["session_affinity"]` applies and, with one deployment, decides nothing; that is the shape the box needs, since it holds roughly one stream and joining a multi-deployment group would make `least-busy` prefer it; its conversation-summary call hops to `compaction-turbo` | yes (measured) |
-| `deep-chat` | `/models/Qwen3.8-27B-NVFP4` - the served id verbatim, same as `agent-turbo` | vLLM on the turbo box (`TURBO_OPENAI_URL`, one deployment `model_info.id` `deep-chat-1` in `litellm/config.yaml`); thinking baked to `medium`, the shape the alias stands for on a box where the bake is a label; the same `max_tokens: 73728` output ceiling the other two turbo groups carry, since the three groups answer from one box | kept - no entry in `model_group_affinity_config`, and one deployment leaves the pin nothing to choose; it is registered as a Coder Agents chat model and offered in both create-form dropdowns, and its conversation-summary call hops to `compaction-turbo` | yes (same box and weights as `agent-turbo`) |
-| `compaction-turbo` | `/models/Qwen3.8-27B-NVFP4`, the same weights as `agent-turbo` with no baked `reasoning_effort`; the turbo family's compaction target - the shipped default for `agent-turbo`'s and `deep-chat`'s summary calls - and the opt-in target of `EVO_T1_FAST_COMPACTION_TARGET`; not a client choice | the same turbo box (`TURBO_OPENAI_URL`), as its own group; one deployment `model_info.id` `compaction-turbo-1` | kept - absent from that map, and one deployment again leaves the pin nothing to choose | yes (same box and weights as `agent-turbo`) |
-| `bench` | whatever GGUF that box has loaded - the runtime never reads the request id, so `model: openai/evo-x2-bench` is a deliberate placeholder | llama.cpp `llama-server` on both EVO-X2 boxes (`EVOX2_1_OPENAI_URL`, `EVOX2_2_OPENAI_URL`); two deployments, `model_info.id` `bench-llama-1` and `bench-llama-2` | lifted - `bench: []` in `model_group_affinity_config` replaces the affinity flags for this group alone, so `least-busy` places each request on the box with fewer requests in flight; with a box that may be down for a model swap that is what keeps the alias answering | yes (measured) |
-| `bench-1` | whatever GGUF the first box has loaded - same inert request id | llama.cpp on the first EVO-X2 box (`EVOX2_1_OPENAI_URL`); one deployment `model_info.id` `bench-1-llama-1` | kept - no entry in that map, and one deployment on one machine leaves the pin nothing to choose; it is the first hop of `bench`'s chain, so being a fixed address is the job | yes (measured) |
-| `bench-2` | whatever GGUF the second box has loaded - same inert request id | llama.cpp on the second EVO-X2 box (`EVOX2_2_OPENAI_URL`); one deployment `model_info.id` `bench-2-llama-1` | kept the same way, the second hop of `bench`'s chain | yes (measured) |
+| `agent` | `qwen4-35b-a3b-nvfp4` | Spark | kept | the default chat lane; `grok_plan_lane`'s default, which `[subagents.models]` gives `plan` and `architect` |
+| `agent-low` | `qwen4-35b-a3b-nvfp4` | Spark | kept | `agent` with thinking baked to `low`; the explore fallback hop and the Spark summary target |
+| `agent-medium` | `qwen4-35b-a3b-nvfp4` | Spark | kept | `agent` with thinking baked to `medium` |
+| `agent-xhigh` | `qwen4-35b-a3b-nvfp4` | Spark | kept | `agent` with thinking baked to `xhigh`; the review fallback hop |
+| `agent-swarm` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | the writer lane; `grok_subagents_lane`'s default, which `[subagents.models]` gives `general-purpose`, `implementer`, `documenter` and `tester` |
+| `agent-explore` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | the mapper lane; `grok_explore_lane`'s default, which `[subagents.models]` gives `explore` and `explorer` |
+| `agent-review` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | the skeptic lane; `grok_review_lane`'s default, which `[subagents.models]` gives `reviewer` and `security-auditor` |
+| `agent-xhigh-fast` | `qwen4-35b-a3b-nvfp4` | Spark | kept | `agent-xhigh` with its summary call moved to `compaction-spark` |
+| `agent-swarm-fast` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | `agent-swarm` with the same summary hop |
+| `compaction-spark` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | the Spark family's compaction target |
+| `coder` | `qwen2.5-coder:32b` | Arc (IPEX-LLM Ollama) | kept, one deployment | the terminal fallback of every Spark lane |
+| `coder-fast` | `qwen2.5-coder:14b` | Arc | kept, one deployment | the small coder alias |
+| `compaction-fast` | `qwen2.5-coder:14b` | Arc | kept, one deployment | the cross-family summary target `EVO_T1_FAST_COMPACTION_TARGET` can name; not a client choice |
+| `chat` | `qwen2.5:7b` | Arc | kept, one deployment | the text-only fallback; a Coder Agents chat model |
+| `agent-turbo` | `/models/Qwen3.8-27B-NVFP4` | turbo (vLLM) | kept, one deployment | the default session lane, `grok_default_model` |
+| `deep-chat` | `/models/Qwen3.8-27B-NVFP4` | turbo | kept, one deployment | the dense conversational alias at `medium`, in both create-form dropdowns |
+| `compaction-turbo` | `/models/Qwen3.8-27B-NVFP4` | turbo | kept, one deployment | the turbo family's compaction target |
+| `bench` | whatever GGUF the boxes hold | both EVO-X2 (llama.cpp) | lifted | the bench pair |
+| `bench-1` | whatever GGUF the first box holds | first EVO-X2 | kept, one deployment | the first hop of `bench`'s chain |
+| `bench-2` | whatever GGUF the second box holds | second EVO-X2 | kept, one deployment | the second hop of `bench`'s chain |
 
 ### Pinning and wave width
 
@@ -466,6 +417,9 @@ rests on is four sentences:
 
 #### The Spark rows
 
+- The boxes behind those rows are the `SPARKn_HOST` roster in `.env`, which
+  `scripts/spark-configure.sh` enumerates and `bazelisk run //scripts:subagent-check`
+  counts; the roster is optional, and each box serves TensorFold on `:8888`.
 - The `agent` row is ONE model group with three deployments, one per Spark box,
   all equal.
 - The eight `agent-*` rows are that same lane with a thinking level baked into
@@ -526,7 +480,7 @@ rests on is four sentences:
   figure, which that CLI prints when it prices a session-pinned lane under `-> the lanes` - and
   everything past it waits on that box while the other boxes stay reachable and idle. The four
   Arc rows are pinned the same way and it decides nothing there, because each is a single
-  deployment.
+  deployment. Every Spark group carries the 73728 output ceiling.
 
 #### The Arc summary row
 
@@ -536,7 +490,8 @@ rests on is four sentences:
   `reasoning_effort` line, no tool-calling flags, and `max_input_tokens: 32768` rather
   than the Spark rows' 262144, because a summary is prose and 32768 is the honest
   window of those weights. The shipped default names no family on it: the Spark lanes
-  compact on `compaction-spark` and the turbo lanes on `compaction-turbo`.
+  compact on `compaction-spark` and the turbo lanes on `compaction-turbo`. No `[model.*]`
+  block, no `local.model_choices` entry, and no Coder Agents chat model row names it.
 
 #### The turbo and bench rows
 
@@ -872,6 +827,11 @@ tool schema may answer with a call instead of a summary.
 Every other call of the same conversation stays on its box, and a session on any
 other alias compacts exactly as it always has.
 
+The hop's call carries the session's id, which is why `compaction-spark` lifts the pin: a
+kept pin would send every summary of one workspace to the one box that answered its last
+one, and a summary is one shot with no warm prefix to keep, so least-busy spreads the
+three.
+
 The hop is armed by `EVO_T1_FAST_COMPACTION_LANES`, whose shipped default names those
 four lanes, and `EVO_T1_FAST_COMPACTION=0` is the kill switch beside it: naming fewer
 lanes narrows the hop, and a session on any alias outside the list compacts on its
@@ -1095,115 +1055,13 @@ traceparent and baggage, plus `metadata.session_id` in the body.
 
 ## When a Spark box goes down and comes back
 
-### What actually removes it
-
-The health filter does, and it is the only mechanism that can.
-
-Selection on the chat-completion path runs `async_get_available_deployment` (`router.py:13041`) ->
-`async_get_healthy_deployments` (`router.py:12700`) ->
-`_async_filter_health_check_unhealthy_deployments` (`router.py:14137`), and that last
-call is a no-op unless `enable_health_check_routing` is set in `general_settings:`
-(`router.py:14153`).
-
-That is the key the config turns on for exactly this job.
-
-Cooldown cannot do it, and that is not a tuning question. `_is_cooldown_required`
-returns False as soon as the exception text contains `APIConnectionError`
-(`litellm/router_utils/cooldown_handlers.py:223`, `ignored_strings`).
-
-A refused connection, a dead engine, and a TensorFold `NoRoom` refusal all surface as
-that exception, so the failure that most needs a box pulled is the one the cooldown path
-is written to skip.
-
-The probe loop writes the health state (`proxy_server.py:3981`)
-*before* that veto can reach the same exception: the write sits behind the guard at
-`proxy_server.py:3965` and above the routing-only bail at `proxy_server.py:3988-3989`,
-so the mark is there whether or not the cooldown loop below it ever runs, which is why
-the filter marks what cooldown never marks.
-
-Three settings switch the filter off, and the config avoids all three:
-
-- `enable_health_check_routing` off
-- `health_check_interval` unset or <= 0, which returns from the probe loop before it ever
-  starts (`proxy_server.py:4071`)
-- a router-wide `allowed_fails_policy` with `background_health_check_model_groups` unset
-  (`router.py:14161`)
-
-That last one is why `router_settings:` carries no
-`allowed_fails_policy` anywhere, and why one added there for an unrelated reason would
-quietly disable the filter that keeps a dead box out of `least-busy`.
-
-### What `cooldown_time: 60` is for now
-
-With `allowed_fails` gone, cooldown uses the vendor's rate rule
-(`cooldown_handlers.py:392-398`), guarded at `:395`: cool a deployment once it fails
-more than `DEFAULT_FAILURE_THRESHOLD_PERCENT` (0.5, `constants.py:69`) of at least
-`DEFAULT_FAILURE_THRESHOLD_MINIMUM_REQUESTS` (5, `constants.py:131`) requests in a rolling minute.
-
-The counting branch is the `else` one line below at `:404-405`,
-reached only when a router-wide policy is set or `allowed_fails` carries a
-non-default number (`:363-366`), and this file names neither.
-
-`SINGLE_DEPLOYMENT_TRAFFIC_FAILURE_THRESHOLD` is 1000, so the "all
-requests failed" arm never fires at this fleet's volume.
-
-That is the rule doing what cooldown was always the right tool for: a box that answers
-badly - a 500, a timeout, a malformed completion - is parked for `cooldown_time`, 60 s,
-and comes back on its own. The same 60 s is the period the probe loop cools a deployment
-its previous cycle marked unhealthy (`proxy_server.py:4013`,
-`time_to_cooldown=router.cooldown_time`, `:4018`); with routing on, that path runs now,
-where it used to return early.
-
-That 60 s is not confined to the probe path.
-
-Both paths read the one `cooldown_time`
-knob, so raising it off the 5 s default (`constants.py:75`) widens every group's
-exclusion, the three-deployment Spark groups included: a box that fails 3 of 5
-requests in a minute now sits out for a minute
-instead of 5 s, and a minute without one of the boxes moves a session pin that was
-warm there.
-
-### How long it takes, and how it comes back
-
-Detection is one sweep plus the interval, not the interval alone: the probe loop sleeps
-`health_check_interval` *after* a sweep finishes (`proxy_server.py:4234`) rather than
-firing on a clock.
-
-A sweep is the 32 deployments that did not opt out pushed through
-the `health_check_concurrency: 2` gate - the sweep drops every deployment carrying
-`model_info.disable_background_health_check` (`proxy_server.py:4116-4118`), which is
-nine of the 41 - so the wait before a box is re-probed is one full sweep plus 120 s.
-
-Recovery needs no operator and no restart.
-
-A green probe overwrites the mark with
-`is_healthy: True` (`health_check.py:683`), so a box is eligible again on the first
-probe that succeeds after it comes back - no request has to fail first to rediscover it.
-
-That is eligible, not proven serving: the same loop cooled what it marked
-(`proxy_server.py:4013`), and that cooldown entry has to expire on its own clock, so
-the first turn back can still land on another box.
-
-The bound on that state is `health_check_staleness_threshold: 900`, and the filter fails
-open: it returns the whole candidate list:
-
-- when the health state is missing
-- when it is older than that threshold
-- when filtering would leave no candidate at all. A fleet whose probe state has gone
-  stale therefore routes to every box rather than to none - a stale sweep costs the
-  filter, never the traffic.
-
-The threshold is set explicitly because the
-shipped default is `DEFAULT_HEALTH_CHECK_INTERVAL * 2` = 600 s whatever
-`health_check_interval` says (`router.py:993`); left at the default it would not track
-the 120 s interval this config asks for.
-
-A restart of the proxy is itself a fail-open condition, and it is not logged.
-
-No Redis is configured for this proxy, so the marks live in one process
-(`router_utils/health_state_cache.py:32-36`) and every restart or redeploy clears
-them until the first sweep finishes; the filter has no log line on any of its
-fail-open exits, so nothing proves that window happened while it is open.
+The health filter is the only mechanism that removes a dead box, and recovery needs no
+operator and no restart. The source-level reading of both -
+[what actually removes it](#what-actually-removes-it),
+[what `cooldown_time: 60` is for](#what-cooldown_time-60-is-for-now), and
+[how long it takes, and how it comes back](#how-long-it-takes-and-how-it-comes-back) -
+is in the vendor appendix. What follows are the filter's limits and the container's own
+probe.
 
 ### What the filter does not cover
 
@@ -1389,7 +1247,9 @@ whatever GGUF each was handed.
   with Inkling after a swap, with 200 on the wire and nothing in the log to say so. The
   truth of what a bench box is running comes from the reply's `model` field, from
   `bazelisk run //scripts:bench -- status`, or from the bench card on
-  [dashboard.md](dashboard.md) - not from the alias.
+  [dashboard.md](dashboard.md) - not from the alias. Each box carries one deployment
+  named for its slot: `bench-llama-1` and `bench-llama-2` under `bench`,
+  `bench-1-llama-1` under `bench-1`, and `bench-2-llama-1` under `bench-2`.
 - The upside of that same behaviour is why the config may stay silent about it: a model
   swap on either box is a zero-config event for the proxy, precisely because nothing in
   `litellm/config.yaml` encodes which GGUF is loaded.
@@ -1629,3 +1489,197 @@ docker compose -p evo-t1-dev --env-file dev-stack.env -f docker-compose.yml rest
 - Workspaces see a stable OpenAI-compatible URL and stable alias names.
 - So you can flip `coder` from the local Arc to a Spark box, or add a new alias, and no
   workspace setting has to change.
+
+## Appendix: vendor internals
+
+The source-level reading of the routing above: what the health sweep does, how the
+router sees a `NoRoom` refusal, and what removes a dead box and how it comes back.
+
+### What the health sweep does
+
+- `background_health_checks: true` and `enable_health_check_routing: true` do the
+  re-probing and then make the result decide routing, so recovery does not wait for
+  user traffic to rediscover it.
+  - They sit beside `health_check_interval: 120`, `health_check_staleness_threshold: 900`
+    and `health_check_concurrency: 2`.
+  - Those keys have to sit in `general_settings:`; `health_check_interval` and
+    `health_check_concurrency` under `router_settings:` make the proxy raise `ValueError`
+    at boot.
+  - The concurrency is deliberately small: a probe is a real generation that carries the
+    lane's baked `reasoning_effort`, and on a box whose prompt cache sits full it evicts
+    a warm conversation to fit itself. See the TensorFold log section of
+    [troubleshooting.md](troubleshooting.md).
+- `health_check_ignore_transient_errors: true` is load-bearing rather than tidy. A box
+  that is merely busy can answer a 16-token probe with a 429 or a 408, and with the
+  key on those endpoints are dropped before the state is written
+  (`proxy_server.py:3971-3974`) and again before the cooldown loop takes them
+  (`proxy_server.py:4002-4006`). Flipping it off would cost a session-pinned
+  conversation its warm box and that box's prompt cache its next prefill, over one
+  slow probe.
+- The nine single-deployment groups - the four Arc ones (`coder`, `coder-fast`, `chat`,
+  `compaction-fast`) and the five new ones (`agent-turbo`, `deep-chat`, `compaction-turbo`,
+  `bench-1`, `bench-2`) - carry `model_info.disable_background_health_check: true`, so the sweep
+  drops them (`proxy_server.py:4116-4118`).
+- A group's only deployment can never be pulled out by the health filter anyway - dropping
+  it empties the candidate list, which is the `router.py:14177` fail-open - so the mark buys
+  no routing, and it is not free: the same cycle cools what it marked
+  (`proxy_server.py:4013`) and the cooldown list has no fail-open under this config, because
+  the bypass at `router.py:12774` needs a policy the file refuses to set.
+- `coder` is the terminal hop of every Spark lane, so a 401 or a 404 from a probe would park
+  the fallback for `cooldown_time` with no user request having failed.
+- Read the two functions in order and the family is exact: that pair clears
+  `_is_cooldown_required` on its own named arms (`cooldown_handlers.py:239` and `:243`), and
+  the arm at `:400-401` then cools it on the bare question of whether LiteLLM would retry
+  the status, with no single-deployment guard -- `_should_retry` returns False for
+  everything outside 408/409/429/5xx (`utils.py:6854-6880`).
+- No other probe reply strands anything: 429 and 408 are skipped at the call site by
+  `health_check_ignore_transient_errors` (`proxy_server.py:4001-4004`), any other 4xx is
+  refused at `:248`, and a genuine 5xx clears the catch-all at `:252` only to fall through
+  every base-case arm.
+- That reading is the source's, not the harness's -- the arm which recorded
+  `exception_status` 500 had the Arc unreachable, and `proxy_server.py:3999` derives the
+  status with `getattr(original_exception,
+  "status_code", 500)`, so a box answering no HTTP at all arrives pre-labelled retryable, and is
+  vetoed at `:223-227` on its `APIConnectionError` text besides.
+- The consequence that is measured, and which stands without the stranding argument: those
+  eight no longer appear in the cached `/health` report at all, and eight of the 37 probes a
+  cycle stop being paid.
+- `health_check_staleness_threshold` has to be named because the shipped default does
+  not follow the interval: it is `DEFAULT_HEALTH_CHECK_INTERVAL * 2`, 600 s whatever
+  `health_check_interval` says (`router.py:993`), and it is the window the health filter
+  trusts before it stops filtering. 900 s is what keeps a slow sweep from opening that
+  window; see [how long it takes, and how it comes
+  back](#how-long-it-takes-and-how-it-comes-back).
+
+### Why the router sees a connection error
+
+TensorFold on the Spark boxes refuses an over-admitted stream with the Zig error value
+`NoRoom`, delivered as an HTTP 500 body.
+
+The OpenAI SDK hands that to LiteLLM with no int
+`status_code`, which at the pinned `v1.102.1` puts it on the status-less branch of
+`exception_mapping_utils`, so the router sees `APIConnectionError`.
+
+`RetryPolicy` in that tag has no `APIConnectionErrorRetries` field.
+
+`DefaultRetries` is the only field that can reach the error,
+which is why each agent lane declares one:
+
+```yaml
+model_group_retry_policy:
+  # one block per Spark group: agent, agent-low, agent-medium, agent-xhigh,
+  # agent-swarm, agent-explore, agent-review, agent-xhigh-fast, agent-swarm-fast
+  agent:
+    DefaultRetries: 2
+    ...
+```
+
+### What actually removes it
+
+The health filter does, and it is the only mechanism that can.
+
+Selection on the chat-completion path runs `async_get_available_deployment` (`router.py:13041`) ->
+`async_get_healthy_deployments` (`router.py:12700`) ->
+`_async_filter_health_check_unhealthy_deployments` (`router.py:14137`), and that last
+call is a no-op unless `enable_health_check_routing` is set in `general_settings:`
+(`router.py:14153`).
+
+That is the key the config turns on for exactly this job.
+
+Cooldown cannot do it, and that is not a tuning question. `_is_cooldown_required`
+returns False as soon as the exception text contains `APIConnectionError`
+(`litellm/router_utils/cooldown_handlers.py:223`, `ignored_strings`).
+
+A refused connection, a dead engine, and a TensorFold `NoRoom` refusal all surface as
+that exception, so the failure that most needs a box pulled is the one the cooldown path
+is written to skip.
+
+The probe loop writes the health state (`proxy_server.py:3981`)
+*before* that veto can reach the same exception: the write sits behind the guard at
+`proxy_server.py:3965` and above the routing-only bail at `proxy_server.py:3988-3989`,
+so the mark is there whether or not the cooldown loop below it ever runs, which is why
+the filter marks what cooldown never marks.
+
+Three settings switch the filter off, and the config avoids all three:
+
+- `enable_health_check_routing` off
+- `health_check_interval` unset or <= 0, which returns from the probe loop before it ever
+  starts (`proxy_server.py:4071`)
+- a router-wide `allowed_fails_policy` with `background_health_check_model_groups` unset
+  (`router.py:14161`)
+
+That last one is why `router_settings:` carries no
+`allowed_fails_policy` anywhere, and why one added there for an unrelated reason would
+quietly disable the filter that keeps a dead box out of `least-busy`.
+
+### What `cooldown_time: 60` is for now
+
+With `allowed_fails` gone, cooldown uses the vendor's rate rule
+(`cooldown_handlers.py:392-398`), guarded at `:395`: cool a deployment once it fails
+more than `DEFAULT_FAILURE_THRESHOLD_PERCENT` (0.5, `constants.py:69`) of at least
+`DEFAULT_FAILURE_THRESHOLD_MINIMUM_REQUESTS` (5, `constants.py:131`) requests in a rolling minute.
+
+The counting branch is the `else` one line below at `:404-405`,
+reached only when a router-wide policy is set or `allowed_fails` carries a
+non-default number (`:363-366`), and this file names neither.
+
+`SINGLE_DEPLOYMENT_TRAFFIC_FAILURE_THRESHOLD` is 1000, so the "all
+requests failed" arm never fires at this fleet's volume.
+
+That is the rule doing what cooldown was always the right tool for: a box that answers
+badly - a 500, a timeout, a malformed completion - is parked for `cooldown_time`, 60 s,
+and comes back on its own. The same 60 s is the period the probe loop cools a deployment
+its previous cycle marked unhealthy (`proxy_server.py:4013`,
+`time_to_cooldown=router.cooldown_time`, `:4018`); with routing on, that path runs now,
+where it used to return early.
+
+That 60 s is not confined to the probe path.
+
+Both paths read the one `cooldown_time`
+knob, so raising it off the 5 s default (`constants.py:75`) widens every group's
+exclusion, the three-deployment Spark groups included: a box that fails 3 of 5
+requests in a minute now sits out for a minute
+instead of 5 s, and a minute without one of the boxes moves a session pin that was
+warm there.
+
+### How long it takes, and how it comes back
+
+Detection is one sweep plus the interval, not the interval alone: the probe loop sleeps
+`health_check_interval` *after* a sweep finishes (`proxy_server.py:4234`) rather than
+firing on a clock.
+
+A sweep is the 32 deployments that did not opt out pushed through
+the `health_check_concurrency: 2` gate - the sweep drops every deployment carrying
+`model_info.disable_background_health_check` (`proxy_server.py:4116-4118`), which is
+nine of the 41 - so the wait before a box is re-probed is one full sweep plus 120 s.
+
+Recovery needs no operator and no restart.
+
+A green probe overwrites the mark with
+`is_healthy: True` (`health_check.py:683`), so a box is eligible again on the first
+probe that succeeds after it comes back - no request has to fail first to rediscover it.
+
+That is eligible, not proven serving: the same loop cooled what it marked
+(`proxy_server.py:4013`), and that cooldown entry has to expire on its own clock, so
+the first turn back can still land on another box.
+
+The bound on that state is `health_check_staleness_threshold: 900`, and the filter fails
+open: it returns the whole candidate list:
+
+- when the health state is missing
+- when it is older than that threshold
+- when filtering would leave no candidate at all. A fleet whose probe state has gone
+  stale therefore routes to every box rather than to none - a stale sweep costs the
+  filter, never the traffic.
+
+The threshold is set explicitly because the
+shipped default is `DEFAULT_HEALTH_CHECK_INTERVAL * 2` = 600 s whatever
+`health_check_interval` says (`router.py:993`); left at the default it would not track
+the 120 s interval this config asks for.
+
+A restart of the proxy is itself a fail-open condition, and it is not logged.
+
+No Redis is configured for this proxy, so the marks live in one process
+(`router_utils/health_state_cache.py:32-36`) and every restart or redeploy clears
+them until the first sweep finishes; the filter has no log line on any of its
+fail-open exits, so nothing proves that window happened while it is open.
