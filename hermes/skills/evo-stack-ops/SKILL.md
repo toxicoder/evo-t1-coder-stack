@@ -29,24 +29,31 @@ allowlisted runner. It is bash and docker only, so it runs from here:
 ```sh
 bash "$STACK_HOST_PATH/scripts/host-ops.sh" check      # T0: daemon, image, checkout
 bash "$STACK_HOST_PATH/scripts/host-ops.sh" list       # T0: the allowlist, one line each
-bash "$STACK_HOST_PATH/scripts/host-ops.sh" run <stem> # T2: the operator names it
+bash "$STACK_HOST_PATH/scripts/host-ops.sh" run <stem> # T1: a stem that mutates no stack state
+bash "$STACK_HOST_PATH/scripts/host-ops.sh" run <stem> # T2: a mutating stem - the operator names it
 ```
 
-The tiers: `check` and `list` are T0, free reads. `run` is T2 - the exact command
-and its blast radius go to the operator first, and `--dry-run` prints the exact
-docker run line before anything starts. `check` before `run`, every time: it
-names what is missing.
+The tiers: `check` and `list` are T0, free reads. `run` is tiered by what the
+stem does - the allowlist marks each stem and `--help` prints the tier beside
+it:
+
+- T1 - an approval card, for a stem that mutates no stack state: `github-auth`,
+  `test-in-image`, `subagent-check`, `build-dev-image`.
+- T2 - the operator names it, for a stem that does mutate: `update-stack`,
+  `push-template`, `refresh-configs`, `update-configs`, `pull-models`,
+  `storage-clean`, `new-workspace`, `new-repo`. The exact command and its blast
+  radius go to the operator first.
+
+Either way `--dry-run` prints the exact docker run line before anything starts,
+and `check` before `run` names what is missing.
 
 The allowlist is the only path to stack mutations. The update flow:
 
-- Pull the repo and deploy it: `run update-stack` (T2).
-- Model weights: `run pull-models` (T2).
-- Rendered config after a payload or template change: `run refresh-configs` (T2).
+- Pull the repo and deploy it: `run update-stack`.
+- Model weights: `run pull-models`.
+- Rendered config after a payload or template change: `run refresh-configs`.
 
-The other stems - `push-template`, `update-configs`, `storage-clean`,
-`new-workspace`, `new-repo`, `github-auth`, `test-in-image`, `subagent-check`,
-`build-dev-image` - ride the same door under the same rules. Every verb also takes
-the globals `--dry-run`, `--json`, and `-h`. On a host shell it is
+Every verb also takes the globals `--dry-run`, `--json`, and `-h`. On a host shell it is
 `bazelisk run //scripts:host-ops -- <verb>`; this image has no bazelisk, so from
 here the bash form above is the one you run.
 

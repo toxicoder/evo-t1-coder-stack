@@ -170,6 +170,32 @@ hs_door_verb_tiers() {
   ' "${SKILLS}/${1}/SKILL.md" | sort -u
 }
 
+# hs_door_stem_tiers <skill-dir> - the "<stem> <T<n>>" pairs the skill's tier
+# bullets carry, one per line. The stems are the backticked allowlist names in
+# each "- T1" / "- T2" bullet; a bullet wrapped over several lines is joined
+# first. This is the skill's own per-stem tier claim, which hs_door_verb_tiers
+# cannot see because it reads only the door-display lines.
+hs_door_stem_tiers() {
+  awk '
+    function flush(   n, i, s) {
+      if (tier == "") return
+      n = split(buf, parts, "`")
+      for (i = 2; i <= n; i += 2) {
+        s = parts[i]
+        gsub(/[^a-z-]/, "", s)
+        if (s != "") print s, tier
+      }
+      tier = ""; buf = ""
+    }
+    /^- T1 / { flush(); tier = "T1"; buf = $0; next }
+    /^- T2 / { flush(); tier = "T2"; buf = $0; next }
+    tier != "" && /^-/ { flush(); next }
+    tier != "" && /^[[:space:]]*$/ { flush(); next }
+    tier != "" { buf = buf " " $0 }
+    END { flush() }
+  ' "${SKILLS}/${1}/SKILL.md" | sort
+}
+
 # --- 1. service names ------------------------------------------------------
 
 @test "hermes skills: the compose service list evo-stack-ops names is the compose file's own set" {
@@ -879,12 +905,31 @@ stop=T1' "$(hs_door_verb_tiers coder-workspace workspace-ops)"
   done
   [[ -z ${offenders} ]] \
     || { printf 'FAIL: runner verbs not both shown and dispatched:\n%s' "${offenders}" >&2; return 1; }
-  # `run` is the only verb that changes anything, so it is the only T2 here: the
-  # operator names the stem and the blast radius before it executes.
+  # `run` is tiered by the stem: one that mutates no stack state is T1 (an
+  # approval card), one that does mutate is T2 (the operator names it). `check`
+  # and `list` stay T0. The skill's door display carries one `run` line per tier,
+  # so the helper emits both.
   assert_eq "the runner door's verb tiers" \
     'check=T0
 list=T0
+run=T1
 run=T2' "$(hs_door_verb_tiers evo-stack-ops host-ops)"
+}
+
+@test "hermes skills: the runner door's stem tiers are the allowlist's" {
+  local lib="${REPO_ROOT}/scripts/lib/host_ops.sh"
+  # The skill teaches which stems are T1 and which are T2; the allowlist is the
+  # source of truth that `run` and `--help` are built from. A stem the skill
+  # tiers wrong sends the assistant past the approval card for a mutating act,
+  # or to wait for the operator to name one that mutates nothing. The door pin
+  # above reads only the verb lines; this reads the tier bullets.
+  local skill_tiers allowlist_tiers
+  skill_tiers="$(hs_door_stem_tiers evo-stack-ops)"
+  allowlist_tiers="$(awk -F'|' '/^[[:space:]]*"[a-z-]+\|T[12]\|/ { s = $1; sub(/^[[:space:]]*"/, "", s); print s, $2 }' "${lib}" | sort)"
+  [[ -n ${skill_tiers} ]] || fail "the evo-stack-ops skill carries no T1/T2 stem bullets"
+  [[ -n ${allowlist_tiers} ]] || fail "the host-ops allowlist parsed to no stems"
+  assert_eq "the skill's stem tiers are the allowlist's" \
+    "${allowlist_tiers}" "${skill_tiers}"
 }
 
 @test "hermes skills: the no-static-token rule stands and now names a door" {
