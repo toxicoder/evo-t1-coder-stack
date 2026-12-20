@@ -42,9 +42,9 @@ fi
 # --- Knobs -----------------------------------------------------------------
 
 # TOKEN_NAME names this CLI's minted api_keys rows. It is distinct from every other
-# CLI's (stack-template-push, stack-coder-agents) so a concurrent run's pre-clean
-# never deletes a live token this run still needs.
-TOKEN_NAME="stack-workspace-ops"
+# CLI's (stack-template-push, stack-coder-agents) and unique per run ($$), so a
+# concurrent run's pre-clean cannot delete a live token this run still needs.
+TOKEN_NAME="stack-workspace-ops-$$"
 # The coder container's own API endpoint; coder_exec dials it inside the container.
 CONTAINER_API_URL="${CODER_CONTAINER_API_URL:-http://127.0.0.1:3000}"
 # The minted token's lifetime in minutes. Bound tightly: the token is root-equivalent
@@ -117,8 +117,10 @@ workspace_ops_mint_token() {
     return 1
   fi
 
-  # A token left behind by a killed run (the trap cannot fire on SIGKILL) is replaced
-  # rather than colliding with the unique (user_id, token_name) index.
+  # A token left behind by a killed run (the trap cannot fire on SIGKILL) persists
+  # until it expires: the run-unique name means no later run's pre-clean matches it,
+  # and the unique (user_id, token_name) index cannot collide across runs because
+  # the names differ. The delete below clears only rows carrying this PID's name.
   cleanup_sql="delete from api_keys where token_name = '${TOKEN_NAME}';"
   if ! cleanup_out="$(psql_sql "${cleanup_sql}")"; then
     fail_item "could not clean up in ${DB_SERVICE}: $(first_line "${cleanup_out}")"
@@ -130,6 +132,15 @@ workspace_ops_mint_token() {
   # excluded (scripts/push-template.sh:480-484).
   admin_where="(rbac_roles && '{owner,template-admin}'::text[])"
   if [ -n "${AS_USER}" ]; then
+    # AS_USER can arrive through the environment, which skips parse_args's check,
+    # and it lands in a quoted SQL literal below, so the char class is verified
+    # here too (the guard scripts/push-template.sh:289-290 makes).
+    case "${AS_USER}" in
+      '' | *[!A-Za-z0-9._@-]*)
+        fail_item "AS_USER wants a Coder username (letters, digits, '.', '_', '@', '-'), got '${AS_USER}'"
+        return 1
+        ;;
+    esac
     admin_where="username = '${AS_USER}'"
   fi
   insert_sql="

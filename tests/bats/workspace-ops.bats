@@ -177,6 +177,21 @@ source_cli() {
   [ ! -f "${STUB_LOG}/docker.log" ]
 }
 
+@test "workspace-ops: a bad AS_USER from the env never reaches the mint" {
+  # parse_args only guards the --as argv word; an exported AS_USER skips it, so the
+  # mint validates at its point of use and refuses before the insert.
+  export AS_USER="bad'user"
+  run bash "${SCRIPT}" list
+  [ "${status}" = 1 ]
+  [[ "${output}" == *"AS_USER wants a Coder username"* ]]
+  [[ "${output}" == *"letters, digits, '.', '_', '@', '-'"* ]]
+  # The mint never lands: no insert reaches psql, and the verb aborts before coder.
+  if [ -f "${STUB_LOG}/psql.log" ]; then
+    ! grep -qF 'insert into api_keys' "${STUB_LOG}/psql.log"
+  fi
+  [ ! -f "${STUB_LOG}/coder.log" ]
+}
+
 @test "workspace-ops: list prints every workspace the minted identity can see" {
   run bash "${SCRIPT}" list
   [ "${status}" = 0 ]
@@ -187,7 +202,9 @@ source_cli() {
   grep -qF 'insert into api_keys' "${STUB_LOG}/psql.log"
   grep -qF "'{coder:all}'" "${STUB_LOG}/psql.log"
   grep -qF 'returning id;' "${STUB_LOG}/psql.log"
-  [[ "$(stub_log_last psql)" == *"delete from api_keys where token_name = 'stack-workspace-ops'"* ]]
+  # The token name is unique per run (stack-workspace-ops-<pid>), so a concurrent
+  # run's pre-clean cannot delete a live token this run still needs.
+  [[ "$(stub_log_last psql)" =~ delete\ from\ api_keys\ where\ token_name\ =\ \'stack-workspace-ops-[0-9]+\' ]]
   # The coder CLI saw the minted token through the environment, never argv.
   [[ "$(stub_log_last coder)" == "coder list --output json" ]]
   [ "$(grep -c '^shaped$' "${STUB_LOG}/token_env")" -ge 1 ]
@@ -314,7 +331,7 @@ PY
 @test "workspace-ops: create --dry-run prints the plan and changes nothing" {
   run bash "${SCRIPT}" --dry-run create --template devcontainer --param k=v myrepo
   [ "${status}" = 0 ]
-  [[ "${output}" == *"dry run: would mint a stack-workspace-ops session token (10 min, identity <site owner>) and run:"* ]]
+  [[ "${output}" == *"dry run: would mint a stack-workspace-ops-"*[0-9]*" session token (10 min, identity <site owner>) and run:"* ]]
   [[ "${output}" == *"coder create -t devcontainer --parameter k=v --use-parameter-defaults --yes --no-wait myrepo"* ]]
   [[ "${output}" == *"ok: dry run: nothing created"* ]]
   # The probes ran (the daemon is real to the plan), nothing was minted or run.
@@ -586,7 +603,8 @@ PY
   # psql_sql refuses to exec at nothing: the db container must be resolved first.
   DB_CONTAINER=db-xyz
   workspace_ops_cleanup_token
-  [[ "$(stub_log_last psql)" == *"delete from api_keys where token_name = 'stack-workspace-ops'"* ]]
+  # Sourced in this shell, so TOKEN_NAME carries this shell's PID exactly.
+  [[ "$(stub_log_last psql)" == *"delete from api_keys where token_name = 'stack-workspace-ops-$$'"* ]]
   export STUB_PSQL_RC=1
   local rc=0
   workspace_ops_cleanup_token || rc=$?
