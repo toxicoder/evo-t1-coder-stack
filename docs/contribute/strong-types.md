@@ -8,7 +8,7 @@ tags: [types, mypy, typescript, terraform, contributing]
 
 **What's on this page**
 
-- The rule in one sentence, and the two gates that hold it
+- The rule in one sentence, the compiler-switch table that pins it, and the checks that hold it
 - Python: the mypy profile, the aliases that replace `Any`, and how to add a file
 - TypeScript: the compiler switches, and how the `.mjs` scripts get checked
 - Terraform: why a `variable` without a `type` is a runtime bug
@@ -31,8 +31,21 @@ broad type is a design smell rather than a shortcut.
   repo uses.
 - Where it has none, the convention is the gate.
 
-Two gates carry most of it, and both are members of `//lints:all`, so `//:lint`,
-`//:test-all`, and the `bazel` job of `.github/workflows/ci.yml` run them:
+The strictness each language runs at, and the gate that holds it:
+
+| Language | Strictness profile | Gate that enforces it |
+| --- | --- | --- |
+| Python | `mypy.ini`: `--strict` plus `disallow_any_explicit` and `disallow_any_generics` | `//lints:mypy` |
+| TypeScript | `docs-site/tsconfig.json`: `strict: true` plus six defect-finding switches | `//docs-site:typecheck` |
+| Terraform | every top-level `variable` declares `type` and `description`; no `any`, no bare container | `//:validate` via `scripts/lib/tf_types.awk` |
+| Bash | `set -euo pipefail`; declared, shaped variables; `# @function` blocks | `//lints:shell` and `//tests:doc_coverage` |
+| awk, Bats | POSIX subset; the line shape is the type; Bats follows the Bash rules | convention |
+
+## Checks
+
+`//lints:mypy` and `//docs-site:typecheck` are members of `//lints:all`, so
+`//:lint`, `//:test-all`, and the `bazel` job of `.github/workflows/ci.yml` run
+them.
 
 | Gate | Language | What it refuses |
 | --- | --- | --- |
@@ -66,7 +79,7 @@ the golden image by `images/dev/Dockerfile`, so the gate needs no network and no
 
 Run it directly when you want the error text without Bazel in the way:
 
-```bash
+```sh
 bazelisk test //lints:mypy
 bazelisk test //lints:mypy --test_output=all   # the mypy diagnostics themselves
 bash lints/run_mypy.sh                          # same checks, no Bazel
@@ -88,7 +101,7 @@ The same file writes its two fixed vocabularies as `Literal`s, which is what mak
 typo in a check name a gate failure rather than a line an operator never sees.
 
 A record that travels between functions gets a `NamedTuple`, a `@dataclass`, or a
-`TypedDict` — `tests/bazel_deps.py` names its Starlark map `LabelMap` and its
+`TypedDict` - `tests/bazel_deps.py` names its Starlark map `LabelMap` and its
 `drift()` result `Drift`, and `tests/coverage/py_report.py` types the slice of
 `coverage report --json` it reads with three `total=False` TypedDicts.
 
@@ -134,11 +147,11 @@ Both would be paid for in casts, which is the wrong direction.
 opens with `// @ts-check` and carries JSDoc `@param`/`@returns` on every function,
 with `@typedef`s for the shapes it reads out of `lib/nav.json`.
 
-`zod` already validates the frontmatter at the content boundary in
-`docs-site/lib/content.ts`, so parsed pages arrive as typed `PageNode`s rather than
-as `unknown`.
+`zod` already validates the frontmatter at the content boundary, so parsed pages
+arrive as typed `PageNode`s rather than as `unknown`; the content schema it
+validates against is documented in [Writing documentation](docs-style.md).
 
-```bash
+```sh
 cd docs-site && npm run typecheck   # next typegen + tsc --noEmit
 bazelisk test //docs-site:typecheck # the same, as a gate target
 ```
@@ -177,7 +190,7 @@ Only the `type` attribute of a top-level `variable` block is read, so a `type` k
 a `default` body is never mistaken for the constraint, and `any` is matched as a word
 so `company_mcp` is not a finding.
 
-```bash
+```sh
 bazelisk run //:validate                       # includes the variable-type gate
 awk -f scripts/lib/tf_types.awk templates/workspace/main.tf   # just the gate
 ```
@@ -215,7 +228,7 @@ instead is put the checking where the language can actually be checked:
 awk is POSIX-subset and single-purpose: a program in `scripts/lib/*.awk` takes its
 input in `ARGV`, its configuration in `ENVIRON`, and prints tab-separated fields the
 caller reads line by line. The types are that line shape, and they are documented in
-the program's header block — see `scripts/lib/tf_types.awk` for the shape to copy.
+the program's header block - see `scripts/lib/tf_types.awk` for the shape to copy.
 
 Bats suites are bash and follow the same rules as their shell.
 
@@ -224,7 +237,7 @@ Bats suites are bash and follow the same rules as their shell.
 | Adding | You also edit |
 | --- | --- |
 | `scripts/lib/<name>.py` | nothing: `//scripts:py_programs` globs it and `lints/run_mypy.sh` scans the directory; if a CLI runs it, it joins that CLI's `_SCRIPT_LIBS` |
-| another `.py` package | `lints/run_mypy.sh` `targets` **and** the data edge of `:mypy` in `lints/BUILD.bazel` — the two are kept equal by hand, and the runner's header says so |
+| another `.py` package | `lints/run_mypy.sh` `targets` **and** the data edge of `:mypy` in `lints/BUILD.bazel` - the two are kept equal by hand, and the runner's header says so |
 | `docs-site/**/*.ts` | nothing: it is already in the `tsconfig` program |
 | a `.mjs` CLI | `// @ts-check` and JSDoc on every function, since `checkJs` is on |
 | a `variable` in a template | its `type` and its `description`, in both twins where the template keeps twins |
