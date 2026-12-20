@@ -15,6 +15,7 @@ tags: [hermes, dashboard, terminal, operate, safety]
 - Web research through the stack's own SearXNG, with the third-party fallback off
 - What the container mounts, and what "be the host" costs
 - Approval prompts, bootstrap seeding, and the skills directory
+- Quick actions, and reference tables for aliases, skills, checks and env keys
 
 **What this enables**
 
@@ -46,6 +47,30 @@ Related:
 - [litellm-routing.md](litellm-routing.md) (the aliases Hermes calls)
 - [public-access.md](public-access.md) (the public name, which `auto` composes)
 - [SECURITY.md](https://github.com/toxicoder/evo-t1-coder-stack/blob/main/SECURITY.md)
+
+## Quick actions
+
+| Task | Command | When |
+|---|---|---|
+| Is the assistant reachable? | `bazelisk run //scripts:hermes-shell -- check` | the first thing to run when an answer looks impossible |
+| Open the assistant in this terminal | `bazelisk run //scripts:hermes-shell` | at the box; the same store as the Chat tab |
+| Ask one question and exit | `bazelisk run //scripts:hermes-shell -- ask "why is coder offline"` | `chat` refuses from a pipe or a cron line |
+| A shell inside its container | `bazelisk run //scripts:hermes-shell -- shell` | to write `/opt/data/.env`, say the push topic |
+| The CLI this image version spells | `bazelisk run //scripts:hermes-shell -- commands` | the subcommand names do not match this page |
+| Print the compose command, run nothing | `bazelisk run //scripts:hermes-shell -- --dry-run` | you want the command, not the run |
+| Audit what it was created with | `bazelisk run //scripts:hermes-doctor` | before a `--force` re-seed and after a merge |
+| Security and privacy only | `bazelisk run //scripts:hermes-doctor -- posture` | the doors, the keys, the approvals mode |
+| The search lane and its guards | `bazelisk run //scripts:hermes-doctor -- web` | after a change to the search lane |
+| The volume copy against the seed | `bazelisk run //scripts:hermes-doctor -- diff` | a box that ran an earlier seed |
+| Two named checks only | `bazelisk run //scripts:hermes-doctor -- --check approvals --check web-lane` | a short re-run |
+| Print the compose line, inspect nothing | `bazelisk run //scripts:hermes-doctor -- --dry-run` | on a box you may not touch |
+| Bring up the stable stack | `bazelisk run //scripts:prod-stack -- up` | `hermes` comes up with the rest |
+| Dev sandbox | `bazelisk run //scripts:dev-stack -- up` | the dashboard lands on 19119, and every published port shifts the same way |
+| Re-seed the volume deliberately | `bazelisk run //scripts:hermes-bootstrap -- --data <mount> --force` | `restart` keeps the old mounts |
+| Bootstrap options | `bazelisk run //scripts:hermes-bootstrap -- --help` | before `--data` and `--force` |
+
+The full reference - every subcommand and flag, and what the stack runners take - is
+[Commands](#commands).
 
 ## Access
 
@@ -165,12 +190,9 @@ bazelisk run //scripts:hermes-shell -- --dry-run    # print the compose command,
 
   It prints key names and never a value, and it launches nothing.
 
-- **Approvals are the same gate, inline.** A dangerous command stops in your tty with
-  `[o]nce | [s]ession | [a]lways | [d]eny`, deny by default.
-
-  There is no browser card here and nothing to approve elsewhere; the terminal door does
-  not loosen `approvals.mode: manual`, and `--yolo` / `HERMES_YOLO_MODE` have no place in
-  this stack. See [Approvals](#approvals).
+- **Approvals are the same gate, inline.** A dangerous command stops in your tty and does
+  not proceed until you answer, deny by default, and there is no browser card here. The
+  mode, the prompt and `--yolo` are explained once: [Approvals](#approvals).
 
 - **An interactive session needs a real tty** (the TUI draws on a pty compose allocates
   from your terminal), so `chat` and `shell` refuse from a pipe or a cron line - that is
@@ -318,25 +340,22 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 
 ### The check names, and the exit codes
 
-- **The fifteen checks:**
+**The fifteen checks:**
 
-  - `approvals` (manual, with cron and unattended both deny)
-  - `terminal-cwd`, `write-root`, `web-lane`, `keyless-egress`, `mcp-servers`,
-    `seed-drift`, `mount-identity`, `image-pin`, `model-key`, `dashboard`, `memories`
-  - `anywhere-door` (the API server's enabled/keyed/bound state and whether the push
-    channel can be answered by strangers)
-  - `webapp-door` (whether the v0.23.0 Webapp listener is switched on in the seed, in
-    the volume copy, or in the container env; it is off, and the dashboard basic-auth
-    triple does not cover that door)
-  - `agent-verbs` (whether the assistant can still reach `scripts/coder-sessions.sh`
-    and the socket those verbs read)
+| Check | What it reports |
+|---|---|
+| `approvals` | manual, with cron and unattended both deny |
+| `terminal-cwd`, `write-root`, `web-lane`, `keyless-egress`, `mcp-servers`, `seed-drift`, `mount-identity`, `image-pin`, `model-key`, `dashboard`, `memories` | - |
+| `anywhere-door` | the API server's enabled/keyed/bound state, and whether the push channel can be answered by strangers |
+| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is off, and the dashboard basic-auth triple does not cover that door |
+| `agent-verbs` | whether the assistant can still reach `scripts/coder-sessions.sh` and the socket those verbs read |
 
-  The last two are the ones that keep the phone story honest: an open door nobody
-  configured, and a closed door nobody can find, are the same class of surprise.
+The last two are the ones that keep the phone story honest: an open door nobody
+configured, and a closed door nobody can find, are the same class of surprise.
 
-- **It reports, it does not gate.** Exit 0 on a clean bill (warnings allowed), 1 when a
-  check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
-  `hermes-shell -- check` stays the thing that decides whether to launch a session.
+**It reports, it does not gate.** Exit 0 on a clean bill (warnings allowed), 1 when a
+check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
+`hermes-shell -- check` stays the thing that decides whether to launch a session.
 
 ### The findings it exists to catch
 
@@ -375,6 +394,24 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 
 ## Models
 
+| Alias | What it is | Where it routes | Baked thinking |
+|---|---|---|---|
+| `agent` | the default, and the tool-capable Spark lane | the three Spark boxes | `xhigh` |
+| `agent-low`, `agent-medium`, `agent-xhigh` | the same Qwen4-35B-A3B-NVFP4 weights as `agent`, with real `tool_calls` | the three Spark boxes | `low`, `medium`, `xhigh` |
+| `agent-swarm` | pinless: each request goes to the least-busy healthy box | the same boxes as `agent` | `xhigh` |
+| `agent-explore` | a wave of read-only mappers | the same boxes as `agent` | `low` |
+| `agent-review` | the skeptics that check what that fleet wrote | the same boxes as `agent` | `xhigh` |
+| `agent-swarm-fast` | a wave of writers; the summary hops to `compaction-spark` | the same boxes as `agent` | `xhigh` |
+| `agent-xhigh-fast` | `agent-swarm-fast`'s pinned twin, the same one-call hop | the same boxes as `agent` | `xhigh` |
+| `agent-turbo` | roughly one stream at a time; one deep conversation, not a lane | the vLLM turbo box | `xhigh` |
+| `deep-chat` | the same served id as `agent-turbo` | the vLLM turbo box | `medium` |
+| `compaction-turbo` | the turbo family's compaction target | the vLLM turbo box | - |
+| `bench` | the pair, and the alias that keeps answering while one box is down | the pair of EVO-X2 boxes running llama.cpp | - |
+| `bench-1`, `bench-2` | one box each, and a bench box loads one GGUF at a time | the EVO-X2 boxes | - |
+| `chat` | `qwen2.5:7b`, and it returns real `tool_calls` | the Arc | - |
+| `coder`, `coder-fast` | the Qwen2.5-Coder weights; the tool call lands in the message body as plain text | the Arc | - |
+| `compaction-fast` | served by the proxy, kept out of the picker, and it carries no tool support | the proxy | - |
+
 - Hermes talks to the LiteLLM proxy the stack already runs: base URL
   `http://litellm:4000/v1`, model alias **`agent`**. That is the tool-capable Spark lane,
   which is what an agent loop needs, and it stays the default.
@@ -392,18 +429,15 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
   deployment ids there are the roster, and `bazelisk run //scripts:subagent-check` prints
   the verdict - and one of four - with **`agent-explore`**, **`agent-review`** and
   **`agent-swarm-fast`** - that the LiteLLM session pin does not cover: same model, the
-  same boxes as `agent`, same baked `xhigh`, but each request is placed on the least-busy
-  healthy box.
+  same boxes as `agent`, but each request is placed on the least-busy healthy box, and
+  the table above carries the level each one bakes.
 
   It is the lane for a parallel fan-out, not for one long Hermes session - a single
   thread would give up the pin's prefix-cache locality and could be prefilled on a
   different box each turn. Hermes keeps `agent` as its default.
 
-  The other three pinless groups serve a Grok Build subagent fleet rather than a chat:
-
-  - `agent-explore` bakes `low` for a wave of read-only mappers
-  - `agent-review` bakes `xhigh` for the skeptics that check what that fleet wrote
-  - `agent-swarm-fast` is `agent-swarm` again for a wave of writers
+  The other three pinless groups serve a Grok Build subagent fleet rather than a chat;
+  the table above carries what each one bakes.
 
   The two `-fast` aliases, that one and its pinned twin **`agent-xhigh-fast`**, differ
   from their parents in one call only: the proxy, not the client, re-serves that
@@ -715,23 +749,27 @@ The assistant can look things up, and the query leaves through your own SearXNG.
 
 ## Approvals
 
-- The seeded config sets `approvals.mode: manual`. `cron_mode` and `unattended_mode` are
-  both `deny`, so a scheduled or unattended run cannot approve anything either.
-- Leave the mode on `manual`. `off` is `--yolo`: every mutating command executes on the
-  host with no card.
-- `terminal.backend: local` keeps the dangerous-command checker active. The `docker`
-  backend skips that checker, because it treats the container as the safety boundary -
-  and here the container is mounted onto the host, so that boundary is not real.
+One gate on both doors, and the one place its mode and `--yolo` are explained.
+
+| Setting | Shipped value | What it does |
+|---|---|---|
+| `approvals.mode` | `manual` | a mutating command stops for a card. `off` is `--yolo`: every mutating command executes on the host with no card |
+| `approvals.cron_mode` | `deny` | a scheduled run cannot approve anything either |
+| `approvals.unattended_mode` | `deny` | same, unattended |
+| `terminal.backend` | `local` | keeps the dangerous-command checker active. The `docker` backend skips that checker, because it treats the container as the safety boundary - and here the container is mounted onto the host, so that boundary is not real |
+
 - Working agreement with the assistant: it explains the plan in chat, then waits for the
   approval card in the Chat tab before running anything mutating. If a run looks like it
   is acting without one, stop it and re-read the mode.
 - From the terminal door the same gate is inline in your tty: a dangerous command stops
   with `[o]nce | [s]ession | [a]lways | [d]eny` and does not proceed until you answer,
-  with deny the default.
+  with deny the default. There is no browser card there, and nothing to approve
+  elsewhere.
 
   An approval is scoped to the session you answer in, so a yes given over there does not
-  cover a fresh session opened at this door. `--yolo` and `HERMES_YOLO_MODE` bypass the
-  gate entirely; they have no place here.
+  cover a fresh session opened at this door.
+- `--yolo` and `HERMES_YOLO_MODE` bypass the gate entirely; the terminal door does not
+  loosen `approvals.mode: manual`, and neither has a place in this stack.
 
 ## Bootstrap and skills
 
@@ -775,23 +813,23 @@ recreate the container and the env applies.
 - A skill is one directory: `hermes/skills/<name>/SKILL.md`, with
   [agentskills.io](https://agentskills.io) frontmatter for the name and description.
   Commit it, and the next `up` has it.
-- What ships, and which question each one answers:
 
-  - `evo-stack-ops` (pull, status, restart, logs for this stack)
-  - `coder-workspace` (workspaces and their GitHub auth)
-  - `coding-agents` (what the coding agents in those workspaces are doing right now,
-    and how to answer, start, or stop one — the `//scripts:coder-sessions` verbs)
-  - `model-routing` (which LiteLLM alias, and how to switch it)
-  - `host-linux-ops` (the right Linux command, what each flag does, and the blast
-    radius before it runs)
-  - `host-diagnostics` (read-only triage for a slow, hot, full or failing box)
-  - `web-research` (what is worth looking up, how to read an empty answer from the
-    lane above, and what that lane refuses to do)
-  - `deploy-from-github` (a named repository to running, with the read-first,
-    pin-the-ref, isolate, preflight, health-check, keep-a-rollback order)
+What ships, and which question each one answers:
 
-  The last four are what make the terminal door worth opening: they carry the mentoring
-  stance - inspect, explain, propose, then act on the yes.
+| Skill | Which question it answers |
+|---|---|
+| `evo-stack-ops` | pull, status, restart, logs for this stack |
+| `coder-workspace` | workspaces and their GitHub auth |
+| `coding-agents` | what the coding agents in those workspaces are doing right now, and how to answer, start, or stop one - the `//scripts:coder-sessions` verbs |
+| `model-routing` | which LiteLLM alias, and how to switch it |
+| `host-linux-ops` | the right Linux command, what each flag does, and the blast radius before it runs |
+| `host-diagnostics` | read-only triage for a slow, hot, full or failing box |
+| `web-research` | what is worth looking up, how to read an empty answer from the lane above, and what that lane refuses to do |
+| `deploy-from-github` | a named repository to running, with the read-first, pin-the-ref, isolate, preflight, health-check, keep-a-rollback order |
+
+The last four are what make the terminal door worth opening: they carry the mentoring
+stance - inspect, explain, propose, then act on the yes.
+
 - A bind-mounted skill needs no recreate when the agent reloads skills from disk; start a
   **new session** - a fresh Chat tab, or a new `hermes-shell` run - and the new skill is
   offered. Recreate only if it still does not show up, since `restart` keeps the old
@@ -854,6 +892,43 @@ recreate the container and the env applies.
   with `--writable`, and the file tools refuse anything outside the image's
   `HERMES_WRITE_SAFE_ROOT` (the official default is `/opt/data`) with no prompt at all.
   Name the narrowest directory that finishes the job.
+
+## Environment keys
+
+Every key below is read from `.env` or by compose, except the four `NTFY_*` keys, which
+live in the assistant's own `/opt/data/.env`.
+
+| Key | What it sets | Shipped default |
+|---|---|---|
+| `HERMES_DASHBOARD_PORT` | the dashboard's host port | `9119`; the dev sandbox shifts it to `19119` |
+| `HERMES_DASHBOARD_USER` | the basic-auth username (**Signing in**) | `admin` |
+| `HERMES_DASHBOARD_PASSWORD` | the basic-auth password; bootstrap generates it | - |
+| `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` | the provider compose supplies (**Auth**) | `admin` |
+| `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` | the provider compose supplies | `change-me-hermes` |
+| `HERMES_DASHBOARD_BASIC_AUTH_SECRET` | the provider compose supplies | `change-me-hermes-secret` |
+| `HERMES_DASHBOARD_INSECURE` | nothing: a deprecated no-op, and not how the public name is opened | - |
+| `HERMES_DASHBOARD_PUBLIC_URL` | the public origin, set by compose from `STACK_HERMES_URL`; applies when the container is recreated | - |
+| `STACK_HERMES_URL` | what bootstrap writes, and what the Homepage card links to | - |
+| `STACK_PUBLIC_HOSTS` | `auto` composes `hermes-<suffix>.<base>`, or an explicit list names it | - |
+| `HERMES_API_SERVER_ENABLED` | the headless API door | off |
+| `HERMES_API_BIND` | where the API server binds, when something off this host should reach it | the published mapping binds loopback |
+| `HERMES_API_SERVER_KEY` | the bearer key, generated by bootstrap with the other secrets and required whenever the server is on | - |
+| `API_SERVER_MODEL_NAME` | what a model-listing frontend shows | `hermes` |
+| `API_SERVER_CORS_ORIGINS` | an origin allowlist, only for a client you named on purpose | unset |
+| `NTFY_TOPIC` | its presence is what registers the push adapter | - |
+| `NTFY_PUBLISH_TOPIC` | the topic this box publishes to | - |
+| `NTFY_SERVER_URL` | the ntfy endpoint | `https://ntfy.sh` |
+| `NTFY_ALLOWED_USERS` | inbound; leave it unset and the channel is push-only | unset |
+| `HERMES_WRITE_SAFE_ROOT` | the directory the file tools may write in; anywhere else is refused outright and no approval card appears | `/opt/data` |
+| `HERMES_UID`, `HERMES_GID` | the host operator, so a file Hermes writes into `$STACK_HOST_PATH` is yours to commit | - |
+| `HERMES_MODEL` | what `-m/--model <alias>` sets in the container | - |
+| `TERMINAL_CWD` | the backstop for a config that names no `terminal.cwd` | - |
+| `STACK_HOST_PATH` | the checkout's `pwd -P`, or its git top-level, mounted at the same path inside the container | empty falls back to `.:/opt/stack` |
+| `STACK_DEPLOY_PATH` | the deploy workspace | `/opt/stack-deploy` |
+| `STACK_HERMES_SEARCH_URL` | the SearXNG the `web_search` provider dials | `http://searxng:8181` |
+| `LITELLM_MASTER_KEY` | substituted from the environment into the seeded `config.yaml` | - |
+| `EVO_T1_FAST_COMPACTION_TARGET` | naming a group overrides the router's family map for every default lane | blank |
+| `DOCKER_GID` | `group_add`, with the socket | - |
 
 ## Commands
 
