@@ -8,6 +8,7 @@ tags: [env, config, update-configs, maintenance]
 
 **What's on this page**
 
+- Quick actions: which `update-configs` mode to run, and when
 - Which files go stale and why `git pull` cannot fix them
 - The two passes of `update-configs`, and the flags that select one
 - That env comments always refresh from the twin, even when values stay
@@ -31,6 +32,18 @@ These four sections are also the long form of the `.env.sample` comments that
 point here: GitHub external auth, Grok profile mode, public hosts, and the
 Spark `agent` model group. Where a topic page already owns a subject, this page
 points at it instead of restating it.
+
+## Quick actions
+
+| Task | Command | When |
+|---|---|---|
+| Plan the env pass, write nothing | `bazelisk run //scripts:update-configs -- env --dry-run` | after every pull, before the real run |
+| Refresh the env files from their twins | `bazelisk run //scripts:update-configs -- env` | after every pull |
+| Refresh them where no TTY can prompt | `bazelisk run //scripts:update-configs -- env --non-interactive` | scripts and CI |
+| Plan the workspace pass | `bazelisk run //scripts:update-configs -- workspace --dry-run` | before any reseed |
+| Run both passes | `bazelisk run //scripts:update-configs -- all` | the full refresh |
+
+The five commands in one block:
 
 ```sh
 bazelisk run //scripts:update-configs -- env --dry-run
@@ -95,7 +108,7 @@ rewrite lands in a staging file and replaces the live file only at the end,
 with mode `600` kept.
 
 On a TTY the pass then walks every key that is new this pull or still a placeholder
-(`change-me…`, `NOTSET`, `YOUR_LAN_IP`).
+(`change-me...`, `NOTSET`, `YOUR_LAN_IP`).
 
 - An empty value whose example default is also empty is the intended value (LAN-only
   `STACK_PUBLIC_HOSTS`, a parked MCP flag) and is not asked again.
@@ -241,7 +254,7 @@ usage error and prints the usage rather than guessing.
 A target named without a flag is a container, the same reading `refresh-configs`
 gives a bare word, so these two lines address the same container:
 
-```bash
+```sh
 bazelisk run //scripts:update-configs -- workspace coder-alx-main
 bazelisk run //scripts:update-configs -- workspace --container coder-alx-main
 ```
@@ -256,7 +269,7 @@ On a TTY the env pass asks by default (`-i`/`--interactive` is then a no-op;
 `--non-interactive` turns it off).
 
 For every key that is new this pull or still
-`change-me…`/`NOTSET`/`YOUR_LAN_IP` it prints the explanation the twin carries
+`change-me...`/`NOTSET`/`YOUR_LAN_IP` it prints the explanation the twin carries
 above that key and prompts for a value:
 
 - Enter keeps a reusable value already set in a sibling env file, or the example default.
@@ -602,51 +615,14 @@ checks to run on the Traefik box.
 The `agent` model group is three deployments behind one LiteLLM alias, one per
 Spark box - all serving qwen4-35b-a3b-nvfp4 - and these are the keys that fill it:
 
-- `SPARKn_HOST` is where each box is named - once. docker-compose.yml composes
-  every Spark URL from it plus the port below, so a box that gets a new
-  DHCP name or a static IP is edited in this one place and the LiteLLM
-  deployments, the dashboard's per-box cards, and the host list
-  `//scripts:spark-verify` / `//scripts:spark-configure` probe all move
-  together.
-
-  - The shipped placeholders do not resolve on purpose: leave a box you
-    do not run empty and its alias and its card both report down.
-
-- `SPARK_HTTP_PORT` (default 8888) is the port every box of the recipe answers
-  on - TensorFold's `/v1` and `/health`, for the `agent` lane and the cards.
-- `SPARKn_OPENAI_URL` is the OpenAI-compatible `/v1` endpoint. It is an
-  override, kept commented in the twin: set it when that box answers somewhere
-  the host plus port cannot express (https behind a reverse proxy, two boxes on
-  one host).
-
-  - A value set there wins outright, and that box's dashboard card does
-    not follow it - name the same host in `SPARKn_HEALTH_URL` too.
-  - A workspace
-    pins its session to one healthy `/v1` box; fresh session-id-less traffic fans
-    out by `least-busy`, shortest in-flight queue first.
-
-- `SPARK_n_API_KEY` is the bearer token for each endpoint. TensorFold is
-  vLLM-lineage, so treat it like vLLM/SGLang: any non-empty string is accepted
-  unless the server was started with `--api-key`, in which case set the REAL key
-  per box.
-
-  - Empty is not a working value - LiteLLM v1.102.1 fails every request at
-    client construction (`AuthenticationError`, before reaching the box) and `agent`
-    falls back to `coder`.
-  - The placeholder `local-spark` is not a secret and is
-    ignored by a keyless backend.
-
-- `SPARKn_HEALTH_URL` (kept commented in the twin) feed the dashboard's per-box
-  Spark cards - one widget per box, so no card assumes one "usual" box. Compose
-  builds each from `SPARKn_HOST` plus `SPARK_HTTP_PORT`; nothing but the
-  dashboard reads them.
-- `AGENT_MODEL_URL` is the single `/v1/models` URL the "Agent backend" card uses
-  for both its browser link and its status probe. It defaults to box 2 - same
-  `SPARK2_HOST`, same `SPARK_HTTP_PORT` - and all three boxes serve the same
-  model id, so point it at any reachable one when you want the card to follow a
-  particular box.
-
-  - The per-box health keys are what tell you which one answered.
+| Key | Default | What it does |
+|---|---|---|
+| `SPARKn_HOST` | shipped placeholder, does not resolve | where each box is named - once. docker-compose.yml composes every Spark URL from it plus the port below, so a box that gets a new DHCP name or a static IP is edited in this one place and the LiteLLM deployments, the dashboard's per-box cards, and the host list `//scripts:spark-verify` / `//scripts:spark-configure` probe all move together. The shipped placeholders do not resolve on purpose: leave a box you do not run empty and its alias and its card both report down |
+| `SPARK_HTTP_PORT` | `8888` | the port every box of the recipe answers on - TensorFold's `/v1` and `/health`, for the `agent` lane and the cards |
+| `SPARKn_OPENAI_URL` | kept commented in the twin | the OpenAI-compatible `/v1` endpoint; an override: set it when that box answers somewhere the host plus port cannot express (https behind a reverse proxy, two boxes on one host). A value set there wins outright, and that box's dashboard card does not follow it - name the same host in `SPARKn_HEALTH_URL` too. A workspace pins its session to one healthy `/v1` box; fresh session-id-less traffic fans out by `least-busy`, shortest in-flight queue first |
+| `SPARK_n_API_KEY` | placeholder `local-spark` | the bearer token for each endpoint. TensorFold is vLLM-lineage, so treat it like vLLM/SGLang: any non-empty string is accepted unless the server was started with `--api-key`, in which case set the REAL key per box. Empty is not a working value - LiteLLM v1.102.1 fails every request at client construction (`AuthenticationError`, before reaching the box) and `agent` falls back to `coder`. The placeholder `local-spark` is not a secret and is ignored by a keyless backend |
+| `SPARKn_HEALTH_URL` | kept commented in the twin | feeds the dashboard's per-box Spark cards - one widget per box, so no card assumes one "usual" box. Compose builds each from `SPARKn_HOST` plus `SPARK_HTTP_PORT`; nothing but the dashboard reads them |
+| `AGENT_MODEL_URL` | box 2 - same `SPARK2_HOST`, same `SPARK_HTTP_PORT` | the single `/v1/models` URL the "Agent backend" card uses for both its browser link and its status probe. All three boxes serve the same model id, so point it at any reachable one when you want the card to follow a particular box; the per-box health keys are what tell you which one answered |
 
 ### When no Spark host is set
 
@@ -696,51 +672,30 @@ decide. A dotenv line overrides each one.
 
 #### The five keys
 
-- `EVO_T1_FAST_COMPACTION` (default on) is the kill switch: `0`, `false`, `off` or
-  `no` stop the hop outright, and a value that is none of those nor `1`, `true`,
-  `on`, `yes` leaves it off too, with one warning line naming what was read.
-- `EVO_T1_FAST_COMPACTION_LANES` (default
-  `agent-xhigh-fast,agent-swarm-fast,agent-turbo,deep-chat`)
-  names the model groups that may hop - name one of them to narrow the hop to
-  that lane alone. The four shipped lanes are the two Spark `*-fast` pair and the two
-  turbo rows; naming a lane is what arms its summary call, and the family map below is
-  what decides where that call goes.
-- `EVO_T1_FAST_COMPACTION_TARGET` (default empty) is the tier a
-  summary under the guard is moved to, and empty - the shipped value - is not "nowhere":
-  it leaves the choice to the family map, so Spark lanes compact on `compaction-spark`
-  and the two turbo lanes on `compaction-turbo`.
+| Key | Default | What it does |
+|---|---|---|
+| `EVO_T1_FAST_COMPACTION` | on | the kill switch: `0`, `false`, `off` or `no` stop the hop outright, and a value that is none of those nor `1`, `true`, `on`, `yes` leaves it off too, with one warning line naming what was read |
+| `EVO_T1_FAST_COMPACTION_LANES` | `agent-xhigh-fast,agent-swarm-fast,agent-turbo,deep-chat` | names the model groups that may hop - name one of them to narrow the hop to that lane alone. The four shipped lanes are the two Spark `*-fast` pair and the two turbo rows; naming a lane is what arms its summary call, and the family map below is what decides where that call goes |
+| `EVO_T1_FAST_COMPACTION_TARGET` | empty | the tier a summary under the guard is moved to, and empty - the shipped value - is not "nowhere": it leaves the choice to the family map, so Spark lanes compact on `compaction-spark` and the two turbo lanes on `compaction-turbo`. A set value overrides the whole map and sends every default lane, Spark and turbo alike, to the one group named |
+| `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` | `24000` | the guard, and it picks a tier rather than ending the hop: it is the line between the family target and `EVO_T1_FAST_COMPACTION_SPARK_TARGET`, a summary at or under it is answered by the group its own family ships, and one above it is not. The guard is a ceiling the module may lower and never raise: the target group's own `max_input_tokens` in `litellm/config.yaml` caps it, and a value set above that window forks to `_SPARK_TARGET` anyway with one warning line naming both numbers |
+| `EVO_T1_FAST_COMPACTION_SPARK_TARGET` | `agent-low` | where a summary above the guard goes instead: a Spark group, so it carries the 262144-token window a full-size summary needs, at thinking baked `low` rather than `xhigh`. Blank it, or name the lane the call arrived on, and an oversized summary stays where it is - the pre-hop behaviour |
 
-  - A lane the map holds no entry for - the Arc and bench groups - has no default target
-    and stays where it was sent, which is the pre-hop behaviour for those lanes.
-  - A set value overrides the whole map and sends every default lane, Spark and turbo
-    alike, to the one group named. `compaction-fast`, the Arc's own summariser, is
-    reachable only this way: it is the old cross-family policy of every summary going to
-    the Arc.
-  - Naming `compaction-turbo` as that override sends all four default lanes to the vLLM
-    box instead of the Spark boxes, and it has to be set beside the guard - see
-    [Opting the compaction hop onto the fast box](#opting-the-compaction-hop-onto-the-fast-box).
+The detail the cells cannot carry:
 
-- `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (default `24000`) is the guard, and it
-  picks a tier rather than ending the hop.
-
-  - It is the line between the family target and `EVO_T1_FAST_COMPACTION_SPARK_TARGET`:
-    a summary at or under it is answered by the group its own family ships, and one above
-    it is not, because a model answers inside the window it declares and Ollama clamps an
-    over-long input instead of refusing it, so a summary above that estimate is never
-    handed over to be quietly truncated.
-  - The guard is a ceiling the module may lower and never raise: the target
-    group's own `max_input_tokens` in `litellm/config.yaml` caps it - `compaction-spark`
-    and `compaction-turbo` both declare 262144, and the Arc's `compaction-fast` declares
-    32768 - and a value set above that window forks to `_SPARK_TARGET` anyway with one
-    warning line naming both numbers. A group that declares no window leaves the guard
-    whole, and the module logs one line saying the fork runs on this key alone.
-
-- `EVO_T1_FAST_COMPACTION_SPARK_TARGET` (default `agent-low`) is where a summary
-  above the guard goes instead: a Spark group, so it carries the 262144-token
-  window a full-size summary needs, at thinking baked `low` rather than `xhigh`.
-
-  - Blank it, or name the lane the call arrived on, and an oversized summary stays
-    where it is - the pre-hop behaviour.
+- A lane the map holds no entry for - the Arc and bench groups - has no default
+  target and stays where it was sent, which is the pre-hop behaviour for those lanes.
+- `compaction-fast`, the Arc's own summariser, is reachable only through a set
+  `_TARGET`: it is the old cross-family policy of every summary going to the Arc.
+- Naming `compaction-turbo` as that override sends all four default lanes to the
+  vLLM box instead of the Spark boxes, and it has to be set beside the guard - see
+  [Opting the compaction hop onto the fast box](#opting-the-compaction-hop-onto-the-fast-box).
+- A model answers inside the window it declares and Ollama clamps an over-long
+  input instead of refusing it, so a summary above the guard estimate is never
+  handed over to be quietly truncated.
+- The windows the cap works against: `compaction-spark` and `compaction-turbo`
+  both declare 262144, and the Arc's `compaction-fast` declares 32768.
+- A group that declares no window leaves the guard whole, and the module logs one
+  line saying the fork runs on this key alone.
 
 ### The guard and the client threshold
 
@@ -768,97 +723,6 @@ figures for the Spark lane before it existed, both swept out of the session logs
 `bazelisk test //tests:bats_litellm_config_test`
 pins the config and the compose passthrough, and `docs/troubleshooting.md` names the one log
 line that shows the hop firing.
-
-## Turbo and bench model groups
-
-Two tiers sit beside Spark: one vLLM box that answers far faster than a Spark box can,
-and two llama.cpp boxes that answer with whatever model someone last loaded onto them.
-Six aliases sit over them - `agent-turbo`, `deep-chat`, `compaction-turbo`, `bench`,
-`bench-1`, `bench-2` - and these are the keys that fill them.
-
-### The keys that fill the tiers
-
-- `TURBO_HOST` and `TURBO_PORT` (default 8000) name the vLLM box - once. Compose
-  builds the LiteLLM endpoint, the health probe, and the dashboard's turbo card from
-  this pair plus the three keys below, so a box that gets a new DHCP name or a static
-  IP is edited in this one place and everything that reads it moves together.
-
-  - Both carry a real shipped default rather than a placeholder, so there is nothing
-    to blank here; change them only when that box is somewhere else.
-
-- `TURBO_OPENAI_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}/v1`) is the
-  OpenAI-compatible endpoint LiteLLM sends to. It is an override, written in the
-  `${VAR:-default}` colon form, so a blanked line means "use the host and the port".
-
-  - A value set there wins outright and the dashboard card does not follow it - name
-    the same box in `TURBO_HEALTH_URL` too.
-  - The path matters on this box: `/models` without `/v1` answers 404, so the URL has
-    to carry the `/v1`.
-
-- `TURBO_API_KEY` (default `local-turbo`) is the bearer token. The box is
-  vLLM-lineage and runs keyless, so any non-empty string is accepted unless it was
-  started with `--api-key`, in which case set the REAL key.
-
-  - Empty is not a working value - LiteLLM v1.102.1 fails every request at client
-    construction (`AuthenticationError`, before the box is reached) and the alias takes
-    its fallback: `agent-turbo` and `deep-chat` to `agent` then `coder`,
-    `compaction-turbo` to `agent-low` then `coder`.
-  - The placeholder is not a secret and a keyless backend ignores it.
-
-- `TURBO_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}`) is the box root the
-  dashboard's turbo card links to. It carries no path: the card appends `/v1/models` to
-  it, so an operator who fronts the box with https sets this key alone.
-- `TURBO_HEALTH_URL` (default `http://${TURBO_HOST}:${TURBO_PORT}/health`) feeds the
-  dashboard's turbo card; nothing but the card reads it.
-- `EVOX2_1_HOST` and `EVOX2_2_HOST` name the two llama.cpp boxes - once each - and
-  `EVOX2_PORT` (default 8080) is the port both answer on. Compose, the per-box
-  dashboard cards, and `//scripts:bench` all read that trio.
-
-  - Each box loads one model at a time and either one may be down. That is the normal
-    state this tier is built around, not a fault to chase.
-
-- `EVOX2_n_OPENAI_URL` (default `http://${EVOX2_n_HOST}:${EVOX2_PORT}/v1`, the same
-  `${VAR:-default}` colon form) is each box's `/v1` endpoint.
-- `EVOX2_n_API_KEY` (default `local-bench`) is each box's bearer token. `llama-server`
-  runs with no api key, so any non-empty string works.
-
-  - Empty fails the way it does on the turbo box: at client construction, before
-    anything reaches the box.
-
-- `EVOX2_URL` (default `http://${EVOX2_1_HOST}:${EVOX2_PORT}`) is the box root the bench
-  card links to, and it names box 1 alone: the card's widget appends `/v1/models` to it,
-  while box 2's card is health-only and so has no link to retarget.
-- `EVOX2_n_HEALTH_URL` (default `http://${EVOX2_n_HOST}:${EVOX2_PORT}/health`) feed the
-  cards and `//scripts:bench`.
-
-`bazelisk run //scripts:bench -- status` probes all three boxes at once, which is the
-fastest way to tell a key that is wrong apart from a box that is simply down.
-
-### What each tier answers like
-
-The two tiers differ in one way an operator has to know before selecting an alias, and
-it is a property of the backend rather than of this config:
-
-- The turbo box **validates** the served model id. Only the exact
-  `/models/Qwen3.8-27B-NVFP4` answers 200 - `Qwen3.8-27B-NVFP4` and the lower-cased
-  form both answer 404 - so that string is spelled out in `litellm/config.yaml` and a
-  rename on the box is a config edit, not a restart. It always emits a `reasoning`
-  field, and takes roughly one stream at a time.
-- Both bench boxes **ignore** the requested model id: `model: "any-name-works"`
-  returns 200 from whichever GGUF is loaded, and the reply's `model` field carries the
-  real id.
-
-  - That is what makes swapping a model a zero-config event here - change
-    `MODEL_FILE`/`CONTEXT` in the box's `llama-server` systemd unit and
-    `systemctl restart llama-server` - and it is why no `bench*` alias may name a
-    model family: a family-named alias could silently answer with a different model.
-
-Measured on 2026-12-06 from this workspace against each box's own `/v1`: 59.8 tok/s on
-turbo, 24.5 on bench box 1, 15.6 on bench box 2 - the two bench boxes at their 131072-token
-windows - each emitting real tool calls.
-
-[litellm-routing.md](litellm-routing.md) owns the alias table, the picker, and why the
-turbo box never joins a fan-out lane.
 
 ### Opting the compaction hop onto the fast box
 
@@ -913,3 +777,62 @@ to leave that group room to answer.**
 - Set `_TARGET` to a group that declares no window and the guard runs whole on this key
   alone, with one log line saying so - the same hazard the Arc tier carries, so name a
   group that declares its window.
+
+## Turbo and bench model groups
+
+Two tiers sit beside Spark: one vLLM box that answers far faster than a Spark box can,
+and two llama.cpp boxes that answer with whatever model someone last loaded onto them.
+Six aliases sit over them - `agent-turbo`, `deep-chat`, `compaction-turbo`, `bench`,
+`bench-1`, `bench-2` - and these are the keys that fill them.
+
+### The keys that fill the tiers
+
+**The turbo box:**
+
+| Key | Default | What it does |
+|---|---|---|
+| `TURBO_HOST` + `TURBO_PORT` | a real shipped default; port `8000` | name the vLLM box - once. Compose builds the LiteLLM endpoint, the health probe, and the dashboard's turbo card from this pair plus the three keys below, so a box that gets a new DHCP name or a static IP is edited in this one place and everything that reads it moves together. Both carry a real shipped default rather than a placeholder, so there is nothing to blank here; change them only when that box is somewhere else |
+| `TURBO_OPENAI_URL` | `http://${TURBO_HOST}:${TURBO_PORT}/v1` | the OpenAI-compatible endpoint LiteLLM sends to; an override, written in the `${VAR:-default}` colon form, so a blanked line means "use the host and the port". A value set there wins outright and the dashboard card does not follow it - name the same box in `TURBO_HEALTH_URL` too. The path matters on this box: `/models` without `/v1` answers 404, so the URL has to carry the `/v1` |
+| `TURBO_API_KEY` | `local-turbo` | the bearer token. The box is vLLM-lineage and runs keyless, so any non-empty string is accepted unless it was started with `--api-key`, in which case set the REAL key. Empty is not a working value - LiteLLM v1.102.1 fails every request at client construction (`AuthenticationError`, before the box is reached) and the alias takes its fallback: `agent-turbo` and `deep-chat` to `agent` then `coder`, `compaction-turbo` to `agent-low` then `coder`. The placeholder is not a secret and a keyless backend ignores it |
+| `TURBO_URL` | `http://${TURBO_HOST}:${TURBO_PORT}` | the box root the dashboard's turbo card links to. It carries no path: the card appends `/v1/models` to it, so an operator who fronts the box with https sets this key alone |
+| `TURBO_HEALTH_URL` | `http://${TURBO_HOST}:${TURBO_PORT}/health` | feeds the dashboard's turbo card; nothing but the card reads it |
+
+**The two bench boxes:**
+
+| Key | Default | What it does |
+|---|---|---|
+| `EVOX2_1_HOST`, `EVOX2_2_HOST` | - | name the two llama.cpp boxes - once each |
+| `EVOX2_PORT` | `8080` | the port both answer on. Compose, the per-box dashboard cards, and `//scripts:bench` all read that trio. Each box loads one model at a time and either one may be down; that is the normal state this tier is built around, not a fault to chase |
+| `EVOX2_n_OPENAI_URL` | `http://${EVOX2_n_HOST}:${EVOX2_PORT}/v1` | each box's `/v1` endpoint, in the same `${VAR:-default}` colon form |
+| `EVOX2_n_API_KEY` | `local-bench` | each box's bearer token. `llama-server` runs with no api key, so any non-empty string works. Empty fails the way it does on the turbo box: at client construction, before anything reaches the box |
+| `EVOX2_URL` | `http://${EVOX2_1_HOST}:${EVOX2_PORT}` | the box root the bench card links to, and it names box 1 alone: the card's widget appends `/v1/models` to it, while box 2's card is health-only and so has no link to retarget |
+| `EVOX2_n_HEALTH_URL` | `http://${EVOX2_n_HOST}:${EVOX2_PORT}/health` | feeds the cards and `//scripts:bench` |
+
+`bazelisk run //scripts:bench -- status` probes all three boxes at once, which is the
+fastest way to tell a key that is wrong apart from a box that is simply down.
+
+### What each tier answers like
+
+The two tiers differ in one way an operator has to know before selecting an alias, and
+it is a property of the backend rather than of this config:
+
+- The turbo box **validates** the served model id. Only the exact
+  `/models/Qwen3.8-27B-NVFP4` answers 200 - `Qwen3.8-27B-NVFP4` and the lower-cased
+  form both answer 404 - so that string is spelled out in `litellm/config.yaml` and a
+  rename on the box is a config edit, not a restart. It always emits a `reasoning`
+  field, and takes roughly one stream at a time.
+- Both bench boxes **ignore** the requested model id: `model: "any-name-works"`
+  returns 200 from whichever GGUF is loaded, and the reply's `model` field carries the
+  real id.
+
+  - That is what makes swapping a model a zero-config event here - change
+    `MODEL_FILE`/`CONTEXT` in the box's `llama-server` systemd unit and
+    `systemctl restart llama-server` - and it is why no `bench*` alias may name a
+    model family: a family-named alias could silently answer with a different model.
+
+Measured on 2026-12-06 from this workspace against each box's own `/v1`: 59.8 tok/s on
+turbo, 24.5 on bench box 1, 15.6 on bench box 2 - the two bench boxes at their 131072-token
+windows - each emitting real tool calls.
+
+[litellm-routing.md](litellm-routing.md) owns the alias table, the picker, and why the
+turbo box never joins a fan-out lane.

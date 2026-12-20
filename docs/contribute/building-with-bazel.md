@@ -8,8 +8,9 @@ tags: [bazel, build, contributing]
 
 **What's on this page**
 
+- Quick actions: the three entry commands, in one table
 - Stack-host bootstrap: the one script run straight from a shell
-- The contributor path — the dev container, or `test-in-image` — and where it fits
+- The contributor path - the dev container, or `test-in-image` - and where it fits
 - The daily commands, and the Makefile shim over them
 - What Bazel brings over running the scripts directly
 - Script targets, runfiles, and why a new `scripts/*.sh` is a target automatically
@@ -26,6 +27,14 @@ the same commands. [test-with-bazel.md](test-with-bazel.md) covers the Bats harn
 [../branching.md](../branching.md) the branch rules that CI guards;
 [devcontainer.md](devcontainer.md) the container that carries the toolchain.
 
+## Quick actions
+
+| Task | Command | When |
+| --- | --- | --- |
+| Bootstrap the stack host | `bash scripts/setup-host.sh` | On the stack host, before Bazel exists |
+| Run the gate inside the golden image | `bazelisk run //scripts:test-in-image --` | On any machine that is not the contributor container |
+| The daily commands | [Daily commands](#daily-commands) | Tests, lint, validate, and the stack CLIs |
+
 ## The contributor path
 
 The toolchain Bazel drives comes from one Linux golden image, `images/dev/Dockerfile`, and
@@ -37,15 +46,16 @@ the contributor path is that image rather than a set of tools installed on your 
   docker-runs `evo-t1-dev:latest` and runs the gate inside it.
 
 Both give you the GNU userland the gate runs on, which a macOS laptop cannot promise
-natively. Neither replaces the bootstrap below — that one is for the stack host.
+natively. Neither replaces the bootstrap below - that one is for the stack host.
 
 ## Stack-host bootstrap
 
 `scripts/setup-host.sh` is the only script run straight from a shell, and it is the
 **stack host's** bootstrap: the box that runs Coder, LiteLLM, Ollama, Kasm, Homepage and
-Hermes, where Compose and Bazel have to live on the host itself. It installs what Bazel
-needs (Bazelisk, shellcheck, shfmt, buildifier, Terraform), so it necessarily runs before
-Bazel exists — that is its whole exemption, not a convenience:
+Hermes, where Compose and Bazel have to live on the host itself.
+
+It installs what Bazel needs (Bazelisk, shellcheck, shfmt, buildifier, Terraform), so it
+necessarily runs before Bazel exists - that is its whole exemption, not a convenience:
 
 ```sh
 bash scripts/setup-host.sh          # repair leftovers and Linux DNS, then install
@@ -69,21 +79,25 @@ Everything else is a Bazel target, including every `scripts/*.sh`.
 ### CI repeats the gate
 
 CI repeats the gate from a clean runner inside the same golden image:
-`.github/workflows/ci.yml` builds
-`images/dev` with buildx and the Actions layer cache and docker-runs the fast gate
-(`//:test-fast` and `//:lint` in one invocation, the shape
-`scripts/pre-commit.sh` runs locally), the ownership audit, `//:validate` and the
-full `//:test-all` in it, so the bazel job does not install the pins onto the runner
-at all — the image already carries them.
+`.github/workflows/ci.yml` builds `images/dev` with buildx and the Actions layer
+cache, then docker-runs the fast gate, the ownership audit, `//:validate` and the
+full `//:test-all` in it.
 
-Three caches persist on that path: the buildx GHA layer cache, so a pull
-request that leaves `images/dev/**` alone replays the image layers, plus the Bazel
-repository and disk caches under `EVO_T1_BAZEL_CACHE` / `EVO_T1_BAZEL_DISK_CACHE`,
-each wrapped in its own `actions/cache` pair.
+The fast gate is `//:test-fast` and `//:lint` in one invocation, the shape
+`scripts/pre-commit.sh` runs locally. The bazel job installs no pins onto the runner
+at all - the image already carries them.
+
+Three caches persist on that path, each wrapped in its own `actions/cache` pair:
+
+| Cache | Backed by | What it saves |
+| --- | --- | --- |
+| buildx GHA layer cache | the workflow | A pull request that leaves `images/dev/**` alone replays the image layers |
+| Bazel repository cache | `EVO_T1_BAZEL_CACHE` | Each external archive downloads once per key |
+| Bazel disk cache | `EVO_T1_BAZEL_DISK_CACHE` | Every compiled action replays across runs |
 
 ## Daily commands
 
-```bash
+```sh
 bazelisk test //:test-fast
 bazelisk test //tests:bats_common_test
 bazelisk test //:lint --test_tag_filters=manual
@@ -132,40 +146,48 @@ Those operator runs are bounded: a script's non-interactive `docker exec` closes
 ## What Bazel brings
 
 - **Hermetic sandbox.** `test --spawn_strategy=local,sandboxed` and `build
-  --spawn_strategy=sandboxed`: an action sees its declared inputs and its runfiles tree, not
-  the whole checkout. That is why a suite declares its stubs and payload files as `data` and
-  why a script resolves its repo root with `resolve_checkout` (`scripts/lib/common.sh`) instead of
-  trusting the cwd.
+  --spawn_strategy=sandboxed`: an action sees its declared inputs and its runfiles tree,
+  not the whole checkout.
 - **Action cache.** An action's outputs are keyed on its inputs and command line, so an
   unchanged suite replays its cached PASS instead of re-running Bats.
 - **Local disk and repository cache.** `.bazelrc` points `--disk_cache` at
   `~/.cache/bazel-disk` and `--repository_cache` at `~/.cache/bazel-repo`. A contributor
   container and a Coder workspace reuse those directories across runs.
 
-  In CI the gate container is `--rm` and runs with `HOME=/tmp` and `USER=$(id -un)`, so a
-  plain run keeps neither cache between jobs, and Bazel can name a uid the image passwd
-  file does not list; both caches survive there through `EVO_T1_BAZEL_CACHE` and
-  `EVO_T1_BAZEL_DISK_CACHE` (below), beside the image's buildx GHA cache.
+That is why a suite declares its stubs and payload files as `data` and why a script
+resolves its repo root with `resolve_checkout` (`scripts/lib/common.sh`) instead of
+trusting the cwd.
 
-  No remote cache is configured — the same two flags would take a `--remote_cache=<uri>`
-  endpoint later.
+In CI the gate container is `--rm` and runs with `HOME=/tmp` and `USER=$(id -un)`, so a
+plain run keeps neither cache between jobs, and Bazel can name a uid the image passwd
+file does not list; both caches survive there through `EVO_T1_BAZEL_CACHE` and
+`EVO_T1_BAZEL_DISK_CACHE` (below), beside the image's buildx GHA cache.
+
+No remote cache is configured - the same two flags would take a `--remote_cache=<uri>`
+endpoint later.
 
 ### Persisting the Bazel caches in CI
 
-Both caches are worth persisting in CI. The seam is `EVO_T1_BAZEL_CACHE=<host dir>`
-for the repository cache plus `EVO_T1_BAZEL_DISK_CACHE=<host dir>` for the disk
-cache (it defaults to `<host dir>/disk`): `//scripts:test-in-image` bind-mounts each
-into the gate container and points `--repository_cache` / `--disk_cache` at it, so
-each external archive downloads once per key and every compiled action replays from
-the disk cache.
+Both caches are worth persisting in CI, through two variables:
 
-Each CI gate step exports both — `${RUNNER_TEMP}/bazel-repo-cache` and
-`${RUNNER_TEMP}/bazel-disk-cache` — and each is wrapped in its own `actions/cache`
+| Variable | Cache |
+| --- | --- |
+| `EVO_T1_BAZEL_CACHE=<host dir>` | Bazel repository cache |
+| `EVO_T1_BAZEL_DISK_CACHE=<host dir>` | Bazel disk cache, defaulting to `<host dir>/disk` |
+
+`//scripts:test-in-image` bind-mounts each into the gate container and points
+`--repository_cache` / `--disk_cache` at it, so each external archive downloads once
+per key and every compiled action replays from the disk cache.
+
+Each CI gate step exports both - `${RUNNER_TEMP}/bazel-repo-cache` and
+`${RUNNER_TEMP}/bazel-disk-cache` - and each is wrapped in its own `actions/cache`
 pair keyed on `MODULE.bazel`, `MODULE.bazel.lock` and `.bazelrc`, with the save under
-`if: always()` — the archives fetched and the actions compiled before a red gate are
-exactly what the next run would otherwise pay for again. Naming the disk cache's host
-directory separately gives it its own cache key beside the repository cache's, so the
-disk cache is not a tar nested inside the other cache's.
+`if: always()`.
+
+The archives fetched and the actions compiled before a red gate are exactly what the
+next run would otherwise pay for again. Naming the disk cache's host directory
+separately gives it its own cache key beside the repository cache's, so the disk
+cache is not a tar nested inside the other cache's.
 
 That endpoint matters: `github.com/.../releases/download/...` answers 504 for a slice of
 requests, one such 504 aborts Bazel's analysis, and a refetch-on-every-job job decides its
@@ -183,9 +205,11 @@ With the variables unset the script mounts nothing, which is what a contributor 
 ### The generated launcher
 
 `scripts/BUILD.bazel` declares one `exec_shell` launcher plus one `sh_binary` wrapper per
-`scripts/*.sh`, generated from the directory, so a new CLI is a Bazel target without a second
-edit there. `//:validate` is an alias for `//scripts:validate`; `//:fix` keeps the same
-launcher pattern at the repo root.
+`scripts/*.sh`, generated from the directory, so a new CLI is a Bazel target without a
+second edit there.
+
+`//:validate` is an alias for `//scripts:validate`; `//:fix` keeps the same launcher
+pattern at the repo root.
 
 `rules_shell` only symlinks an `sh_test` or `sh_binary` source when that file is executable.
 `//tools:exec_shell.bzl` writes a generated launcher and runs the real `.sh` from runfiles
@@ -197,13 +221,21 @@ Each CLI target also declares the repo files that script reads by path: the libs
 sources (`_SCRIPT_LIBS`) and the payload groups whose files it opens (`_SCRIPT_PAYLOAD`),
 both keyed by script stem in `scripts/BUILD.bazel`.
 
-Those payload groups live one per payload directory (`//litellm:config`,
-`//searxng:settings`, `//homepage:config`, `//homepage:icons`, `//hermes:seed`,
-`//hermes:skills`, `//proxy:confs`, `//images/dev:dockerfile`, `//images/dev:tool_versions`,
-and a `:payload` in each of `templates/common`, `templates/workspace`,
-`templates/devcontainer`), with the root BUILD.bazel holding the groups that have no
-directory of their own (`//:compose_file`, `//:env_sample`, `//:env_example`, `//:license`,
-`//:devcontainer`, `//:githooks`, and the `//:ci_*` groups).
+Those payload groups live one per payload directory:
+
+| Directory | Groups |
+| --- | --- |
+| `litellm` | `//litellm:config` |
+| `searxng` | `//searxng:settings` |
+| `homepage` | `//homepage:config`, `//homepage:icons` |
+| `hermes` | `//hermes:seed`, `//hermes:skills` |
+| `proxy` | `//proxy:confs` |
+| `images/dev` | `//images/dev:dockerfile`, `//images/dev:tool_versions` |
+| `templates/` | a `:payload` in each of `templates/common`, `templates/workspace`, `templates/devcontainer` |
+
+The root BUILD.bazel holds the groups that have no directory of their own:
+`//:compose_file`, `//:env_sample`, `//:env_example`, `//:license`, `//:devcontainer`,
+`//:githooks`, and the `//:ci_*` groups.
 
 `//:stack_data` is the explicit aggregate of all of them, and
 `//scripts:doc_sources` (every `scripts/**.sh`, so a sourced `scripts/lib/*.sh` resolves
@@ -211,22 +243,25 @@ too) rides along on every CLI.
 
 ### The real-checkout fallback
 
-`proxy/certs/` is `.bazelignored` (bootstrap issues those on the host), so a
-`bazelisk run` of a stack runner, of `push-template`, or of the six CLIs that read a file the
-checkout alone holds (`dashboard-password`, `pull-models`, `coder-agents`, `spark-verify`,
-`spark-configure`, `build-dev-image`) prefers `BUILD_WORKSPACE_DIRECTORY` (the real checkout)
-over the runfiles copy as the compose project directory, the live `.env`, and the template
-tree (runfiles `templates/**` are symlinks that Coder cannot follow after unpack).
+`proxy/certs/` is `.bazelignored` (bootstrap issues those on the host). A `bazelisk run`
+of a stack runner, of `push-template`, or of the six CLIs that read a file the checkout
+alone holds (`dashboard-password`, `pull-models`, `coder-agents`, `spark-verify`,
+`spark-configure`, `build-dev-image`) therefore prefers `BUILD_WORKSPACE_DIRECTORY`
+(the real checkout) over the runfiles copy.
+
+That directory supplies the compose project directory, the live `.env`, and the template
+tree: runfiles `templates/**` are symlinks that Coder cannot follow after unpack.
 
 Without the committed payloads a sandboxed run would read a partial copy of the repo and fail
 for the wrong reason.
 
 ### A new payload directory
 
-A new top-level payload directory gets its own package with its own `filegroup` targets, joins
-`//:stack_data` by label, and is named in the map of every target that reads it: `test-fast`
-and `lint` only see repo files that travel in runfiles, so an unlisted directory is invisible
-to the harness rather than checked loosely.
+A new top-level payload directory gets its own package with its own `filegroup` targets,
+joins `//:stack_data` by label, and is named in the map of every target that reads it.
+
+`test-fast` and `lint` only see repo files that travel in runfiles, so an unlisted
+directory is invisible to the harness rather than checked loosely.
 
 ## The dependency maps and their gate
 

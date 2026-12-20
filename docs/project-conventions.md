@@ -32,7 +32,7 @@ Every `scripts/**/*.sh` file starts with a `# ## ` header that names the file an
 
 Every function carries this block immediately above the definition:
 
-```bash
+```sh
 # @function name
 # One sentence.
 # Globals:
@@ -50,8 +50,8 @@ Every function carries this block immediately above the definition:
 ## Tests
 
 Every function under `scripts/` is named by an asserting test under `tests/`: one suite per
-module, plus one test per entry-level function that drives the whole script (`tests/bats/
-entry-fns.bats` is where those live).
+module, plus one test per entry-level function that drives the whole script
+(`tests/bats/entry-fns.bats` is where those live).
 
 `tests/shell_inventory.sh` fails when a name is missing, and `tests/doc_coverage.sh` when a
 `# @function` block is missing or incomplete.
@@ -64,8 +64,8 @@ Tests are hermetic: docker, ssh, curl, git and the other external tools resolve 
 ### The one exception
 
 Bazelisk is the only ingress, with one exception: `scripts/setup-host.sh`. That script is
-the **stack host's** bootstrap — it installs Bazelisk, the shell/Starlark lint toolchain
-(shellcheck, shfmt, buildifier) and Terraform — so it has to run before Bazel exists, and
+the **stack host's** bootstrap - it installs Bazelisk, the shell/Starlark lint toolchain
+(shellcheck, shfmt, buildifier) and Terraform - so it has to run before Bazel exists, and
 stays the single documented `bash scripts/setup-host.sh`.
 
 On a laptop you do not run it: the contributor container or
@@ -86,7 +86,7 @@ runs `tailscale set --accept-dns=false` so host `git pull` still resolves
 
 Everything else is a Bazel target:
 
-```bash
+```sh
 bazelisk test //:test-fast
 bazelisk test //:lint --test_tag_filters=manual
 bazelisk run //:validate
@@ -104,51 +104,55 @@ bazelisk run //scripts:new-workspace -- --dry-run https://github.com/org/repo.gi
 
 ### Style and language
 
-- No `eval`. Prefer `"${var}"`, `[[ ]]`, and `$(...)`.
-- One language per file where reasonable. A bash, python, or awk program that lives
-  inside another file is its own tested file, imported with `source`, `cat` + `sh -c`
-  / `ssh`, `python3 file.py`, `awk -f`, or Terraform `file()` / `templatefile()`.
+| Convention | Example |
+|---|---|
+| No `eval` | never used |
+| Quote expansions | `"${var}"` |
+| Conditional tests | `[[ ]]` |
+| Command substitution | `$(...)` |
 
-  Keep:
+One language per file where reasonable. A bash, python, or awk program that lives
+inside another file is its own tested file, imported with `source`, `cat` + `sh -c`
+/ `ssh`, `python3 file.py`, `awk -f`, or Terraform `file()` / `templatefile()`.
 
-  - 1–3 line awk
-  - usage heredocs
-  - Dockerfiles
-  - YAML data
-  - docs fences
-  - `python3 -m webbrowser`
+Keep the small snippets inline:
 
-  Remote probes are POSIX and self-contained under
-  `scripts/lib/probes/`; the host `cat`s them and tests run the file with `sh`.
+- 1-3 line awk
+- usage heredocs
+- Dockerfiles
+- YAML data
+- docs fences
+- `python3 -m webbrowser`
+
+Remote probes are POSIX and self-contained under
+`scripts/lib/probes/`; the host `cat`s them and tests run the file with `sh`.
 
 ### The log contract
 
-- Operator CLIs source `scripts/lib/common.sh` and do not redefine `log` / `die` /
-  `skip`. Grouping:
+Operator CLIs source `scripts/lib/common.sh` and do not redefine `log` / `die` / `skip`.
 
-  - `section` prints `== name ==`
-  - `phase` prints `-> text`
-  - `ok` prints `ok: text`
-  - `summary` prints `summary: N ok, W warnings, F failed`
-    plus `  failed: …` and optional `next: cmd`
+| Helper | Prints |
+|---|---|
+| `section` | `== name ==` |
+| `phase` | `-> text` |
+| `ok` | `ok: text` |
+| `summary` | `summary: N ok, W warnings, F failed` plus `  failed: ...` and optional `next: cmd` |
 
-  `JSON_MODE` set sends prose to stderr. CLIs without `--json` unset `JSON_MODE` after source.
-  Keep prefixes `warning:` / `note:` / `error:`.
+`JSON_MODE` set sends prose to stderr. CLIs without `--json` unset `JSON_MODE` after source.
+Keep prefixes `warning:` / `note:` / `error:`.
 
 ### Repo root, tools, and probes
 
 - A script never runs another repo script by relative path, and never assumes the cwd is the
   checkout: it resolves the repo root with `resolve_checkout` in `scripts/lib/common.sh` and then
   `cd`s there (see the harness doc), because a Bazel sandbox may only hold a copy.
-
-  That helper tries `${REPO_ROOT:-}` / `${BUILD_WORKSPACE_DIRECTORY:-}` / `${GITHUB_WORKSPACE:-}` /
+- That helper tries `${REPO_ROOT:-}` / `${BUILD_WORKSPACE_DIRECTORY:-}` / `${GITHUB_WORKSPACE:-}` /
   `${PWD}` / `${SELF_DIR}/..` in order, and a candidate counts only when it holds the marker file
   (`docker-compose.yml` unless the caller names another) and its `pwd -P` is not under a
-  `bazel-out/`, `bazel-bin/`, `execroot/`, or `*.runfiles` tree — an explicit `REPO_ROOT` is
-  the one candidate trusted as given, which is how the Bats runner names the copy under test.
-
-  Nothing proving out is one `error: unresolvable repo root: ...` line on stderr and exit
-  `5`, never a guessed cwd.
+  `bazel-out/`, `bazel-bin/`, `execroot/`, or `*.runfiles` tree.
+- An explicit `REPO_ROOT` is the one candidate trusted as given, which is how the Bats runner
+  names the copy under test. Nothing proving out is one `error: unresolvable repo root: ...`
+  line on stderr and exit `5`, never a guessed cwd.
 - External tools are probed with `command -v` and reported as "not on PATH", not assumed.
   `require_tool` skips locally and fails under `CI=true`.
 - A probe-style CLI takes its target as a flag (`--url`) rather than a hard-coded host, and reports
@@ -161,7 +165,7 @@ bazelisk run //scripts:new-workspace -- --dry-run https://github.com/org/repo.gi
 
 `templates/workspace/` (the plain dev container) and `templates/devcontainer/` (the
 DinD-backed one) keep independent `.tftpl` payload copies (`startup.sh.tftpl`,
-`settings.json.tftpl`, `grok-config.toml.tftpl`). The twins must change together — today
+`settings.json.tftpl`, `grok-config.toml.tftpl`). The twins must change together - today
 only `settings.json.tftpl` is byte-identical across the two directories, so edit both
 copies of that payload.
 
@@ -201,30 +205,29 @@ payloads both templates consume:
 
 ### How Terraform reads them
 
-Markdown and JSON are read with `file()` (chomp the markdown); shell helpers that Terraform must
-not re-interpolate are also `file()` (so `$folder` stays `$folder`); `gh-token-refresh.sh.tftpl`
-is `templatefile()` because it interpolates `${github_auth_id}`.
+- Markdown and JSON are read with `file()` (chomp the markdown); shell helpers that Terraform must
+  not re-interpolate are also `file()` (so `$folder` stays `$folder`); `gh-token-refresh.sh.tftpl`
+  is `templatefile()` because it interpolates `${github_auth_id}`.
+- `coder_script` bodies are sibling `.tftpl` files next to each `main.tf` (`code-server.sh.tftpl`,
+  and on `devcontainer` also `dind-bootstrap.sh.tftpl`) rendered with `templatefile()`.
+- Five bodies live in `templates/common/` instead, so both twins share one copy of them:
 
-`coder_script` bodies are sibling `.tftpl` files next to each `main.tf` (`code-server.sh.tftpl`,
-and on `devcontainer` also `dind-bootstrap.sh.tftpl`) rendered with `templatefile()`.
+| Body | What it seeds |
+|---|---|
+| `gh-token-refresh.sh.tftpl` | the gh-token refresh script |
+| `stack-skills.sh.tftpl` | the `ez-learn` / `ez-skillify` / `ez-create-skill` trio plus the `/reflect-and-evolve-repo` runbook and its `references/checklist.md` |
+| `reflect-seed.sh.tftpl` | the `/reflect-and-evolve` runbook and its evidence checklist |
+| `reflect-sweeper-seed.sh.tftpl` | that family's sweeper, in a body of its own |
+| `stack-repo-skills.sh.tftpl` | the four-command repository family `ez-bazel-first` / `ez-strong-types` / `ez-trunk-based-repo` / `stack-repo-commands`, each python helper into a `scripts/` subdir beside its `SKILL.md` |
 
-`gh-token-refresh.sh.tftpl`, `stack-skills.sh.tftpl` (the body that seeds the
-`ez-learn` / `ez-skillify` / `ez-create-skill` trio plus the `/reflect-and-evolve-repo`
-runbook and its `references/checklist.md`), `reflect-seed.sh.tftpl` (the body that seeds
-the `/reflect-and-evolve` runbook and its evidence checklist) and
-`reflect-sweeper-seed.sh.tftpl` (that family's sweeper in a body of its own), the pair
-moved out of the shared body once that one read 122846 bytes against the 122880 bound
-`startup_size_guard` enforces) and `stack-repo-skills.sh.tftpl` (the
-body that seeds the four-command repository family `ez-bazel-first` / `ez-strong-types` /
-`ez-trunk-based-repo` / `stack-repo-commands`, each python helper into a `scripts/` subdir
-beside its `SKILL.md`; the `/ez-micro-plan` planner split out of it into its own
-`ez-micro-plan-seed.sh.tftpl` body, under `coder_script "ez_micro_plan_command"`, for the
-single-argument ceiling)
-are five of the bodies that live in
-`templates/common/` instead, so both twins share one copy of them. That directory holds
-every body a family shares between the twins, so a new seed family lands there rather than
-being written twice; the per-twin `code-server.sh.tftpl` and `dind-bootstrap.sh.tftpl`
-stay beside their own `main.tf`.
+- The sweeper body was one of the pair that moved out of the shared body once that one read
+  122846 bytes against the 122880 bound `startup_size_guard` enforces.
+- The `/ez-micro-plan` planner split out of `stack-repo-skills.sh.tftpl` into its own
+  `ez-micro-plan-seed.sh.tftpl` body, under `coder_script "ez_micro_plan_command"`, for the
+  single-argument ceiling.
+- That directory holds every body a family shares between the twins, so a new seed family lands
+  there rather than being written twice; the per-twin `code-server.sh.tftpl` and
+  `dind-bootstrap.sh.tftpl` stay beside their own `main.tf`.
 
 The reflection family rides two of those bodies rather than one, because the agent execs
 each `coder_script.script` as a single argument: a family that outgrows that ceiling buys
@@ -259,52 +262,41 @@ expands `$$` to the PID. Do not wrap `templatefile()` in `chomp()`.
 
 ### Template names
 
-- `devcontainer` — the dev-container template (directory `templates/devcontainer`, Coder
-  template name `devcontainer`), always backed by its own DinD sidecar. Its sibling is
-  `workspace`: directory `templates/workspace`, template name `workspace`, the plain
-  dev container with the optional `dind` parameter.
-- `devcontainer.json` — a file the *application repository* carries, and the one thing the
-  `devcontainer` template builds. `coder_devcontainer.repo` in
-  `templates/devcontainer/main.tf` sets no `config_path`, so `@devcontainers/cli` on the
-  DinD sidecar searches the clone for `.devcontainer/devcontainer.json` (or a
-  `devcontainer.json` anywhere inside it).
+| Name | What it is |
+|---|---|
+| `devcontainer` | the dev-container template (directory `templates/devcontainer`, Coder template name `devcontainer`), always backed by its own DinD sidecar |
+| `workspace` | its sibling: directory `templates/workspace`, template name `workspace`, the plain dev container with the optional `dind` parameter |
+| `devcontainer.json` | a file the *application repository* carries, and the one thing the `devcontainer` template builds |
 
-  This repo ships a `.devcontainer/` of its own —
-  the **contributor** one for a laptop and CI, built from `images/dev/Dockerfile` — and it
-  is not that nested kind: `.devcontainer/contributor-env` alongside it makes
-  `probe_repo` answer a miss, so a Coder workspace of this repo stays on the `workspace`
-  template instead of building its own container inside its own DinD sidecar.
-
-  Other repositories keep carrying their own nested dev-container files, and those are still a
+- `coder_devcontainer.repo` in `templates/devcontainer/main.tf` sets no `config_path`, so
+  `@devcontainers/cli` on the DinD sidecar searches the clone for
+  `.devcontainer/devcontainer.json` (or a `devcontainer.json` anywhere inside it).
+- This repo ships a `.devcontainer/` of its own - the **contributor** one for a laptop and CI,
+  built from `images/dev/Dockerfile` - and it is not that nested kind:
+  `.devcontainer/contributor-env` alongside it makes `probe_repo` answer a miss, so a Coder
+  workspace of this repo stays on the `workspace` template instead of building its own
+  container inside its own DinD sidecar.
+- Other repositories keep carrying their own nested dev-container files, and those are still a
   probe hit. See [contribute/devcontainer.md](contribute/devcontainer.md).
 
 ### Flags on the CLIs and runners
 
-- `additional_repos` — the `--additional-repos` flag on the new-workspace CLI, and the
-  `coder_parameter` of the same name that receives its value in both templates
-  (`mutable = true`, default empty): extra git URLs for the workspace's clone folders,
-  given as `url1,url2` or one URL per line. The flag exists on
-  `bazelisk run //scripts:new-workspace` only - the stack runners (`dev-stack`,
-  `prod-stack`) have no `--additional-repos` (their flags are `-p`, `-f`, `-e`,
-  `--tail`, `--follow`, `--json`, `-y`, `-h`).
-- `--project-name` - every stack-runner subcommand (`up`, `down`, `status`, `logs`, `reset`),
-  on both `dev-stack` and `prod-stack`. `dev-stack` defaults to `evo-t1-dev`, the dev sandbox;
-  `prod-stack` defaults to `evo-t1-prod`, the stable stack it brings up, and it addresses a
-  stable stack brought up by hand with `--project-name evo-t1-coder-stack` (the checkout
-  folder's name).
+| Flag or parameter | Where it lives | Effect |
+|---|---|---|
+| `additional_repos` | the `--additional-repos` flag on the new-workspace CLI, and the `coder_parameter` of the same name that receives its value in both templates (`mutable = true`, default empty) | extra git URLs for the workspace's clone folders, given as `url1,url2` or one URL per line. The flag exists on `bazelisk run //scripts:new-workspace` only - the stack runners (`dev-stack`, `prod-stack`) have no `--additional-repos` (their flags are `-p`, `-f`, `-e`, `--tail`, `--follow`, `--json`, `-y`, `-h`) |
+| `--project-name` | every stack-runner subcommand (`up`, `down`, `status`, `logs`, `reset`), on both `dev-stack` and `prod-stack` | `dev-stack` defaults to `evo-t1-dev`, the dev sandbox; `prod-stack` defaults to `evo-t1-prod`, the stable stack it brings up, and it addresses a stable stack brought up by hand with `--project-name evo-t1-coder-stack` (the checkout folder's name) |
+| `--check` | `scripts/setup-host.sh` and `scripts/bootstrap.sh` | the read-only mode both take |
 
-  The env file follows the runner: the dev project takes `dev-stack.env`
+- The env file follows the runner: the dev project takes `dev-stack.env`
   beside the compose file when one exists, and any other project gets none, so a run aimed at
   the stable stack never picks up the dev host ports; `prod-stack` names no env file unless
   `-e` does, and compose then reads the `.env` beside the compose file itself.
-- `--check` — the read-only mode `scripts/setup-host.sh` and `scripts/bootstrap.sh` both
-  take. `setup-host --check` names the tools that are missing, leftover runfiles that
+- `setup-host --check` names the tools that are missing, leftover runfiles that
   will make `bazelisk run` fail with Permission denied, and whether `github.com`
   resolves, and installs nothing; `setup-host --repair` is the recovery for those
   leftovers and, on Linux, for MagicDNS-only host DNS (uses sudo when chmod or
   `/etc` is not enough).
-
-  `bootstrap --check` prints the same
+- `bootstrap --check` prints the same
   probes the full run makes (tools, compose plugin, placeholder secrets by name, hosts,
   certs, GPU, images) and writes nothing. An unrecognised argument in either script is
   an error, never a silent fall-through to the mutating run.

@@ -24,15 +24,24 @@ tags: [observability, prometheus, spark, dcgm, operate]
   from its neighbours'
 - Enrolling or un-enrolling the fleet with one key, without editing a compose file
 
-Run every command here in a **shell on the stack host**.
-
-The probe reaches each box over ssh, and a Coder workspace container is not a shell that
-resolves the LAN names the `SPARKn_HOST` keys hold - the workspace-side run in the examples
-below shows exactly what that costs.
-
-The whole bundle this depends on sits behind the Compose profile
+Run every command here in a **shell on the stack host**: the probe reaches each box over
+ssh, and a Coder workspace container is not a shell that resolves the LAN names the
+`SPARKn_HOST` keys hold - the workspace-side run in the examples below shows exactly
+what that costs. The whole bundle sits behind the Compose profile
 `profiles: ["observability"]`, and [observability.md](observability.md) is the page for
 the eleven services that make up that bundle.
+
+## Quick actions
+
+| Task | Command | When |
+|---|---|---|
+| Plan the install (read-only, safe anywhere) | `bazelisk run //scripts:spark-monitor --` | Before pointing Prometheus at boxes you have not looked at |
+| Prove what each box runs (read-only) | `bazelisk run //scripts:spark-monitor -- --status` | The only mode that looks at a box, over ssh |
+| Install both exporters | `bazelisk run //scripts:spark-monitor -- --apply` | After setting `SPARK_MONITOR_ENABLED=true`; the only flag that touches a box |
+| Restart both containers | `bazelisk run //scripts:spark-monitor -- --restart` | After editing `observability/dcgm/custom-counters.csv` |
+| Restrict any mode to one box | `bazelisk run //scripts:spark-monitor -- --box 1` | Box `1`, `2` or `3`; a number outside the fleet is refused |
+| Machine-readable output | `bazelisk run //scripts:spark-monitor -- --json` | One JSON object on stdout, every status line on stderr |
+| Print the file_sd document | `bazelisk run //scripts:spark-monitor -- --targets` | To stdout, writing nothing; the empty `[]` means the fleet is not scraped |
 
 ## What lands on a Spark
 

@@ -14,10 +14,10 @@
 *[Bazel]: The hermetic build and test system every operator CLI is a target of.
 *[Bazelisk]: Version-aware launcher that runs the Bazel version this repo pins.
 *[Bats]: Bash Automated Testing System; the hermetic suite framework under tests/.
-*[DinD]: Docker-in-Docker — a workspace's own sidecar daemon, addressed through DOCKER_HOST.
+*[DinD]: Docker-in-Docker - a workspace's own sidecar daemon, addressed through DOCKER_HOST.
 *[golden image]: evo-t1-dev:latest, the image every workspace container is created from.
 *[External Auth]: Coder's GitHub OAuth login, the only GitHub credential this stack provisions.
 *[Authelia]: The authentication gate in front of the public subdomains, on the other machine.
 *[Traefik]: The reverse proxy that terminates TLS for the public names.
 *[Tailscale]: The private network the host assistant is reachable over besides the LAN.
-*[MoE]: Mixture-of-Experts model — 32B-class quality with fewer active parameters per token.
+*[MoE]: Mixture-of-Experts model - 32B-class quality with fewer active parameters per token.

@@ -23,12 +23,30 @@ tags: [observability, prometheus, grafana, loki, tempo, mimir, operate]
 - Deciding what to add next without guessing what is already wired
 
 Eleven services sit behind one Compose profile. Six of them store and read - `prometheus`,
-`mimir`, `loki`, `tempo`, `grafana` and `alloy` - and five watch the box and speak up -
-`node_exporter`, `cadvisor`, `blackbox_exporter`, `alertmanager` and `host-gpu-sampler`. They answer one
-question the rest of the stack cannot - what this box was doing ten minutes ago - and they
-are the only part of the stack that keeps data after a container is gone. Everything else on this page is about the seams between them,
-because that is where a monitoring stack silently stops working: a service can be
-`running`, a dashboard can be green, and a panel can still be empty.
+`mimir`, `loki`, `tempo`, `grafana` and `alloy`; five watch the box and speak up -
+`node_exporter`, `cadvisor`, `blackbox_exporter`, `alertmanager` and `host-gpu-sampler`.
+
+They answer one question the rest of the stack cannot - what this box was doing ten
+minutes ago - and they are the only part of the stack that keeps data after a container
+is gone. Everything else on this page is about the seams between them, because that is
+where a monitoring stack silently stops working: a service can be `running`, a dashboard
+can be green, and a panel can still be empty.
+
+## Quick actions
+
+| Task | Command | When |
+|---|---|---|
+| Prove the bundle is wired | `bazelisk run //scripts:observability-check` | Start here: it asks every question below at once |
+| Is the profile selected | `bazelisk run //scripts:prod-stack -- status` | Eleven rows when `OBSERVABILITY_ENABLED` is on, none when it is off |
+| Reach Grafana | `http://<lan>:3005` (`GRAFANA_PORT`), or `grafana-<suffix>.<base>` when `STACK_PUBLIC_HOSTS` names it | The only published UI; login is `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` |
+| Open the home board | `http://<lan>:3005/d/evo-home` | A link tile to each of the other sixteen pages |
+| Open the stack host board | `http://<lan>:3005/d/evo-host-taskmanager` | Per-core CPU, PSI, memory and IOPS for the box the bundle runs on |
+| Open the Spark fleet board | `http://<lan>:3005/d/evo-sparks-fleet` | The fleet as one number; `/d/evo-spark-host?var-host=<hostname>` for one box |
+| Mint the read-only agent credential | `bazelisk run //scripts:grafana-agent-token -- --dry-run` | Then re-run with `-- --owner coder`; **Minting it** below is the whole procedure |
+| Prove the credential works | `bazelisk run //scripts:observability-query -- --self-test` | Before trusting a token: it pulls back no sample and prints no payload |
+| Ask the plane from a shell | `bazelisk run //scripts:observability-query -- logs '{container="coder"}' --since 30m` | No browser and no admin login needed |
+| Change a dashboard | edit its JSON under `observability/grafana/dashboards/`, then `bazelisk run //scripts:prod-stack -- up` | The folder is source; the UI refuses the save |
+| Turn the bundle off | set `OBSERVABILITY_ENABLED=false`, then `bazelisk run //scripts:prod-stack -- up` | The eleven containers stay up until you stop them |
 
 ## The eleven services
 
@@ -299,16 +317,28 @@ is that it is not a bind - Compose writes a `configs` entry when it creates the
 container, so rotating `LITELLM_MASTER_KEY` takes `up -d --force-recreate prometheus`,
 where a plain `up -d` leaves the old bytes in place, and so does a `restart`.
 
-And treat the provisioned dashboards and datasources as read-only in the UI:
-`allowUiUpdates: false` and `disableDeletion: true` stop a save from overwriting the
-JSON, so anything you build by hand lands in Grafana's own database in `grafana-data`
-instead - it works, and it drifts from git invisibly.
+Provisioned dashboards and datasources stay read-only in the UI too. The provider values,
+what a hand-built board costs you, and the way to change a shipped panel are told once, in
+**A dashboard is a committed file** below.
 
-### The two Grafana environment settings
+### The Grafana environment settings
 
-The `grafana` service carries two settings that live in its `environment:` block
-rather than in any file above, each one there to quiet a
-Grafana 13.3.1 defect this box pays for as log noise.
+The `grafana` service carries settings that live in its `environment:` block rather than
+in any file above. Two of them quiet a Grafana 13.3.1 defect this box pays for as log
+noise; the rest are the login, the trace wiring and the quota path the rest of this page
+names.
+
+| Key | Value as shipped | What it buys |
+|---|---|---|
+| `GF_LOG_FILTERS` | `search-manifest-watcher:error` | Drops that one logger to `error`; every other logger keeps its default |
+| `GF_UNIFIED_STORAGE_OVERRIDES_PATH` | `/etc/grafana/stack-overrides.yml` | The quota lookup the browse view fires on every page load answers 200 instead of 501 |
+| `GF_TRACING_ENABLED`, `GF_TRACING_OTLP_ADDRESS` | `"true"`, `tempo:4317` | Grafana's own spans reach Tempo before any workspace emits one |
+| `GF_SECURITY_ADMIN_USER`, `GF_SECURITY_ADMIN_PASSWORD` | `${GRAFANA_ADMIN_USER:-admin}`, `${GRAFANA_ADMIN_PASSWORD:-change-me-grafana}` | The login for the only published UI |
+| `GF_AUTH_ANONYMOUS_ENABLED`, `GF_ANALYTICS_REPORTING_ENABLED` | `"false"`, `${GRAFANA_ANALYTICS_ENABLED:-false}` | Anonymous access and analytics reporting are both off |
+| `GF_SERVER_ROOT_URL` | `${GRAFANA_URL:-http://${STACK_LAN_HOST:-localhost}:${GRAFANA_PORT:-3005}}` | The same `GRAFANA_URL` key `observability-query` resolves its origin through |
+
+`GF_PLUGINS_PREINSTALL` names the two apps the bundle needs at boot,
+`grafana-lokiexplore-app` and `grafana-tempo-app`.
 
 #### The search-manifest-watcher filter
 
@@ -361,10 +391,9 @@ answers.
 
 The LiteLLM board is the one that depends on a credential: its metrics sit behind
 `LITELLM_MASTER_KEY` like every other LiteLLM route, and the bearer Prometheus presents is
-the file Compose rendered from that key, so anything that puts the two ends out of step -
-a key rotated in the env file with `prometheus` never recreated, a token file that is
-missing or wrong - leaves every panel on that board reading empty while the others stay
-full.
+the file Compose rendered from that key. **Four places a panel goes empty** above is where
+that file and its rotation are told once; the board-shaped symptom is that every panel on
+`evo-litellm` reads empty while the others stay full.
 
 ## The dashboards
 
@@ -656,8 +685,9 @@ rest of the config normally, and a file holding the wrong key brings LiteLLM's 4
 complaint - its auth path compares the bearer against `LITELLM_MASTER_KEY` and returns
 PROXY_ADMIN before it looks for a DB.
 
-Either way the fix is the file and a recreate of `prometheus` so Compose renders it again;
-the metrics stay authenticated.
+Either way the fix is the one **What the read-only mounts mean** above gives for a rotated
+key: recreate `prometheus` so Compose renders the file again, and the metrics stay
+authenticated.
 
 What that 401 offers instead is turning the endpoint's auth off
 (`litellm_settings.require_auth_for_metrics_endpoint`), and this stack refuses it: `:4000`
@@ -739,24 +769,35 @@ to the host's own loopback, for a run in a host shell.
 
 ### The verbs, and one call each
 
-Seven ways to ask: six verbs and `--self-test`. The five query verbs `logs`, `metrics`,
-`alerts`, `dashboards` and `search` take `--since` (default `1h`; a whole number with `s`,
-`m`, `h` or `d`), `--limit` (default 50, capped at 500, whole number above zero),
-`--timeout` (default 5 s, whole number above zero - `0` and `00` are refused, because both
-would lift the cap rather than set it), and `--json`, which sends the payload alone to
-stdout and every report line to stderr - the channel a machine parses. `traces` reads the
-span store and bounds its window with `--min-duration` and `--max-duration` (a duration in
-`s`, `m`, `h` or `d`, sent to Tempo as whole seconds), described in its block below.
+Seven ways to ask: six verbs and `--self-test`. Each verb's block below carries one call;
+the options they share are the table.
+
+| Option | Applies to | Default | Notes |
+|---|---|---|---|
+| `--since DUR` | `logs`, `metrics` | `1h` | A whole number with `s`, `m`, `h` or `d` |
+| `--step DUR` | `metrics` | none | Adds a range step; without it Prometheus returns one point per series, which is what a "what is up right now" question wants |
+| `--min-duration DUR`, `--max-duration DUR` | `traces` | none | Bound the trace durations, `s`/`m`/`h`/`d`, sent to Tempo as whole seconds |
+| `--limit N` | every verb | 50 | Capped at 500, a whole number above zero |
+| `--source NAME` | `metrics` | `prometheus` | `mimir` runs the identical string against the `mimir` datasource, and that is the only thing that changes |
+| `--timeout SECS` | every request | 5 | A whole number above zero - `0` and `00` are refused, because both would lift the cap rather than set it |
+| `--base-url URL` | every Grafana request | the loopback default | The order below decides it |
+| `--token-file PATH` | every Grafana request | `/var/lib/evo-t1-observability/grafana-query-token` | `GRAFANA_QUERY_TOKEN_FILE` overrides the default |
+| `--no-docker` | `alerts`, the unpublished backends | off | Reach them over the host's own loopback instead of a one-shot container, for a run in a host shell |
+| `--json` | every verb | off | Sends the payload alone to stdout and every report line to stderr - the channel a machine parses |
 
 Where Grafana answers is configuration, never a hard-coded dial: `--base-url`, then the
 `GRAFANA_URL` key, then `GRAFANA_BASE_URL` (both read from the environment, then the
 dotenv), then the loopback default `http://127.0.0.1:$GRAFANA_PORT`. That order is what
-makes the same CLI work from the two places it is run. A host shell takes the default.
-**A workspace container does not**: host loopback is unreachable from inside it, so from
-there point it at the LAN origin or at `http://host.docker.internal:<GRAFANA_PORT>`
-(`--base-url http://host.docker.internal:3005`, or `GRAFANA_BASE_URL` in the env the
-agent runs with). The value is checked before the first request - an origin, not a path,
-query, or credentials - and the report line names which knob answered.
+makes the same CLI work from the two places it is run.
+
+- A **host shell** takes the default.
+- **A workspace container does not**: host loopback is unreachable from inside it, so from
+  there point it at the LAN origin or at `http://host.docker.internal:<GRAFANA_PORT>`
+  (`--base-url http://host.docker.internal:3005`, or `GRAFANA_BASE_URL` in the env the
+  agent runs with).
+
+The value is checked before the first request - an origin, not a path, query, or
+credentials - and the report line names which knob answered.
 
 **`search TERM`** - Grafana's `/api/search?query=TERM`: dashboards, folders, panels and
 datasources that match. This is the verb that finds the UID or panel title a sharper
@@ -921,6 +962,25 @@ bazelisk run //scripts:grafana-agent-token -- --dry-run
 bazelisk run //scripts:grafana-agent-token -- --owner coder
 ```
 
+| Flag | What it does |
+|---|---|
+| `--token-file PATH` | Where the credential is written. Default `$GRAFANA_QUERY_TOKEN_FILE`, else `/var/lib/evo-t1-observability/grafana-query-token` |
+| `--owner NAME` | chown the token file to this user after writing it |
+| `--account-name NAME` | The service account to create or reuse; default `evo-t1-agent` |
+| `--rotate` | Replace a credential that is already live. Without it a second run refuses instead of invalidating a token an agent is holding |
+| `--repair` | Write even when the target is absent or holds nothing token-shaped |
+| `--ttl SECONDS` | Lifetime, whole seconds above zero. Default `$GRAFANA_AGENT_TOKEN_TTL`, else `2592000` (30 days) |
+| `--no-expiry` | Mint with no expiry. Conflicts with `--ttl` and prints a `warning:` line saying so when it is used |
+| `--timeout SECS` | Per-request curl budget; default 5 |
+| `--compose-file PATH` | The compose file the project network is named after |
+| `--no-docker` | Stop before any container runs |
+| `--dry-run` | Print the plan, write nothing |
+| `-h`, `--help` | That text |
+
+Exit `0` when it minted or planned, `1` when a check or request failed, `2` on a usage
+error. The admin credential comes from `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`
+in the environment, and the minted token is never printed in any mode.
+
 In order, and each one is a thing the CLI will not let you skip:
 
 1. **it refuses before anything else** unless the write is the one the operator asked for
@@ -947,17 +1007,14 @@ In order, and each one is a thing the CLI will not let you skip:
    docker or to curl, and every string the CLI prints is scrubbed by `gat_redact`.
    `--help` and `--dry-run` answer with no docker and no request at all.
 
-The mint has a lifetime by default: 30 days (`2592000` s), changed with `--ttl SECONDS` or
-the `GRAFANA_AGENT_TOKEN_TTL` key and refused unless it is a whole number above zero. A
-credential that outlives its operator is the thing this defaults against, so the endless
-token is an explicit opt-in - `--no-expiry`, which conflicts with `--ttl` and prints a
-`warning:` line saying so when it is used.
+The 30-day default is the point of the table above: a credential that outlives its operator
+is what it defaults against, so the endless token is an explicit opt-in.
 
-The request is made the way the rest of the bundle reaches the plane: a one-shot
-`curlimages/curl:8.10.1` container on `${PROJECT_NAME}_default` calling
-`http://grafana:3000` (the same transport `scripts/observability-check.sh` uses), so a
-box where `GRAFANA_PORT` is taken mints just the same. The token is never printed, in any
-mode, and never taken back: to change it, re-run with `--rotate`.
+The request is made the way the rest of the bundle reaches the plane: the one-shot
+`curlimages/curl:8.10.1` container on `${PROJECT_NAME}_default` calling `http://grafana:3000`
+that **Asking the plane from a shell** above describes, so a box where `GRAFANA_PORT` is
+taken mints just the same. The token is never taken back: to change it, re-run with
+`--rotate`.
 
 ### The path to follow when something is broken
 
@@ -997,12 +1054,11 @@ and reading the wall.
 
 Every verb above is a read: a range query, a search, or an alert list. There is no verb that
 creates, edits, moves or deletes a dashboard, a folder, a datasource, a rule, or a receiver -
-and the plane itself refuses that even to the admin UI: the provisioned folder is mounted
-with `disableDeletion: true`
-(the provider file under `observability/grafana/provisioning/dashboards/`), so a dashboard that exists
-here came from a committed file and comes back on the next reload. A panel an agent "fixes"
-in the browser is unfixable in the only place that matters: the JSON under
-`observability/grafana/dashboards/`, which the gate parses
+and the plane itself refuses that even to the admin UI, for the reason
+**A dashboard is a committed file** above gives.
+
+A panel an agent "fixes" in the browser is unfixable in the only place that matters: the
+JSON under `observability/grafana/dashboards/`, which the gate parses
 (`scripts/validate.sh`). Change the file, or say what needs changing.
 
 ## What is deliberately not here

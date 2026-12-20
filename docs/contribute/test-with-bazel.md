@@ -26,15 +26,15 @@ never against a daemon, a network, or the operator's real `.env`.
 
 ## Layout
 
-- `tests/bats/*.bats` — one suite per module. `tests/bats.bzl` turns each file into one
+- `tests/bats/*.bats` - one suite per module. `tests/bats.bzl` turns each file into one
   `bats_<stem>_test` sh_test (dashes become underscores: `bats_spark_configure_test` for
   `spark-configure.bats`) and adds it to the `bats` suite that `//:test-fast` runs.
-- `tests/bats/test_helper.bash` — the shared helpers, pulled in with `load 'test_helper'`.
-- `tests/test_helpers.sh` — the assertions, shared with the bash gates.
-- `tests/bats/tool_stubs/` — the fake external tools (`docker`, `ssh`, `curl`, `git`,
-  `coder`, `psql`, `timeout`, …); `tests/bats/fixtures/` holds a fixture that has to answer
+- `tests/bats/test_helper.bash` - the shared helpers, pulled in with `load 'test_helper'`.
+- `tests/test_helpers.sh` - the assertions, shared with the bash gates.
+- `tests/bats/tool_stubs/` - the fake external tools (`docker`, `ssh`, `curl`, `git`,
+  `coder`, `psql`, `timeout`, ...); `tests/bats/fixtures/` holds a fixture that has to answer
   like the real client, such as the `psql-token` copies that echo `returning id`.
-- `tests/bats_runner.sh` — what Bazel executes: it locates bats-core and this checkout in
+- `tests/bats_runner.sh` - what Bazel executes: it locates bats-core and this checkout in
   runfiles, exports `REPO_ROOT`, and execs bats.
 
 ## Two gates, one rule
@@ -45,7 +45,7 @@ never against a daemon, a network, or the operator's real `.env`.
 `tests/`; `tests/doc_coverage.sh` fails when a `# @function` block (or the file header) is
 missing or incomplete. So every new function needs, in the same change as the function:
 
-1. one asserting test in the **one** suite for its module — a `scripts/lib/<mod>.sh` helper
+1. one asserting test in the **one** suite for its module - a `scripts/lib/<mod>.sh` helper
    belongs to `tests/bats/<mod>.bats`, and a helper that only an entry CLI defines belongs to
    `tests/bats/entry-fns.bats`, which loads single functions with `load_shell_function`;
 2. the `# @function` block above the definition, with Globals/Arguments/Outputs/Returns.
@@ -60,7 +60,7 @@ appears in a `# @function` block or in prose is still untested: it has to sit in
 somewhere under `tests/`. The usual way to get one there is a unit case that calls the
 helper directly:
 
-```bash
+```sh
   # shellcheck source=/dev/null
   load_shell_function "${SCRIPT}" split_list
   assert_eq "a phrase stays one entry" "a b c" "$(split_list 'a b c')"
@@ -68,7 +68,7 @@ helper directly:
 
 ## Running a suite
 
-```bash
+```sh
 bazelisk test //:test-fast
 bazelisk test //tests:bats_common_test
 bazelisk test //tests:bats_workspace_test --test_output=all
@@ -87,10 +87,10 @@ is the gate that keeps the map honest.
 
 ## Which runtime gates
 
-The merge gate is the Linux golden image — the same `images/dev/Dockerfile` the Coder
+The merge gate is the Linux golden image - the same `images/dev/Dockerfile` the Coder
 workspaces boot and CI builds:
 
-```bash
+```sh
 bazelisk test //:test-fast                                     # inside the contributor container
 bazelisk run //scripts:test-in-image --                        # from any host with docker
 ```
@@ -127,7 +127,7 @@ Three targets answer "is this code actually executed by a test" instead of
 assuming it. They are `manual` like the npm gates, so `//:test-fast` stays fast, and
 they are members of `//:test-all`, which pre-push and CI run:
 
-```bash
+```sh
 bazelisk test //tests:shell_coverage      # every production shell function ran?
 bazelisk test //tests:py_coverage         # every Python statement and branch?
 bazelisk test //docs-site:unit_coverage   # every docs-site function, >=95% lines?
@@ -143,13 +143,13 @@ stays a symlink into the real tree.
 
 `tests/bats_runner.sh` points `REPO_ROOT` at
 that mirror when `EVO_COV_MIRROR` is set, so the suites execute the instrumented
-copies through whichever access pattern they already use — run the CLI, source the
+copies through whichever access pattern they already use - run the CLI, source the
 lib, or `load_shell_function`. Then `tests/coverage/aggregate.py` names every
 function whose body never ran.
 
 The replay runs the suites in parallel: `tests/coverage/shell_cov.sh` exports
 `EVO_BATS_JOBS` (default `nproc`) and the runner hands it to `bats --jobs`, so wall
-time scales with the box's core count — ~89s on a 16-CPU machine, where the serial
+time scales with the box's core count - ~89s on a 16-CPU machine, where the serial
 replay measures 417s on the same box and 758-775s on the CI runner. A box without
 GNU parallel falls back to serial with a warning. In-file parallelism means the tests of one suite run concurrently, so a
 suite's shared helpers must publish any shared state atomically (the
@@ -159,7 +159,7 @@ worked example).
 The target is the gate. For one suite's figure while you work, or to see what the gate
 would say at a lower floor, run the same harness directly:
 
-```bash
+```sh
 bash tests/coverage/shell_cov.sh subagent-check                    # one suite only
 EVO_COV_MIN_FUNCTIONS=90 bash tests/coverage/shell_cov.sh          # floor override
 ```
@@ -186,25 +186,17 @@ measuring nothing. `//docs-site:unit_coverage` is `npm run unit:coverage`
 
 ### Traps that fail silently
 
-Three runfiles traps bit this gate, and all fail *silently*, so they are worth
-naming:
+Three runfiles traps bit this gate, and all fail *silently*:
 
-- Under `bazelisk test` every source arrives as a **symlink**. A `find -type f`
-  over the tree then sees no regular file and reports an empty suite, which reads
-  as "nothing to test". `py_cov.sh` uses `find -L`.
-- coverage.py resolves the symlink and records the **checkout** path, while the
-  process cwd is the runfiles tree. A relative `--include=scripts/lib/*.py` is
-  matched against the cwd, matches nothing, prints `No data to report`, and exits
-  `0`. The gate therefore decides from `tests/coverage/py_report.py`, which lists
-  the `.py` files the tree ships and requires each one to appear in the machine-
-  readable report above the floor. A module nobody imported is a named failure.
-- The mirror pads every `.sh` it instruments, so a suite that measures a payload's
-  **byte size** through `REPO_ROOT` prices the harness instead of the product. This is
-  how `//tests:shell_coverage` failed an execve budget the checkout had already passed:
-  `templates/common/notes-setup.sh` weighed 1182 bytes more in the mirror than it
-  ships. A size gate resolves its tree through `bats_source_repo_root`, and
-  `startup-script-size.bats` builds a real instrumented mirror to prove it still
-  measures what ships.
+| Trap | One-line dodge |
+| --- | --- |
+| `bazelisk test` delivers every source as a **symlink**, so `find -type f` sees no regular file and reports an empty suite ("nothing to test") | probe with `find -L`, the way `py_cov.sh` does |
+| coverage.py resolves the symlink and records the **checkout** path while the cwd is the runfiles tree, so a relative `--include=scripts/lib/*.py` matches nothing, prints `No data to report`, and exits `0` | decide from `tests/coverage/py_report.py`, which lists the `.py` files the tree ships and requires each one above the floor; a module nobody imported is a named failure |
+| the mirror pads every `.sh` it instruments, so a suite measuring a payload's **byte size** through `REPO_ROOT` prices the harness instead of the product | resolve the shipping tree through `bats_source_repo_root`; `startup-script-size.bats` builds a real instrumented mirror to prove the measurement still holds |
+
+The third trap is measured: `//tests:shell_coverage` failed an execve budget the
+checkout had already passed, because `templates/common/notes-setup.sh` weighed
+1182 bytes more in the mirror than it ships.
 
 ### The vitest gate
 
@@ -217,12 +209,12 @@ uncalled function and confirm the run reports it at 0% and fails; then delete th
 
 ## The three paths a suite may use
 
-- `REPO_ROOT` — where the checkout is *for this run*. `tests/bats_runner.sh` exports it;
+- `REPO_ROOT` - where the checkout is *for this run*. `tests/bats_runner.sh` exports it;
   outside Bazel it is whatever `bats_canonical_repo_root` resolves. Derive it, never
   hardcode a machine path, and treat "cannot resolve" as a `skip`, not a failure.
-- `BATS_TEST_TMPDIR` — per-test scratch, removed after each test. `make_scratch` prints a
+- `BATS_TEST_TMPDIR` - per-test scratch, removed after each test. `make_scratch` prints a
   fresh directory under it; `fake_root`-style helpers build a throwaway checkout there.
-- `bats_source_repo_root` — the checkout whose **bytes** are what the stack ships, which
+- `bats_source_repo_root` - the checkout whose **bytes** are what the stack ships, which
   under the coverage mirror is the one the mirror was built from (`EVO_COV_SOURCE_ROOT`)
   while `REPO_ROOT` is the mirror. A gate that counts the size of a shipped payload reads
   it there; the production functions it loads still come from `REPO_ROOT`, so measuring
@@ -233,7 +225,7 @@ uncalled function and confirm the run reports it at 0% and fails; then delete th
 Copy this shape; it is the convention every suite already uses (`use_stubs` prints nothing
 and shadows PATH for the current test only, and fails when a stub is missing):
 
-```bash
+```sh
 bats_require_minimum_version 1.5.0
 
 # shellcheck source=/dev/null
@@ -251,11 +243,11 @@ setup() {
 
 ### The stub helpers
 
-- `stub_bin <tool…>` copies each stub out of `STUB_BIN_DIR` into `${BATS_TEST_TMPDIR}/bin`
+- `stub_bin <tool...>` copies each stub out of `STUB_BIN_DIR` into `${BATS_TEST_TMPDIR}/bin`
   and `chmod 755`s it; `use_stubs` = `stub_bin` + a fresh `STUB_LOG` + the PATH shadow.
   The copy-plus-chmod is load-bearing: the Bazel sandbox and some tar extractions strip the
   exec bit, and a per-test copy keeps one test's argv log out of the next test.
-- `with_path <dir…>` prepends directories to PATH when a test needs a hand-written fake
+- `with_path <dir...>` prepends directories to PATH when a test needs a hand-written fake
   instead of a shared stub.
 - **Prepend; never replace PATH.** `use_stubs` and `with_path` put the stub directory *in
   front of* the host PATH. `PATH="${BIN}"` takes `bash`, `grep`, `cut`, `sort` and `wc` away
@@ -270,8 +262,8 @@ setup() {
   compares against an empty string and fails, which is how a whole suite of real
   assertions can look like a broken harness.
 - **`run` can call a helper, and a helper that `exit`s is safe.** `run` forks, so
-  `run --separate-stderr usage_error '…'` followed by `[ "${status}" -eq 2 ]` works even
-  though `usage_error` ends in `exit 2`. Pass a real command (`bash "${SCRIPT}" …`) when
+  `run --separate-stderr usage_error '...'` followed by `[ "${status}" -eq 2 ]` works even
+  though `usage_error` ends in `exit 2`. Pass a real command (`bash "${SCRIPT}" ...`) when
   the script is what is under test.
 
 ### Reading the stub log, and the assertions
@@ -280,7 +272,7 @@ setup() {
   `$STUB_LOG/<tool>.log`; assert on the argv, not on prose.
 - `real_bin <tool>` resolves a tool with the stub directory removed from PATH. That is the
   integration-tier gate: `if [ -z "$(real_bin terraform)" ]; then skip "terraform not
-  installed"; fi` — a test that could talk to a real daemon skips when the tool is absent
+  installed"; fi` - a test that could talk to a real daemon skips when the tool is absent
   instead of failing.
 - The `docker` stub passes `exec`/`compose exec` through by default (`STUB_DOCKER_EXEC_RUN=1`),
   so a binary the script execs inside a container lands on its own stub; set
@@ -297,7 +289,7 @@ A script must work when the cwd is **not** the checkout. Under `bazel test` the 
 directory is an exec root or a runfiles tree that holds *copies* of whatever the target
 declares as `data`; under `bazel run` it is wherever the operator typed `bazelisk`, and
 `bazel run` alone sets `BUILD_WORKSPACE_DIRECTORY`. Neither guarantees a working Docker
-daemon, an `ssh`, or a reachable Spark box — a sandboxed action usually has none of them on
+daemon, an `ssh`, or a reachable Spark box - a sandboxed action usually has none of them on
 PATH.
 
 ### Resolve, then prove
@@ -308,7 +300,7 @@ reads a file the checkout alone holds calls it, so do not write a second one. It
 script's own directory as its last candidate and the marker to probe for (`docker-compose.yml` by
 default); the call site in every one of those CLIs is this:
 
-```bash
+```sh
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh disable=SC1091
 source "${SELF_DIR}/lib/common.sh"
@@ -334,7 +326,7 @@ It tries these candidates in order, and prints the first candidate that proves o
   `*.runfiles` tree says "and it is the real checkout, not a copy", because runfiles carries its
   own copy of the marker. Two probes, because either one alone passes in the wrong case: writing a
   rotated `.env` or a `sparks/<host>.env` through the runfiles copy reports success while the
-  checkout keeps the old bytes. An explicit `${REPO_ROOT}` is exempt from the second probe — it is
+  checkout keeps the old bytes. An explicit `${REPO_ROOT}` is exempt from the second probe - it is
   a statement about where to work, and this harness points it at the copy of the repo under test.
 - Exit `5` with one `unresolvable repo root` line beats guessing a cwd and half-running a
   fleet check against a copy of the repo.

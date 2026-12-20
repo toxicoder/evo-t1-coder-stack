@@ -42,32 +42,23 @@ tags: [git, branching, ci]
 
 ### What each field feeds
 
-- `title` is the sidebar label, the search result title, and the string your `# H1` has to
-  match character for character.
-- `description` is printed as the lead paragraph under the title and indexed for search. Quote
-  it when it contains a colon, or YAML reads the line as a mapping.
-- `tags` are indexed, so a reader who searches for the word you filed the page under finds it.
-  `pageSchema` strips unknown keys, which is why `tags` is declared explicitly in
-  `docs-site/lib/content.ts` — a new field needs the same treatment or it silently never
-  reaches the index.
+| Field | Feeds | Watch out for |
+| --- | --- | --- |
+| `title` | the sidebar label, the search result title, and the `# H1` string | it has to match your `# H1` character for character |
+| `description` | the lead paragraph under the title, and the search index | quote it when it contains a colon, or YAML reads the line as a mapping |
+| `tags` | the search index, so a reader searching the word you filed the page under finds it | `pageSchema` strips unknown keys, which is why `tags` is declared explicitly in `docs-site/lib/content.ts`; a new field needs the same treatment or it silently never reaches the index |
 
 ## The page title
 
-### What the layout prints
+- Each page writes its own `# H1`, once, as the first heading of the body, spelled exactly
+  like the frontmatter `title`.
+- That heading is the one the table of contents and every `#anchor` point at, so `DocsH1`
+  prints it and then the description beneath it as the lead paragraph.
+- A page whose first heading is not its title keeps a plain heading and gets no lead
+  paragraph, which is the visible sign that the two strings drifted apart.
 
-Each page writes its own `# H1`, once, as the first heading of the body, spelled exactly like
-the frontmatter `title`.
-
-That heading is the one the table of contents and every `#anchor` point at, so `DocsH1`
-prints it and then the description beneath it as the lead paragraph.
-
-A page whose first heading is not its title keeps a plain heading and gets no lead paragraph,
-which is the visible sign that the two strings drifted apart.
-
-### Why the body owns the title
-
-The reason the authored heading is the only title: the page header used to print the frontmatter
-title and the body printed its own, so every page opened with the same string twice.
+The body owns the title because the page header used to print the frontmatter title and the
+body printed its own, so every page opened with the same string twice.
 
 ## The opening scan pair
 
@@ -90,7 +81,7 @@ Immediately after the title, two bold labels each followed by a bullet list:
 ### How the match works
 
 `docs-site/lib/remark-page-brief.ts` recognises that four-node run and rewrites it into one
-`<PageBrief>` — the two-column card with the list and tick icons.
+`<PageBrief>` - the two-column card with the list and tick icons.
 
 The match is exact:
 
@@ -106,23 +97,12 @@ symptom.
 
 Nothing below needs a component call in the page.
 
-### Prose and tables
-
-- **Abbreviations.** A term listed in `docs/includes/abbreviations.md` as `*[TERM]: definition`
-  is wrapped wherever it appears in prose. Hover or focus shows the definition; click or Enter
-  opens it in a dialog. Text inside a link, a heading, inline code, or an existing term is left
-  alone. Keep each definition tooltip-sized.
-- **Tables.** A content table gets its head pinned under the navbar while the table is on
-  screen, and a mirrored scroll bar at the bottom of the viewport when its columns are wider
-  than the page. Both come from `docs-site/components/table-chrome.tsx`; a table that already
-  carries a class is left as authored.
-
-### Diagrams and fenced code
-
-- **Diagrams.** A ` ```mermaid ` fence renders through `Mermaid`, follows the light/dark switch,
-  and shows the chart text beside a parse error rather than leaving a blank box.
-- **Fenced code.** Every fence needs a language, checked by the same contract test, because the
-  highlighter and the copy button both key off it.
+| You write | What arrives | Notes |
+| --- | --- | --- |
+| `*[TERM]: definition` in `docs/includes/abbreviations.md` | the term is wrapped wherever it appears in prose; hover or focus shows the definition, click or Enter opens it in a dialog | text inside a link, a heading, inline code, or an existing term is left alone; keep each definition tooltip-sized |
+| a content table | its head pins under the navbar while the table is on screen, and a mirrored scroll bar appears at the bottom of the viewport when its columns are wider than the page | both come from `docs-site/components/table-chrome.tsx`; a table that already carries a class is left as authored |
+| a `mermaid` fence | it renders through `Mermaid`, follows the light/dark switch, and shows the chart text beside a parse error rather than leaving a blank box | - |
+| a fenced block of any language | the highlighter and the copy button both work | every fence needs a language, checked by the same contract test |
 
 ## Navigation
 
@@ -146,7 +126,7 @@ A section holds an ordered mix of leaves and collapsible folders:
 
 Regenerate after you change either the tree or the file layout:
 
-```bash
+```sh
 bazelisk run //docs:nav                              # rewrite lib/nav.json
 bazelisk run //docs-site:npm -- run nav:check         # fail if the two have drifted
 ```
@@ -160,7 +140,7 @@ declared, and a declaration whose file is gone, so an unlinked page cannot be me
 
 ### The Bazel targets
 
-```bash
+```sh
 bazelisk run //docs:serve            # dev server with hot reload
 bazelisk run //docs:preview          # build the export and serve it
 bazelisk run //docs:verify           # missing pages, unprefixed assets, leaked .md links
@@ -175,3 +155,6 @@ bazelisk test //docs-site:unit       # the contract test and the component suite
 
 The gates run through Bazel; see [Testing with Bazel](test-with-bazel.md) for how the npm-backed
 targets are wired and why they stay out of `//:test-fast`.
+
+The typing rule these pages obey - which strictness profile each language runs at, and the
+gate that holds it - is stated once in [Strong types](strong-types.md), not here.

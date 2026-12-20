@@ -35,6 +35,23 @@ Related: [coder-templates.md](coder-templates.md) (the template files themselves
 [litellm-routing.md](litellm-routing.md) (what the aliases route to), and
 [troubleshooting.md](troubleshooting.md).
 
+## Quick actions
+
+| Task | Command | When |
+|---|---|---|
+| Read this session's fan-out ceiling, lanes, and fleet width | `bazelisk run //scripts:subagent-check` | Once per session, and before every wave |
+| Check terminal, clipboard, and microphone support | `grok doctor` | From a plain terminal; an agent turn reads color as off |
+| Add the checks that need a live session | `/doctor` | Inside a session |
+| Apply one Doctor finding's fix | `grok doctor fix dcs-passthrough` | When the finding names it |
+| Prove the three declared MCP servers | `bazelisk run //scripts:mcp-check` | After a render change or an image change |
+| Measure the self-hosted search lane | `bazelisk run //scripts:search-check` | When the lane answers empty or parks engines |
+| Gate a dispatch plan before wave 1 | `python3 templates/common/ez-micro-plan.plan_check.py .grok/plans/<slug>/plan.md --ready` | From the checkout, before dispatching |
+| Plan the Coder Agents registration | `bazelisk run //scripts:coder-agents -- --dry-run` | First, to see what it would write |
+| Apply the Coder Agents registration | `bazelisk run //scripts:coder-agents -- --apply` | After the dry run reads right |
+| Review past sessions for planned changes | `/reflect-and-evolve` | When a run is worth mining |
+| Review this repository's own past work | `/reflect-and-evolve-repo` | Same, against the repo |
+| List the sessions a workspace holds | `bazelisk run //scripts:coder-sessions -- list` | From away from the desk |
+
 ## Terminal and editor defaults
 
 - `terminal.integrated.defaultProfile.linux` is `tmux`; the automation profile stays
@@ -115,7 +132,7 @@ Related: [coder-templates.md](coder-templates.md) (the template files themselves
   ```
 
   Detaching one needs its tty: this tmux 3.4 answers `detach-client -t` for a
-  `/dev/pts/…` path, refuses a pid with `can't find client`, and has no
+  `/dev/pts/...` path, refuses a pid with `can't find client`, and has no
   `kill-client` command at all.
 
 ### The Grok Build terminal session
@@ -363,7 +380,19 @@ plain drag is due the same pass before it is restated as measured under `mouse o
 `grok doctor` checks terminal, clipboard and microphone support without starting a
 session, and `/doctor` inside a session adds the checks that need a live one. Each
 item in the **Findings** list carries its own fix, and `--json` prints the same
-report for a script. What the report should read here:
+report for a script.
+
+| Finding | What it says here | What to do |
+|---|---|---|
+| tmux options | The seed writes the four options Doctor's fixes write | Nothing; a hand fix is lost at the next boot |
+| `terminal.limited-color` | Off during an agent turn: the session exports `NO_COLOR=1` and friends | Run it from a plain terminal for the real capability |
+| `voice.no-input-device` | Expected: no capture device and no recorder in the container | Nothing; dictation belongs on a laptop-side `grok` |
+| Notification protocol | Unknown terminal: BEL, focus tracking unavailable | The seed's `[ui.notifications]` already answers it |
+| Focus tracking | The same two keys answer it | Nothing |
+| `terminal.ssh-wrap` | About the computer you run `ssh` on, not the workspace | `grok doctor fix ssh-wrap` there |
+| `unavailable` tmux and runtime probes | No interactive client: a piped run or an agent tool call | Read by hand, or `/doctor` in a live session |
+
+What the report should read here:
 
 - **tmux options.** `templates/common/tmux.conf` seeds the four options Doctor's
   own fixes write, `set -g set-clipboard on`, `set -g allow-passthrough on`,
@@ -697,6 +726,21 @@ while the managed block is intact.
   set `supports_reasoning_effort = false` because LiteLLM bakes the level for
   callers that have no reasoning-effort field.
 
+The seventeen at a glance:
+
+| Alias | Group | Notes |
+|---|---|---|
+| `agent` | Spark | Session-pinned; four reasoning-effort tables, `xhigh` default |
+| `agent-low`, `agent-medium`, `agent-xhigh` | Spark | Same lane at a baked level; no effort field |
+| `agent-swarm` | Spark | The writer lane: pin lifted, placed least-busy across boxes |
+| `agent-explore` | Spark | Reader lane: `low`, pin lifted |
+| `agent-review` | Spark | Skeptic lane: `xhigh`, pin lifted |
+| `agent-xhigh-fast`, `agent-swarm-fast` | Spark | The fast-compaction pair: the parent lane plus the summary hop |
+| `agent-turbo` | Turbo vLLM box | The default session lane; `low` / `medium` / `xhigh`, `xhigh` default |
+| `deep-chat` | Turbo vLLM box | Same box and served id; `medium` default, the dense conversational alias |
+| `bench`, `bench-1`, `bench-2` | Pair of EVO-X2 boxes, llama.cpp | 131072-token window; no effort control |
+| `coder`, `coder-fast`, `chat` | Arc | 32768-token window entries |
+
 #### The turbo and the bench entries
 
 - Five more `[model.*]` blocks join the twelve above, for the two machines outside the
@@ -752,25 +796,36 @@ while the managed block is intact.
 - The `agent-xhigh-fast` / `agent-swarm-fast` pair is their parent lane with one call of the
   conversation answered elsewhere: on those two aliases - and on `agent-turbo` and
   `deep-chat`, the hop's other two default lanes - the proxy callback
-  `litellm/compaction_router.py` re-serves the CLI's conversation-summary call onto a
-  compaction group and leaves every other call of the session where it was. The target
-  is the arriving model's own family by default: the Spark lanes, this pair included,
-  compact on `compaction-spark`, the two turbo lanes on `compaction-turbo`, and
-  `EVO_T1_FAST_COMPACTION_TARGET` overrides the whole map when it names a group.
-  Nothing in any `[model.*]` block names that target, because no client key could - the
-  hop is server-side, and it forks on `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000 tokens
-  estimated) clamped to the target's own declared window:
+  `litellm/compaction_router.py` re-serves the CLI's in-session conversation-summary call
+  onto a compaction group before the proxy picks a deployment, and leaves every other call
+  of the session where it was. The remedy is server-side rather than a client setting:
+  nothing in any `[model.*]` block names that target, and nothing in `~/.grok/config.toml`
+  asks for any of it, because no client key could - the hop is server-side.
+- The target is the arriving model's own family by default: the Spark lanes, this pair
+  included, compact on `compaction-spark`, the two turbo lanes on `compaction-turbo`, and a
+  lane the family map holds no entry for - the Arc and bench groups - has no default and
+  summarizes its own conversations. `EVO_T1_FAST_COMPACTION_TARGET` ships blank, which
+  leaves the choice to that map; naming a group overrides the whole map for every default
+  lane, which is how the cross-family policy of every summary going to `compaction-fast`
+  stays reachable. `EVO_T1_FAST_COMPACTION` is the kill switch: `0` stops the hop and
+  leaves every summary where it was sent.
+- The fork is `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000 tokens estimated) clamped to the
+  target group's own declared window:
 
   - within it the summary goes to the family target
-  - above it to the Spark group `EVO_T1_FAST_COMPACTION_SPARK_TARGET` (default `agent-low`)
+  - above it to the Spark group `EVO_T1_FAST_COMPACTION_SPARK_TARGET` (default `agent-low`),
+    which keeps the 262144-token window and drops the baked `xhigh`, because a model answers
+    inside the window it declares and a slow summary beats one answered from a truncated
+    reading of the history
 
-  because a model answers inside the window it declares, and a bigger input would be
-  truncated into a useless summary of the history the call exists to preserve.
+  The key cannot raise that limit past the window the target declares: the group's
+  `max_input_tokens` caps it and logs one line when it does.
 
-  Both are selectable as `grok_default_model` and neither is a Coder Agents chat model. The
-  mechanism, the five `EVO_T1_FAST_COMPACTION*` knobs, and the 107 s to 1915 s Spark-side
-  compactions that motivated it are in
-  [litellm-routing.md](litellm-routing.md#the-fast-compaction-lanes-agent-xhigh-fast-and-agent-swarm-fast).
+Both are selectable as `grok_default_model` and neither is a Coder Agents chat model; a
+session on any other alias compacts as it always has. The mechanism, the five
+`EVO_T1_FAST_COMPACTION*` knobs, and the 107 s to 1915 s Spark-side compactions that
+motivated it are in
+[litellm-routing.md](litellm-routing.md#the-fast-compaction-lanes-agent-xhigh-fast-agent-swarm-fast-agent-turbo-and-deep-chat).
 
 #### The session pin header
 
@@ -889,6 +944,15 @@ while the managed block is intact.
     the in-flight width comes from `grok_subagent_max_concurrent`
   (its own `default`, `templates/workspace/coder.tf:67`) on every lane, so `grok_subagents_lane` remains the knob a workspace
   turns on to fan out, and narrowing that width is the same variable rather than the lane.
+
+The four pins at a glance:
+
+| Template variable | Default | Lane it pins | Keys rendered over it |
+|---|---|---|---|
+| `grok_subagents_lane` | `agent-swarm` | Writers: the unpinned fan-out lane | `general-purpose`, `implementer`, `documenter`, `tester` |
+| `grok_explore_lane` | `agent-explore` | Readers: mapping and evidence | `explore`, `explorer` |
+| `grok_plan_lane` | `agent` | Planner: still pinned, steers every wave after it | `plan`, `architect` |
+| `grok_review_lane` | `agent-review` | Skeptics: the review panel | `reviewer`, `security-auditor` |
 
 #### The three feature flags
 
@@ -1946,6 +2010,13 @@ Six payloads in `templates/common/` become one manifest and five files under `~/
 `evo-t1-hooks.json` plus, under `hooks/bin/`, the four guards and the deny list the command
 guard reads.
 
+| Hook | Phase | Matcher | Script | What it does |
+|---|---|---|---|---|
+| Secret guard | PreToolUse | `Edit\|Write\|search_replace\|write` | `bin/secret-guard.sh` | Denies a write whose text carries a credential shape |
+| Command guard | PreToolUse | `Bash\|run_terminal_command` | `bin/dangerous-command-guard.sh` | Denies a command matching the deny list beside it |
+| Post-edit formatter | PostToolUse | `Edit\|Write\|search_replace\|write` | `bin/post-edit-format.sh` | Runs the image's formatters over the edit; never blocks |
+| Selective test runner | PostToolUse | `Edit\|Write\|search_replace\|write` | `bin/selective-test-runner.sh` | Off unless `EVO_T1_HOOK_TESTS=1`; detaches one Bazel test |
+
 Grok Build reads `~/.grok/hooks/*.json`, and a handler `command` that is a relative path
 resolves against the manifest's own directory and is started directly, so each script is seeded
 `0755` with the payload's `#!` line still on row 1. Every one reads one line of event JSON on
@@ -2199,7 +2270,7 @@ or empty, and nothing reads that mount afterwards. A later `chore:` removes it.
 #### The notes file and its watcher
 
 `notes/<host>/<owner>/<repo>/notes.md` is keyed per git remote, so every clone a
-workspace holds — the primary and each additional repository — has its own file. What you
+workspace holds - the primary and each additional repository - has its own file. What you
 edit is the regular file at the clone root: that is what the editor, the terminal and a
 nested dev container all see, since the inner container mounts the clone bind and has
 its own `~/.grok`.
@@ -2240,7 +2311,7 @@ started for a given user and repository wins.
 #### What boot writes
 
 Two things about that start are worth knowing before you go looking for a vanished
-setting. Boot **writes `git config --global core.excludesFile`** — but only when you
+setting. Boot **writes `git config --global core.excludesFile`** - but only when you
 have not set it yourself. Left unset it points at `~/.grok/notes/exclude`, which lists
 `notes.md` and `.scratch-notes.md`, so from then on *every* git repository in that
 workspace ignores both names at any depth; if you already set the option, those two
@@ -2250,7 +2321,7 @@ Boot also drops the same two lines into each clone's own `.git/info/exclude`, wh
 layer that works even with no global config at all.
 
 And when a repository tracks a `notes.md`
-of its own, the scratch file is written as `.scratch-notes.md` beside it instead — your
+of its own, the scratch file is written as `.scratch-notes.md` beside it instead - your
 clone is never asked to delete somebody else's committed file.
 
 ### The out-of-band session archive
@@ -2430,7 +2501,7 @@ workspace on that daemon mounts the same volume, each writing under its own
     refused this instance)
   - `SEARXNG_MAX_RESULTS` (a ceiling that keeps one search inside the MCP output cap - on the
     pinned 1.0.77 CLI that cap rides `GROK_MAX_MCP_OUTPUT_BYTES`, because `grok inspect`
-    still answers `[mcp] — unrecognized config key` and never applies it)
+    still answers `[mcp] - unrecognized config key` and never applies it)
   - `SEARXNG_DEFAULT_SAFESEARCH` (mirrors `search.safe_search` in `searxng/settings.yml`)
   - `SEARXNG_DEFAULT_LANGUAGE` (`all`, so an image bump cannot quietly start geo-filtering
     every agent search)
@@ -2797,30 +2868,10 @@ for the other:
   `[session] auto_compact_threshold_percent` (70) of its 262144-token window, about
   183,500 tokens on the turbo lane.
 
-#### The two fast-compaction lanes
-
-That is still the shape on the two fast-compaction lanes, and it is why the remedy is
-server-side rather than a client setting: a session on `agent-xhigh-fast` or
-`agent-swarm-fast` sends the same in-session summary call on its session model, and
-`litellm/compaction_router.py` moves that one request onto a compaction group before the
-proxy picks a deployment. The target is the arriving model's own family: the pair rides
-the Spark family and therefore defaults to `compaction-spark`, `agent-turbo` and
-`deep-chat` - the hop's other two default lanes - compact on `compaction-turbo`, and a
-lane the family map holds no entry for, the Arc and bench groups, has no default and
-summarizes its own conversations. `EVO_T1_FAST_COMPACTION_TARGET` ships blank, which
-leaves the choice to that map; naming a group overrides it for every default lane, which
-is how the cross-family policy of every summary going to `compaction-fast` stays
-reachable. `EVO_T1_FAST_COMPACTION` is the kill switch: `0` stops the hop and leaves
-every summary where it was sent. Nothing in `~/.grok/config.toml` asks for any of it,
-every other call of that session still rides the Spark lane, and a session on any other
-alias compacts as it always has.
-
-The limit forks on `EVO_T1_FAST_COMPACTION_INPUT_LIMIT` (24000 estimated tokens) clamped
-to the target group's own declared window: above it the summary goes to `agent-low`
-instead, which keeps the 262144-token window and drops the baked `xhigh`, because a slow
-summary beats one answered from a truncated reading of the history. The key cannot raise
-that limit past the window the target declares: the group's `max_input_tokens` caps it
-and logs one line when it does.
+The two fast-compaction lanes ride that same in-session summary call, and the hop that
+answers it - the family targets, the override and kill-switch keys, the input-limit fork -
+is explained once, under
+[The fast compaction pair](#the-fast-compaction-pair).
 
 ### The delegation sketch
 

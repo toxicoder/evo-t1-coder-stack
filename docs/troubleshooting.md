@@ -40,6 +40,105 @@ Placeholders:
   inside a workspace queries the wrong daemon and answers `no such container`.
 - `bazelisk run //scripts:...` also runs from the checkout.
 
+## Symptom index
+
+One row per entry, in page order; the **Entry** column jumps to the heading that answers it.
+
+| Symptom | Cause | Entry |
+|---|---|---|
+| `not a directory: Are you trying to mount a directory onto a file` | missing compose bind-mount source | [the entry](#not-a-directory-are-you-trying-to-mount-a-directory-onto-a-file---missing-compose-bind-mount-source) |
+| `bind source path does not exist: /etc/timezone` | the host ships no clock file | [the entry](#bind-source-path-does-not-exist-etctimezone---the-host-ships-no-clock-file) |
+| `== Host reboot ==` and `systemd has this box scheduled to reboot` | something already promised this host a reboot | [the entry](#-host-reboot--and-systemd-has-this-box-scheduled-to-reboot---something-already-promised-this-host-a-reboot) |
+| `FileAccessException` / `Permission denied` on `homepage/assets/icons/evo-t1.svg` | leftover runfiles bind-mount | [the entry](#fileaccessexception--permission-denied-on-homepageassetsiconsevo-t1svg---leftover-runfiles-bind-mount) |
+| `error: .../.env not found` from `bazelisk run //scripts:dashboard-password` | the runfiles copy has no working `.env` | [the entry](#error-env-not-found-from-bazelisk-run-scriptsdashboard-password---the-runfiles-copy-has-no-working-env) |
+| `Could not resolve host: github.com` | Tailscale MagicDNS is the only nameserver | [the entry](#could-not-resolve-host-githubcom---tailscale-magicdns-is-the-only-nameserver) |
+| `./.env: line 188: qwen2.5-coder:14b: command not found` from `bazelisk run //scripts:pull-models` | the model list was being parsed as shell | [the entry](#env-line-188-qwen25-coder14b-command-not-found-from-bazelisk-run-scriptspull-models---the-model-list-was-being-parsed-as-shell) |
+| How do I know the IPEX-LLM server came up? | look for `runners=[ipex_llm]` | [the entry](#how-do-i-know-the-ipex-llm-server-came-up---look-for-runnersipexllm) |
+| Grok agent mode makes no tool calls (it narrates and stops) | an Arc alias served it | [the entry](#grok-agent-mode-makes-no-tool-calls-it-narrates-and-stops---an-arc-alias-served-it) |
+| The TensorFold log is full of warnings, or `resumed at 0` | read the line shapes first | [the entry](#the-tensorfold-log-is-full-of-warnings-or-resumed-at-0---read-the-line-shapes-first) |
+| A Spark box is powered off and still getting traffic | cooldown cannot see a refused connection, the health filter can | [the entry](#a-spark-box-is-powered-off-and-still-getting-traffic---cooldown-cannot-see-a-refused-connection-the-health-filter-can) |
+| Sessions log `compact failed: exceeded wall-clock budget 300s (runaway generation)` | a compaction stream that never sent a token, bought three times | [the entry](#sessions-log-compact-failed-exceeded-wall-clock-budget-300s-runaway-generation---a-compaction-stream-that-never-sent-a-token-bought-three-times) |
+| A summary on `agent-xhigh-fast`, `agent-swarm-fast`, `agent-turbo` or `deep-chat` still takes minutes | the fast-compaction hop did not fire | [the entry](#a-summary-on-agent-xhigh-fast-agent-swarm-fast-agent-turbo-or-deep-chat-still-takes-minutes---the-fast-compaction-hop-did-not-fire) |
+| `Response truncated: The model hit its output limit.` on the turbo lane | the declared window is wider than the box's real one | [the entry](#response-truncated-the-model-hit-its-output-limit-on-the-turbo-lane---the-declared-window-is-wider-than-the-boxs-real-one) |
+| Coder Agents chat refuses every prompt, or its model dropdown is empty | no model config | [the entry](#coder-agents-chat-refuses-every-prompt-or-its-model-dropdown-is-empty---no-model-config) |
+| Coder Agents offers a model that errors, or a chat never gets a title | an alias with no healthy deployment | [the entry](#coder-agents-offers-a-model-that-errors-or-a-chat-never-gets-a-title---an-alias-with-no-healthy-deployment) |
+| Workspace cannot reach LiteLLM | `CODER_ACCESS_URL`, or `host.docker.internal` | [the entry](#workspace-cannot-reach-litellm---coderaccessurl-or-hostdockerinternal) |
+| Search never answers (or answers empty) | split the hosted lane from the self-hosted lane | [the entry](#search-never-answers-or-answers-empty---split-the-hosted-lane-from-the-self-hosted-lane) |
+| Context7 or GitHub tools missing in Grok Build | parked MCP block, or a handshake with nothing to authenticate | [the entry](#context7-or-github-tools-missing-in-grok-build---parked-mcp-block-or-a-handshake-with-nothing-to-authenticate) |
+| A workspace app link answers `Bad Gateway` | find who answered | [the entry](#a-workspace-app-link-answers-bad-gateway---find-who-answered) |
+| A workspace request fails at the front door with an unknown model name | the door and the model choice must pair | [the entry](#a-workspace-request-fails-at-the-front-door-with-an-unknown-model-name---the-door-and-the-model-choice-must-pair) |
+| Workspace stuck in *starting* | startup is blocking | [the entry](#workspace-stuck-in-starting---startup-is-blocking) |
+| How do I read the workspace start log? | the body header, the last stage line, and the truncated tail | [the entry](#how-do-i-read-the-workspace-start-log---the-body-header-the-last-stage-line-and-the-truncated-tail) |
+| Image missing tools, or the build aborts mid-layer | `curl: (22)` | [the entry](#image-missing-tools-or-the-build-aborts-mid-layer---curl-22) |
+| `grok` -> `command not found` inside a workspace | the CLI was never installed | [the entry](#grok---command-not-found-inside-a-workspace---the-cli-was-never-installed) |
+| A stack skill command missing from Grok Build on code-server web | the stack's own seed is what provides it | [the entry](#a-stack-skill-command-missing-from-grok-build-on-code-server-web---the-stacks-own-seed-is-what-provides-it) |
+| A pattern skill's `SKILL.md` is absent or stale after a workspace start | the reseed contract, or a push older than the family | [the entry](#a-pattern-skills-skillmd-is-absent-or-stale-after-a-workspace-start---the-reseed-contract-or-a-push-older-than-the-family) |
+| `grok doctor` flags `voice.no-input-device` or `terminal.limited-color` | a headless container, and where you ran the command | [the entry](#grok-doctor-flags-voiceno-input-device-or-terminallimited-color---a-headless-container-and-where-you-ran-the-command) |
+| `The terminal process "/bin/bash '-lc', 'exec "$HOME/.grok/bin/grok-build-terminal"'" terminated with exit code: 1` | something closed the tmux session under the tab | [the entry](#the-terminal-process-binbash--lc-exec-homegrokbingrok-build-terminal-terminated-with-exit-code-1---something-closed-the-tmux-session-under-the-tab) |
+| `The terminal process "/bin/bash '-lc', 'exec "$HOME/.grok/bin/vscode-terminal-tmux"'" terminated with exit code: 127` | the launcher was never written | [the entry](#the-terminal-process-binbash--lc-exec-homegrokbinvscode-terminal-tmux-terminated-with-exit-code-127---the-launcher-was-never-written) |
+| `docker` -> `command not found` inside a workspace | an older image, or the wrong preset | [the entry](#docker---command-not-found-inside-a-workspace---an-older-image-or-the-wrong-preset) |
+| `Permission denied` / `jq: error: Could not open file` on `~/.shared/vscode/settings.json` | empty named volume is root-owned | [the entry](#permission-denied--jq-error-could-not-open-file-on-sharedvscodesettingsjson---empty-named-volume-is-root-owned) |
+| Grok profile missing in a fresh workspace | startup already finished, so read the log | [the entry](#grok-profile-missing-in-a-fresh-workspace---startup-already-finished-so-read-the-log) |
+| `E325: ATTENTION / Found a swap file by the name "~/.grok/.config.toml.swp"` | a vim the last workspace stop killed | [the entry](#e325-attention--found-a-swap-file-by-the-name-grokconfigtomlswp---a-vim-the-last-workspace-stop-killed) |
+| The rendered width is below fleet-width, or the effective width sits below the seat ceiling | a pinned writer lane, or `grok_subagent_max_concurrent` set below the fleet's ceiling | [the entry](#the-rendered-width-is-below-fleet-width) |
+| `Cannot connect to the Docker daemon at tcp://dind:2375` | the sidecar, or DinD off | [the entry](#cannot-connect-to-the-docker-daemon-at-tcpdind2375---the-sidecar-or-dind-off) |
+| `did not find docker image 'docker:29.8.1-dind'` | plan-time failure, not runtime | [the entry](#did-not-find-docker-image-docker2981-dind---plan-time-failure-not-runtime) |
+| `lookup registry.terraform.io on 127.0.0.11:53: server misbehaving` from `push-template` | coder cannot reach the Terraform registry | [the entry](#lookup-registryterraformio-on-127001153-server-misbehaving-from-push-template---coder-cannot-reach-the-terraform-registry) |
+| `pq: value too long for type character varying(256)` from `push-template` | editor icon data URL | [the entry](#pq-value-too-long-for-type-character-varying256-from-push-template---editor-icon-data-url) |
+| `Error: No configuration files` from `push-template` | runfiles symlinks in the tar | [the entry](#error-no-configuration-files-from-push-template---runfiles-symlinks-in-the-tar) |
+| `REPO_ROOT: unbound variable` from `push-template` | the size guard read an ambient root | [the entry](#reporoot-unbound-variable-from-push-template---the-size-guard-read-an-ambient-root) |
+| `.terraform.lock.hcl is missing` | a note, not a failure | [the entry](#terraformlockhcl-is-missing---a-note-not-a-failure) |
+| `unexpected non-JSON response "text/html; charset=utf-8"` | Authelia answered the CLI | [the entry](#unexpected-non-json-response-texthtml-charsetutf-8---authelia-answered-the-cli) |
+| `installed terraform version newer than expected` | harmless | [the entry](#installed-terraform-version-newer-than-expected---harmless) |
+| `Unexpanded count argument on block "coder_app.github_app_install"` | apps were gated on start_count | [the entry](#unexpanded-count-argument-on-block-coderappgithubappinstall---apps-were-gated-on-startcount) |
+| `bash: -c: line 32: syntax error near unexpected token '('` after "Running code-server in the background" | HCL `$$((` in the editor wait loop | [the entry](#bash--c-line-32-syntax-error-near-unexpected-token--after-running-code-server-in-the-background---hcl--in-the-editor-wait-loop) |
+| A template push stops in "Detecting persistent resources" with `vars map does not contain key` | a body used the one-dollar brace form for a shell variable | [the entry](#a-template-push-stops-in-detecting-persistent-resources-with-vars-map-does-not-contain-key---a-body-used-the-one-dollar-brace-form-for-a-shell-variable) |
+| VS Code Web opens `/home/coder` instead of the cloned repository | last workspace won | [the entry](#vs-code-web-opens-homecoder-instead-of-the-cloned-repository---last-workspace-won) |
+| Browser editor (code-server) stays unhealthy | check these three, in order | [the entry](#browser-editor-code-server-stays-unhealthy---check-these-three-in-order) |
+| A copy from an app inside a tmux pane never reaches the laptop clipboard in VS Code Web | the browser build drops OSC 52 | [the entry](#a-copy-from-an-app-inside-a-tmux-pane-never-reaches-the-laptop-clipboard-in-vs-code-web---the-browser-build-drops-osc-52) |
+| Copy and paste both do nothing in VS Code Web | the page is not a secure context | [the entry](#copy-and-paste-both-do-nothing-in-vs-code-web---the-page-is-not-a-secure-context) |
+| VS Code Web tab in Chrome creeps to gigabytes, or freezes now and then | every tab was another mirror of one pane | [the entry](#vs-code-web-tab-in-chrome-creeps-to-gigabytes-or-freezes-now-and-then---every-tab-was-another-mirror-of-one-pane) |
+| GitHub token expired, or the workspace has no GitHub account | GitHub reauth | [the entry](#github-token-expired-or-the-workspace-has-no-github-account---github-reauth) |
+| gh_token_refresh says gh would not store the minted token | the refresh script inherits the injected `GH_TOKEN`/`GITHUB_TOKEN` pair, and `gh auth login --with-token` refuses stdin while those names are set | [the entry](#ghtokenrefresh-says-gh-would-not-store-the-minted-token) |
+| Private-repo clone or push denied while a credential is present | the grant, not the format | [the entry](#private-repo-clone-or-push-denied-while-a-credential-is-present---the-grant-not-the-format) |
+| `gh` answers `Bad credentials` | the stale env pair, not the store | [the entry](#gh-answers-bad-credentials---the-stale-env-pair-not-the-store) |
+| `gh: command not found` inside a workspace | the helper needs gh | [the entry](#gh-command-not-found-inside-a-workspace---the-helper-needs-gh) |
+| `the env file was not refreshed from Infisical` | the vault did not answer the bring-up refresh | [the entry](#the-env-file-was-not-refreshed-from-infisical---the-vault-did-not-answer-the-bring-up-refresh) |
+| `infisical: vault not configured for this stack` | the boot fetch ran with an empty name on the agent environment | [the entry](#infisical-vault-not-configured-for-this-stack---the-boot-fetch-ran-with-an-empty-name-on-the-agent-environment) |
+| `infisical: pull-on-start is off (INFISICAL_PULL_ON_START)` | this boot never dials the vault, which is the shipped state | [the entry](#infisical-pull-on-start-is-off-infisicalpullonstart---this-boot-never-dials-the-vault-which-is-the-shipped-state) |
+| `infisical: refused to publish <home>/.infisical/agent.env; the staged file names a shell-control variable` | the belt fired, not the filter | [the entry](#infisical-refused-to-publish-homeinfisicalagentenv-the-staged-file-names-a-shell-control-variable---the-belt-fired-not-the-filter) |
+| `infisical: skipped a secret whose value spans more than one line` | the vault holds a multi-line secret | [the entry](#infisical-skipped-a-secret-whose-value-spans-more-than-one-line---the-vault-holds-a-multi-line-secret) |
+| `Refusing to bind dashboard to 0.0.0.0` | empty Hermes basic-auth env | [the entry](#refusing-to-bind-dashboard-to-0000---empty-hermes-basic-auth-env) |
+| Public `hermes-gmktecbeast` answers `421` | no vhost, a rewritten Host, or Traefik aimed past the router | [the entry](#public-hermes-gmktecbeast-answers-421---no-vhost-a-rewritten-host-or-traefik-aimed-past-the-router) |
+| Chat tab never connects, or the socket closes `4403` | public URL, trusted proxies, or a dropped Upgrade | [the entry](#chat-tab-never-connects-or-the-socket-closes-4403---public-url-trusted-proxies-or-a-dropped-upgrade) |
+| Kasm wizard gone after install | expected | [the entry](#kasm-wizard-gone-after-install---expected) |
+| Kasm login says `invalid username or password` with the right password | Authelia answered the XHR | [the entry](#kasm-login-says-invalid-username-or-password-with-the-right-password---authelia-answered-the-xhr) |
+| Kasm login console noise: manifest CORS, the OTS font error, the user-info logs | harmless | [the entry](#kasm-login-console-noise-manifest-cors-the-ots-font-error-the-user-info-logs---harmless) |
+| Coder login problems | the admin account, and `CODER_ACCESS_URL` | [the entry](#coder-login-problems---the-admin-account-and-coderaccessurl) |
+| An Observability card reads DOWN while the container is up | the badge probes an endpoint, not a process | [the entry](#an-observability-card-reads-down-while-the-container-is-up---the-badge-probes-an-endpoint-not-a-process) |
+| Prometheus shows no target for a service | the scrape list, the `/metrics` path, or the bearer | [the entry](#prometheus-shows-no-target-for-a-service---the-scrape-list-the-metrics-path-or-the-bearer) |
+| Grafana's dashboard page logs a quotas `501` and `skipping rendering` | two separate upstream lines, one of them closed here | [the entry](#grafanas-dashboard-page-logs-a-quotas-501-and-skipping-rendering---two-separate-upstream-lines-one-of-them-closed-here) |
+| Grafana's datasource tests green but the panel is empty | the Mimir query path, then the tenancy header | [the entry](#grafanas-datasource-tests-green-but-the-panel-is-empty---the-mimir-query-path-then-the-tenancy-header) |
+| Alloy ships no logs and Loki stays empty | the host's log root is not `STACK_DOCKER_LOG_DIR` | [the entry](#alloy-ships-no-logs-and-loki-stays-empty---the-hosts-log-root-is-not-stackdockerlogdir) |
+| The traces dashboard is empty and Tempo logs a 404 once a minute | Prometheus has no write receiver | [the entry](#the-traces-dashboard-is-empty-and-tempo-logs-a-404-once-a-minute---prometheus-has-no-write-receiver) |
+| Public `grafana-gmktecbeast` answers `421` | the name composed, the container did not | [the entry](#public-grafana-gmktecbeast-answers-421---the-name-composed-the-container-did-not) |
+| `dev-stack status` says `running`, never `healthy` | those four images have no shell | [the entry](#dev-stack-status-says-running-never-healthy---those-four-images-have-no-shell) |
+| The six never come up after setting the flag | which env file that project reads | [the entry](#the-six-never-come-up-after-setting-the-flag---which-env-file-that-project-reads) |
+
+## Expected, not failures
+
+These messages are notes, not faults: the stack prints them on purpose, and each
+entry explains why. Check here before you debug.
+
+| Message | Why it is expected | Entry |
+|---|---|---|
+| `.terraform.lock.hcl is missing` | `push-template` ships the directory without a lockfile; the push goes ahead either way | [the entry](#terraformlockhcl-is-missing---a-note-not-a-failure) |
+| `installed terraform version newer than expected` | an upstream pin: the Coder image ships its own provisioner, and builds still succeed | [the entry](#installed-terraform-version-newer-than-expected---harmless) |
+| `infisical: pull-on-start is off (INFISICAL_PULL_ON_START)` | the shipped state: the boot keeps the credentials it already has and never dials the vault | [the entry](#infisical-pull-on-start-is-off-infisicalpullonstart---this-boot-never-dials-the-vault-which-is-the-shipped-state) |
+| Kasm wizard gone after install | the wizard only listens on `:3000` at first boot; after install, use `:4443` | [the entry](#kasm-wizard-gone-after-install---expected) |
+| Kasm login console noise: manifest CORS, the OTS font error, the user-info logs | three lines beside the Kasm 401 that mean nothing; none of them is a proxy fault | [the entry](#kasm-login-console-noise-manifest-cors-the-ots-font-error-the-user-info-logs---harmless) |
+| `dev-stack status` says `running`, never `healthy` | those four images are distroless - no shell, no `wget`, no `curl` - so `running` is the best state they can report | [the entry](#dev-stack-status-says-running-never-healthy---those-four-images-have-no-shell) |
+
 ## Stack bring-up
 
 ### `not a directory: Are you trying to mount a directory onto a file` -> missing compose bind-mount source
@@ -147,7 +246,7 @@ in any file the stack owns. Two doors let a box running this stack be taken down
 under a bring-up or an agent session, and `host_reboot_scheduled_report`
 (`scripts/lib/host_state.sh`) names whichever is open before compose runs:
 
-- a pending scheduled shutdown, read from `/run/systemd/shutdown/scheduled` — the file
+- a pending scheduled shutdown, read from `/run/systemd/shutdown/scheduled` - the file
   `shutdown -r +30` and any GUI "restart later" leave behind;
 - `Unattended-Upgrade::Automatic-Reboot "true";` **uncommented** in
   `/etc/apt/apt.conf.d`, which lets apt's unattended run reboot when it finishes. The
@@ -160,7 +259,7 @@ want to do on a box that has been rebooting.
 
 To see the same thing by hand:
 
-```bash
+```sh
 ls -l /run/systemd/shutdown/scheduled            # absent means nothing is pending
 systemd-inhibit --list                           # who is holding shutdown and sleep
 grep -rn Automatic-Reboot /etc/apt/apt.conf.d/   # // lines are the default, not a door
@@ -169,7 +268,7 @@ grep -rn Automatic-Reboot /etc/apt/apt.conf.d/   # // lines are the default, not
 Cancel a pending one with `sudo shutdown --cancel`, and make the apt answer explicit so a
 refreshed `50unattended-upgrades` cannot change it under you:
 
-```bash
+```sh
 printf 'Unattended-Upgrade::Automatic-Reboot "false";\n' |
   sudo tee /etc/apt/apt.conf.d/99-no-autoreboot
 ```
@@ -178,7 +277,7 @@ printf 'Unattended-Upgrade::Automatic-Reboot "false";\n' |
 2026-11-29 a gmktec-beast boot lasted 18 minutes: `AptDaemon: CommitPackages() was
 called` took ~200 packages (`systemd`, `udev`, `docker-ce`, `containerd.io`, `tailscale`),
 and `systemd-logind: The system will reboot now!` fired 15 minutes later.
-`unattended-upgrades` was not the actor — its `Automatic-Reboot` is commented out — and
+`unattended-upgrades` was not the actor - its `Automatic-Reboot` is commented out - and
 `gnome-software` is not installed. The packages went in through **aptdaemon**, driven from
 a desktop session, and `update-notifier` is the installed piece that drives it. logind
 does not record who scheduled the reboot, so that attribution rests on AptDaemon's own
@@ -186,7 +285,7 @@ log line plus the fact that it is the only updater with a live session path.
 
 Three levers, least to most firm, all reversible:
 
-```bash
+```sh
 # 1. Stop the desktop notifier nagging, and the two timers that feed it.
 gsettings set com.ubuntu.update-notifier no-show-notifications true
 sudo systemctl disable --now update-notifier-download.timer update-notifier-motd.timer
@@ -202,7 +301,7 @@ sudo systemctl set-default multi-user.target
 
 Confirm what you are giving up before lever 3: `update-notifier` is a dependency of
 `ubuntu-desktop-minimal`, and `aptdaemon` of `language-selector-gnome`, so prefer masking
-over removing packages. `scripts/setup-host.sh` does not touch any of this — it is host
+over removing packages. `scripts/setup-host.sh` does not touch any of this - it is host
 policy, and the operator's call.
 
 ### `FileAccessException` / `Permission denied` on `homepage/assets/icons/evo-t1.svg` -> leftover runfiles bind-mount
@@ -1933,468 +2032,20 @@ coder restart <workspace>
   until that workspace restarts and touches no other workspace - no sibling's boot
   overwrites it any more.
 
-  The keys live in the template instead:
-  `grok_subagent_max_concurrent`, `grok_subagents_lane`, and `grok_config_extra`.
-  docs/coder-templates.md#stale-editor-swap-files.
-
-### Only the `PARALLEL` streams of one box run at once though `[subagents] max_concurrent` says its shipped default -> the writers are on a pinned lane
-
-- That width is `grok_subagent_max_concurrent`'s own shipped `default`
-  (`templates/workspace/coder.tf:67`), which only an explicit `--var` moves, and
-  `bazelisk run //scripts:subagent-check` prints the live figure in its `-> the ceiling`
-  phase - read it there rather than trusting this page to keep it current.
-
-- Read both halves of the rendered config, not just the width:
-
-```bash
-grep -A4 '^\[subagents\]' ~/.grok/config.toml
-grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
-```
-
-#### What the two numbers mean
-
-- That first block prints two numbers now: the fleet's own ceiling as `# fleet-width:`,
-  above this session's cap as `max_concurrent`
-  (`templates/workspace/grok-config.toml.tftpl:443-444`, devcontainer twin
-  `templates/devcontainer/grok-config.toml.tftpl:438-439`).
-
-  `24` over `24` is this entry -
-  the number is right and the placement is not. `24` over `4` is a different fault, where
-  the width itself was set, and
-  [the rendered-width entry](#the-rendered-width-is-below-fleet-width)
-  is the one that answers it.
-
-  So is the third reading this default creates, `10` over `24`:
-  the ceiling shrunk by an operator's `--var grok_swarm_width`, under a width that kept the
-  variable's own shipped `24`.
-
-#### Why a pinned lane caps you at one box's `PARALLEL`
-
-- `max_concurrent` is how many a session may have in flight. `[subagents.models]` is
-  where each type's traffic goes, and a writer pinned to `agent` carries the workspace's
-  own `x-litellm-session-id`, so the whole fan-out lands on the one Spark box that key
-  resolves to. That box admits `PARALLEL` full-length streams and the parent session
-  holds one of them, which is why the useful width there is one box's `PARALLEL` less
-  one, no matter what the number above it says.
-
-  Read both factors instead of trusting this page to keep them current:
-  `recipe_parallel` in `scripts/lib/spark_recipe.sh` is the one reader of the
-  `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` documents and writes onto a
-  box with `--apply`, and the box count is the `id: agent-swarm-spark-` deployments in
-  `litellm/config.yaml` that the pin-lifted swarm alias places a wave over. The fleet's
-  stream count is one times the other, which is what `fleet_stream_count` in
-  `scripts/subagent-check.sh` prints; no file here writes either figure down again, and
-  the current per-box figure is what `bazelisk run //scripts:subagent-check` prints under
-  its `-> the lanes` phase, so read the number there rather than copying it from here.
-
-  The rest queue:
-  `limit_behavior = "queue"` holds the overflow rather than failing the spawn.
-
-- The command that says which lane this session's writer pins put your children on is
-  the check itself:
-
-```bash
-bazelisk run //scripts:subagent-check
-```
-
-  Its `-> the lanes` phase pairs each writer role with the alias it rides, and answers
-  `writers ride <alias> (session-pinned: one box's PARALLEL <n> is the useful width)`
-  for a role left on a pin-kept alias or on no key in `[subagents.models]` at all, and
-  `writers ride agent-swarm (unpinned: least-busy spreads over every box)` when the pins
-  place them well. On the pinned path the check prints the remedy itself, and it is the
-  one that works: move the fan-out to the unpinned alias with
-  `--var grok_subagents_lane=agent-swarm` on the push, then restart
-  ([which producer wrote the lane](#which-producer-wrote-the-lane) is the half that
-  says who set the value in the first place).
-
-  The same rule judges the mapper and skeptic families now, each against its own `--var`
-  (`grok_explore_lane`, `grok_review_lane`) and through the one body the writers answer to
-  (`pinned_family_finding`, `scripts/subagent-check.sh:1619`): a family with every key
-  present and every alias naming a session-pinned alias is drift the render cannot write,
-  so it is an `error:` on a profile the stack marker claims once the width sits past one
-  box's streams, and a `warning:` in a file no marker claims or a width inside them. The
-  remedy names the family's own variable - `--var grok_explore_lane=agent-explore puts a
-  mapper wave on every box`. A family that already rides pin-lifted aliases prints nothing,
-  and the planners are not judged at all: `--var grok_plan_lane` pins that family to the
-  parent's alias on purpose.
-
-#### The depth, and what it costs
-
-- Read those same four lines for the depth, because the block now prints `max_depth`
-  beside `max_concurrent` (`templates/workspace/grok-config.toml.tftpl:444-445`), rendered
-  from the `grok_subagent_max_depth` variable whose default is 2. At 2 a child spawns
-  read-only mappers of its own, so a wave can be wider than the parent's own `slots`, and
-  each in-flight child holds one of the fleet's streams - the box count times `PARALLEL`
-  read above: a parent sums `1 + spawns` per task and keeps that total at or below the
-  fleet's stream count, because a stream past that count is refused by the box with
-  `NoRoom`.
-
-  At 1 nothing nests, which is the rollback.
-
-#### The review panel queues too
-
-- A review panel that arrives one at a time is the same queueing. The panel is three
-  skeptics dispatched in one turn - requirements, proof, adversary - each on
-  `agent-review`, each owning no file, each running three read-only mappers of its own at
-  minimum and as many more as the tree budget leaves free, and all of them want the fleet's
-  streams at once.
-
-  While writers are still in flight the
-  panel waits behind them, so dispatch it once the writers have landed.
-- `GROK_SUBAGENTS_MAX_DEPTH` in the agent environment outranks what `config.toml` says, so
-  a workspace that nests differently from its rendered config is carrying that key;
-  `env | grep GROK_SUBAGENTS` names it.
-- The shipped default puts the writers on the unpinned `agent-swarm` lane, where the
-  least-busy picker spreads them over every box, and the fleet's real width is that box
-  count times `PARALLEL` - both read above, neither written down here. Four keys come
-  from that one variable: `general-purpose`, `implementer`, `documenter`, `tester`.
-
-  If those read `agent`, the template was pushed
-  with `--var grok_subagents_lane=agent`, which is the documented rollback to one box.
-
-#### Which producer wrote the lane
-
-- First work out which producer wrote the file, because there are two and they take the
-  lane from different places:
-
-```bash
-grep -m1 'x-litellm-session-id' ~/.grok/config.toml
-```
-
-  - A `ws-...` value means Terraform rendered it;
-  - `contributor` means
-  `bazelisk run //scripts:seed-dev-env` did, and that path takes the lane from the
-  `GROK_SUBAGENTS_LANE` environment variable (`scripts/seed-dev-env.sh`), defaulting to
-  `agent-swarm`, the width from `GROK_SUBAGENT_MAX_CONCURRENT`
-  (`scripts/seed-dev-env.sh:193`, the variable's own shipped `24`), and the ceiling from
-  `GROK_SWARM_WIDTH` (`scripts/seed-dev-env.sh:185`), so a contributor home carries the same
-  two numbers.
-- On the Terraform path, no dotenv key, no CLI flag, and no `//scripts:push-template`
-  passthrough names that variable, so it was set by a raw
-  `coder templates push --var grok_subagents_lane=...`. Undo it the same way from the
-  stack host, or by re-pushing once the default in `templates/*/coder.tf` is
-  `agent-swarm`:
-
-```bash
-bazelisk run //scripts:push-template    # stack host; takes the coder.tf defaults
-coder restart <workspace>
-```
-
-- Restarting is not optional: the value is baked into the agent's startup script at push
-  time, and `update-configs` deliberately never re-copies `config.toml`.
-  docs/litellm-routing.md and docs/grok-build-and-agents.md#the-fan-out-seam.
-
-### The writer roles ride a session-pinned lane
-
-- The second half of the boot advisory is a placement verdict, not a width verdict, and the
-  boot body prints its own shorter copy; `-> the lanes` below gives the check's longer one.
-  The boot's width repair ([the rendered-width entry](#the-rendered-width-is-below-fleet-width))
-  touches the width only - it rewrites `[subagents] max_concurrent` and never
-  `[subagents.models]` - so a pinned writer lane keeps its `boot_note`
-  (`templates/workspace/startup.sh.tftpl:310`, the advisory at `:298-311`; the devcontainer
-  twin carries the same advisory at `:298-306`) and the re-push remedy this section names:
-
-```text
-subagent writers ride <alias> (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box
-```
-
-  The symptom is a fan-out that never leaves one box: every child the parent launched does
-  start, the first few make tool calls, and the rest sit in LiteLLM's queue while the box
-  this session's id resolves to fills its own streams. Nothing errors and nothing is
-  refused - `limit_behavior = "queue"` holds the overflow rather than failing the spawn -
-  so the wave runs at the pace of a serial pass while the width above it still reads as
-  wide as ever. That gap, a healthy width over a pinned lane, is what this entry is for; a
-  width that is itself too small is already answered by
-  [the rendered-width entry](#the-rendered-width-is-below-fleet-width).
-
-#### A pin and a width sit in two different tables
-
-- Read both halves of the rendered config, because the two numbers and the placement come
-  from two tables that answer to two different variables:
-
-```bash
-grep -A4 '^\[subagents\]' ~/.grok/config.toml
-grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
-```
-
-  - The `[subagents]` table is the width: `max_concurrent`, with the fleet's own ceiling on
-    the `# fleet-width:` comment above it. Both twins render it from
-    `grok_subagent_max_concurrent`, whose null arm falls back to `grok_swarm_width`
-    (`templates/workspace/main.tf`, devcontainer twin `templates/devcontainer/main.tf`).
-  - The `[subagents.models]` table is the placement: one key per subagent type, naming the
-    alias its traffic rides. An alias that keeps the workspace's `x-litellm-session-id`
-    sends every child carrying that key to the one Spark box that id resolves to; a
-    pin-lifted alias is instead placed by the least-busy picker over the whole fleet. Which
-    aliases do which is `litellm/config.yaml`'s and the twins' business, and
-    [litellm-routing.md](litellm-routing.md) keeps that table.
-  - The four writer keys - `general-purpose`, `implementer`, `documenter`, `tester` - all
-    take their alias from one template variable, `grok_subagents_lane`
-    (`templates/workspace/grok-config.toml.tftpl`, twin
-    `templates/devcontainer/grok-config.toml.tftpl`), so a single value moves the whole
-    fan-out onto one box or off it. That is why the note names one parameter and not four.
-
-#### The check that proves the verdict
-
-- The command that says which lane this session's writer keys put your children on is the
-  check itself, and it runs from inside the workspace:
-
-```bash
-bazelisk run //scripts:subagent-check
-```
-
-  Its `-> the lanes` phase (`check_lanes`, `scripts/subagent-check.sh`) prints one verdict
-  for the writer set. These are the sentences it can print, in the check's own words:
-
-```text
-ok: writers ride <alias> (unpinned: least-busy spreads over every box)
-warning: writers ride <alias> (session-pinned: one box's PARALLEL <n> is the useful width)
-warning: writers ride the parent's model (session-pinned: one box's PARALLEL <n> is the useful width)
-warning: writers split across lanes: <listing> - <roles> ride a pinned alias or no key at all, so one box's PARALLEL <n> is their width
-```
-
-  The first is the shipped state and asks for nothing. The second is the boot note's case:
-  every writer key is present and names a session-pinned alias. The third is a writer type
-  with no key at all in `[subagents.models]`, which leaves it on the parent's own model and
-  that model's pin. The fourth is the half-spread render - the state that reads as healthy
-  while part of the wave queues - and it names which roles sit on which alias.
-
-  Every pinned path is followed by the remedy in the check's own words:
-
-```text
-note: --var grok_subagents_lane=agent-swarm puts a fan-out on every box -- agent-swarm is what templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin already default that --var to, so the move is a re-push that carries it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var grok_subagents_lane=agent-swarm, or bazelisk run //scripts:push-template, which passes no lane of its own and so re-pushes that coder.tf default; then build the workspace on that template version and restart it, because the value is baked into the startup script at push time.
-```
-
-  And when the profile carries the stack marker, every writer key names a session-pinned
-  alias, and the session's own width sits past one box's streams, the same clause arrives as
-  a failure that takes the width back instead (`pinned_family_finding`, which prices on the
-  smaller of `max_concurrent` and `sampling_limit` and names that key in its own line):
-
-```text
-error: <clause> - <key> = <width> cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default
-```
-
-#### The one parameter that lifts it
-
-- One push moves all four writer keys, because one variable owns them:
-
-```bash
-bazelisk run //scripts:push-template    # stack host; takes the coder.tf defaults
-coder update <owner>/<workspace>
-coder restart <workspace>
-```
-
-  A raw `coder templates push --var grok_subagents_lane=agent-swarm <template>` does the
-  same from the stack host, and a re-push through this repo's own front door clears a lane
-  somebody pinned by raw push, since that script passes no fan-out lane of its own. The push
-  alone changes nothing for a running workspace: the lane is baked into the agent's startup
-  script at push time, so the workspace has to build on the new template version and then
-  start, and `update-configs` deliberately never re-copies `config.toml`.
-  [Which producer wrote the lane](#which-producer-wrote-the-lane) is the half that names who
-  set the value, including the contributor home's `GROK_SUBAGENTS_LANE`
-  (`scripts/seed-dev-env.sh`).
-
-- While the lane stays pinned, one box's streams are the useful width, and the check reads
-  both factors rather than this page holding either figure: `recipe_parallel` in
-  `scripts/lib/spark_recipe.sh` is the one reader of the `keys="PARALLEL=<n> ...` line
-  `scripts/spark-configure.sh` documents and writes onto a box with `--apply`, the box count
-  is the `id: agent-swarm-spark-` deployments in `litellm/config.yaml` that a pin-lifted
-  alias places a wave over, and `fleet_stream_count` in that same library multiplies the two
-  into the fleet's stream count. A wave wider than the box you are pinned to buys queue
-  depth rather than throughput, so widen the lane before widening the wave - and
-  [the pinned-lane entry above](#only-the-parallel-streams-of-one-box-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane)
-  is the read on what the same pin costs a review panel and a nested mapper.
-
-### A fleet run fans out narrower than its slots -> the checker refuses it and the sweeper measures the peak
-
-- Symptom: a fleet run that lands one or two children at a time while the profile's
-  `[subagents]` block reads wider, and nothing in the session's own output says so - the
-  wave goes out, the boxes idle, and the run closes at roughly the wall-clock of a serial
-  pass. The width the profile states is not the evidence; two readings are, and neither is
-  a number an operator remembers. The dispatcher's own checker refuses a plan that left
-  seats empty with work still ready to send, and the reflection sweeper prints the widest
-  fan-out this machine has actually managed.
-
-- What to run before the fleet goes out -- the dispatch gate the `ez-micro-plan` skill
-  ships, whose canonical seed is `templates/common/ez-micro-plan.plan_check.py`. Inside a
-  checkout that carries that file, run THAT copy, because the one under `~/.agents/skills`
-  is whatever the workspace booted with and a rule landed after that boot is invisible to
-  the gate deciding your wave -- every run opens stderr with `note: checker <path>
-  (<n> lines)`, and names the checkout's copy when it is not the file that answered:
-
-```text
-python3 templates/common/ez-micro-plan.plan_check.py .grok/plans/<slug>/plan.md --ready
-```
-
-  Outside a checkout the booted copy at
-  `~/.agents/skills/ez-micro-plan/scripts/plan_check.py` is the fallback, and it enforces
-  only the rules that existed when the workspace booted.
-
-- What the refusal means, when it will not print the wave:
-
-```text
-wave 1 is <n> tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further, or say why in `narrow waves ok:`
-```
-
-  - `<slots>` is not the plan's own figure. The checker reads the session's real ceiling
-    off the rendered profile - the smaller of `[subagents] max_concurrent` and
-    `[subagents] sampling_limit`, which is what `session_width` in
-    `scripts/subagent-check.sh` answers with - so a plan cannot pass the rule by writing a
-    narrower `slots:` for itself, and a `slots:` above that ceiling is refused outright,
-    because an over-admitted stream is refused by the box rather than queued.
-
-  - The fix is the split, and the two dials are the work and the children: cut the coarse
-    task until the wave fills the seats, or hand a task `spawns:` and let it fan out
-    read-only mappers of its own. An under-wide opening wave idles the fleet for the whole
-    run, which is why the gate refuses it rather than letting it run.
-
-  - A wave that is narrow for a real reason owes that reason in words, and only words
-    clear it: a `narrow: <reason>` line on the task or on the wave, or the plan-level
-    `narrow waves ok:` in `## Dispatch`, whose value is a sentence rather than a switch. A
-    bare `narrow:` with nothing after the colon names no reason and the refusal stands.
-    Those two forms answer every narrow-wave refusal in this list except the fat-tail one
-    at the end of it, and that one names what it does answer to.
-
-  - A later level of the `needs:` graph prints the same sentence with its own wave number
-    in it, and there a narrow level is often right - the graph genuinely runs one task deep
-    - so that one is answered with the reason rather than a re-cut.
-
-  - One shape is the fleet being used rather than a split left coarse, and the checker
-    says so in its own words instead of asking for a wider wave: `the wave already pays
-    every stream the fleet holds, so say why in \`narrow waves ok:\``. A wave bounded that
-    way spent the last stream the boxes hold, so no finer split can buy it another seat,
-    and a rule that pushed anyway is how a plan ends up inventing a task to look busy.
-
-  - The one shape that waiver does not reach is the fat tail, and it prints its own
-    refusal: the wave shipped every producer the plan holds, seats still sat empty, and a
-    task inside it owns more paths than a micro task carries. That wave is not small, it is
-    fat - one child is holding files other children could have taken at the same time - and
-    the author of the packed `owns:` is the author of the sentence that would excuse it, so
-    `fat_tail_waived` reads the excuse only from a named `## Waiver` section, and only when
-    that section carries both its keys.
-
-```text
-wave 1 is <n> tasks wide against <slots> slots with every producer shipped, and <ids> own more than the 3 files a micro task carries; split the fat task one file per child and the seats fill, or say why in `## Waiver` with the `instrument:` that says the fleet was already busy
-```
-
-  - `instrument:` is the half the plan cannot assert its way past: it names the
-    measurement that says the fleet was already busy, and only the four held in
-    `NARROW_WAIVER_INSTRUMENTS` answer - `cost-line` (the `cost: <n> streams of <fleet>`
-    line `--ready` writes), `ready-line` (the `ready: | wave: | slots:` line that same run
-    writes), `subagent-check` (`session_width` in `scripts/subagent-check.sh`, whose
-    ceiling the `<slots>` bullet above reads), and `subagents-table` (the `[subagents]`
-    table of the rendered profile). A name outside those four is a claim about the fleet
-    with no figure behind it, and `narrow_waiver_instrument` answers by listing them.
-
-  - Four waiver shapes will not clear the fat tail, and each is a shape a plan reaches
-    for first: the plan-level `narrow waves ok:` in `## Dispatch` (that key is read only
-    by `narrow_waves_waived`, so it clears every other refusal here and nothing in this
-    one); the same two bullets written into `## Goal`, which is prose no reader consults;
-    the same two keys under a `### Waiver` heading inside `## Tasks`, which
-    `split_sections` - keying on `## ` - hands to the task parser instead of the waiver
-    reader; and the fat task's own `narrow:` line, which `fat_tail_waived` refuses by
-    name, because the child that took the empty seats cannot write the note that excused
-    taking them. That reason belongs in `## Waiver` or on a task that is not fat.
-
-  - An incomplete waiver says which half it is missing: `## Waiver` waives the fat wave
-    but states no reason when only the instrument is there, and names no instrument the
-    checker can re-run when only the reason is. Splitting the fat task one file per child
-    is still the fix - the waiver is what an operator writes when a measurement says the
-    boxes were busy already.
-
-- What to run for a run that already went out narrow, or for a width no transcript
-  settles: the reflection sweeper
-  `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - the session sweeper
-  step 1 of the `reflect-and-evolve` runbook runs - prints two fan-out notes and keeps each
-  on its own prefix. The table-closing one counts how much of the sweep fanned out and prints
-  on every run, a zero included, with its `lanes:` tail only when something dispatched; the
-  dispatch-width one is the note whose tail settles whether the lanes were used at all, and it
-  prints only when the store holds fan-out evidence at all:
-
-```text
-note: fan-out: <n> of <m> sessions read spawned a subagent[; lanes: <alias> x<count>[, ...][; <k> more lanes folded]
-note: fan-out children: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]
-```
-
-  - Each optional part carries a finding of its own. The mix names at most six lanes
-    (`LANE_MAX` in `templates/common/reflect-and-evolve.session_signals.py`), busiest
-    first, and the fold entry carries the session count the suppressed aliases hold -
-    whether a hidden lane matters is a question only that count answers. `<total>` counts
-    only the sessions the sweep could judge, so a directory it skipped or a session aged out
-    of the window cannot hold the dispatch rate down. The widening tail prints only when the
-    sweep folded in children the store filed under their worktrees, which is what tells a
-    widened sweep apart from a store that always held that many - and a store the operator
-    declares by hand folds in the same way, so its sessions reach the peak exactly as an
-    auto-folded worktree child's do.
-
-  - The flag that widens the sweep by hand is `--store <path>`, repeatable, taking a store
-    directory or its escaped name under `sessions/`. It is for children a scratch
-    `git worktree add` filed where the profile's own worktrees root cannot reach. A value that
-    lands on no directory is refused rather than ignored: one `error:` line naming that value
-    and exit 2, because a sweep that quietly dropped the path would price the fleet by the
-    sessions it failed to locate. Each store that did resolve is claimed by a second note,
-    printed immediately after the `note: fan-out children:` line:
-    `note: sweep declared <k> store[s] adding <s> session[s] - the peak above folds them`.
-
-  - Which half of that resolution failed is in the line itself, and `<sessions dir>` is the
-    root the sweep looked under, so one `error:` names both the value it was given and where it
-    went looking. `--store <value> names no session store under <sessions dir>` is a value that
-    is not a directory, an empty value included - there is nothing to resolve, so the run stops
-    before it sweeps anything. `--store <value> holds no session directory under <sessions dir>`
-    is a directory that resolves and then holds no session directory, a session directory being
-    one that holds a `summary.json` or a `signals.json`. That second one is the likelier of the
-    two and the quieter to type: the path exists, and it is the worktree root, the home
-    directory, or the parent of the store rather than the store itself.
-
-  - Either refusal costs the whole run - exit 2, no `== session signals ==` table, and no
-    `note: fan-out children:` line, with the `summary:` closing on that single `error:`. The
-    table-closing note is the one fan-out note that still prints, and it prints at zero:
-    `note: fan-out: 0 of 0 sessions read spawned a subagent`. Nothing printing on the children
-    prefix is the point: a path declared by hand that resolves nowhere is where those child
-    sessions would have been, so the sweep cannot tell a fleet that never fanned out from a
-    mistyped path, and a table narrowed to the stores that did answer would print a peak nobody
-    measured. That is the very miss `--store` exists to close - an invisible fleet under-prices
-    the wave that ran - so a declared path reaching nowhere takes the run down with it rather
-    than quietly shrinking the denominator. Correct the value and re-run; drop the flag instead
-    and the fan-out line that comes back prices only what the profile could reach on its own.
-
-  - `peak <p>` is the largest number of recorded child sessions live at the same instant
-    anywhere the sweep read - store-wide, not per-parent. The store keeps no parent link for a
-    child beyond `session_kind`, and `peak_children` in
-    `templates/common/reflect-and-evolve.session_signals.py` folds every child window the
-    sweep holds into one pass and the sweeper groups no window by spawner, so the digit prices what this
-    machine did, not what a plan intended, and never the width of a single wave.
-    A peak near the ceiling says the wave filled the session and the split was already
-    fine; a peak far under it says the wave was never wide, which is the split's fault and
-    not the fleet's. No digits print when the store holds no fan-out evidence, so a missing
-    line means nothing was measured rather than nothing happened.
-
-  - Quote the peak beside a ceiling and never on its own. Compare it with what
-    `-> the ceiling` - the phase this change adds to `scripts/subagent-check.sh` - prints,
-    which is the smaller of the two caps, and with the `<slots>` the fan-out line itself
-    carries, which is `[subagents] max_concurrent`: the two figures part company the moment
-    a profile carries a `sampling_limit`, and the lower of them is the cap a spawn really
-    queues behind.
-
-- The other reason a wide wave crowds one box is the pin rather than the plan: a wave of
-  writers whose every `[subagents.models]` writer key names a session-pinned alias is
-  placed on the single box that alias resolves to, however wide `slots:` reads. `-> the
-  ceiling` names which writer roles ride a session-pinned alias, `-> the lanes` carries the
-  per-role verdict with the `--var` that owns it, and the remedy is the one this page
-  already carries - the `### The writer roles ride a session-pinned lane` entry and its
-  `#### The one parameter that lifts it`.
-
-- A script that trends this rather than reading the prose: the checker's `--json` object
-  carries `slots_source` and `slots_configured`, so a machine can see which key the
-  session's ceiling came from, and `bazelisk run //scripts:subagent-check -- --json`
-  carries `max_concurrent`, `sampling_limit`, `slot_ceiling`, `pinned`, and `writers_roles`
-  beside the fleet's own pair - `slot_ceiling` is the smaller of the two caps, the same
-  figure `-> the ceiling` prints.
+  The keys live in the template instead (`grok_subagent_max_concurrent`,
+  `grok_subagents_lane`, and `grok_config_extra`), and the swap side is covered under
+  [the stale editor swap files](coder-templates.md#stale-editor-swap-files).
 
 ### The rendered width is below fleet-width
 
+This section merges the five subagent-width entries into one fault family. Read them in
+order: what the rendered width is and where its number can sit, how a pinned writer lane
+caps the effective width at one box's `PARALLEL`, how the checker prices a fan-out against
+both figures, and which workspaces still render a narrow width.
+
 - The profile carries two numbers and the gap between them is the diagnosis:
 
-```bash
+```sh
 grep -A4 '^\[subagents\]' ~/.grok/config.toml
 ```
 
@@ -2404,7 +2055,7 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
   than one number because they answer to two variables: `max_concurrent` is the variable's
   own shipped 24, which an explicit `--var` owns and never moves the ceiling. `24` over `4`
   is this entry; `24` over `24` is
-  [the pinned-lane entry above](#only-the-parallel-streams-of-one-box-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane).
+  [the pinned-lane entry below](#only-the-parallel-streams-of-one-box-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane).
 
 #### Nothing in this repo renders a 4
 
@@ -2453,7 +2104,7 @@ grep -A4 '^\[subagents\]' ~/.grok/config.toml
 
 - One command reads both numbers and names the case, from inside the workspace:
 
-```bash
+```sh
 bazelisk run //scripts:subagent-check
 ```
 
@@ -2837,7 +2488,7 @@ warning: subagents width <w> is below the fleet's <f> and boot could not rewrite
 
 - Remedy, from the stack host, in this order:
 
-```bash
+```sh
 bazelisk run //scripts:push-template    # stack host; no fan-out --var, so the re-push takes
                                         # the variable's own shipped 24
 coder update <owner>/<workspace>        # a new build on the template version just pushed
@@ -2929,14 +2580,471 @@ warning: this checkout is <N> commits ahead of origin/main - the push deploys co
   ([litellm-routing.md](litellm-routing.md#when-a-box-answers-noroom)), so the two knobs
   move together and the width is the half that keeps a fan-out inside the fleet.
 
-### Which of my workspaces still render a narrow width -> the fleet sweep names them
+#### Only the `PARALLEL` streams of one box run at once though `[subagents] max_concurrent` says its shipped default -> the writers are on a pinned lane
+
+- That width is `grok_subagent_max_concurrent`'s own shipped `default`
+  (`templates/workspace/coder.tf:67`), which only an explicit `--var` moves, and
+  `bazelisk run //scripts:subagent-check` prints the live figure in its `-> the ceiling`
+  phase - read it there rather than trusting this page to keep it current.
+
+- Read both halves of the rendered config, not just the width:
+
+```sh
+grep -A4 '^\[subagents\]' ~/.grok/config.toml
+grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
+```
+
+##### What the two numbers mean
+
+- That first block prints two numbers now: the fleet's own ceiling as `# fleet-width:`,
+  above this session's cap as `max_concurrent`
+  (`templates/workspace/grok-config.toml.tftpl:443-444`, devcontainer twin
+  `templates/devcontainer/grok-config.toml.tftpl:438-439`).
+
+  `24` over `24` is this entry -
+  the number is right and the placement is not. `24` over `4` is a different fault, where
+  the width itself was set, and
+  [the rendered-width entry](#the-rendered-width-is-below-fleet-width)
+  is the one that answers it.
+
+  So is the third reading this default creates, `10` over `24`:
+  the ceiling shrunk by an operator's `--var grok_swarm_width`, under a width that kept the
+  variable's own shipped `24`.
+
+##### Why a pinned lane caps you at one box's `PARALLEL`
+
+- `max_concurrent` is how many a session may have in flight. `[subagents.models]` is
+  where each type's traffic goes, and a writer pinned to `agent` carries the workspace's
+  own `x-litellm-session-id`, so the whole fan-out lands on the one Spark box that key
+  resolves to. That box admits `PARALLEL` full-length streams and the parent session
+  holds one of them, which is why the useful width there is one box's `PARALLEL` less
+  one, no matter what the number above it says.
+
+  Read both factors instead of trusting this page to keep them current:
+  `recipe_parallel` in `scripts/lib/spark_recipe.sh` is the one reader of the
+  `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` documents and writes onto a
+  box with `--apply`, and the box count is the `id: agent-swarm-spark-` deployments in
+  `litellm/config.yaml` that the pin-lifted swarm alias places a wave over. The fleet's
+  stream count is one times the other, which is what `fleet_stream_count` in
+  `scripts/subagent-check.sh` prints; no file here writes either figure down again, and
+  the current per-box figure is what `bazelisk run //scripts:subagent-check` prints under
+  its `-> the lanes` phase, so read the number there rather than copying it from here.
+
+  The rest queue:
+  `limit_behavior = "queue"` holds the overflow rather than failing the spawn.
+
+- The command that says which lane this session's writer pins put your children on is
+  the check itself:
+
+```sh
+bazelisk run //scripts:subagent-check
+```
+
+  Its `-> the lanes` phase pairs each writer role with the alias it rides, and answers
+  `writers ride <alias> (session-pinned: one box's PARALLEL <n> is the useful width)`
+  for a role left on a pin-kept alias or on no key in `[subagents.models]` at all, and
+  `writers ride agent-swarm (unpinned: least-busy spreads over every box)` when the pins
+  place them well. On the pinned path the check prints the remedy itself, and it is the
+  one that works: move the fan-out to the unpinned alias with
+  `--var grok_subagents_lane=agent-swarm` on the push, then restart
+  ([which producer wrote the lane](#which-producer-wrote-the-lane) is the half that
+  says who set the value in the first place).
+
+  The same rule judges the mapper and skeptic families now, each against its own `--var`
+  (`grok_explore_lane`, `grok_review_lane`) and through the one body the writers answer to
+  (`pinned_family_finding`, `scripts/subagent-check.sh:1619`): a family with every key
+  present and every alias naming a session-pinned alias is drift the render cannot write,
+  so it is an `error:` on a profile the stack marker claims once the width sits past one
+  box's streams, and a `warning:` in a file no marker claims or a width inside them. The
+  remedy names the family's own variable - `--var grok_explore_lane=agent-explore puts a
+  mapper wave on every box`. A family that already rides pin-lifted aliases prints nothing,
+  and the planners are not judged at all: `--var grok_plan_lane` pins that family to the
+  parent's alias on purpose.
+
+##### The depth, and what it costs
+
+- Read those same four lines for the depth, because the block now prints `max_depth`
+  beside `max_concurrent` (`templates/workspace/grok-config.toml.tftpl:444-445`), rendered
+  from the `grok_subagent_max_depth` variable whose default is 2. At 2 a child spawns
+  read-only mappers of its own, so a wave can be wider than the parent's own `slots`, and
+  each in-flight child holds one of the fleet's streams - the box count times `PARALLEL`
+  read above: a parent sums `1 + spawns` per task and keeps that total at or below the
+  fleet's stream count, because a stream past that count is refused by the box with
+  `NoRoom`.
+
+  At 1 nothing nests, which is the rollback.
+
+##### The review panel queues too
+
+- A review panel that arrives one at a time is the same queueing. The panel is three
+  skeptics dispatched in one turn - requirements, proof, adversary - each on
+  `agent-review`, each owning no file, each running three read-only mappers of its own at
+  minimum and as many more as the tree budget leaves free, and all of them want the fleet's
+  streams at once.
+
+  While writers are still in flight the
+  panel waits behind them, so dispatch it once the writers have landed.
+- `GROK_SUBAGENTS_MAX_DEPTH` in the agent environment outranks what `config.toml` says, so
+  a workspace that nests differently from its rendered config is carrying that key;
+  `env | grep GROK_SUBAGENTS` names it.
+- The shipped default puts the writers on the unpinned `agent-swarm` lane, where the
+  least-busy picker spreads them over every box, and the fleet's real width is that box
+  count times `PARALLEL` - both read above, neither written down here. Four keys come
+  from that one variable: `general-purpose`, `implementer`, `documenter`, `tester`.
+
+  If those read `agent`, the template was pushed
+  with `--var grok_subagents_lane=agent`, which is the documented rollback to one box.
+
+##### Which producer wrote the lane
+
+- First work out which producer wrote the file, because there are two and they take the
+  lane from different places:
+
+```sh
+grep -m1 'x-litellm-session-id' ~/.grok/config.toml
+```
+
+  - A `ws-...` value means Terraform rendered it;
+  - `contributor` means
+  `bazelisk run //scripts:seed-dev-env` did, and that path takes the lane from the
+  `GROK_SUBAGENTS_LANE` environment variable (`scripts/seed-dev-env.sh`), defaulting to
+  `agent-swarm`, the width from `GROK_SUBAGENT_MAX_CONCURRENT`
+  (`scripts/seed-dev-env.sh:193`, the variable's own shipped `24`), and the ceiling from
+  `GROK_SWARM_WIDTH` (`scripts/seed-dev-env.sh:185`), so a contributor home carries the same
+  two numbers.
+- On the Terraform path, no dotenv key, no CLI flag, and no `//scripts:push-template`
+  passthrough names that variable, so it was set by a raw
+  `coder templates push --var grok_subagents_lane=...`. Undo it the same way from the
+  stack host, or by re-pushing once the default in `templates/*/coder.tf` is
+  `agent-swarm`:
+
+```sh
+bazelisk run //scripts:push-template    # stack host; takes the coder.tf defaults
+coder restart <workspace>
+```
+
+- Restarting is not optional: the value is baked into the agent's startup script at push
+  time, and `update-configs` deliberately never re-copies `config.toml`.
+  See [litellm-routing.md](litellm-routing.md) and
+  [the fan-out seam](grok-build-and-agents.md#the-fan-out-seam).
+
+
+#### The writer roles ride a session-pinned lane
+
+- The second half of the boot advisory is a placement verdict, not a width verdict, and the
+  boot body prints its own shorter copy; `-> the lanes` below gives the check's longer one.
+  The boot's width repair ([the rendered-width entry](#the-rendered-width-is-below-fleet-width))
+  touches the width only - it rewrites `[subagents] max_concurrent` and never
+  `[subagents.models]` - so a pinned writer lane keeps its `boot_note`
+  (`templates/workspace/startup.sh.tftpl:310`, the advisory at `:298-311`; the devcontainer
+  twin carries the same advisory at `:298-306`) and the re-push remedy this section names:
+
+```text
+subagent writers ride <alias> (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box
+```
+
+  The symptom is a fan-out that never leaves one box: every child the parent launched does
+  start, the first few make tool calls, and the rest sit in LiteLLM's queue while the box
+  this session's id resolves to fills its own streams. Nothing errors and nothing is
+  refused - `limit_behavior = "queue"` holds the overflow rather than failing the spawn -
+  so the wave runs at the pace of a serial pass while the width above it still reads as
+  wide as ever. That gap, a healthy width over a pinned lane, is what this entry is for; a
+  width that is itself too small is already answered by
+  [the rendered-width entry](#the-rendered-width-is-below-fleet-width).
+
+##### A pin and a width sit in two different tables
+
+- Read both halves of the rendered config, because the two numbers and the placement come
+  from two tables that answer to two different variables:
+
+```sh
+grep -A4 '^\[subagents\]' ~/.grok/config.toml
+grep -A10 '^\[subagents.models\]' ~/.grok/config.toml
+```
+
+  - The `[subagents]` table is the width: `max_concurrent`, with the fleet's own ceiling on
+    the `# fleet-width:` comment above it. Both twins render it from
+    `grok_subagent_max_concurrent`, whose null arm falls back to `grok_swarm_width`
+    (`templates/workspace/main.tf`, devcontainer twin `templates/devcontainer/main.tf`).
+  - The `[subagents.models]` table is the placement: one key per subagent type, naming the
+    alias its traffic rides. An alias that keeps the workspace's `x-litellm-session-id`
+    sends every child carrying that key to the one Spark box that id resolves to; a
+    pin-lifted alias is instead placed by the least-busy picker over the whole fleet. Which
+    aliases do which is `litellm/config.yaml`'s and the twins' business, and
+    [litellm-routing.md](litellm-routing.md) keeps that table.
+  - The four writer keys - `general-purpose`, `implementer`, `documenter`, `tester` - all
+    take their alias from one template variable, `grok_subagents_lane`
+    (`templates/workspace/grok-config.toml.tftpl`, twin
+    `templates/devcontainer/grok-config.toml.tftpl`), so a single value moves the whole
+    fan-out onto one box or off it. That is why the note names one parameter and not four.
+
+##### The check that proves the verdict
+
+- The command that says which lane this session's writer keys put your children on is the
+  check itself, and it runs from inside the workspace:
+
+```sh
+bazelisk run //scripts:subagent-check
+```
+
+  Its `-> the lanes` phase (`check_lanes`, `scripts/subagent-check.sh`) prints one verdict
+  for the writer set. These are the sentences it can print, in the check's own words:
+
+```text
+ok: writers ride <alias> (unpinned: least-busy spreads over every box)
+warning: writers ride <alias> (session-pinned: one box's PARALLEL <n> is the useful width)
+warning: writers ride the parent's model (session-pinned: one box's PARALLEL <n> is the useful width)
+warning: writers split across lanes: <listing> - <roles> ride a pinned alias or no key at all, so one box's PARALLEL <n> is their width
+```
+
+  The first is the shipped state and asks for nothing. The second is the boot note's case:
+  every writer key is present and names a session-pinned alias. The third is a writer type
+  with no key at all in `[subagents.models]`, which leaves it on the parent's own model and
+  that model's pin. The fourth is the half-spread render - the state that reads as healthy
+  while part of the wave queues - and it names which roles sit on which alias.
+
+  Every pinned path is followed by the remedy in the check's own words:
+
+```text
+note: --var grok_subagents_lane=agent-swarm puts a fan-out on every box -- agent-swarm is what templates/workspace/coder.tf and its templates/devcontainer/coder.tf twin already default that --var to, so the move is a re-push that carries it: on the stack host, coder templates push <template> --directory templates/workspace --yes --var grok_subagents_lane=agent-swarm, or bazelisk run //scripts:push-template, which passes no lane of its own and so re-pushes that coder.tf default; then build the workspace on that template version and restart it, because the value is baked into the startup script at push time.
+```
+
+  And when the profile carries the stack marker, every writer key names a session-pinned
+  alias, and the session's own width sits past one box's streams, the same clause arrives as
+  a failure that takes the width back instead (`pinned_family_finding`, which prices on the
+  smaller of `max_concurrent` and `sampling_limit` and names that key in its own line):
+
+```text
+error: <clause> - <key> = <width> cannot be reached: every writer key names a session-pinned alias, so the writer set queues behind the one box that session id resolves to; --var grok_subagents_lane=agent-swarm puts a fan-out on every box, and agent-swarm is what the render writes by default
+```
+
+##### The one parameter that lifts it
+
+- One push moves all four writer keys, because one variable owns them:
+
+```sh
+bazelisk run //scripts:push-template    # stack host; takes the coder.tf defaults
+coder update <owner>/<workspace>
+coder restart <workspace>
+```
+
+  A raw `coder templates push --var grok_subagents_lane=agent-swarm <template>` does the
+  same from the stack host, and a re-push through this repo's own front door clears a lane
+  somebody pinned by raw push, since that script passes no fan-out lane of its own. The push
+  alone changes nothing for a running workspace: the lane is baked into the agent's startup
+  script at push time, so the workspace has to build on the new template version and then
+  start, and `update-configs` deliberately never re-copies `config.toml`.
+  [Which producer wrote the lane](#which-producer-wrote-the-lane) is the half that names who
+  set the value, including the contributor home's `GROK_SUBAGENTS_LANE`
+  (`scripts/seed-dev-env.sh`).
+
+- While the lane stays pinned, one box's streams are the useful width, and the check reads
+  both factors rather than this page holding either figure: `recipe_parallel` in
+  `scripts/lib/spark_recipe.sh` is the one reader of the `keys="PARALLEL=<n> ...` line
+  `scripts/spark-configure.sh` documents and writes onto a box with `--apply`, the box count
+  is the `id: agent-swarm-spark-` deployments in `litellm/config.yaml` that a pin-lifted
+  alias places a wave over, and `fleet_stream_count` in that same library multiplies the two
+  into the fleet's stream count. A wave wider than the box you are pinned to buys queue
+  depth rather than throughput, so widen the lane before widening the wave - and
+  [the pinned-lane entry above](#only-the-parallel-streams-of-one-box-run-at-once-though-subagents-max_concurrent-says-its-shipped-default---the-writers-are-on-a-pinned-lane)
+  is the read on what the same pin costs a review panel and a nested mapper.
+
+
+#### A fleet run fans out narrower than its slots -> the checker refuses it and the sweeper measures the peak
+
+- Symptom: a fleet run that lands one or two children at a time while the profile's
+  `[subagents]` block reads wider, and nothing in the session's own output says so - the
+  wave goes out, the boxes idle, and the run closes at roughly the wall-clock of a serial
+  pass. The width the profile states is not the evidence; two readings are, and neither is
+  a number an operator remembers. The dispatcher's own checker refuses a plan that left
+  seats empty with work still ready to send, and the reflection sweeper prints the widest
+  fan-out this machine has actually managed.
+
+- What to run before the fleet goes out -- the dispatch gate the `ez-micro-plan` skill
+  ships, whose canonical seed is `templates/common/ez-micro-plan.plan_check.py`. Inside a
+  checkout that carries that file, run THAT copy, because the one under `~/.agents/skills`
+  is whatever the workspace booted with and a rule landed after that boot is invisible to
+  the gate deciding your wave -- every run opens stderr with `note: checker <path>
+  (<n> lines)`, and names the checkout's copy when it is not the file that answered:
+
+```text
+python3 templates/common/ez-micro-plan.plan_check.py .grok/plans/<slug>/plan.md --ready
+```
+
+  Outside a checkout the booted copy at
+  `~/.agents/skills/ez-micro-plan/scripts/plan_check.py` is the fallback, and it enforces
+  only the rules that existed when the workspace booted.
+
+- What the refusal means, when it will not print the wave:
+
+```text
+wave 1 is <n> tasks wide against <slots> slots; the fleet idles, so split the coarse tasks further, or say why in `narrow waves ok:`
+```
+
+  - `<slots>` is not the plan's own figure. The checker reads the session's real ceiling
+    off the rendered profile - the smaller of `[subagents] max_concurrent` and
+    `[subagents] sampling_limit`, which is what `session_width` in
+    `scripts/subagent-check.sh` answers with - so a plan cannot pass the rule by writing a
+    narrower `slots:` for itself, and a `slots:` above that ceiling is refused outright,
+    because an over-admitted stream is refused by the box rather than queued.
+
+  - The fix is the split, and the two dials are the work and the children: cut the coarse
+    task until the wave fills the seats, or hand a task `spawns:` and let it fan out
+    read-only mappers of its own. An under-wide opening wave idles the fleet for the whole
+    run, which is why the gate refuses it rather than letting it run.
+
+  - A wave that is narrow for a real reason owes that reason in words, and only words
+    clear it: a `narrow: <reason>` line on the task or on the wave, or the plan-level
+    `narrow waves ok:` in `## Dispatch`, whose value is a sentence rather than a switch. A
+    bare `narrow:` with nothing after the colon names no reason and the refusal stands.
+    Those two forms answer every narrow-wave refusal in this list except the fat-tail one
+    at the end of it, and that one names what it does answer to.
+
+  - A later level of the `needs:` graph prints the same sentence with its own wave number
+    in it, and there a narrow level is often right - the graph genuinely runs one task deep
+    - so that one is answered with the reason rather than a re-cut.
+
+  - One shape is the fleet being used rather than a split left coarse, and the checker
+    says so in its own words instead of asking for a wider wave: `the wave already pays
+    every stream the fleet holds, so say why in \`narrow waves ok:\``. A wave bounded that
+    way spent the last stream the boxes hold, so no finer split can buy it another seat,
+    and a rule that pushed anyway is how a plan ends up inventing a task to look busy.
+
+  - The one shape that waiver does not reach is the fat tail, and it prints its own
+    refusal: the wave shipped every producer the plan holds, seats still sat empty, and a
+    task inside it owns more paths than a micro task carries. That wave is not small, it is
+    fat - one child is holding files other children could have taken at the same time - and
+    the author of the packed `owns:` is the author of the sentence that would excuse it, so
+    `fat_tail_waived` reads the excuse only from a named `## Waiver` section, and only when
+    that section carries both its keys.
+
+```text
+wave 1 is <n> tasks wide against <slots> slots with every producer shipped, and <ids> own more than the 3 files a micro task carries; split the fat task one file per child and the seats fill, or say why in `## Waiver` with the `instrument:` that says the fleet was already busy
+```
+
+  - `instrument:` is the half the plan cannot assert its way past: it names the
+    measurement that says the fleet was already busy, and only the four held in
+    `NARROW_WAIVER_INSTRUMENTS` answer - `cost-line` (the `cost: <n> streams of <fleet>`
+    line `--ready` writes), `ready-line` (the `ready: | wave: | slots:` line that same run
+    writes), `subagent-check` (`session_width` in `scripts/subagent-check.sh`, whose
+    ceiling the `<slots>` bullet above reads), and `subagents-table` (the `[subagents]`
+    table of the rendered profile). A name outside those four is a claim about the fleet
+    with no figure behind it, and `narrow_waiver_instrument` answers by listing them.
+
+  - Four waiver shapes will not clear the fat tail, and each is a shape a plan reaches
+    for first: the plan-level `narrow waves ok:` in `## Dispatch` (that key is read only
+    by `narrow_waves_waived`, so it clears every other refusal here and nothing in this
+    one); the same two bullets written into `## Goal`, which is prose no reader consults;
+    the same two keys under a `### Waiver` heading inside `## Tasks`, which
+    `split_sections` - keying on `## ` - hands to the task parser instead of the waiver
+    reader; and the fat task's own `narrow:` line, which `fat_tail_waived` refuses by
+    name, because the child that took the empty seats cannot write the note that excused
+    taking them. That reason belongs in `## Waiver` or on a task that is not fat.
+
+  - An incomplete waiver says which half it is missing: `## Waiver` waives the fat wave
+    but states no reason when only the instrument is there, and names no instrument the
+    checker can re-run when only the reason is. Splitting the fat task one file per child
+    is still the fix - the waiver is what an operator writes when a measurement says the
+    boxes were busy already.
+
+- What to run for a run that already went out narrow, or for a width no transcript
+  settles: the reflection sweeper
+  `~/.agents/skills/reflect-and-evolve/scripts/session_signals.py` - the session sweeper
+  step 1 of the `reflect-and-evolve` runbook runs - prints two fan-out notes and keeps each
+  on its own prefix. The table-closing one counts how much of the sweep fanned out and prints
+  on every run, a zero included, with its `lanes:` tail only when something dispatched; the
+  dispatch-width one is the note whose tail settles whether the lanes were used at all, and it
+  prints only when the store holds fan-out evidence at all:
+
+```text
+note: fan-out: <n> of <m> sessions read spawned a subagent[; lanes: <alias> x<count>[, ...][; <k> more lanes folded]
+note: fan-out children: <n> of <total> sessions called spawn_subagent; child sessions on lanes: <alias>=<count>[, ...][, +<k> more (<m> sessions)]; peak <p> of <slots> slots[; sweep widened with <w> worktree child session[s]]
+```
+
+  - Each optional part carries a finding of its own. The mix names at most six lanes
+    (`LANE_MAX` in `templates/common/reflect-and-evolve.session_signals.py`), busiest
+    first, and the fold entry carries the session count the suppressed aliases hold -
+    whether a hidden lane matters is a question only that count answers. `<total>` counts
+    only the sessions the sweep could judge, so a directory it skipped or a session aged out
+    of the window cannot hold the dispatch rate down. The widening tail prints only when the
+    sweep folded in children the store filed under their worktrees, which is what tells a
+    widened sweep apart from a store that always held that many - and a store the operator
+    declares by hand folds in the same way, so its sessions reach the peak exactly as an
+    auto-folded worktree child's do.
+
+  - The flag that widens the sweep by hand is `--store <path>`, repeatable, taking a store
+    directory or its escaped name under `sessions/`. It is for children a scratch
+    `git worktree add` filed where the profile's own worktrees root cannot reach. A value that
+    lands on no directory is refused rather than ignored: one `error:` line naming that value
+    and exit 2, because a sweep that quietly dropped the path would price the fleet by the
+    sessions it failed to locate. Each store that did resolve is claimed by a second note,
+    printed immediately after the `note: fan-out children:` line:
+    `note: sweep declared <k> store[s] adding <s> session[s] - the peak above folds them`.
+
+  - Which half of that resolution failed is in the line itself, and `<sessions dir>` is the
+    root the sweep looked under, so one `error:` names both the value it was given and where it
+    went looking. `--store <value> names no session store under <sessions dir>` is a value that
+    is not a directory, an empty value included - there is nothing to resolve, so the run stops
+    before it sweeps anything. `--store <value> holds no session directory under <sessions dir>`
+    is a directory that resolves and then holds no session directory, a session directory being
+    one that holds a `summary.json` or a `signals.json`. That second one is the likelier of the
+    two and the quieter to type: the path exists, and it is the worktree root, the home
+    directory, or the parent of the store rather than the store itself.
+
+  - Either refusal costs the whole run - exit 2, no `== session signals ==` table, and no
+    `note: fan-out children:` line, with the `summary:` closing on that single `error:`. The
+    table-closing note is the one fan-out note that still prints, and it prints at zero:
+    `note: fan-out: 0 of 0 sessions read spawned a subagent`. Nothing printing on the children
+    prefix is the point: a path declared by hand that resolves nowhere is where those child
+    sessions would have been, so the sweep cannot tell a fleet that never fanned out from a
+    mistyped path, and a table narrowed to the stores that did answer would print a peak nobody
+    measured. That is the very miss `--store` exists to close - an invisible fleet under-prices
+    the wave that ran - so a declared path reaching nowhere takes the run down with it rather
+    than quietly shrinking the denominator. Correct the value and re-run; drop the flag instead
+    and the fan-out line that comes back prices only what the profile could reach on its own.
+
+  - `peak <p>` is the largest number of recorded child sessions live at the same instant
+    anywhere the sweep read - store-wide, not per-parent. The store keeps no parent link for a
+    child beyond `session_kind`, and `peak_children` in
+    `templates/common/reflect-and-evolve.session_signals.py` folds every child window the
+    sweep holds into one pass and the sweeper groups no window by spawner, so the digit prices what this
+    machine did, not what a plan intended, and never the width of a single wave.
+    A peak near the ceiling says the wave filled the session and the split was already
+    fine; a peak far under it says the wave was never wide, which is the split's fault and
+    not the fleet's. No digits print when the store holds no fan-out evidence, so a missing
+    line means nothing was measured rather than nothing happened.
+
+  - Quote the peak beside a ceiling and never on its own. Compare it with what
+    `-> the ceiling` - the phase this change adds to `scripts/subagent-check.sh` - prints,
+    which is the smaller of the two caps, and with the `<slots>` the fan-out line itself
+    carries, which is `[subagents] max_concurrent`: the two figures part company the moment
+    a profile carries a `sampling_limit`, and the lower of them is the cap a spawn really
+    queues behind.
+
+- The other reason a wide wave crowds one box is the pin rather than the plan: a wave of
+  writers whose every `[subagents.models]` writer key names a session-pinned alias is
+  placed on the single box that alias resolves to, however wide `slots:` reads. `-> the
+  ceiling` names which writer roles ride a session-pinned alias, `-> the lanes` carries the
+  per-role verdict with the `--var` that owns it, and the remedy is the one this page
+  already carries - the `### The writer roles ride a session-pinned lane` entry and its
+  `#### The one parameter that lifts it`.
+
+- A script that trends this rather than reading the prose: the checker's `--json` object
+  carries `slots_source` and `slots_configured`, so a machine can see which key the
+  session's ceiling came from, and `bazelisk run //scripts:subagent-check -- --json`
+  carries `max_concurrent`, `sampling_limit`, `slot_ceiling`, `pinned`, and `writers_roles`
+  beside the fleet's own pair - `slot_ceiling` is the smaller of the two caps, the same
+  figure `-> the ceiling` prints.
+
+
+#### Which of my workspaces still render a narrow width -> the fleet sweep names them
 
 - Everything above answers for one workspace, because the check reads one
   `~/.grok/config.toml` and that file is that workspace's own. The stored parameter is
   per workspace too, so a stack that drifted under the old default is one page to open per
   workspace. `--all` walks them from the stack host instead:
 
-```bash
+```sh
 bazelisk run //scripts:subagent-check -- --all
 ```
 
@@ -2979,7 +3087,7 @@ ok: max_concurrent = 24, the fleet's own width
 summary: 1 ok, 1 warnings, 0 failed
 ```
 
-#### A row the sweep cannot use
+##### A row the sweep cannot use
 
 - A row the sweep cannot use says so at the foot of the report instead of vanishing out of
   it. Nothing is printed for the row itself - no `->` phase line, no exec, no verdict,
@@ -3021,7 +3129,7 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
   Under `--json` the note rides
   stderr with the rest of the prose, so stdout stays the per-workspace objects alone.
 
-#### What it judges, and what a stopped container gives you
+##### What it judges, and what a stopped container gives you
 
 - What it judges is the rendered profile of the running workspaces: it execs into the
   container and reads the file that workspace's agent actually boots with, not what the
@@ -3055,7 +3163,7 @@ note: the daemon listed 2 row(s), none of which was a workspace this sweep could
   There you compose the owner rather than the number - the profile was read, so `<n>` is
   already filled with the `# fleet-width:` it carries.
 
-#### The sweep judges the writer lane too, and names the re-push that lifts it
+##### The sweep judges the writer lane too, and names the re-push that lifts it
 
 - Width is only half of a rendered profile. `judge_lanes` runs each container's
   `[subagents.models]` through the same bodies the single-profile `-> the lanes` phase
@@ -3103,14 +3211,14 @@ note: coder templates push <template> --directory templates/workspace --yes --va
   the lane is a `variable` block rendered at push time and a restart on the old version
   re-applies the pin:
 
-```bash
+```sh
 bazelisk run //scripts:push-template             # stack host; carries the coder.tf default
 coder update <owner>/<workspace>                 # a new build on the template version just pushed
 coder restart <workspace>                        # the value is baked into the startup script
 bazelisk run //scripts:subagent-check -- --all   # the row must come back clean
 ```
 
-#### Why the fan-out spreads and the parent stays pinned
+##### Why the fan-out spreads and the parent stays pinned
 
 - The remedy lifts the pin on the fan-out only, and that is the trade this stack made, not
   an oversight left in the render. A session-pinned parent keeps its `x-litellm-session-id`
@@ -3128,7 +3236,7 @@ bazelisk run //scripts:subagent-check -- --all   # the row must come back clean
   box. Max concurrency is the top priority, and the cache is kept exactly where it pays: the
   long-lived conversation, not the wave.
 
-#### Two verdicts for a profile it could not read
+##### Two verdicts for a profile it could not read
 
 - Two verdicts cover a running container whose profile the sweep could not get at, and both
   are kept apart from the missing-render warning on purpose. `docker exec` passes `cat`'s
@@ -3156,7 +3264,7 @@ bazelisk run //scripts:subagent-check -- --all   # the row must come back clean
   Call a hung or refused exec a missing render and the operator restarts a workspace whose
   boot ran fine.
 
-#### A width that is not a comparable number
+##### A width that is not a comparable number
 
 - A width that is not a number the shell can compare gets its own verdict rather than the
   missing-line one. A `max_concurrent`, or a `# fleet-width:`, carrying a digit run too long
@@ -3192,7 +3300,7 @@ warning: max_concurrent = 99999999999999999999 against fleet-width = 24 is not a
   The two paths now say the same thing, so one read of either is
   enough to act on.
 
-#### Clear the stored parameter
+##### Clear the stored parameter
 
 - The number to clear is the one the workspace's template version carries. Every start
   re-renders `config.toml` from that version, so a restart on its own re-applies the same
@@ -3206,7 +3314,7 @@ warning: max_concurrent = 99999999999999999999 against fleet-width = 24 is not a
   is why reading the fleet is the part worth scripting and the push is the part you run by
   hand.
 
-#### Where it refuses to run
+##### Where it refuses to run
 
 - It runs on the stack host and refuses everywhere else, because a workspace's `docker`
   addresses its own sidecar (see the preamble at the top of this page):
@@ -3299,7 +3407,7 @@ docker pull docker:29.8.1-dind
   `registry.coder.com`.
 
   Both lookups fail with
-  `dial tcp: lookup … on 127.0.0.11:53: server misbehaving`. Coder itself
+  `dial tcp: lookup ... on 127.0.0.11:53: server misbehaving`. Coder itself
   stays up; `bazelisk run //scripts:prod-stack -- logs coder` repeats the same Terraform
   lines.
 - Cause: provisionerd runs `terraform init` inside the `coder` container.
@@ -4448,7 +4556,7 @@ bazelisk run //scripts:prod-stack -- up
 
 The Chat tab is a PTY over WebSocket on the same port. Approvals render as
 cards there; a mutating command that seems to hang is waiting for the card.
-Seeded `approvals.mode` is `manual` — never `off`. `hermes-init` must exit 0
+Seeded `approvals.mode` is `manual` - never `off`. `hermes-init` must exit 0
 before `hermes` starts. If the gateway loops on a missing `config.yaml`, the
 named volume was not seeded: run
 `bazelisk run //scripts:hermes-bootstrap -- --help` and recreate. Full
@@ -4457,7 +4565,7 @@ access / mounts / socket-risk notes: [hermes.md](hermes.md).
 The assistant also opens in your own terminal with
 `bazelisk run //scripts:hermes-shell`. When you cannot tell whether the agent,
 its volume, or the model lane is the broken part, start with the readiness
-report — it launches nothing and names each blocker (daemon, container state,
+report - it launches nothing and names each blocker (daemon, container state,
 seeded volume, model key set or still a placeholder, LiteLLM
 `/health/liveliness`):
 
