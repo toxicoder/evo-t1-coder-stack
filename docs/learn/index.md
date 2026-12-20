@@ -1,6 +1,6 @@
 ---
 title: Learn the stack
-description: The concepts behind the box — what the templates build, how a model request is routed, what the agents file seeds, and the rules a change follows.
+description: The concepts behind the box - what the templates build, how a model request is routed, what the agents file seeds, and the rules a change follows.
 tags: [learn, concepts, overview]
 ---
 
@@ -18,18 +18,15 @@ tags: [learn, concepts, overview]
 - Knowing which page owns a concept when two of them seem to
 
 > **Not the same as the `/ez-learn` command.** This tab is the concepts index for people
-> reading the docs. `/ez-learn` typed at the Grok Build prompt turns the session you are in
-> into durable memory - flush it into a session log, dream those logs into organized memory,
-> remember one note, or browse and clear the store; it is this stack's copy of the upstream
-> `/flush`, `/dream`, `/remember` and `/memory`.
->
-> Skill authoring is its siblings:
->
-> - `/ez-skillify` captures the session that just worked
-> - `/ez-create-skill` scaffolds one from a description
->
-> `grok inspect` lists the three once their seed has landed. A missing one is the skill-seed
-> entry in [troubleshooting.md](../troubleshooting.md).
+> reading the docs. `/ez-learn` at the Grok Build prompt turns your session into durable
+> memory - flush it into a session log, dream those logs into organized memory, remember
+> a note, or browse and clear the store - and is this stack's copy of upstream `/flush`,
+> `/dream`, `/remember` and `/memory`.
+
+Its skill-authoring siblings are `/ez-skillify`, which captures the session that just
+worked, and `/ez-create-skill`, which scaffolds one from a description; `grok inspect`
+lists the three once their seed has landed. A missing one is the skill-seed entry in
+[troubleshooting.md](../troubleshooting.md).
 
 ## How the pieces fit
 
@@ -57,7 +54,7 @@ One OpenAI-compatible door, several backends behind it:
 - optional Spark boxes
 
 Which one answers is a routing decision made in [litellm-routing.md](../litellm-routing.md),
-not in the client — and that page also states the one thing the local model cannot do.
+not in the client - and that page also states the one thing the local model cannot do.
 
 ## The assistant on the host
 
@@ -76,3 +73,10 @@ parts; with that key empty the dashboard stays on the LAN.
 
 The Bazel harness they both assume is in the [Contribute](../contribute/building-with-bazel.md)
 tab.
+
+## Where to go next
+
+- **Running the box**: the [Operate](../operate/index.md) tab owns the dashboard, the
+  config refresh and troubleshooting
+- **Changing the stack**: the [Contribute](../contribute/devcontainer.md) tab owns the
+  golden image and the Bazel gates

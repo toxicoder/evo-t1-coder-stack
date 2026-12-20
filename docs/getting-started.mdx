@@ -1,6 +1,6 @@
 ---
 title: Getting started
-description: First boot on a GMKtec EVO-T1, top to bottom — bootstrap the host, bring the stable stack up, register Coder, push the templates, open a workspace.
+description: First boot on a GMKtec EVO-T1, top to bottom - bootstrap the host, bring the stable stack up, register Coder, push the templates, open a workspace.
 tags: [start, bootstrap, install, coder]
 ---
 
@@ -36,9 +36,6 @@ daemon that runs Coder.
 
 ```sh
 git clone https://github.com/toxicoder/evo-t1-coder-stack.git ~/evo-t1-coder-stack
-```
-
-```sh
 cd ~/evo-t1-coder-stack
 ```
 
@@ -49,15 +46,12 @@ it:
 
 ```sh
 cp .env.sample .env
-```
-
-```sh
 chmod 600 .env
 ```
 
 ### Install the toolchain
 
-Bootstrap the toolchain — the only step that runs before Bazel exists, because it is what
+Bootstrap the toolchain - the only step that runs before Bazel exists, because it is what
 installs Bazelisk:
 
 ```sh
@@ -79,11 +73,18 @@ bazelisk run //scripts:bootstrap -- --check
 
 ### Prepare the box
 
-- rotate the secrets
-- set `CODER_ACCESS_URL`
-- issue the self-signed certificates
-- build `evo-t1-dev:latest`
-- pull the DinD image
+`bootstrap` provisions the box: it rotates the secrets, sets `CODER_ACCESS_URL`, issues
+the self-signed certificates, builds `evo-t1-dev:latest`, and pulls the DinD image.
+
+```sh
+bazelisk run //scripts:bootstrap
+```
+
+| Trigger | Command | When |
+| --- | --- | --- |
+| First boot, with `.env` in place | `bazelisk run //scripts:bootstrap` | the provisioning step |
+| `docker-compose.yml`, `litellm/config.yaml`, `searxng/settings.yml`, `infisical/` or `proxy/*.conf` changed | `bazelisk run //scripts:bootstrap` | idempotent, so re-run it |
+| A step says a prerequisite is missing | `bazelisk run //scripts:bootstrap -- --check` | read-only |
 
 With `INFISICAL_ENABLED` on in `.env`, a minted secret goes to the vault first and into
 `.env` only once Infisical has accepted it; if the vault refuses, that key keeps its
@@ -91,27 +92,12 @@ With `INFISICAL_ENABLED` on in `.env`, a minted secret goes to the vault first a
 
 [operate/secrets.md](operate/secrets.md) covers the vault itself.
 
-It is idempotent, so re-run it after changing:
-
-- `docker-compose.yml`
-- `litellm/config.yaml`
-- `searxng/settings.yml`
-- `infisical/`
-- `proxy/*.conf`
-
-```sh
-bazelisk run //scripts:bootstrap
-```
-
 ### Start the stack and pull the models
 
 Start the stable stack, and pull the models `OLLAMA_MODELS` names (a large download):
 
 ```sh
 bazelisk run //scripts:prod-stack -- up
-```
-
-```sh
 bazelisk run //scripts:pull-models
 ```
 
@@ -119,8 +105,7 @@ bazelisk run //scripts:pull-models
 
 ### Register the first account
 
-Register the first account — that account is the site admin. Browsers only expose
-`crypto.randomUUID()` in a secure context, so this points at the TLS listener:
+That first account is the site admin:
 
 ```sh
 coder login https://<host>:3001 \
@@ -129,6 +114,11 @@ coder login https://<host>:3001 \
   --first-user-password 'a-long-passphrase' \
   --first-user-trial=false
 ```
+
+<Callout type="warn" title="Use the TLS listener">
+  `coder login` points at `https://<host>:3001` and not at a plain-`http` address:
+  browsers only expose `crypto.randomUUID()` in a secure context.
+</Callout>
 
 ### Push both templates
 
@@ -142,13 +132,10 @@ bazelisk run //scripts:push-template
 
 ### Wire the chat agent
 
-Wire the control-plane chat agent — print the intended end state, then apply it:
+Wire the control-plane chat agent - print the intended end state, then apply it:
 
 ```sh
 bazelisk run //scripts:coder-agents -- --dry-run
-```
-
-```sh
 bazelisk run //scripts:coder-agents -- --apply
 ```
 
@@ -171,10 +158,10 @@ Then finish the two browser-only steps:
 
 ## What to read next
 
-- [Coder workspace templates](coder-templates.md) — what the two templates build and which
+- [Coder workspace templates](coder-templates.md) - what the two templates build and which
   variable does what.
-- [LiteLLM model routing](litellm-routing.md) — why the answer you got came from the box it
+- [LiteLLM model routing](litellm-routing.md) - why the answer you got came from the box it
   came from.
-- [Troubleshooting](troubleshooting.md) — start here when a step above says no.
+- [Troubleshooting](troubleshooting.md) - start here when a step above says no.
 - [Develop](https://github.com/toxicoder/evo-t1-coder-stack#develop) and
-  [Branching](branching.md) — the gates a change passes on its way back to `main`.
+  [Branching](branching.md) - the gates a change passes on its way back to `main`.
