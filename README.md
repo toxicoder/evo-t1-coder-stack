@@ -981,7 +981,9 @@ picks it per workspace.
 | Alias | Model | Backend | Tool calls |
 |---|---|---|---|
 | `agent` | `qwen4-35b-a3b-nvfp4` | the Spark boxes (TensorFold); thinking `xhigh` by default, a request can pick `low` / `medium` / `high` / `xhigh` | yes (measured) |
-| `agent-low` / `agent-medium` / `agent-xhigh` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, thinking baked to the name | yes (same as `agent`) |
+| `agent-low` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, thinking baked to `low` | yes (same as `agent`) |
+| `agent-medium` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, thinking baked to `medium` | yes (same as `agent`) |
+| `agent-xhigh` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, thinking baked to `xhigh` | yes (same as `agent`) |
 | `agent-swarm` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, `xhigh`, no session pin: every request lands on the least-busy healthy box; the default `grok_subagents_lane`, so the writer types fan out over every Spark box the fleet declares | yes (same as `agent`) |
 | `agent-explore` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, `low`, no session pin either; the default `grok_explore_lane`; not a Coder Agents chat model | yes (same as `agent`) |
 | `agent-review` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, `xhigh`, no session pin like `agent-explore`; the default `grok_review_lane`; not a Coder Agents chat model | yes (same as `agent`) |
@@ -995,7 +997,9 @@ picks it per workspace.
 | `compaction-fast` | `qwen2.5-coder:14b` | local IPEX-LLM Ollama (Arc); the cross-family summary target of `EVO_T1_FAST_COMPACTION_TARGET`; not a client choice | no (measured on these weights, as on `coder-fast`) |
 | `compaction-turbo` | `Qwen3.8-27B-NVFP4` | the turbo box with no baked thinking level; the turbo family's compaction target and the opt-in `EVO_T1_FAST_COMPACTION_TARGET` target | yes (measured on these weights, as on `agent-turbo`) |
 | `chat` | `qwen2.5:7b` | local IPEX-LLM Ollama | yes (measured) |
-| `bench` / `bench-1` / `bench-2` | whichever GGUF the box has loaded | llama.cpp on the two EVO-X2 bench boxes; one model per box at a time and the box may be down, so `bazelisk run //scripts:bench -- status` says what is loaded; measured 24.5 / 15.6 tok/s | yes (measured on both boxes) |
+| `bench` | whichever GGUF the boxes have loaded | llama.cpp on the two EVO-X2 bench boxes; one GGUF per box at a time, each box ignores the requested model id, and a box may be down - `bazelisk run //scripts:bench -- status` says what is loaded and which box answers; measured 24.5 / 15.6 tok/s | yes (measured on both boxes) |
+| `bench-1` | whichever GGUF its box has loaded | the first EVO-X2 bench box only; same one-GGUF-per-box, ignores-model-id and may-be-down caveats as `bench`; measured 24.5 tok/s | yes (measured) |
+| `bench-2` | whichever GGUF its box has loaded | the second EVO-X2 bench box only; same one-GGUF-per-box, ignores-model-id and may-be-down caveats as `bench`; measured 15.6 tok/s | yes (measured) |
 
 The box roster keys (`SPARK1_HOST` / `SPARK2_HOST` / `SPARK3_HOST`, `SPARK_HTTP_PORT`,
 `TURBO_HOST`, `TURBO_PORT`, `EVOX2_1_HOST`, `EVOX2_2_HOST`, `EVOX2_PORT`), the
