@@ -181,6 +181,35 @@ approvals:
   timeout: 300
   cron_mode: deny
   unattended_mode: deny
+  # The T2 floor from the tier table in hermes/SOUL.md: destructive operations
+  # the assistant must never run through Hermes even with an approval card -
+  # the operator performs those in a host shell. Upstream reads `deny` as a
+  # list of case-insensitive fnmatch globs against the terminal command
+  # (hermes_cli/config_defaults.py:1637: "a match blocks even under --yolo /
+  # mode=off"), over the deobfuscated variants of the line - quote removal,
+  # `r\m` folds, executable-basename projections - so quoting cannot sidestep
+  # it (tools/approval_floors.py:25), and no session setting bypasses the
+  # floor (tools/approval.py:1310). Upstream's HARDLINE_PATTERNS floor already
+  # hard-blocks rm -rf /, system/home dirs, mkfs, dd of=/dev/sd*, the fork
+  # bomb, kill -1 and shutdown/reboot/init 0/6
+  # (tools/approval_detection.py:176), so none of those is repeated below.
+  # The sibling key `command_allowlist` is a TOP-LEVEL key, not one under
+  # approvals: - hermes_cli/config_defaults.py:1648 - populated at runtime by
+  # "always" approvals; it stays unset here: this seed ships no permanent
+  # allowlist entry.
+  deny:
+    # Destroys a named volume: its data is gone and no image rebuilds it.
+    - "docker volume rm *"
+    # Prunes unused volumes; the -a form reaches the unused named ones too.
+    - "docker volume prune*"
+    # Removes every stopped container plus unused volumes in one shot.
+    - "docker system prune *--volumes*"
+    # Kills and removes a container; stack ones stay operator-owned.
+    - "docker rm -f*"
+    # Rewrites a remote's history; --force-with-lease is a rewrite too.
+    - "git push --force*"
+    # The short form of the same rewrite.
+    - "git push -f*"
 
 skills:
   # The git-tracked skills tree, bind-mounted read-only beside the checkout.
