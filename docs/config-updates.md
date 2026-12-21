@@ -255,8 +255,8 @@ A target named without a flag is a container, the same reading `refresh-configs`
 gives a bare word, so these two lines address the same container:
 
 ```sh
-bazelisk run //scripts:update-configs -- workspace coder-coder-main
-bazelisk run //scripts:update-configs -- workspace --container coder-coder-main
+bazelisk run //scripts:update-configs -- workspace coder-demo-main
+bazelisk run //scripts:update-configs -- workspace --container coder-demo-main
 ```
 
 Anything that carries a prefix other than `c:` (container) or `h:` (host
@@ -292,7 +292,7 @@ daemon it addressed and tells you to use a host shell, or to name the target:
 
 ```sh
 bazelisk run //scripts:update-configs -- workspace --home ~/scratch/home
-bazelisk run //scripts:update-configs -- workspace --container coder-coder-main
+bazelisk run //scripts:update-configs -- workspace --container coder-demo-main
 ```
 
 `--home` takes a host directory shaped like a workspace `HOME`, which is also how

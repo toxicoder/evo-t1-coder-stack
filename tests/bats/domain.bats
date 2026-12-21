@@ -52,9 +52,9 @@ setup() {
 # ---------------------------------------------------------------- domain_part_value
 
 @test "domain_part_value: lowercases, trims spaces and strips a trailing zone dot" {
-  run domain_part_value "  GMKtec-Beast. "
+  run domain_part_value "  MyBox-Case. "
   [ "${status}" -eq 0 ]
-  [ "${output}" = "gmktec-beast" ]
+  [ "${output}" = "mybox-case" ]
 }
 
 @test "domain_part_value: a pasted URL is refused, not salvaged into a host" {
