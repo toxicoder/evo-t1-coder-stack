@@ -150,23 +150,16 @@ subagents_block() {
   # A line parked anywhere else in the file is prose nothing compares.
   #
   # The comment renders in two shapes - bare when the derivation note is empty,
-  # parenthetical when it is set - and the twins reach them by different template
-  # syntax: the workspace twin switches between two lines with %{if}/%{else}, the
-  # devcontainer twin appends the note inline. Both shapes and the note as a
-  # rendered value are pinned per twin below; the bare line stays the note-empty
-  # render, so the echo still precedes max_concurrent in what the file renders.
+  # parenthetical when it is set - and both twins reach them by the same template
+  # syntax: each switches between two lines with %{if}/%{else}. Both shapes and
+  # the note as a rendered value are pinned per twin below, against one shared
+  # expected; the bare line stays the note-empty render, so the echo still
+  # precedes max_concurrent in what the file renders.
   local file pair expected
+  expected=$'# fleet-width: ${grok_subagent_fleet_width} (${grok_fleet_note})\n# fleet-width: ${grok_subagent_fleet_width}\nmax_concurrent = ${grok_subagent_max_concurrent}'
   for file in "${CONFIG_TWINS[@]}"; do
     pair="$(sed -n '/^\[subagents\]/,/^\[mcp_servers\./p' "${file}" \
       | grep -E '^(# fleet-width:|max_concurrent =)' || true)"
-    case "${file}" in
-      */templates/workspace/*)
-        expected=$'# fleet-width: ${grok_subagent_fleet_width} (${grok_fleet_note})\n# fleet-width: ${grok_subagent_fleet_width}\nmax_concurrent = ${grok_subagent_max_concurrent}'
-        ;;
-      *)
-        expected=$'# fleet-width: ${grok_subagent_fleet_width}${grok_fleet_note == "" ? "" : " (${grok_fleet_note})"}\nmax_concurrent = ${grok_subagent_max_concurrent}'
-        ;;
-    esac
     assert_eq "${file} fleet-width echo" "${expected}" "${pair}"
   done
 }
