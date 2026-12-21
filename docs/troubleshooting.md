@@ -31,7 +31,7 @@ is one, so start with `grep -n` on the text you saw.
 Placeholders:
 
 - `<wsid>` is a workspace id and `<ws>` a workspace name.
-- The workspace container is `coder-<owner>-<ws>` (so `coder-alx-self-coder`); the
+- The workspace container is `coder-<owner>-<ws>` (so `coder-demo-playground`); the
   `<wsid>` form names the DinD pieces around it - the sidecar `coder-<wsid>-dind-sidecar`,
   on the network `coder-<wsid>-dind`, with its own `coder-<wsid>-dind-lib` volume.
 - What runs "from the stack host" needs a shell there: inside a workspace `docker`
@@ -109,7 +109,7 @@ One row per entry, in page order; the **Entry** column jumps to the heading that
 | `infisical: refused to publish <home>/.infisical/agent.env; the staged file names a shell-control variable` | the belt fired, not the filter | [the entry](#infisical-refused-to-publish-homeinfisicalagentenv-the-staged-file-names-a-shell-control-variable---the-belt-fired-not-the-filter) |
 | `infisical: skipped a secret whose value spans more than one line` | the vault holds a multi-line secret | [the entry](#infisical-skipped-a-secret-whose-value-spans-more-than-one-line---the-vault-holds-a-multi-line-secret) |
 | `Refusing to bind dashboard to 0.0.0.0` | empty Hermes basic-auth env | [the entry](#refusing-to-bind-dashboard-to-0000---empty-hermes-basic-auth-env) |
-| Public `hermes-gmktecbeast` answers `421` | no vhost, a rewritten Host, or Traefik aimed past the router | [the entry](#public-hermes-gmktecbeast-answers-421---no-vhost-a-rewritten-host-or-traefik-aimed-past-the-router) |
+| Public `hermes-mybox` answers `421` | no vhost, a rewritten Host, or Traefik aimed past the router | [the entry](#public-hermes-mybox-answers-421---no-vhost-a-rewritten-host-or-traefik-aimed-past-the-router) |
 | Chat tab never connects, or the socket closes `4403` | public URL, trusted proxies, or a dropped Upgrade | [the entry](#chat-tab-never-connects-or-the-socket-closes-4403---public-url-trusted-proxies-or-a-dropped-upgrade) |
 | Kasm wizard gone after install | expected | [the entry](#kasm-wizard-gone-after-install---expected) |
 | Kasm login says `invalid username or password` with the right password | Authelia answered the XHR | [the entry](#kasm-login-says-invalid-username-or-password-with-the-right-password---authelia-answered-the-xhr) |
@@ -121,7 +121,7 @@ One row per entry, in page order; the **Entry** column jumps to the heading that
 | Grafana's datasource tests green but the panel is empty | the Mimir query path, then the tenancy header | [the entry](#grafanas-datasource-tests-green-but-the-panel-is-empty---the-mimir-query-path-then-the-tenancy-header) |
 | Alloy ships no logs and Loki stays empty | the host's log root is not `STACK_DOCKER_LOG_DIR` | [the entry](#alloy-ships-no-logs-and-loki-stays-empty---the-hosts-log-root-is-not-stackdockerlogdir) |
 | The traces dashboard is empty and Tempo logs a 404 once a minute | Prometheus has no write receiver | [the entry](#the-traces-dashboard-is-empty-and-tempo-logs-a-404-once-a-minute---prometheus-has-no-write-receiver) |
-| Public `grafana-gmktecbeast` answers `421` | the name composed, the container did not | [the entry](#public-grafana-gmktecbeast-answers-421---the-name-composed-the-container-did-not) |
+| Public `grafana-mybox` answers `421` | the name composed, the container did not | [the entry](#public-grafana-mybox-answers-421---the-name-composed-the-container-did-not) |
 | `dev-stack status` says `running`, never `healthy` | those four images have no shell | [the entry](#dev-stack-status-says-running-never-healthy---those-four-images-have-no-shell) |
 | The six never come up after setting the flag | which env file that project reads | [the entry](#the-six-never-come-up-after-setting-the-flag---which-env-file-that-project-reads) |
 
@@ -274,7 +274,7 @@ printf 'Unattended-Upgrade::Automatic-Reboot "false";\n' |
 ```
 
 **Neither of those closes the door this host actually came down through.** On
-2026-11-29 a gmktec-beast boot lasted 18 minutes: `AptDaemon: CommitPackages() was
+2026-11-29 a mybox boot lasted 18 minutes: `AptDaemon: CommitPackages() was
 called` took ~200 packages (`systemd`, `udev`, `docker-ce`, `containerd.io`, `tailscale`),
 and `systemd-logind: The system will reboot now!` fired 15 minutes later.
 `unattended-upgrades` was not the actor - its `Automatic-Reboot` is commented out - and
@@ -1262,7 +1262,7 @@ and those share nothing but the destination.
   coding CLIs use this lane.
 - The **agent bar** keeps `:4000` off its own path: the workspace page's `litellm` tile
   is `coder_metadata` text (`value = var.litellm_url`), a read-out rather than a
-  `coder_app`, so `litellm-gmktecbeast.` is never consulted here. Health-check the
+  `coder_app`, so `litellm-mybox.` is never consulted here. Health-check the
   proxy with `curl http://host.docker.internal:4000/health/liveliness` on the stack
   host. The app lane under `A workspace app link answers Bad Gateway` below is the
   **VS Code Web** editor link and stays on 13337 inside the workspace.
@@ -1427,7 +1427,7 @@ template push. With none of those set, a missing block is a defect, not a park.
 The **VS Code Web** button is the one app this stack still proxies: its URL is
 `/@<owner>/<ws>.<agent>/apps/code-server` on the coder hostname, because
 `coder_app.code_server` sets `subdomain = false`. So a failing app link is an
-app-lane failure, and a 200 from `litellm-gmktecbeast.` is not evidence about it.
+app-lane failure, and a 200 from `litellm-mybox.` is not evidence about it.
 
 #### Two hops can answer 502
 
@@ -1469,7 +1469,7 @@ curl -sS --noproxy '*' -o /dev/null -w 'litellm %{http_code} %{content_type}\n' 
 ```
 
 ```sh
-curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: coder-gmktecbeast.overeazy.io' \
+curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: coder-mybox.example.com' \
   http://host.docker.internal:8080/@<owner>/<ws>.main/apps/code-server
 ```
 
@@ -4573,7 +4573,7 @@ seeded volume, model key set or still a placeholder, LiteLLM
 bazelisk run //scripts:hermes-shell -- check
 ```
 
-### Public `hermes-gmktecbeast` answers `421` -> no vhost, a rewritten Host, or Traefik aimed past the router
+### Public `hermes-mybox` answers `421` -> no vhost, a rewritten Host, or Traefik aimed past the router
 
 Cause: this box's `router` answers `421` when the Host matches no `server_name`.
 The hermes vhost is not typed by hand: `STACK_ROUTER_CONF` in `.env` names the conf
@@ -4595,7 +4595,7 @@ workspace, which reaches the published router and skips Cloudflare, Traefik and
 Authelia:
 
 ```sh
-curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-gmktecbeast.overeazy.io' \
+curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
   http://host.docker.internal:8080/
 ```
 
@@ -4604,7 +4604,7 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-gmktecbeast.overeazy.i
 - `421` means this box has no vhost for that Host. `STACK_ROUTER_CONF` in `.env` is
   what tells you which conf compose actually mounted, so read that file's
   `server_name` lines first, then recreate `router` so it picks up the one that
-  lists `server_name hermes-gmktecbeast.overeazy.io`.
+  lists `server_name hermes-mybox.example.com`.
 - Anything else means the router matched (Hermes basic auth is `401` until you
   send credentials). A `421` only on the public URL, with this probe succeeding,
   is a rewritten Host or a Traefik backend that is not `:8080`.
@@ -4680,8 +4680,8 @@ answers a bare 401 with the sign-in page:
 ```text
 HTTP/2 401
 content-type: text/html; charset=utf-8
-location: https://authelia.overeazy.io/?rd=...api%2Fauthenticate&rm=POST
-body: <a href="https://authelia.overeazy.io/?rd=...">401 Unauthorized</a>
+location: https://authelia.example.com/?rd=...api%2Fauthenticate&rm=POST
+body: <a href="https://authelia.example.com/?rd=...">401 Unauthorized</a>
 ```
 
 Kasm's own 401, for a credential that really is wrong, is JSON, and it answers the same
@@ -4732,7 +4732,7 @@ add_header Cache-Control           $kasm_doc_cache_control always;
 
 ```sh
 curl -sS --noproxy '*' -o /dev/null -D - \
-  -H 'Host: kasm-gmktecbeast.overeazy.io' http://host.docker.internal:8080/
+  -H 'Host: kasm-mybox.example.com' http://host.docker.internal:8080/
 ```
 
   `X-Evo-Proxy: kasm` names the vhost that matched here, and the reply carries the
@@ -4755,7 +4755,7 @@ the `/` -- and each answers `200` at the router hop alone.
   `/api/basemanifest/manifest.webmanifest`. Cause: the document links
   `<link id="manifest-link" rel="manifest" href="api/basemanifest/manifest.webmanifest">`,
   and a browser fetches a manifest without cookies, so Authelia always challenges it with
-  a 302 to `https://authelia.overeazy.io/?rd=...manifest.webmanifest&rm=GET`, which is
+  a 302 to `https://authelia.example.com/?rd=...manifest.webmanifest&rm=GET`, which is
   cross-origin and carries no `Access-Control-Allow-Origin`. Harmless: it costs the PWA
   install prompt and nothing else. Optional cure: a bypass rule on the Authelia side for
   that exact path on the kasm host, plus the `/img/` icons if the install prompt is
@@ -5021,7 +5021,7 @@ yet. Grafana is the one shipped client (`GF_TRACING_ENABLED`), so drive a few re
 through the Grafana API and check again; a `traces_spanmetrics_calls_total` series with a
 `service_name` is the proof the whole path works.
 
-### Public `grafana-gmktecbeast` answers `421` -> the name composed, the container did not
+### Public `grafana-mybox` answers `421` -> the name composed, the container did not
 
 Cause: the same `421` the Hermes entry above describes - this box's `router` answers it
 when the Host matches no `server_name` - with one extra way to reach it that the other

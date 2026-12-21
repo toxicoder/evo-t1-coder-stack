@@ -1124,9 +1124,10 @@ whatever GGUF each was handed.
 ### The turbo tier: `agent-turbo`, `deep-chat` and `compaction-turbo`
 
 - Three groups, one deployment each, on `TURBO_OPENAI_URL` (`TURBO_HOST`:`TURBO_PORT`,
-  shipped `192.168.86.83:8000`), at the 262144 window the box must run with: vLLM has
-  to launch it with `max_model_len >= 262144`. `bazelisk run //scripts:bench -- status`
-  reports what it answers.
+  e.g. `YOUR_LAN_IP:8000` - an example the operator replaces with their own box), at the
+  262144 window the box must run with: vLLM has to launch it with
+  `max_model_len >= 262144`. `bazelisk run //scripts:bench -- status` reports what it
+  answers.
 - `agent-turbo` bakes `reasoning_effort: xhigh`; `deep-chat` bakes `medium` - the
   dense conversational alias of the tier, registered as a Coder Agents chat model and
   offered in both create-form dropdowns, with the same `max_tokens: 73728` ceiling as
@@ -1177,9 +1178,10 @@ whatever GGUF each was handed.
 ### The bench tier: `bench`, `bench-1`, `bench-2`
 
 - Two EVO-X2 boxes running `llama-server` on `EVOX2_1_OPENAI_URL` and
-  `EVOX2_2_OPENAI_URL` (shipped `192.168.86.98:8080` and `192.168.86.45:8080`), each
-  serving one GGUF at a 131072 window, with no key in front of it beyond the
-  non-empty `EVOX2_n_API_KEY` the proxy needs to build the deployment.
+  `EVOX2_2_OPENAI_URL` (e.g. `YOUR_LAN_IP:8080` each - example addresses the operator
+  replaces with their own boxes), each serving one GGUF at a 131072 window, with no key
+  in front of it beyond the non-empty `EVOX2_n_API_KEY` the proxy needs to build the
+  deployment.
 - Measured 2026-12-06 against each box's own `/v1`: 24.5 tok/s and 15.6 tok/s, a real
   `tool_calls` array from both, `/health` 200 from both.
 - `bench` is the pair, over `bench-llama-1` and `bench-llama-2`. `bench-1` and `bench-2`
