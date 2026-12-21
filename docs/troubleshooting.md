@@ -2473,8 +2473,9 @@ bazelisk run //scripts:subagent-check -- --all [--json] [--strict]
 - The same finding arrives by itself at every start, and the boot now repairs it instead of
   only reporting it: the profile stage of the boot compares the two numbers right after
   re-materializing the config (`boot_stage 6 "the Grok Build profile"`,
-  `templates/workspace/startup.sh.tftpl:220`, the comparison at `:265-269` and the repair
-  at `:274-289`, same lines in the devcontainer twin), and when `max_concurrent` sits below
+  `templates/workspace/startup.sh.tftpl:220`, the two numbers extracted at
+  `:268-269`, the comparison at `:273` and the repair at `:274-289`, same lines in
+  the devcontainer twin), and when `max_concurrent` sits below
   the `# fleet-width:` echo this same render just wrote, it rewrites that one line to the
   echo. The rewrite goes through a temp file, so a boot that cannot finish leaves the file
   it was given intact, and the warning it prints through `boot_warn`
