@@ -120,7 +120,7 @@ both the password and the signing secret default to a `change-me-*` placeholder 
 The Anchor card's badge probes `http://anchor:3000/api/health`, which answers `200` JSON,
 and its `href` rides `{{HOMEPAGE_VAR_ANCHOR_URL}}` from `STACK_ANCHOR_URL`. Its description
 carries the fact that decides who owns it: the first account to sign up becomes admin, and
-signup is open by default - `ANCHOR_USER_SIGNUP` is the tightening knob, unset as shipped.
+signup is locked to review as shipped; `USER_SIGNUP` is the knob, `USER_SIGNUP=enabled` opens it.
 
 #### The Diagrams group
 

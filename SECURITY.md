@@ -25,6 +25,9 @@ Every published surface, its default state, and what gates it.
 | Hermes dashboard | on | LAN `:9119` / `:8080` with basic auth; a public name is supported |
 | Kasm | on; privileged (DinD) | LAN; Kasm's own login, or Authelia if it covers the name |
 | Grafana | on | LAN on `GRAFANA_PORT` (3005); admin credentials; can take a public name |
+| NoteDiscovery (`:8183`) | on; host bind | LAN; the auth gate ships `change-me-*` placeholders - set random values in `.env` |
+| Anchor (`:8184`) | on; host bind | LAN; signup locked to admin approval by the `USER_SIGNUP` default |
+| draw.io (`:8185`) | on; host bind | LAN; no auth upstream - the plain editor face |
 | `router` sidecar | on | LAN plain HTTP on `${STACK_PROXY_HTTP_PORT:-8080}`; refuses unknown Host |
 | Public names through the external Traefik | off; opt-in with `STACK_PUBLIC_HOSTS` | WAN when set; real TLS, plus whatever Traefik / Cloudflare / Authelia enforce |
 | Authelia | policy lives outside this repo | the gate on those public names |
@@ -57,6 +60,9 @@ host; the `127.0.0.1` rows need a shell on the stack host.
 | `:3005` | Grafana | host (`GRAFANA_PORT`) | on |
 | `:2112` | Coder metrics | `127.0.0.1` only | on |
 | `:9090` | Prometheus UI | `127.0.0.1` (`PROMETHEUS_PORT`) | on |
+| `:8183` | NoteDiscovery | host; plain HTTP | on |
+| `:8184` | Anchor | host; plain HTTP | on |
+| `:8185` | draw.io | host; plain HTTP | on |
 | none | Mimir / Loki / Tempo / Alloy | compose network only | on |
 | `:4001` | switchyard | host (`SWITCHYARD_PORT`) | off; `switchyard` profile |
 | `:4002` | switchyard-api | host (`SWITCHYARD_API_PORT`) | off; `switchyard-api` profile |
@@ -135,6 +141,28 @@ sends it to `hermes:9119`. See [docs/hermes.md](docs/hermes.md).
   `unattended_mode: deny`, and `terminal.backend: local` (the `docker` backend
   skips dangerous-command checks). Never set the mode to `off`.
 
+### The hermes tier contract
+
+The assistant's verbs ride three tiers, and the contract binds in chat (the seeded
+`hermes/SOUL.md`) and in the two CLIs it drives - `workspace-ops` (the workspace
+lifecycle) and `host-ops` (the allowlisted stack runner):
+
+| Tier | Verbs | What happens first |
+|---|---|---|
+| T0 - free | read-only state: `list`, `show`, `auth-check` (workspace-ops); `check`, `list` (host-ops) | nothing; it just runs |
+| T1 - the approval card | reversible lifecycle: `create`, `start`, `stop`; and every host-ops `run` of a stem that mutates no stack state | the exact verb is proposed and the approval card is answered first |
+| T2 - the operator names it | `delete` (always `--yes`) and every host-ops `run` of a mutating stem | the exact command and its blast radius are shown, and the operator names it, before it runs |
+
+The seed's `approvals.deny` floor sits beneath the table: seven destructive
+globs - named-volume destruction in its docker and compose forms (the compose
+form is `docker compose down -v*`), container removal, and both force-push
+forms - block even under `--yolo`, and the operator performs those in a host
+shell. The floor is an anchored case-insensitive fnmatch over the deobfuscated
+command, so the same acts in other shapes stay with the tier table and
+`approvals.mode: manual`: a `+refspec` push, `git push origin --force`, or the
+`--force` long form of `docker rm`. The full contract is
+[docs/hermes.md](docs/hermes.md).
+
 ### Hermes web search lane
 
 - Its web lane is local too: `web.search_backend: searxng` dials the stack's own
@@ -155,6 +183,30 @@ sends it to `hermes:9119`. See [docs/hermes.md](docs/hermes.md).
   enumerates every service on the box.
 - The dashboard is handed the LAN IP and `LITELLM_MASTER_KEY` in its environment,
   so treat the homepage container as holding LiteLLM credentials.
+
+### NoteDiscovery, Anchor, and draw.io
+
+All three publish a LAN port directly (8183, 8184, 8185) and bypass the router,
+which enforces nothing beyond refusing an unknown Host, so like :8080 these are
+LAN doors. Each name is eligible for `STACK_PUBLIC_HOSTS`; on a public name the
+external Authelia policy is the only gate, and that policy lives outside this
+repo.
+
+- NoteDiscovery ships its auth on with `change-me-*` placeholders. They are a
+  barrier, not a secret: the app signs session cookies with
+  `AUTHENTICATION_SECRET_KEY` and never fails closed on a known value, so a
+  real deploy sets random `NOTEDISCOVERY_PASSWORD` and
+  `NOTEDISCOVERY_SECRET_KEY` in the host `.env`. Clearing the secret is worse -
+  the app then signs sessions with a hardcoded key.
+- Anchor's schema reads `USER_SIGNUP` (`disabled`, `enabled`, `review`; unset
+  means open signup). The stack ships `review`, so a new account waits for an
+  admin approval and the mode is locked against the admin panel; override in
+  the host `.env`. The compose notes say the first account to register becomes
+  admin; upstream docs do not confirm that ordering, so treat an open signup as
+  handing the admin seat to whoever registers first.
+- draw.io has no auth upstream at all: the published face is the plain editor,
+  and anyone the LAN can route to can create and edit diagrams. Firewall the
+  port, or cover the name with Authelia, when that is not wanted.
 
 ### The routing front doors
 
@@ -230,6 +282,7 @@ Each secret, where it lives, and who can read it.
 | `HOMEPAGE_AUTH_PASSWORD` | `.env` | the dashboard gate (`homepage-proxy`) |
 | `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` | `.env`; generated by `scripts/bootstrap.sh` | the Grafana admin login |
 | `HERMES_DASHBOARD_USER` / `HERMES_DASHBOARD_PASSWORD` | `.env` | the Hermes basic auth |
+| `NOTEDISCOVERY_PASSWORD` / `NOTEDISCOVERY_SECRET_KEY` | `.env`; `change-me-*` placeholders ship in `.env.sample` | the NoteDiscovery gate; the secret signs its session cookies |
 | `CODER_PG_PASSWORD` | `.env`; re-applied on every db start | Coder's Postgres |
 | `SPARK_n_API_KEY` | `.env` | gates the Spark endpoints; unset means LAN reachability only |
 | `DECISION_API_KEY` | `.env`; default `local-decision` ships in `.env.example` + compose | the LiteLLM pass-through headers on classifier calls |
@@ -266,6 +319,21 @@ Each secret, where it lives, and who can read it.
 - If a run is SIGKILLed mid-push the row survives until it expires; check with
   `docker compose exec db psql -U coder -d coder -c "select id, token_name,
   scopes, expires_at from api_keys where login_type = 'token';"`.
+
+### The ephemeral Coder session mint
+
+- `scripts/workspace-ops.sh` reaches Coder the same way `push-template.sh` does,
+  and for the same reason: no static Coder token is read from the environment, a
+  file, or the tree. Every verb mints its own session token straight from the
+  stack's Postgres - a hashed `api_keys` row scoped `coder:all` with a roughly
+  ten-minute life, named `stack-workspace-ops-$$` so each run's rows carry its
+  own PID and a concurrent run's pre-clean can only ever target its own rows -
+  passes it to the coder CLI as an environment variable rather than argv,
+  where `ps` would show it, and deletes the row on the way out (the EXIT/INT/HUP
+  traps).
+- A run killed by SIGKILL leaves the row until it expires; the run-unique name
+  means no later run's pre-clean matches it, and the same query as the template
+  push token above finds any survivor.
 
 ## Metrics and the observability bundle
 

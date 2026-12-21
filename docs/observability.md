@@ -237,6 +237,45 @@ The Alertmanager UI is loopback-bound for the same reason it has no auth - it ca
 alerts - so read it from a shell on the stack host, or use Grafana's Alerting pages,
 which need no extra port.
 
+### The paging path: a hermes health digest
+
+On a box that never sets `ALERTMANAGER_WEBHOOK_URL` nothing pages: the rules fire, the four
+webhook receivers read `url_file: /alertmanager/webhook_url`, the file stays empty, and every
+alert is delivered nowhere. This is the documented paging path for that gap - a scheduled
+hermes job that reads the stack's health and pushes a short digest to the operator's phone
+over ntfy, so a human has a route without waiting on a webhook URL.
+
+It is a procedure the operator adds, not wiring this bundle ships. Nothing in
+`docker-compose.yml` changes, and the digest rides the hermes assistant the box already
+runs: the operator adds the hermes cron entry, and this page tells that run what to do. Two
+pieces, both already part of the stack:
+
+- **The push channel.** The hermes gateway publishes to an ntfy topic once the assistant's
+  own `/opt/data/.env` carries `NTFY_TOPIC`, `NTFY_PUBLISH_TOPIC` and `NTFY_SERVER_URL`; the
+  keys, the self-hosted default and the push-only posture are set up once in
+  [hermes.md](hermes.md), **The push door**. Leave `NTFY_ALLOWED_USERS` unset and the topic
+  stays push-only - the phone receives the digest and nothing can talk back through it.
+
+- **The scheduled job.** The operator adds a hermes cron entry whose run reads the stack's
+  health, composes a short digest, and sends it to the topic. A scheduled run is read-only by
+  construction: `approvals.cron_mode` and `approvals.unattended_mode` both ship `deny` in
+  `hermes/config.yaml`, so a cron run cannot approve a mutating command, and `chat` and
+  `shell` refuse from a cron line. A digest is a report, which is what a paging path should be.
+
+What the run reads is the operator's choice between two health sources this page already
+proves. The bundle's health endpoints - Grafana's `/api/health` and the three `ready` probes
+the **Operator checks** section names - answer liveness over the compose network; the hermes
+container sits on that same default network and carries the Docker CLI and the docker socket,
+so those reads are reachable from inside it. The read-only `hermes-doctor` audit
+(`bazelisk run //scripts:hermes-doctor -- report`) answers the assistant's own posture and
+its doors, printing key names with no value. Either is a valid digest input; the point of the
+recipe is the push, not the probe.
+
+This is the operator-approved paging path, and it stays a procedure: it tells a human how a
+notice reaches them, and it adds no compose service, no webhook, and no new credential. Set
+`ALERTMANAGER_WEBHOOK_URL` in the env file when a real webhook destination exists; the digest
+is the path for the box that has none.
+
 ## The flag
 
 One key decides whether the bundle exists: `OBSERVABILITY_ENABLED`, default `true`, in
@@ -1069,7 +1108,9 @@ JSON under `observability/grafana/dashboards/`, which the gate parses
   Prometheus' own alerts page and under Grafana's Alerting pages - and is delivered
   nowhere.
 
-  Who gets woken is an operator decision, made in the env file.
+  Who gets woken is an operator decision, made in the env file. The documented path that
+  pages a box with no webhook is the hermes health digest, **The paging path: a hermes
+  health digest** above.
 - **No healthcheck or dashboard card for the four new services.** None of
   `node_exporter`, `cadvisor`, `blackbox_exporter` or `alertmanager` declares a
   `healthcheck`, and the dashboard's **Observability** group still carries five cards

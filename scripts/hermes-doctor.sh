@@ -61,7 +61,8 @@
 # Checks: approvals terminal-cwd write-root web-lane keyless-egress mcp-servers
 #   seed-drift mount-identity image-pin model-key dashboard webapp-door memories
 #   anywhere-door (the API server and the push channel) agent-verbs (the coding-agent
-#   control plane the assistant drives)
+#   control plane the assistant drives) workspace-ops (the lifecycle CLI) and
+#   host-ops (the allowlisted stack runner)
 #
 # Exit codes: 0 when every selected check passed (warnings allowed); 1 when any
 # check failed; 2 for a bad invocation - an unknown subcommand, an unknown flag,
@@ -127,7 +128,7 @@ web (the search lane and its egress guards), diff (volume copy vs seed).
 
 Checks: approvals terminal-cwd write-root web-lane keyless-egress mcp-servers
 seed-drift mount-identity image-pin model-key dashboard webapp-door memories
-anywhere-door agent-verbs
+anywhere-door agent-verbs workspace-ops host-ops
 
 Exit codes: 0 = every selected check passed; 1 = something failed;
 2 = unknown subcommand, unknown flag, or a flag with no value;
@@ -858,6 +859,86 @@ check_agent_verbs() {
   fi
 }
 
+# @function check_workspace_ops
+# Report whether the workspace lifecycle CLI is present and answers read-only.
+#
+# This change adds scripts/workspace-ops.sh, the door the assistant and the
+# operator use to list and shape Coder workspaces. The audit confirms the door
+# exists and opens without walking through it: the file is on the checkout, it
+# parses, and its read-only list verb answers 0. list creates and changes no
+# workspace state; the CLI mints its ephemeral session token for that one call
+# and deletes the row on its own exit, so the check leaves no trace and no
+# standing credential. A box that has not pulled this change yet holds no such
+# file, and that is a warning, not a failure: the stack can be healthy while
+# the new door is simply not here.
+# Globals:
+#   ROOT, DRY_RUN
+# Arguments:
+#   None
+# Outputs:
+#   ok:, warning:, or note: lines
+# Returns:
+#   0 always
+check_workspace_ops() {
+  local cli="${ROOT}/scripts/workspace-ops.sh"
+  if [ ! -f "${cli}" ]; then
+    warn "workspace-ops: scripts/workspace-ops.sh is not on the checkout - this change adds it, so pull to get the lifecycle door"
+    return 0
+  fi
+  if ! bash -n "${cli}" 2>/dev/null; then
+    warn "workspace-ops: scripts/workspace-ops.sh is not bash -n clean - the CLI will not start"
+    return 0
+  fi
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    note "workspace-ops: the list verb was not run under --dry-run"
+    return 0
+  fi
+  if ! bash "${cli}" list >/dev/null 2>&1; then
+    warn "workspace-ops: scripts/workspace-ops.sh list did not answer 0 - the CLI is present but cannot reach its seam"
+    return 0
+  fi
+  ok "workspace-ops: scripts/workspace-ops.sh is present, bash -n clean, and list answers 0"
+}
+
+# @function check_host_ops
+# Report whether the allowlisted stack runner is present and answers read-only.
+#
+# This change adds scripts/host-ops.sh, the allowlisted door for the stack verbs
+# the assistant may run. The audit confirms only its read-only face: the file is
+# on the checkout, it parses, and its check verb answers 0. check only inspects
+# the daemon, the golden image, and the checkout path, so the check stays
+# read-only by construction - it never runs an allowlisted stem. As with
+# workspace-ops, a box that has not pulled this change holds no such file, and
+# that is a warning, not a failure.
+# Globals:
+#   ROOT, DRY_RUN
+# Arguments:
+#   None
+# Outputs:
+#   ok:, warning:, or note: lines
+# Returns:
+#   0 always
+check_host_ops() {
+  local cli="${ROOT}/scripts/host-ops.sh"
+  if [ ! -f "${cli}" ]; then
+    warn "host-ops: scripts/host-ops.sh is not on the checkout - this change adds it, so pull to get the runner door"
+    return 0
+  fi
+  if ! bash -n "${cli}" 2>/dev/null; then
+    warn "host-ops: scripts/host-ops.sh is not bash -n clean - the CLI will not start"
+    return 0
+  fi
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    note "host-ops: the check verb was not run under --dry-run"
+    return 0
+  fi
+  if ! bash "${cli}" check >/dev/null 2>&1; then
+    warn "host-ops: scripts/host-ops.sh check did not answer 0 - the CLI is present but cannot reach its seam"
+    return 0
+  fi
+  ok "host-ops: scripts/host-ops.sh is present, bash -n clean, and check answers 0"
+}
+
 # @function check_dashboard
 # Report the dashboard's door state.
 #
@@ -1076,6 +1157,14 @@ run_check() {
       section "agent verbs"
       check_agent_verbs
       ;;
+    workspace-ops)
+      section "workspace ops"
+      check_workspace_ops
+      ;;
+    host-ops)
+      section "host ops"
+      check_host_ops
+      ;;
     memories)
       section "memories"
       check_memories
@@ -1106,7 +1195,7 @@ checks_for() {
     report)
       printf '%s\n' approvals terminal-cwd write-root web-lane keyless-egress \
         mcp-servers seed-drift mount-identity image-pin model-key dashboard \
-        webapp-door memories anywhere-door agent-verbs
+        webapp-door memories anywhere-door agent-verbs workspace-ops host-ops
       ;;
     posture)
       printf '%s\n' approvals write-root keyless-egress mcp-servers model-key dashboard \

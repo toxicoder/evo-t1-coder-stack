@@ -181,6 +181,48 @@ approvals:
   timeout: 300
   cron_mode: deny
   unattended_mode: deny
+  # An absolute floor beneath the tier table in hermes/SOUL.md, not its
+  # enumeration: the table's T2 row names the chat flow (show the exact
+  # command, the operator names it), while these globs block even under
+  # --yolo - destructive operations the assistant never runs through Hermes
+  # at all; the operator performs those in a host shell. Upstream reads
+  # `deny` as a
+  # list of case-insensitive fnmatch globs against the terminal command
+  # (hermes_cli/config_defaults.py:1637: "a match blocks even under --yolo /
+  # mode=off"), over the deobfuscated variants of the line - quote removal,
+  # `r\m` folds, executable-basename projections - so quoting cannot sidestep
+  # it (tools/approval_floors.py:25), and no session setting bypasses the
+  # floor (tools/approval.py:1310). Upstream's HARDLINE_PATTERNS floor already
+  # hard-blocks rm -rf /, system/home dirs, mkfs, dd of=/dev/sd*, the fork
+  # bomb, kill -1 and shutdown/reboot/init 0/6
+  # (tools/approval_detection.py:176), so none of those is repeated below.
+  # What the floor does not reach, stated so no reader over-reads it: the
+  # globs are anchored - case-insensitive fnmatch over the deobfuscated
+  # command from its start - so a form that slips a token between the matched
+  # prefix and the flagged option is not matched here: `git push origin
+  # --force`, a `+refspec` push, the long-form `docker rm --force`. Those acts
+  # stay governed by the tier table's T2 row and `mode: manual` above: the
+  # operator is shown the exact command and names it before it runs.
+  # The sibling key `command_allowlist` is a TOP-LEVEL key, not one under
+  # approvals: - hermes_cli/config_defaults.py:1648 - populated at runtime by
+  # "always" approvals; it stays unset here: this seed ships no permanent
+  # allowlist entry.
+  deny:
+    # Destroys a named volume: its data is gone and no image rebuilds it.
+    - "docker volume rm *"
+    # Prunes unused volumes; the -a form reaches the unused named ones too.
+    - "docker volume prune*"
+    # Removes every stopped container plus unused volumes in one shot.
+    - "docker system prune *--volumes*"
+    # Takes the whole project down and, with -v, the named volumes: the data
+    # is gone and no image rebuilds it.
+    - "docker compose down -v*"
+    # Kills and removes a container; stack ones stay operator-owned.
+    - "docker rm -f*"
+    # Rewrites a remote's history; --force-with-lease is a rewrite too.
+    - "git push --force*"
+    # The short form of the same rewrite.
+    - "git push -f*"
 
 skills:
   # The git-tracked skills tree, bind-mounted read-only beside the checkout.

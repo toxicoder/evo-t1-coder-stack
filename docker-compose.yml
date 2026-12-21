@@ -739,7 +739,13 @@ services:
     environment:
       # Auth is off upstream; this stack ships it on with the placeholder shape
       # .env.sample uses, so a default deploy asks for a password instead of
-      # handing an open editor to the LAN.
+      # handing an open editor to the LAN. The placeholders are a barrier, not a
+      # secret: the app signs session cookies with AUTHENTICATION_SECRET_KEY and
+      # never fails closed on a known value (v0.37.0 backend/main.py accepts it
+      # without validation, and its default-secret log does not fire for this
+      # string), so a real deploy sets both keys to random values in the host
+      # .env. Clearing the secret is worse: the app then signs sessions with a
+      # hardcoded key.
       AUTHENTICATION_ENABLED: "true"
       AUTHENTICATION_PASSWORD: ${NOTEDISCOVERY_PASSWORD:-change-me-notediscovery}
       AUTHENTICATION_SECRET_KEY: ${NOTEDISCOVERY_SECRET_KEY:-change-me-notediscovery-secret}
@@ -775,8 +781,15 @@ services:
       # it hands a browser. STACK_ANCHOR_URL is the public name
       # scripts/lib/domain.sh composes; the fallback is the LAN face on the
       # published port, so the service still starts with no public name.
-      # ANCHOR_USER_SIGNUP=review is the tightening knob for the open signup;
-      # it is deliberately not set here.
+      # Registration mode. The schema at the pinned tag reads the bare
+      # USER_SIGNUP name (zhfahim/anchor v0.18.1
+      # server/src/config/env.validation.ts; values disabled, enabled, review)
+      # and no ANCHOR_-prefixed name exists there. Unset means open signup -
+      # the effective default at 0.18.1 is enabled - so the stack ships review:
+      # a new account waits for an admin approval, and a set value locks the
+      # mode against the admin panel. The operator overrides in the host .env
+      # (USER_SIGNUP=enabled for open signup).
+      USER_SIGNUP: ${USER_SIGNUP:-review}
       APP_URL: ${STACK_ANCHOR_URL:-http://${STACK_LAN_HOST:-localhost}:${ANCHOR_PORT:-8184}}
     volumes:
       - anchor-data:/data

@@ -137,3 +137,15 @@ from either.
 - Never point a second container at your own `/opt/data`. Your memory lives in
   that SQLite store and two writers corrupt it; the terminal door exists so you
   never have to.
+
+### The tiers
+
+- T0 free: read-only state - list, show, auth-check, check.
+- T1 approval card: reversible lifecycle - create, start, stop - and every
+  host-ops run of a stem that mutates no stack state (the CLI marks those
+  read or local-only).
+- T2 operator names it: delete (always --yes) and every host-ops run of a mutating
+  entry; the exact command and blast radius are shown to the operator first.
+
+A T2 action is shown as the exact command with its blast radius before it runs,
+and the operator names it before it executes.
