@@ -509,7 +509,7 @@ bazelisk run //scripts:new-workspace -- --dry-run https://github.com/toxicoder/e
 
 ## What this is not
 
-- **Not the stack host.** The compose host (gmktec) is bootstrapped with
+- **Not the stack host.** The compose host is bootstrapped with
   `bash scripts/setup-host.sh`, and it cannot be this container: it owns the daemon that
   runs Coder, LiteLLM, Ollama, Kasm, Homepage and Hermes. See
   [../project-conventions.md](../project-conventions.md) for the ingress rule that keeps

@@ -431,7 +431,7 @@ mounted ro at
   `STACK_SUBDOMAIN_SUFFIX` / `STACK_ENV_LABEL` / the `*_NAME` keys:
 
   - `proxy/router.conf.template` is the source
-  - `proxy/router.conf` is its render under the shipped defaults
+  - `proxy/router.conf` is its render under the example zone
   - `bootstrap` writes `proxy/router.gen.conf` (gitignored, and excluded from `//:stack_data` by
     glob `exclude`, since `.bazelignore` only covers directories) selected by `STACK_ROUTER_CONF`
 
