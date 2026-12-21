@@ -170,7 +170,7 @@ bench_cmd_status() {
     if [ "${BENCH_BOX_STATE}" = up ]; then
       ok "box ${box} UP -- alias ${alias:-none}, model ${BENCH_BOX_ID:-no id answered}, ctx ${BENCH_BOX_CTX:-unmeasured}, /v1/models ${BENCH_BOX_STATUS:-no answer}, /health ${BENCH_BOX_HEALTH:-no answer}"
     elif [ "${BENCH_BOX_STATE}" = no-host ]; then
-      fail_item "box ${box} has no address -- set ${box}_HOST in .env (or name the box in the environment), so the alias ${alias:-none} points somewhere"
+      fail_item "box ${box} has no address -- set $(bench_host_key "${box}") in .env (or name the box in the environment), so the alias ${alias:-none} points somewhere"
     else
       fail_item "box ${box} DOWN -- nothing answered at ${BENCH_BOX_URL}, so the alias ${alias:-none} has no live deployment behind it (on the box: systemctl status llama-server)"
     fi
