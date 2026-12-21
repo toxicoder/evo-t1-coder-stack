@@ -458,7 +458,7 @@ What the report should read here:
     `idle_threshold_secs`, `progress_bar`, `program_status`,
     `[ui.notifications.title]` - is free of the stack's choice, but the seed is the only
     place that can set it. The boot's carry-over collects bare `[ui]` keys and stops at
-    the next line starting with `[` (`templates/workspace/startup.sh.tftpl:236-237`, and
+    the next line starting with `[` (`templates/workspace/startup.sh.tftpl:234-236`, and
     its devcontainer twin), so a hand-written `[ui.notifications]` block in
     `~/.grok/config.toml` is dropped on the next start, silently. `method = "none"`,
     which turns both findings off rather than muting one of them, is a seed edit as
@@ -1023,7 +1023,7 @@ The four pins at a glance:
     verbatim at the foot of the rendered file, so any key of this table set there yields
     a second `[ui.notifications]` header, which is invalid TOML; the boot catches it and
     prints `boot_warn "config.toml defines [ui.notifications] twice - invalid TOML; grok_config_extra appends after the seed's table"`
-    (`templates/workspace/startup.sh.tftpl:268-270`, and its devcontainer twin).
+    (`templates/workspace/startup.sh.tftpl:262-264`, and its devcontainer twin).
     `method = "none"` is the honest off switch - it turns the CLI's notification and
     focus findings off rather than silencing one of them (`05-configuration.md:564`) -
     and it too is set in the seed. Both Coder twins ship the table; the one render that
@@ -1136,7 +1136,7 @@ Both are prefix globs, so they narrow that door rather than seal it, and the
   keys and the CLI an invalid TOML file.
 
   - The strip says what it took - when it drops a mode the start prints one `warning:` line
-  naming the value it dropped (`templates/workspace/startup.sh.tftpl:248`), so an approval
+  naming the value it dropped (`templates/workspace/startup.sh.tftpl:242`), so an approval
   mode lost at a restart is lost in the open. A workspace that quietly starts prompting, or
   stops prompting, is otherwise a report nobody can reproduce.
 
