@@ -5,8 +5,9 @@
 # name from STACK_DOMAIN_BASE, STACK_SUBDOMAIN_SUFFIX, STACK_ENV_LABEL and the
 # per-service *_NAME keys, and scripts/bootstrap.sh renders the result to
 # proxy/router.gen.conf, which is what compose mounts. The copy checked in beside the
-# template is that same render under the shipped defaults, so a clone that never ran
-# bootstrap still boots and a Bats test can pin the two together.
+# template is that same render under the example zone the Bats suites compose with
+# (STACK_DOMAIN_BASE=example.com, STACK_SUBDOMAIN_SUFFIX=mybox), so a clone that never
+# ran bootstrap still boots and a test can pin the two together.
 #
 # Traefik on the other box owns TLS for these names: it presents the real
 # certificates and forwards plain HTTP to this box, so this nginx holds no
@@ -15,8 +16,8 @@
 # the Host header, which is why every block below lists only the names that
 # service answers and an unmatched Host gets refused rather than guessed at.
 #
-# Every name below sits ONE label under the zone (coder-gmktecbeast., not
-# coder.gmktecbeast.). A wildcard certificate covers a single label, so the
+# Every name below sits ONE label under the zone (coder-mybox.example.com, not
+# coder.mybox.example.com). A wildcard certificate covers a single label, so the
 # two-label dotted form has no certificate at the public edge and the browser
 # dies with ERR_SSL_VERSION_OR_CIPHER_MISMATCH before Traefik is ever reached.
 # The hyphenated form is the only shape that survives that rule; keep it when
