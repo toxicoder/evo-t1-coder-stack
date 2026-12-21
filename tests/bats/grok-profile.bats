@@ -613,6 +613,101 @@ dropdown_fields() {
   done
 }
 
+@test "grok_profile: every model window keeps its completion budget inside the auto-compact bound" {
+  # The CLI auto-compacts once a session reaches auto_compact_threshold_percent of a
+  # lane's context_window, so that slice plus the lane's completion budget has to fit
+  # the window itself, or the session is against the window's own limit before
+  # compaction can fire. The threshold is read from the [session] table of the same
+  # file, never restated here, so the bound follows a future edit. Every [model."]
+  # block that declares a window is checked; a block that declares no completion
+  # budget is skipped by name, not absorbed silently. Leading whitespace is allowed
+  # on both the parser and the reconciliation count, so an indented window line is
+  # seen by each or missed by both rather than bounded by neither.
+  local twin tf thr out rc nskipped nchecked nwin
+  for twin in workspace devcontainer; do
+    tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    # The bound is only as good as the threshold: [session] must carry an integer
+    # auto_compact_threshold_percent, or every per-block check below is meaningless.
+    thr="$(awk '
+      /^\[session\][[:space:]]*$/ { ins = 1; next }
+      /^\[/ { ins = 0 }
+      ins && /^auto_compact_threshold_percent[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*$/ {
+        sub(/^[^=]*=[[:space:]]*/, "")
+        sub(/[[:space:]]*$/, "")
+        print
+        exit
+      }
+    ' "${tf}")"
+    if [[ -z "${thr}" ]]; then
+      printf 'FAIL: %s: [session] carries no integer auto_compact_threshold_percent\n' "${tf}" >&2
+      return 1
+    fi
+    # Bats runs a test body under errexit, so a bare failing assignment would abort
+    # the test before the rc branch below could run. The `|| rc=$?` keeps that branch
+    # live instead of leaving it as code that looks like a guard and never fires.
+    rc=0
+    out="$(awk -v thr="${thr}" '
+      function check() {
+        if (win == "" || name == "") return
+        if (bud == "") {
+          printf "note: %s skipped: declares context_window = %s and no max_completion_tokens\n", name, win
+          skipped++
+          return
+        }
+        checked++
+        bound = int(thr * win / 100) + bud
+        # `win` arrives as a plain string from sub() on $0, and awk compares a number
+        # against a plain string as strings, so a window of 32768 against a bound of
+        # 102937 would read "102937" > "32768" as false. The `+ 0` is what makes this
+        # the number comparison the bound needs.
+        if (bound > win + 0) {
+          printf "FAIL: %s: threshold %s%% of window %s (%s) + max_completion_tokens %s = %s, past the window\n", name, thr, win, int(thr * win / 100), bud, bound > "/dev/stderr"
+          bad = 1
+        }
+      }
+      /^\[/ { check(); name = $0; win = ""; bud = ""; next }
+      /^[[:space:]]*context_window[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*$/ {
+        v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]]*$/, "", v); win = v; next
+      }
+      /^[[:space:]]*max_completion_tokens[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*$/ {
+        v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]]*$/, "", v); bud = v; next
+      }
+      END {
+        check()
+        printf "summary: %s: %d block(s) checked at threshold %s%%, %d skipped (window declared, no completion budget)\n", FILENAME, checked, thr, skipped
+        exit bad
+      }
+    ' "${tf}")" || rc=$?
+    [ -n "${out}" ] && printf '%s\n' "${out}"
+    if [[ "${rc}" != "0" ]]; then
+      return 1
+    fi
+    # The skip is a visible fact, not silence, but it is not required to exist. A
+    # future edit that gives every windowed block a completion budget is an
+    # improvement, and a gate that failed on it would punish the fix. What has to
+    # hold is that at least one block was actually checked, and that every window
+    # line in the file was accounted for by the check below.
+    nskipped="$(printf '%s\n' "${out}" | grep -c '^note:' || true)"
+    nchecked="$(printf '%s\n' "${out}" | sed -n 's/^summary: [^:]*: \([0-9]*\) block.*/\1/p')"
+    if [[ -z "${nchecked}" ]]; then
+      printf 'FAIL: %s: the bound check emitted no summary line\n' "${tf}" >&2
+      return 1
+    fi
+    if [[ "${nchecked}" -lt 1 ]]; then
+      printf 'FAIL: %s: the bound check covered no block at threshold %s\n' "${tf}" "${thr}" >&2
+      return 1
+    fi
+    # Every window line in the file belongs to a checked or skipped block: a window
+    # the check never saw is a window the bound never covered.
+    nwin="$(count_match '^[[:space:]]*context_window' "${tf}")"
+    if [[ "$((nskipped + nchecked))" != "${nwin}" ]]; then
+      printf 'FAIL: %s: %s window line(s) but %s checked + %s skipped\n' \
+        "${tf}" "${nwin}" "${nchecked}" "${nskipped}" >&2
+      return 1
+    fi
+  done
+}
+
 @test "grok_profile: the config template's one [ui] table also emits the permission_mode parameter" {
   local twin tf ui first
   for twin in workspace devcontainer; do
