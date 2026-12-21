@@ -1075,6 +1075,28 @@ the box agree at 262144: auto-compaction fires near 183,500, 0.70 of the declare
 while the box clamps the prompt at 188,416, and 183,500 plus the 73728 completion budget is
 257,228, under the 262144 the box serves. The summary leaves before the clamp is reached.
 
+Measured 2026-12-21 on the stack host, across the restart that closed it. Each command is its
+own invocation and prints its own counters, so both halves are recorded separately:
+
+```text
+before, bazelisk run //scripts:bench -- status:
+  ok: box turbo UP -- alias agent-turbo, model /models/Qwen3.8-27B-NVFP4, ctx 131072, /v1/models 200, /health 200
+  summary: 3 ok, 0 warnings, 0 failed
+before, bazelisk run //scripts:bench -- verify turbo:
+  error: box turbo: agent-turbo declares max_input_tokens 262144 and the box reports a window of 131072 -- a prompt between the two routes here and comes back truncated rather than refused
+  summary: 1 ok, 0 warnings, 1 failed
+after, bazelisk run //scripts:bench -- status:
+  ok: box turbo UP -- alias agent-turbo, model /models/Qwen3.8-27B-NVFP4, ctx 262144, /v1/models 200, /health 200
+  summary: 3 ok, 0 warnings, 0 failed
+after, bazelisk run //scripts:bench -- verify turbo:
+  ok: box turbo: agent-turbo declares 262144 tokens and the box reports the same window
+  summary: 2 ok, 0 warnings, 0 failed
+```
+
+Nothing in the config changed between the two: the restart is what moved the window the box
+reports from 131072 to 262144. A box still serving the shorter window answers UP in `status`
+and fails `verify`, so `verify turbo` is the half of the pair that settles the question.
+
 #### Why auto-compaction does not catch it
 
 Auto-compaction keys to the declared window and never reads the box, so it cannot see a

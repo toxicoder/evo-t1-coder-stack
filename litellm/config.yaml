@@ -684,6 +684,12 @@ model_list:
   # started with --max-model-len >= 262144 for the three declarations below to be true:
   # a shorter window clamps prompt plus completion on the server side, so the reply
   # comes back truncated with finish_reason: length instead of failing.
+  # Measured 2026-12-21 on the stack host with `bazelisk run //scripts:bench -- verify
+  # turbo`: a box still serving the old window reports
+  # `agent-turbo declares max_input_tokens 262144 and the box reports a window of 131072`
+  # and fails, and after the restart it reports the same window and passes. The three
+  # declarations are true only on a box restarted to the new window; the restart is what
+  # made them true, and nothing in this file changed.
   #
   # The leading slash in `model:` is not a typo and must not be "cleaned up": this
   # backend validates the requested id, and only the served id verbatim answers 200.
