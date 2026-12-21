@@ -303,11 +303,11 @@ rather than trusting this table.
 | `toxicoder/evo-t1-coder-stack` | `main` | `dev`, `development`, `staging`, `uat`, `prod` - all `ahead=0` | Bazel gate, Compose dev and stable stacks, Coder templates | Confirm deletion of the five merged branches; the model is already documented |
 | `toxicoder/nvidia-dgx-spark-lab` | `main` | `development` (+ `dev`), `development` 134 ahead / 27 behind | Bazel, Ansible, Helm, Kustomize under `k8s/` with a `k8s/dev/` overlay, Compose for dashboard and hermes | Port the 134 commits in slices onto `main`, flag-off the unfinished ones, then retire `development` |
 | `toxicoder/ez-comfy-stack` | `main` | `development` (+ `dev`), `development` 523 ahead / 19 behind, plus `feat/`, `fix/`, `feature/`, `docs/` families | Compose (`docker/docker-compose.yml`), `scripts/manage.sh`, Makefile, an image-publish workflow | Port in themed slices; the published image tag is the promotion lever, so land the tag story first and normalise the `feature/` prefix to `feat/` |
-| `toxicoder/inkorporated` | `main` | `development` (+ `dev`), `development` 0 ahead / 2 behind | Bazel, Ansible and Terraform under `infrastructure/`, CI plus presubmit workflows | `development` is already merged: list it for deletion, then fix the naming families |
+| `example/webapp` | `main` | `development` (+ `dev`), `development` 0 ahead / 2 behind | Bazel, Ansible and Terraform under `infrastructure/`, CI plus presubmit workflows | `development` is already merged: list it for deletion, then fix the naming families |
 
 Two patterns worth reading across those rows.
 
-- A branch family that is `ahead=0` (this repo, `inkorporated`) is a cleanup with no risk once a
+- A branch family that is `ahead=0` (this repo, `example/webapp`) is a cleanup with no risk once a
   human confirms it.
 - A branch family that is hundreds of commits ahead (`nvidia-dgx-spark-lab`, `ez-comfy-stack`) is
   a porting programme: slice by area, land each slice green, and let the flags hold what is not

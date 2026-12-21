@@ -352,7 +352,7 @@ commands spelled out.
   first. Branch families there include `feature/` and bare `docs/` names outside the sanctioned
   prefix set - normalise `feature/` to `feat/` as part of the cleanup, and expect to port in
   themed slices at that size.
-- **`toxicoder/inkorporated`** (trunk `main`, `development` 0 ahead / 2 behind): Bazel plus
+- **`example/webapp`** (trunk `main`, `development` 0 ahead / 2 behind): Bazel plus
   Ansible and Terraform under `infrastructure/`, with `ci`, `presubmit`, `domain-validation` and
   docs-deploy workflows. `development` is already fully merged, so it is a confirmed delete.
   Before you list any branch here, check whether it is holding an unreleased migration - that is

@@ -100,7 +100,7 @@ flags:
 # lookup needs no new concept: compose project name, k8s namespace suffix, Ansible
 # inventory group, or Terraform workspace. Omit the block when there is only one stack.
 stacks:
-  dgx-spark-lab-dev:
+  webapp-dev:
     FEATURE_EXPERIMENTAL_SEARCH_LAN: true
-  inkorporated-stable:
+  apigw-stable:
     FEATURE_AGENT_TUNNEL_V2: false

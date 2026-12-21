@@ -10,7 +10,7 @@
 export const SITE_NAME = "evo-t1-coder-stack";
 
 /** Secondary brand voice shown in the wordmark. */
-export const BRAND = "overeazy";
+export const BRAND = "selfhosted";
 
 /** Repository URL, used for the header button and the source links. */
 export const REPO_URL = "https://github.com/toxicoder/evo-t1-coder-stack";
