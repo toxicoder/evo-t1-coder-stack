@@ -56,6 +56,8 @@ Trigger on requests such as:
 
 Follow these steps in order. Be thorough. Prefer evidence from actual past work over speculation.
 
+Budget: a reflection run is a fan-out, not a solo sweep. The parent does no bulk read itself - every recursive grep, session-log sweep, bulk docs query, and transcript read is an explorer child's job, and the parent takes a digest back. The evidence-mapping wave goes out at the smaller of the slots figure `bazelisk run //scripts:subagent-check` prints and the number of disjoint questions, one child per question. Cap the whole run at three waves: evidence (step 1), analyze and plan (steps 2-3), implement and validate (steps 4-5). The review panel is the last wave; the summary is the parent's closing act, not a wave. A fourth wave is a sign the change was cut wrong, not a sign to keep going.
+
 ### 1. Gather Evidence
 
 #### Collect the real signal first
