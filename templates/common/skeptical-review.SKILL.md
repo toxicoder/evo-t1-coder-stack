@@ -142,7 +142,10 @@ edited the diff cannot judge it:
 
 Each skeptic gets the diff, the tests, and the acceptance list -- never the author's summary --
 and one question, and the units of its angle, which it runs through read-only mappers of its
-own -- three at the floor -- instead of grinding the angle serially. It verifies what each
+own -- one per unit of that angle - one per acceptance check, per `done:` command, per surface
+family - three per angle as the floor, as many more as the tree budget leaves free; a serial
+self-pass while the fleet has free streams is a refusal you earn with a sentence -- instead of
+grinding the angle serially. It verifies what each
 mapper reports and re-runs itself what comes back broken, and returns kept or broken per
 criterion with `path:line` and the command that shows it. A delegated result is still a claim:
 you re-run what a skeptic reports broken.
@@ -152,11 +155,15 @@ you re-run what a skeptic reports broken.
 Each skeptic spawns read-only mappers of its own, named with `subagent_type: "explorer"` -- a
 value from the seven seeded definitions, never a role left to the prompt text, because
 `[subagents.models]` matches on that value and an unnamed spawn lands a `general-purpose` child
-on that key's own pin -- and the skeptic that spawns them ships no file of its own. Three
-mappers is the floor, not the ceiling: send as many more as the tree budget leaves free, so the
-angle's own work -- one mapper per acceptance check, per `done:` command, per surface --
-stops costing the skeptic a serial pass, and an evidence request stops costing a round trip
-to you. Decide the panel's width at that point
+on that key's own pin -- and the skeptic that spawns them ships no file of its own. One per
+unit of that angle - one per acceptance check, per `done:` command, per surface family - three
+per angle as the floor, as many more as the tree budget leaves free; a serial self-pass while
+the fleet has free streams is a refusal you earn with a sentence. An angle whose harness grants
+`spawn_subagent` may spawn its unit mappers itself; an angle that does not - this build,
+re-measured 2026-12-21 by probe session 01a29a1a-62c8-7890-a4a0-e31c061de033 - gets them from
+the parent at depth 1 in the same turn as the panel: one per unit, each named with the angle it
+serves. The angle owner verifies every claim a mapper reports.
+Decide the panel's width at that point
 against the whole tree: sum the in-flight `1 + spawns` over every task and keep that total at or
 below the fleet's stream count. Do not remember that count: `fleet:` in the plan carries the
 figure the `# fleet-width:` line beside `[subagents]` in the rendered profile holds, whose

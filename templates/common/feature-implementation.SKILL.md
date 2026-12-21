@@ -259,11 +259,15 @@ independent skeptics, one angle each, the three `/skeptical-review` runs:
 - **adversary** -- tries to break it: regressions in surrounding flows, edge states,
   flag-off paths.
 
-Each skeptic runs its angle through read-only mappers of its own -- one per unit of that angle,
-at least three, and as many more as the tree budget leaves free, each spawned as
-`subagent_type: "explorer"` on `agent-explore` -- so the angle's
-work stops costing the skeptic a serial pass, and an evidence request stops costing a round trip
-to you. A change too small for a three-member panel is
+Each skeptic runs its angle through read-only mappers of its own -- one per unit of that angle -
+one per acceptance check, per `done:` command, per surface family - three per angle as the
+floor, as many more as the tree budget leaves free; a serial self-pass while the fleet has free
+streams is a refusal you earn with a sentence -- each spawned as `subagent_type: "explorer"` on
+`agent-explore`. An angle whose harness grants `spawn_subagent` may spawn its unit mappers
+itself; an angle that does not - this build, re-measured 2026-12-21 by probe session
+01a29a1a-62c8-7890-a4a0-e31c061de033 - gets them from the parent at depth 1 in the same turn as
+the panel: one per unit, each named with the angle it serves. The angle owner verifies every
+claim a mapper reports. A change too small for a three-member panel is
 Step 0's own edit, not a narrowed panel: once this wave runs it runs with three skeptics, and
 decomposition, the merge, and the gate stay yours either way.
 
@@ -320,7 +324,10 @@ check, so fix it before dispatching again.
 ## Step 6 -- close it out (2 to 4 calls)
 
 Stage by path, commit each unit as it lands, and push once when the change is ready for
-review. Every acceptance criterion is answered with a command you ran and its result, not a
-line quoted from a child. Durable facts go to `~/.grok/notes/<host>/<owner>/<repo>/notes.md`
+review. Then watch the branch's `ci` runs - the rulebook's **Watch the CI after it opens**
+bullet is the standing order - fix failures as fix commits on the same branch, and stop short
+of the merge, which is the user's act. Every acceptance criterion is answered with a command
+you ran and its result, not a line quoted from a child.
+Durable facts go to `~/.grok/notes/<host>/<owner>/<repo>/notes.md`
 (the `ez-learn` skill), not into the plan. No secret, token, or `.env` value is staged,
 committed, or pasted into the pull request.
