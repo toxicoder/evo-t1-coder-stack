@@ -858,7 +858,7 @@ EOS
   assert_eq "the operator default agrees" "${image_pin}" "${env_pin}"
   # The two dotenv files are one document with two names -- bootstrap copies the
   # sample to the live file (scripts/bootstrap.sh:211) and //scripts:pre-commit diffs
-  # them (scripts/pre-commit.sh:91) -- but that diff is a hook, so the pin this test
+  # them (scripts/pre-commit.sh:95) -- but that diff is a hook, so the pin this test
   # exists to hold is read out of both here rather than trusted to the hook.
   assert_eq "and the sample an operator boots from agrees" "${image_pin}" "${sample_pin}"
   assert_eq "and the installer's fallback agrees" "${image_pin}" "${lib_default}"

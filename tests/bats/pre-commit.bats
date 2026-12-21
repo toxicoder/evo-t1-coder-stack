@@ -93,14 +93,23 @@ path_without() {
   run_gate
   [ "${status}" -eq 0 ]
   assert_match "section header" '^== Hermetic gate ==' "${output}"
-  assert_eq "two bazel invocations" "2" "$(stub_log_count bazelisk)"
+  assert_eq "three bazel invocations" "3" "$(stub_log_count bazelisk)"
   assert_eq "the first asked for test-fast and lint" \
     "test //:test-fast //:lint --test_tag_filters=manual" \
     "$(printf '%s\n' "$(stub_log bazelisk)" | sed -n '1p')"
   assert_eq "the second asked the graph who owns each tracked file" \
-    "run //tests:owned_files_audit" "$(stub_log_last bazelisk)"
+    "run //tests:owned_files_audit" \
+    "$(printf '%s\n' "$(stub_log bazelisk)" | sed -n '2p')"
   assert_eq "compose checked" "compose config -q" "$(stub_log_last docker)"
   assert_match "closing summary" 'summary: 1 ok, 0 warnings, 0 failed' "${output}"
+}
+
+@test "pre-commit: the hermetic gate runs the YAML validate phase" {
+  run_gate
+  [ "${status}" -eq 0 ]
+  assert_match "validate phase announced" '-> bazelisk run //:validate' "${output}"
+  assert_eq "validate recorded as the third bazel call" \
+    "run //:validate" "$(printf '%s\n' "$(stub_log bazelisk)" | sed -n '3p')"
 }
 
 @test "pre-commit: a red bazel run fails the gate" {
@@ -133,7 +142,7 @@ path_without() {
   run_gate --all
   [ "${status}" -eq 0 ]
   assert_match "full section" '^== Full gate ==' "${output}"
-  assert_eq "bazel ran three times" "3" "$(stub_log_count bazelisk)"
+  assert_eq "bazel ran four times" "4" "$(stub_log_count bazelisk)"
   assert_eq "second call names test-all" "test //:test-all" "$(stub_log_last bazelisk)"
 }
 
@@ -221,8 +230,8 @@ STUB
 
   BAZEL_STUB_RC=0 DOCKER_STUB_RC=0 run --separate-stderr run_hermetic_gate
   [ "${status}" -eq 0 ]
-  assert_eq "the hermetic gate ran both checks" \
-    "run //tests:owned_files_audit" "$(stub_log_last bazelisk)"
+  assert_eq "the hermetic gate ran all three bazel checks" \
+    "run //:validate" "$(stub_log_last bazelisk)"
 
   BAZEL_STUB_RC=1 run --separate-stderr run_hermetic_gate
   [ "${status}" -eq 1 ]
