@@ -1658,6 +1658,12 @@ apt_reboot_shipped() {
 # Each case runs in its own subshell with the naming keys cleared, because the
 # library reads them from the environment and a leftover key would change every
 # expected name.
+#
+# domain.sh ships no zone, so this suite exports the example one itself:
+# STACK_DOMAIN_BASE=example.com with STACK_SUBDOMAIN_SUFFIX=mybox, which reads
+# coder-dev-mybox.example.com with the dev label. A case whose file names its own
+# STACK_DOMAIN_BASE leaves that export off and lets the file answer, which is the
+# precedence public_deploy_env applies anyway.
 
 composed_public_env() {
   local content="$1" project="${2:-evo-t1-dev}" envf="${BATS_TEST_TMPDIR}/envfile"
@@ -1681,6 +1687,12 @@ composed_public_env() {
     unset STACK_DASHBOARD_URL STACK_CODER_URL STACK_KASM_URL STACK_LITELLM_URL STACK_HERMES_URL
     unset STACK_GRAFANA_URL STACK_INFISICAL_URL
     unset STACK_NOTEDISCOVERY_URL STACK_ANCHOR_URL STACK_DRAWIO_URL
+    # No zone is exported when the file names one, so the file answers through the
+    # same precedence public_deploy_env uses in production.
+    if [[ ${content} != *STACK_DOMAIN_BASE=* ]]; then
+      export STACK_DOMAIN_BASE=example.com
+      export STACK_SUBDOMAIN_SUFFIX=mybox
+    fi
     load_shell_function "${REPO_ROOT}/scripts/dev-stack.sh" public_deploy_env
     # The function only ever speaks on the failure path, so its stderr travels with
     # the printed facts and a test can assert on the warning it emits.
@@ -1701,14 +1713,14 @@ composed_public_env() {
 '
   [ "${status}" -eq 0 ]
   assert_match "label defaults to dev" '^label=dev$' "${output}"
-  assert_match "coder is dev-labelled" '^coder=https://coder-dev-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "hermes is dev-labelled" '^hermes=https://hermes-dev-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "the secrets UI is dev-labelled too" '^infisical=https://infisical-dev-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "notediscovery is dev-labelled" '^notediscovery=https://notediscovery-dev-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "anchor is dev-labelled" '^anchor=https://anchor-dev-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "drawio is dev-labelled" '^drawio=https://drawio-dev-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "the allow list carries it too" 'coder-dev-gmktecbeast\.overeazy\.io' "${output}"
-  assert_match "and it ends with the three new names" ',notediscovery-dev-gmktecbeast\.overeazy\.io,anchor-dev-gmktecbeast\.overeazy\.io,drawio-dev-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "coder is dev-labelled" '^coder=https://coder-dev-mybox\.example\.com$' "${output}"
+  assert_match "hermes is dev-labelled" '^hermes=https://hermes-dev-mybox\.example\.com$' "${output}"
+  assert_match "the secrets UI is dev-labelled too" '^infisical=https://infisical-dev-mybox\.example\.com$' "${output}"
+  assert_match "notediscovery is dev-labelled" '^notediscovery=https://notediscovery-dev-mybox\.example\.com$' "${output}"
+  assert_match "anchor is dev-labelled" '^anchor=https://anchor-dev-mybox\.example\.com$' "${output}"
+  assert_match "drawio is dev-labelled" '^drawio=https://drawio-dev-mybox\.example\.com$' "${output}"
+  assert_match "the allow list carries it too" 'coder-dev-mybox\.example\.com' "${output}"
+  assert_match "and it ends with the three new names" ',notediscovery-dev-mybox\.example\.com,anchor-dev-mybox\.example\.com,drawio-dev-mybox\.example\.com$' "${output}"
 }
 
 @test "dev-stack: an empty STACK_PUBLIC_HOSTS exports nothing at all" {
@@ -1728,7 +1740,7 @@ STACK_CODER_URL=https://stale.example.com
   [ "${status}" -eq 0 ]
   assert_match "hosts stay unset" '^hosts=<unset>$' "${output}"
   assert_match "the file keeps its value" '^coder=<unset>$' "${output}"
-  assert_not_match "no composed name leaks in" 'gmktecbeast' "${output}"
+  assert_not_match "no composed name leaks in" 'mybox\.example\.com' "${output}"
 }
 
 @test "dev-stack: a label pinned in the env file beats the automatic dev default" {
@@ -1737,7 +1749,7 @@ STACK_ENV_LABEL=staging
 '
   [ "${status}" -eq 0 ]
   assert_match "staging wins" '^label=staging$' "${output}"
-  assert_match "coder is staging-labelled" '^coder=https://coder-staging-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "coder is staging-labelled" '^coder=https://coder-staging-mybox\.example\.com$' "${output}"
 }
 
 @test "dev-stack: a run aimed at another project gets no automatic label" {
@@ -1745,17 +1757,18 @@ STACK_ENV_LABEL=staging
 ' evo-t1-review
   [ "${status}" -eq 0 ]
   assert_match "no label for a stack of its own" '^label=<unset>$' "${output}"
-  assert_match "names stay unlabelled" '^coder=https://coder-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "names stay unlabelled" '^coder=https://coder-mybox\.example\.com$' "${output}"
 }
 
 @test "dev-stack: MODE=auto re-derives from edited parts, not from the stale list" {
-  run composed_public_env 'STACK_PUBLIC_HOSTS=gmktecbeast.overeazy.io,coder-gmktecbeast.overeazy.io
+  run composed_public_env 'STACK_PUBLIC_HOSTS=mybox.example.com,coder-mybox.example.com
 STACK_PUBLIC_HOSTS_MODE=auto
+STACK_DOMAIN_BASE=example.com
 STACK_SUBDOMAIN_SUFFIX=beastbox
 '
   [ "${status}" -eq 0 ]
-  assert_match "the edited suffix is followed" '^coder=https://coder-dev-beastbox\.overeazy\.io$' "${output}"
-  assert_not_match "the stale name is gone" 'coder-gmktecbeast\.overeazy\.io' "${output}"
+  assert_match "the edited suffix is followed" '^coder=https://coder-dev-beastbox\.example\.com$' "${output}"
+  assert_not_match "the stale name is gone" 'coder-mybox\.example\.com' "${output}"
 }
 
 @test "dev-stack: parts that cannot compose keep the deploy LAN-only and say so" {

@@ -1334,6 +1334,13 @@ apt_reboot_shipped() {
 # call the function directly in a subshell: it only touches the environment, and the
 # naming keys are cleared first because domain.sh reads the process environment and
 # a leftover key would move every expected name.
+#
+# domain.sh ships no zone, so this suite exports the example one itself:
+# STACK_DOMAIN_BASE=example.com with STACK_SUBDOMAIN_SUFFIX=mybox, which reads
+# coder-mybox.example.com - the unlabelled name the stable deploy carries, since no
+# environment label goes in. A case whose file names its own STACK_DOMAIN_BASE leaves
+# that export off and lets the file answer, which is the precedence
+# public_deploy_env applies anyway.
 
 composed_public_env() {
   local content="$1" project="${2:-evo-t1-prod}" process_label="${3:-}"
@@ -1357,6 +1364,12 @@ composed_public_env() {
     unset STACK_DASHBOARD_URL STACK_CODER_URL STACK_KASM_URL STACK_LITELLM_URL STACK_HERMES_URL
     unset STACK_GRAFANA_URL STACK_INFISICAL_URL
     unset STACK_NOTEDISCOVERY_URL STACK_ANCHOR_URL STACK_DRAWIO_URL
+    # No zone is exported when the file names one, so the file answers through the
+    # same precedence public_deploy_env uses in production.
+    if [[ ${content} != *STACK_DOMAIN_BASE=* ]]; then
+      export STACK_DOMAIN_BASE=example.com
+      export STACK_SUBDOMAIN_SUFFIX=mybox
+    fi
     if [ -n "${process_label}" ]; then
       export STACK_ENV_LABEL="${process_label}"
     fi
@@ -1382,14 +1395,14 @@ composed_public_env() {
 '
   [ "${status}" -eq 0 ]
   assert_match "no label is invented" '^label=\[\]$' "${output}"
-  assert_match "coder sits on the apex name" '^coder=https://coder-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "hermes sits on the apex name" '^hermes=https://hermes-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "the secrets UI sits on the apex name too" '^infisical=https://infisical-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "notediscovery sits on the apex name" '^notediscovery=https://notediscovery-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "anchor sits on the apex name" '^anchor=https://anchor-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "drawio sits on the apex name" '^drawio=https://drawio-gmktecbeast\.overeazy\.io$' "${output}"
-  assert_match "the allow list carries it too" 'coder-gmktecbeast\.overeazy\.io' "${output}"
-  assert_match "and it ends with the three new names" ',notediscovery-gmktecbeast\.overeazy\.io,anchor-gmktecbeast\.overeazy\.io,drawio-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "coder sits on the apex name" '^coder=https://coder-mybox\.example\.com$' "${output}"
+  assert_match "hermes sits on the apex name" '^hermes=https://hermes-mybox\.example\.com$' "${output}"
+  assert_match "the secrets UI sits on the apex name too" '^infisical=https://infisical-mybox\.example\.com$' "${output}"
+  assert_match "notediscovery sits on the apex name" '^notediscovery=https://notediscovery-mybox\.example\.com$' "${output}"
+  assert_match "anchor sits on the apex name" '^anchor=https://anchor-mybox\.example\.com$' "${output}"
+  assert_match "drawio sits on the apex name" '^drawio=https://drawio-mybox\.example\.com$' "${output}"
+  assert_match "the allow list carries it too" 'coder-mybox\.example\.com' "${output}"
+  assert_match "and it ends with the three new names" ',notediscovery-mybox\.example\.com,anchor-mybox\.example\.com,drawio-mybox\.example\.com$' "${output}"
 }
 
 @test "prod-stack: a dev project name never pulls a dev label into the stable stack" {
@@ -1408,14 +1421,14 @@ STACK_ENV_LABEL=blue
 '
   [ "${status}" -eq 0 ]
   assert_match "the file label is honoured" '^label=\[blue\]$' "${output}"
-  assert_match "coder carries the label" '^coder=https://coder-blue-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "coder carries the label" '^coder=https://coder-blue-mybox\.example\.com$' "${output}"
 
   run composed_public_env 'STACK_PUBLIC_HOSTS=auto
 STACK_ENV_LABEL=blue
 ' evo-t1-prod green
   [ "${status}" -eq 0 ]
   assert_match "what the caller already had wins" '^label=\[green\]$' "${output}"
-  assert_match "coder carries it" '^coder=https://coder-green-gmktecbeast\.overeazy\.io$' "${output}"
+  assert_match "coder carries it" '^coder=https://coder-green-mybox\.example\.com$' "${output}"
 }
 
 @test "prod-stack: an empty STACK_PUBLIC_HOSTS exports nothing at all" {
@@ -1435,7 +1448,7 @@ STACK_CODER_URL=https://stale.example.com
   [ "${status}" -eq 0 ]
   assert_match "hosts stay unset" '^hosts=<unset>$' "${output}"
   assert_match "the file keeps its value" '^coder=<unset>$' "${output}"
-  assert_not_match "no composed name leaks in" 'gmktecbeast' "${output}"
+  assert_not_match "no composed name leaks in" 'mybox\.example\.com' "${output}"
 }
 
 @test "prod-stack: parts that cannot compose keep the deploy LAN-only and say so" {

@@ -251,8 +251,8 @@ setup() {
   assert_eq "runfiles payload" 'homepage/assets/icons/evo-t1.svg' "${output}"
 
   run --separate-stderr runfiles_relpath \
-    /home/alx/.cache/bazel/_bazel_alx/hash/execroot/_main/bazel-out/k8-fastbuild/bin/scripts/prod-stack.runfiles/_main/homepage/assets/icons/evo-t1.svg \
-    /home/alx/code/toxicoder/evo-t1-coder-stack
+    /home/coder/.cache/bazel/_bazel_coder/hash/execroot/_main/bazel-out/k8-fastbuild/bin/scripts/prod-stack.runfiles/_main/homepage/assets/icons/evo-t1.svg \
+    /home/coder/code/toxicoder/evo-t1-coder-stack
   assert_eq "the host cache spelling" 'homepage/assets/icons/evo-t1.svg' "${output}"
 
   run --separate-stderr runfiles_relpath \

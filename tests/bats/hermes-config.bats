@@ -506,7 +506,7 @@ git push -f*'
   local router="${REPO_ROOT}/proxy/router.conf"
   assert_file_exists "router conf" "${router}"
   assert_contains_file "hermes server name" "${router}" \
-    'server_name hermes-gmktecbeast\.overeazy\.io'
+    'server_name hermes-mybox\.example\.com'
   assert_contains_file "hermes upstream" "${router}" \
     'http://hermes:9119'
   assert_contains_file "forwarded host" "${router}" \

@@ -164,8 +164,8 @@ class HostResolveTests(unittest.TestCase):
             return _answered(host, port)
 
         with mock.patch.object(socket, "getaddrinfo", fake):
-            self.assertEqual((0, "", ""), self._call(self.mod, "gmktec.local"))
-        self.assertEqual([("gmktec.local", None)], calls)
+            self.assertEqual((0, "", ""), self._call(self.mod, "example.local"))
+        self.assertEqual([("example.local", None)], calls)
 
     def test_localhost_resolves_through_the_real_resolver(self) -> None:
         # Unstubbed: the shipped path against the real resolver, which is what

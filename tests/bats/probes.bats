@@ -123,7 +123,7 @@ CURL
 probe_credential() {
   local sel="$1"
   shift
-  run env "$@" sh "${PROBES_DIR}/github-auth.sh" self alx/notes self "${sel}"
+  run env "$@" sh "${PROBES_DIR}/github-auth.sh" self example/notes self "${sel}"
 }
 
 # -- probes/github-auth.sh and probes/github-auth-fix.sh -----------------------------
@@ -154,7 +154,7 @@ HELPER
     GH_TOKEN=ghu_ENVPAIR STUB_CURL_STATUS=200 STUB_CURL_BODY='001f# service=git-receive-pack 0000'
   [ "${status}" -eq 0 ]
   assert_line "the helper is the credential git would send" "${output}" \
-    "self: git would send this credential (source: git credential helper) and alx/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
+    "self: git would send this credential (source: git credential helper) and example/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
   # The lookup git puts on stdin for a `get`, and the helper sees exactly it.
   assert_eq "the helper got git's own lookup" \
     "$(printf 'protocol=https\nhost=github.com')" "$(sed -e '/^$/d' "${HELPER_LOG}")"
@@ -183,7 +183,7 @@ HELPER
     STUB_CURL_STATUS=200 STUB_CURL_BODY='001f# service=git-receive-pack 0000'
   [ "${status}" -eq 0 ]
   assert_line "the plain helper is what git would send" "${output}" \
-    "self: git would send this credential (source: git credential helper) and alx/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
+    "self: git would send this credential (source: git credential helper) and example/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
   assert_eq "the plain helper's token is what git would send" \
     'user = "x-access-token:PLAINTOK9"' "$(sed -n '2p' "${CRED_LOG}")"
 }
@@ -262,7 +262,7 @@ ASK
     STUB_CURL_STATUS=200 STUB_CURL_BODY='001f# service=git-receive-pack 0000'
   [ "${status}" -eq 0 ]
   assert_line "git would send the askpass answer, not the env pair" "${output}" \
-    "self: git would send this credential (source: GIT_ASKPASS helper) and alx/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
+    "self: git would send this credential (source: GIT_ASKPASS helper) and example/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
   [[ "${output}" != *"note: GIT_ASKPASS"* ]]
   assert_eq "git would really send what the askpass answered" \
     'user = "x-access-token:ASKPASSTOK7"' "$(sed -n '2p' "${CRED_LOG}")"
@@ -290,7 +290,7 @@ ASK
     STUB_CURL_BODY='001f# service=git-receive-pack 0000'
   [ "${status}" -eq 0 ]
   assert_line "one machine-checkable line" "${output}" \
-    "self: push would WORK (the credential git consults writes alx/notes)"
+    "self: push would WORK (the credential git consults writes example/notes)"
   assert_eq "and it is the only push line" "1" \
     "$(printf '%s\n' "${lines[@]}" | grep -c '^self: push would ')"
 }
@@ -332,7 +332,7 @@ ASK
 
   probe_credential chain GH_TOKEN=ghu_X
   assert_line "offline is its own answer, never a pass" "${output}" \
-    "self: git would send this credential (source: env token (GITHUB_TOKEN/GH_TOKEN)) and alx/notes gave no useful answer (github.com gave no useful answer (offline? probe again))"
+    "self: git would send this credential (source: env token (GITHUB_TOKEN/GH_TOKEN)) and example/notes gave no useful answer (github.com gave no useful answer (offline? probe again))"
   [[ "${output}" != *"PUSH-READY"* ]]
   [ "${status}" -eq 3 ]
 
@@ -364,7 +364,7 @@ HELPER
     STUB_GH_TOKEN='SHARED1' STUB_CURL_STATUS=200 STUB_CURL_BODY='001f# service=git-receive-pack'
   [ "${status}" -eq 0 ]
   assert_line "both holders are named on one line" "${output}" \
-    "self: git would send this credential (source: git credential helper, gh stored login), the same token the gh stored login holds and alx/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
+    "self: git would send this credential (source: git credential helper, gh stored login), the same token the gh stored login holds and example/notes answered PUSH-READY (the receive-pack advertisement came back through this credential, so a push would negotiate)"
   assert_eq "one credential reported, not two" "1" "$(count_report_lines "${output}")"
   assert_eq "and github.com was asked once" "1" "$(grep -c '== call ==' "${CRED_LOG}")"
   assert_eq "with the shared token on the wire" \
@@ -378,7 +378,7 @@ HELPER
   # password-authentication error while the store beside it is fine.
   use_stubs coder gh timeout
   export EVO_T1_GITCONFIG="${BATS_TEST_TMPDIR}/gitconfig"
-  run env STUB_CODER_OUT='ghu_FRESH' sh "${PROBES_DIR}/github-auth-fix.sh" self alx/notes ''
+  run env STUB_CODER_OUT='ghu_FRESH' sh "${PROBES_DIR}/github-auth-fix.sh" self example/notes ''
   [ "${status}" -eq 0 ]
   assert_contains_file "github.com got the env-proof helper" "${EVO_T1_GITCONFIG}" \
     'helper = !env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN .* auth git-credential'
@@ -420,7 +420,7 @@ HELPER
   # config written on the way to that answer would read as fixed.
   use_stubs coder gh timeout
   export EVO_T1_GITCONFIG="${BATS_TEST_TMPDIR}/gitconfig"
-  STUB_CODER_RC=1 STUB_GH_RC=1 run sh "${PROBES_DIR}/github-auth-fix.sh" self alx/notes ws1
+  STUB_CODER_RC=1 STUB_GH_RC=1 run sh "${PROBES_DIR}/github-auth-fix.sh" self example/notes ws1
   [ "${status}" -eq 4 ]
   assert_line "the handoff says why" "${output}" \
     "self: HANDOFF - nothing can be minted and the gh store is empty, so no command run in this workspace can fix it. The human has to: (1) open the workspace in the Coder UI and click GitHub reauth, finishing the GitHub device-code login; (2) for private repos, click Install GitHub App and grant this repository at https://github.com/apps/coder/installations/new; (3) restart the workspace. Then run bazelisk run //scripts:github-auth -- check again."

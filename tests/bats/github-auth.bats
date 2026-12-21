@@ -167,21 +167,21 @@ ask_git_the_helper_question() {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_CURL_STATUS=200 \
     STUB_CURL_OUT="${AD_BODY}" \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"source: env token"* ]]
   [[ "${output}" == *"PUSH-READY"* ]]
   [[ "${output}" != *"SECRETVAL-do-not-leak"* ]]
   run stub_log curl
-  [[ "${output}" == *"github.com/alx/notes.git/info/refs?service=git-receive-pack"* ]]
+  [[ "${output}" == *"github.com/example/notes.git/info/refs?service=git-receive-pack"* ]]
   [[ "${output}" != *"SECRETVAL"* ]]
 }
 
 @test "check: a read-only credential is named REFUSED-GRANT, with the grant fix pointer" {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   # A credential that cannot write this repo is a push that would fail.
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"but REFUSED-GRANT"* ]]
@@ -192,7 +192,7 @@ ask_git_the_helper_question() {
   [[ "${output}" != *"SECRETVAL-do-not-leak"* ]]
   # The repository is still the thing that was asked about, on the wire.
   run stub_log curl
-  [[ "${output}" == *"github.com/alx/notes.git/info/refs?service=git-receive-pack"* ]]
+  [[ "${output}" == *"github.com/example/notes.git/info/refs?service=git-receive-pack"* ]]
   [[ "${output}" != *"SECRETVAL"* ]]
 }
 
@@ -200,7 +200,7 @@ ask_git_the_helper_question() {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_CURL_STATUS=403 \
     STUB_CURL_OUT='{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com"}' \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"but REFUSED-GRANT"* ]]
 }
@@ -209,7 +209,7 @@ ask_git_the_helper_question() {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_CURL_STATUS=404 \
     STUB_CURL_OUT='Not Found' \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"but NOT VISIBLE"* ]]
   [[ "${output}" == *"clone and push would both fail"* ]]
@@ -219,7 +219,7 @@ ask_git_the_helper_question() {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_CURL_STATUS=401 \
     STUB_CURL_OUT='Bad credentials' \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"but REJECTED"* ]]
   [[ "${output}" == *"re-mint"* ]]
@@ -230,7 +230,7 @@ ask_git_the_helper_question() {
 @test "check: an offline probe says offline, never a false pass" {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_COMPOSE_PS="coder-alice-ws1" \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   # An unproven push is not a pass either: check still exits 1.
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"no useful answer"* ]]
@@ -241,7 +241,7 @@ ask_git_the_helper_question() {
 @test "check: a 200 whose body does not advertise refs is not a write pass" {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_CURL_STATUS=200 STUB_CURL_OUT='{}' \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"no useful answer"* ]]
   [[ "${output}" != *"PUSH-READY"* ]]
@@ -253,7 +253,7 @@ ask_git_the_helper_question() {
   export GH_TOKEN="SECRETVAL-do-not-leak"
   run env STUB_DOCKER_EXEC_RUN=1 STUB_COMPOSE_PS="coder-alice-ws1" \
     STUB_CURL_STATUS=200 STUB_CURL_OUT="${AD_BODY}" \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"PUSH-READY"* ]]
   assert_match "curl gets its credential from stdin" '--config -' "$(stub_log curl)"
@@ -265,8 +265,8 @@ ask_git_the_helper_question() {
 @test "check: inside a workspace, check probes this environment and never calls docker" {
   export GH_TOKEN="SECRETVAL-do-not-leak" CODER_WORKSPACE_ID=ws-test
   run env STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check https://github.com/alx/notes
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "$(printf '%s\n' "${lines[@]}" | grep '^self:' | head -n 1)" == "self: "* ]]
   [[ "${output}" == *"but REFUSED-GRANT"* ]]
@@ -280,7 +280,7 @@ ask_git_the_helper_question() {
   export CODER_WORKSPACE_ID=ws-test
   run env STUB_GH_TOKEN='ghu_SECRETVAL-do-not-leak' STUB_CURL_STATUS=200 \
     STUB_CURL_OUT="${AD_BODY}" \
-    bash "${SCRIPT}" check https://github.com/alx/notes
+    bash "${SCRIPT}" check https://github.com/example/notes
   [ "${status}" -eq 0 ]
   # The store is the only credential here, so it is the one git would send.
   [[ "${output}" == *"self: git would send this credential (source: gh stored login)"* ]]
@@ -305,7 +305,7 @@ ask_git_the_helper_question() {
 
 @test "check: inside a workspace a named container argument is refused with a host pointer" {
   export CODER_WORKSPACE_ID=ws-test
-  run bash "${SCRIPT}" check coder-bob-ws1 https://github.com/alx/notes
+  run bash "${SCRIPT}" check coder-bob-ws1 https://github.com/example/notes
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"this is a workspace shell"* ]]
   assert_eq "docker never called" "0" "$(stub_log_count docker)"
@@ -333,8 +333,8 @@ ask_git_the_helper_question() {
   export GH_TOKEN="SECRETVAL-do-not-leak" EVO_T1_DEVCONTAINER=1
   unset CODER_WORKSPACE_ID
   run env STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check https://github.com/alx/notes
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "$(printf '%s\n' "${lines[@]}" | grep '^self:' | head -n 1)" == "self: "* ]]
   [[ "${output}" == *"but REFUSED-GRANT"* ]]
@@ -346,7 +346,7 @@ ask_git_the_helper_question() {
 @test "check: EVO_T1_DEVCONTAINER=1 refuses a named container with a host pointer" {
   export EVO_T1_DEVCONTAINER=1
   unset CODER_WORKSPACE_ID
-  run bash "${SCRIPT}" check coder-bob-ws1 https://github.com/alx/notes
+  run bash "${SCRIPT}" check coder-bob-ws1 https://github.com/example/notes
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"this is a workspace shell"* ]]
   [[ "${output}" == *"EVO_T1_DEVCONTAINER"* ]]
@@ -380,8 +380,8 @@ ask_git_the_helper_question() {
   # credential that might have been able to write.
   export GH_TOKEN="ghu_APPTOKEN" CODER_WORKSPACE_ID=ws-test
   run env STUB_GH_TOKEN='ghp_PATTOKEN' STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check https://github.com/alx/notes
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check https://github.com/example/notes
   # The env pair is what git would send, and it cannot write: that is a failure.
   [ "${status}" -eq 1 ]
   [ "$(printf '%s\n' "${lines[@]}" | grep -c '^self: \(git would send\|credential present\)' || true)" -eq 2 ]
@@ -396,8 +396,8 @@ ask_git_the_helper_question() {
 @test "check: one token held twice is one credential, answered once" {
   export GH_TOKEN="SECRETVAL-do-not-leak" CODER_WORKSPACE_ID=ws-test
   run env STUB_GH_TOKEN='SECRETVAL-do-not-leak' STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check https://github.com/alx/notes
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [ "$(printf '%s\n' "${lines[@]}" | grep -c '^self: \(git would send\|credential present\)' || true)" -eq 1 ]
   [[ "${output}" == *"source: env token (GITHUB_TOKEN/GH_TOKEN), gh stored login)"* ]]
@@ -412,8 +412,8 @@ ask_git_the_helper_question() {
   # probe still answers for the slot it was pointed at, and for nothing else.
   export GH_TOKEN="ghu_APPTOKEN" CODER_WORKSPACE_ID=ws-test
   run env STUB_GH_TOKEN='ghp_PATTOKEN' STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check --source=gh https://github.com/alx/notes
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check --source=gh https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "$(printf '%s\n' "${lines[@]}" | grep '^self:' | head -n 1)" == "self: "*"(source: gh stored login)"* ]]
   [[ "${output}" != *"env token (GITHUB_TOKEN/GH_TOKEN)"* ]]
@@ -427,8 +427,8 @@ ask_git_the_helper_question() {
   # copy would be a different question, so the named slot still has to answer.
   export GH_TOKEN="SECRETVAL-do-not-leak" CODER_WORKSPACE_ID=ws-test
   run env STUB_CODER_OUT='minted-token-secret' STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check --source=mint https://github.com/alx/notes
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check --source=mint https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"self: "*"(source: Coder external-auth minted token)"* ]]
   [[ "${output}" != *"SECRETVAL"* ]]
@@ -438,7 +438,7 @@ ask_git_the_helper_question() {
 
 @test "check: --source refuses a slot that does not exist" {
   export GH_TOKEN="SECRETVAL-do-not-leak" CODER_WORKSPACE_ID=ws-test
-  run bash "${SCRIPT}" check --source=docker-key https://github.com/alx/notes
+  run bash "${SCRIPT}" check --source=docker-key https://github.com/example/notes
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"--source takes chain (default), env, gh or mint"* ]]
   assert_eq "nothing was probed" "0" "$(stub_log_count curl)"
@@ -447,12 +447,12 @@ ask_git_the_helper_question() {
 @test "check: a pasted browser URL still names the repository, slash and .git or not" {
   export GH_TOKEN="SECRETVAL-do-not-leak" CODER_WORKSPACE_ID=ws-test
   run env STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check https://github.com/alx/notes/
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check https://github.com/example/notes/
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"but REFUSED-GRANT"* ]]
   run stub_log curl
-  assert_match "the probe path keeps no trailing slash" 'github.com/alx/notes.git/info/refs' "${output}"
+  assert_match "the probe path keeps no trailing slash" 'github.com/example/notes.git/info/refs' "${output}"
   assert_not_match "no doubled .git" 'notes/.git' "${output}"
 }
 
@@ -460,7 +460,7 @@ ask_git_the_helper_question() {
   # github.com serves no ref advertisement under a tree or blob path, so a
   # probe of one answers about an address that does not exist.
   export GH_TOKEN="SECRETVAL-do-not-leak" CODER_WORKSPACE_ID=ws-test
-  run bash "${SCRIPT}" check https://github.com/alx/notes/tree/main/README.md
+  run bash "${SCRIPT}" check https://github.com/example/notes/tree/main/README.md
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"A path below owner/repo names no repository"* ]]
   assert_eq "nothing was probed" "0" "$(stub_log_count curl)"
@@ -469,13 +469,13 @@ ask_git_the_helper_question() {
 @test "check: the scp-style and ssh:// remotes normalize to the same probe" {
   export GH_TOKEN="SECRETVAL-do-not-leak" CODER_WORKSPACE_ID=ws-test
   run env STUB_CURL_STATUS=403 \
-    STUB_CURL_OUT='Permission to alx/notes.git denied to alx.' \
-    bash "${SCRIPT}" check git@github.com:alx/notes.git
+    STUB_CURL_OUT='Permission to example/notes.git denied to example.' \
+    bash "${SCRIPT}" check git@github.com:example/notes.git
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"but REFUSED-GRANT"* ]]
   assert_eq "one probe" "1" "$(stub_log_count curl)"
   run stub_log curl
-  assert_match "the same repository path" 'github.com/alx/notes.git/info/refs\?service=git-receive-pack' "${output}"
+  assert_match "the same repository path" 'github.com/example/notes.git/info/refs\?service=git-receive-pack' "${output}"
 }
 
 @test "shape: every function block the docs promise is still there" {
@@ -559,7 +559,7 @@ ask_git_the_helper_question() {
   local out="${BATS_TEST_TMPDIR}/probe-out.txt"
   cat >"${out}" <<'PROBE'
 coder-alice-ws1: git would send this credential (source: env token (GITHUB_TOKEN/GH_TOKEN)) but REJECTED (github.com refused the credential itself, as it refuses an expired or revoked token): re-mint it with coder external-auth access-token github from a workspace shell, or click GitHub reauth on the workspace in the Coder UI
-coder-alice-ws1: credential present (source: gh stored login) [shadowed: the credential above outranks this slot, so git and gh consult that token first; env -u GH_TOKEN -u GITHUB_TOKEN <command> is how you make them use this slot instead] and alx/notes answered PUSH-READY (the receive-pack advertisement came back through this classic personal access token, so a push would negotiate)
+coder-alice-ws1: credential present (source: gh stored login) [shadowed: the credential above outranks this slot, so git and gh consult that token first; env -u GH_TOKEN -u GITHUB_TOKEN <command> is how you make them use this slot instead] and example/notes answered PUSH-READY (the receive-pack advertisement came back through this classic personal access token, so a push would negotiate)
 coder-alice-ws1: push would FAIL now (the credential git consults answered REJECTED; run bazelisk run //scripts:github-auth -- fix coder-alice-ws1)
 PROBE
   local stdout="${BATS_TEST_TMPDIR}/verdict-out.txt"
@@ -587,7 +587,7 @@ PROBE
   SUMMARY_WARN=0
   SUMMARY_FAIL=0
   CHECK_RC=0
-  report_push_verdict "ws1: push would WORK (the credential git consults writes alx/notes)" "ws1" "fix ws1" \
+  report_push_verdict "ws1: push would WORK (the credential git consults writes example/notes)" "ws1" "fix ws1" \
     >"${stdout}" 2>"${stderr}"
   assert_eq "a WORK verdict counts one ok" "1" "${SUMMARY_OK}"
   assert_eq "and no failure" "0" "${SUMMARY_FAIL}"
@@ -621,7 +621,7 @@ PROBE
   export GH_TOKEN="ghu_APPTOKEN"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_GH_TOKEN='ghp_PATTOKEN' \
     STUB_CURL_STATUS=403 STUB_CURL_OUT='denied' \
-    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/alx/notes --source=env
+    bash "${SCRIPT}" check coder-alice-ws1 https://github.com/example/notes --source=env
   [ "${status}" -eq 1 ]
   assert_eq "only the env slot was probed" "1" "$(stub_log_count curl)"
   [[ "${output}" == *"(source: env token (GITHUB_TOKEN/GH_TOKEN))"* ]]
@@ -633,7 +633,7 @@ PROBE
   export GH_TOKEN="ghu_APPTOKEN"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_GH_TOKEN='ghp_PATTOKEN' \
     STUB_CURL_STATUS=403 STUB_CURL_OUT='denied' \
-    bash "${SCRIPT}" check --source=env coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" check --source=env coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 1 ]
   assert_eq "the same single probe as the flag-last order" "1" "$(stub_log_count curl)"
   [[ "${output}" == *"(source: env token (GITHUB_TOKEN/GH_TOKEN))"* ]]
@@ -681,7 +681,7 @@ PROBE
   git config --file "${EVO_T1_GITCONFIG}" --replace-all credential.https://github.com.helper ''
   git config --file "${EVO_T1_GITCONFIG}" --add credential.https://github.com.helper "${GH_SHIM} auth git-credential"
   run env STUB_CODER_OUT='ghu_FRESHMINT' STUB_CURL_STATUS=200 STUB_CURL_OUT="${AD_BODY}" \
-    bash "${SCRIPT}" fix https://github.com/alx/notes
+    bash "${SCRIPT}" fix https://github.com/example/notes
   [ "${status}" -eq 0 ]
   assert_match "the mint went through Coder, not the pair" 'access-token github' "$(stub_log coder)"
   assert_match "the store got the minted token" \
@@ -691,7 +691,7 @@ PROBE
   # The proof, not the promise: the re-probe ran and the credential git now
   # consults is the helper plus the store, not the pair.
   [[ "${output}" == *"self: git would send this credential (source: git credential helper, gh stored login)"* ]]
-  [[ "${output}" == *"self: push would WORK (the credential git consults writes alx/notes)"* ]]
+  [[ "${output}" == *"self: push would WORK (the credential git consults writes example/notes)"* ]]
   [[ "${output}" == *"ok: this environment can push"* ]]
   [[ "${output}" == *"summary: 1 ok, 0 warnings, 0 failed"* ]]
   [[ "${output}" != *"EXPIREDBOGUS"* ]]
@@ -716,7 +716,7 @@ PROBE
   assert_eq "the plain helper is the thing that echoes the pair" "ghu_EXPIREDBOGUS" \
     "$(GH_TOKEN=ghu_EXPIREDBOGUS GITHUB_TOKEN=ghu_EXPIREDBOGUS ask_git_the_helper_question "${GH_SHIM} auth git-credential")"
   run env STUB_CODER_OUT='ghu_FRESHMINT' STUB_CURL_STATUS=200 STUB_CURL_OUT="${AD_BODY}" \
-    bash "${SCRIPT}" fix https://github.com/alx/notes
+    bash "${SCRIPT}" fix https://github.com/example/notes
   [ "${status}" -eq 0 ]
   local installed
   installed="$(installed_helper)"
@@ -733,7 +733,7 @@ PROBE
   use_gh_shim ''
   export CODER_WORKSPACE_ID=ws-test EVO_T1_GITCONFIG="${HOME}/.gitconfig"
   unset GH_TOKEN GITHUB_TOKEN
-  run env STUB_CODER_RC=1 bash "${SCRIPT}" fix https://github.com/alx/notes
+  run env STUB_CODER_RC=1 bash "${SCRIPT}" fix https://github.com/example/notes
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"self: HANDOFF"* ]]
   [[ "${output}" == *"click GitHub reauth"* ]]
@@ -756,7 +756,7 @@ PROBE
   local i
   for i in 1 2; do
     run env STUB_CODER_OUT='ghu_FRESHMINT' STUB_CURL_STATUS=200 STUB_CURL_OUT="${AD_BODY}" \
-      bash "${SCRIPT}" fix https://github.com/alx/notes
+      bash "${SCRIPT}" fix https://github.com/example/notes
     [ "${status}" -eq 0 ]
   done
   assert_eq "one non-empty helper entry survives two repairs" "1" \
@@ -774,7 +774,7 @@ PROBE
   export EVO_T1_GITCONFIG="${HOME}/.gitconfig"
   run env STUB_COMPOSE_PS="coder-alice-ws1" STUB_CODER_OUT='ghu_FRESHMINT' \
     STUB_CURL_STATUS=200 STUB_CURL_OUT="${AD_BODY}" \
-    bash "${SCRIPT}" fix coder-alice-ws1 https://github.com/alx/notes
+    bash "${SCRIPT}" fix coder-alice-ws1 https://github.com/example/notes
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"-> repairing coder-alice-ws1"* ]]
   [[ "${output}" == *"coder-alice-ws1: writing the token minted from Coder external-auth into the gh auth store"* ]]
@@ -793,7 +793,7 @@ PROBE
 
 @test "fix: inside a workspace a named container is refused with the host pointer" {
   export CODER_WORKSPACE_ID=ws-test
-  run bash "${SCRIPT}" fix coder-bob-ws1 https://github.com/alx/notes
+  run bash "${SCRIPT}" fix coder-bob-ws1 https://github.com/example/notes
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"this is a workspace shell"* ]]
   [[ "${output}" == *"a named container is repaired from the stack host"* ]]

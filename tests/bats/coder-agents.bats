@@ -1013,10 +1013,10 @@ coder|stack-coder-1'
   printf '%s\n' '#!/usr/bin/env bash' 'printf '"'"'%s\n'"'"' "${FAKE_LABELS-}"' >"${BATS_TEST_TMPDIR}/bin/fakedocker"
   chmod 755 "${BATS_TEST_TMPDIR}/bin/fakedocker"
   DOCKER_BIN=fakedocker
-  export FAKE_LABELS='evo-t1-coder-stack|/home/alx/stack/docker-compose.yml'
+  export FAKE_LABELS='evo-t1-coder-stack|/home/coder/stack/docker-compose.yml'
   target="$(stack_compose_target stack-coder-1)"
   [ "${target%%|*}" = "evo-t1-coder-stack" ]
-  [ "${target#*|}" = "/home/alx/stack/docker-compose.yml" ]
+  [ "${target#*|}" = "/home/coder/stack/docker-compose.yml" ]
   export FAKE_LABELS='|'
   target="$(stack_compose_target dev-coder)"
   [ -z "${target%%|*}" ]
