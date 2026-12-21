@@ -282,7 +282,7 @@ hundreds ahead is a porting programme.
 - **`toxicoder/ez-comfy-stack`** (branch `development`; image and model heavy): the published image tag is the
   promotion lever, so confirm the publish workflow and its tag format first, and check where weights and model
   caches live and whether they are ignored; a committed artifact is a different problem from code.
-- **`toxicoder/inkorporated`** (branch `development`; JS/TS app with a dev server): confirm the test and lint
+- **`example/webapp`** (branch `development`; JS/TS app with a dev server): confirm the test and lint
   scripts from `package.json` and whether the dev server reads config from the environment, which is where flags
   go. With infrastructure directories beside the app, the gate may be a build-system target rather than `npm test`.
 

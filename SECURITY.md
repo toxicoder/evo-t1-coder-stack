@@ -116,7 +116,7 @@ Coder (`:3001`) and LiteLLM (`:4000`) bind to the host for LAN use.
 
 **Hermes is root-equivalent, and a public name is supported.** The fifth name
 (`hermes-*`, which `STACK_PUBLIC_HOSTS=auto` composes as `hermes-<suffix>.<base>`,
-for example `hermes-gmktecbeast.overeazy.io`) follows the same Cloudflare ->
+for example `hermes-mybox.example.com`) follows the same Cloudflare ->
 Traefik -> Authelia -> `:8080` path as the dashboard and Coder, and the router
 sends it to `hermes:9119`. See [docs/hermes.md](docs/hermes.md).
 

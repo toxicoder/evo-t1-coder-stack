@@ -12,7 +12,9 @@
 #
 # Usage: bats tests/bats/bench.bats   (from any cwd)
 # Safety: curl and timeout resolve through tests/bats/tool_stubs and the CLI runs inside
-# a scratch checkout with a loopback .env, so no box on 192.168.86.0/24 is ever dialled.
+# a scratch checkout whose .env names loopback addresses, so no box on the operator LAN is
+# ever dialled. The library compiles no box address in, so a checkout that names no host
+# has nothing to dial at all.
 
 bats_require_minimum_version 1.5.0
 
@@ -550,11 +552,11 @@ YAML
 @test "bench: verify fails a box whose _OPENAI_URL and _HOST are both unset, as compose would" {
   local root
   root="$(scratch_checkout)"
-  # The shipped snapshot in bench_endpoint_url exists so `status` can still answer out of
-  # a fresh checkout, but compose carries no host default (docker-compose.yml:431 is
+  # compose carries no host default (docker-compose.yml:431 is
   # ${EVOX2_1_OPENAI_URL:-http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}/v1}), so with
   # neither key set the container gets http://:8080/v1. verify must refuse that rather
-  # than vouch for an address nobody wrote down.
+  # than vouch for an address nobody wrote down. The library compiles no address in, so
+  # there is no snapshot to fall back to and no endpoint to probe in its place.
   bench_env_file "${root}" 'EVOX2_1_OPENAI_URL=' 'EVOX2_1_HOST='
   STUB_CURL_STATUS=200
   run_bench "${root}" verify 1
@@ -562,9 +564,16 @@ YAML
   assert_match "both names are called unset, and the compose consequence is stated" \
     'box 1: bench-1 declares api_base os\.environ/EVOX2_1_OPENAI_URL, and nothing sets EVOX2_1_OPENAI_URL or EVOX2_1_HOST, so docker-compose\.yml would build the api_base with no host at all and the deployment cannot be built' \
     "${stderr}"
-  assert_not_match "the failure never names the shipped snapshot as the operator's host" '192\.168\.86\.' "${stderr}"
-  assert_not_match "and the snapshot is never certified as the wiring" 'is wired to ' "${stderr}"
-  assert_match "the window and model checks still ran" '^summary: 2 ok, 0 warnings, 1 failed$' "${output}"
+  assert_match "no endpoint is composed for it, so nothing is probed in a snapshot's place" \
+    '^-> probing no url for this box$' "${output}"
+  assert_not_match "and the wiring is never certified" 'is wired to ' "${stderr}"
+  assert_match "the window check still ran, with nothing on the box to compare" \
+    "^note: box 1: no window to compare \(config declares '131072', the box reports 'nothing'\)$" \
+    "${output}"
+  # Only the failure count is pinned, not the ok count: the run still asks a box it has no
+  # address for, so any ok here is the stub answering a request that named no host.
+  assert_match "the refusal is the only failure the run reports" \
+    '^summary: [0-9]+ ok, [0-9]+ warnings, 1 failed$' "${output}"
 }
 
 @test "bench: verify compares a composed key against that key's own box, so a wrong-box key still shows" {
@@ -684,7 +693,7 @@ YAML
   run_bench "${root}" status 1
   [ "${status}" -eq 1 ]
   assert_match "the box is reported as having no address" \
-    'box 1 has no address -- set 1_HOST in .env' "${stderr}"
+    'box 1 has no address -- set EVOX2_1_HOST in .env' "${stderr}"
   assert_match "the phase line says so instead of pretending to probe" \
     '^-> probing no url for this box$' "${output}"
   [ "$(stub_log_count curl)" -eq 0 ]
@@ -701,6 +710,26 @@ YAML
   run_bench "${root}" status 1
   [ "${status}" -eq 1 ]
   assert_match "the box is refused by name" 'box 1 has no address' "${stderr}"
+  [ "$(stub_log_count curl)" -eq 0 ]
+}
+
+@test "bench: a checkout that names no host fails every box instead of dialling one" {
+  local root
+  root="$(scratch_checkout)"
+  # No address is compiled into the library, so this is what a fresh checkout with an
+  # empty .env looks like: all three boxes are unaddressed, the run still fails, and no
+  # probe leaves. STUB_CURL_STATUS is set to 200 so a regression that dialled anything
+  # would read as a healthy box rather than as nothing.
+  : >"${root}/.env"
+  STUB_CURL_STATUS=200
+  run_bench "${root}" status
+  [ "${status}" -eq 1 ]
+  assert_match "no box is pretended to be probed" '^-> probing no url for this box$' "${output}"
+  assert_match "box 1 is refused by name" 'box 1 has no address' "${stderr}"
+  assert_match "box 2 is refused by name" 'box 2 has no address' "${stderr}"
+  assert_match "and so is the turbo box" 'box turbo has no address' "${stderr}"
+  assert_match "the run fails on all three rather than passing silently" \
+    '^summary: 0 ok, 0 warnings, 3 failed$' "${output}"
   [ "$(stub_log_count curl)" -eq 0 ]
 }
 
@@ -747,16 +776,19 @@ YAML
   run lib_call "${root}" bench_endpoint_url "${file}" turbo health
   [ "${status}" -eq 0 ]
   [ "${output}" = "http://127.0.0.3:18000/health" ]
-  # With no URL, no host and no port of its own, a box falls to the address and the port
-  # compose publishes for it -- the shipped snapshot that makes status useful on a fresh
-  # boot with no .env at all.
+  # With no URL and no host there is no address left to fall back to -- the library
+  # compiles none in -- so the box is refused rather than composed into the hostless
+  # http://:<port>/v1 a blank host would build. The port defaults still answer, but a
+  # URL needs a host to hang them off.
   bench_env_file "${root}" 'EVOX2_1_OPENAI_URL=' 'EVOX2_2_OPENAI_URL=' 'TURBO_OPENAI_URL=' \
     'EVOX2_1_HEALTH_URL=' 'EVOX2_2_HEALTH_URL=' 'TURBO_HEALTH_URL=' \
     'EVOX2_1_HOST=' 'EVOX2_2_HOST=' 'TURBO_HOST=' 'EVOX2_PORT=' 'TURBO_PORT='
   run lib_call "${root}" bench_endpoint_url "${root}/.env" 1 openai
-  [ "${output}" = "http://192.168.86.98:8080/v1" ]
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "" ]
   run lib_call "${root}" bench_endpoint_url "${root}/.env" turbo health
-  [ "${output}" = "http://192.168.86.83:8000/health" ]
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "" ]
   # A port that is not all digits is a typo, not a port: the box's own default answers.
   bench_env_file "${root}" 'EVOX2_2_HOST=127.0.0.2' 'EVOX2_2_OPENAI_URL=' 'EVOX2_PORT=18o8o'
   run lib_call "${root}" bench_endpoint_url "${root}/.env" 2 openai
@@ -825,6 +857,26 @@ YAML
   run lib_call "" bench_key_box EVOX2_9_OPENAI_URL
   [ "${status}" -eq 1 ]
   run lib_call "" bench_key_box ''
+  [ "${status}" -eq 1 ]
+}
+
+@test "lib: bench_host_key names the env key that addresses a box, not its token" {
+  # The token and the key differ, and the no-host message interpolates the key: box 1
+  # reads EVOX2_1_HOST and the serving box reads TURBO_HOST, so a message built from the
+  # token sends the operator to a key that is in no .env file.
+  run lib_call "" bench_host_key 1
+  [ "${status}" -eq 0 ]
+  [ "${output}" = EVOX2_1_HOST ]
+  run lib_call "" bench_host_key 2
+  [ "${status}" -eq 0 ]
+  [ "${output}" = EVOX2_2_HOST ]
+  run lib_call "" bench_host_key turbo
+  [ "${status}" -eq 0 ]
+  [ "${output}" = TURBO_HOST ]
+  run lib_call "" bench_host_key 3
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "" ]
+  run lib_call "" bench_host_key ''
   [ "${status}" -eq 1 ]
 }
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 # shellcheck shell=bash
 #
-# ## domain.bats — hermetic coverage for scripts/lib/domain.sh.
+# ## domain.bats -- hermetic coverage for scripts/lib/domain.sh.
 #
 # The library is the single place a public hostname is composed, so this suite
 # pins the whole grammar: `<service>-<environment>-<suffix>.<base>`, always ONE
-# label under the zone. Ten of these names are typed by nobody any more — the
+# label under the zone. Ten of these names are typed by nobody any more -- the
 # operator sets a zone, a box label and a service prefix, and the router table,
 # the HOMEPAGE_ALLOWED_HOSTS entries, the cert SANs and the ten STACK_*_URL keys
 # all follow from what these functions print. A wrong character here becomes a
@@ -41,6 +41,10 @@ setup() {
   unset STACK_INFISICAL_NAME
   unset STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME
   unset STACK_DASHBOARD_NAME
+  # domain.sh ships no zone and no suffix default, so this suite exports the example
+  # zone every name is composed from; a checkout that names no zone composes none.
+  export STACK_DOMAIN_BASE=example.com
+  export STACK_SUBDOMAIN_SUFFIX=mybox
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/domain.sh"
 }
@@ -48,9 +52,9 @@ setup() {
 # ---------------------------------------------------------------- domain_part_value
 
 @test "domain_part_value: lowercases, trims spaces and strips a trailing zone dot" {
-  run domain_part_value "  GMKtec-Beast. "
+  run domain_part_value "  MyBox-Case. "
   [ "${status}" -eq 0 ]
-  [ "${output}" = "gmktec-beast" ]
+  [ "${output}" = "mybox-case" ]
 }
 
 @test "domain_part_value: a pasted URL is refused, not salvaged into a host" {
@@ -76,6 +80,23 @@ setup() {
   [ "${status}" -eq 1 ]
 }
 
+@test "domain_part_value: a part that strips away to nothing is refused, not empty" {
+  # The empty case above is a legal "no part here". A value that carried characters and
+  # then lost all of them to the leading/trailing dot-and-hyphen strip is a different
+  # answer: the operator wrote something that is not a label, and reading it as empty
+  # would compose the bare apex with nothing said.
+  run domain_part_value "---"
+  [ "${status}" -eq 1 ]
+  run domain_part_value "."
+  [ "${status}" -eq 1 ]
+  run domain_part_value "-.-"
+  [ "${status}" -eq 1 ]
+  # Whitespace-only is still empty: the trim runs before the strip, so this stays legal.
+  run domain_part_value "   "
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}
+
 # ---------------------------------------------------------------------- domain_part
 
 @test "domain_part: an unset variable falls back to the caller's default" {
@@ -91,7 +112,7 @@ setup() {
 }
 
 @test "domain_part: an unusable value is refused rather than sanitized into a name" {
-  STACK_DOMAIN_BASE="not a domain!" run domain_part STACK_DOMAIN_BASE overeazy.io
+  STACK_DOMAIN_BASE="not a domain!" run domain_part STACK_DOMAIN_BASE example.com
   [ "${status}" -eq 1 ]
   [ "${output}" = "" ]
 }
@@ -145,13 +166,13 @@ setup() {
 @test "public_host_for: the shipped defaults compose the documented names" {
   run public_host_for STACK_CODER_NAME coder
   [ "${status}" -eq 0 ]
-  [ "${output}" = "coder-gmktecbeast.overeazy.io" ]
+  [ "${output}" = "coder-mybox.example.com" ]
   run public_host_for STACK_HERMES_NAME hermes
   [ "${status}" -eq 0 ]
-  [ "${output}" = "hermes-gmktecbeast.overeazy.io" ]
+  [ "${output}" = "hermes-mybox.example.com" ]
   run public_host_for STACK_GRAFANA_NAME grafana
   [ "${status}" -eq 0 ]
-  [ "${output}" = "grafana-gmktecbeast.overeazy.io" ]
+  [ "${output}" = "grafana-mybox.example.com" ]
 }
 
 @test "public_host_for: an environment label goes AFTER the service, keeping the prefix first" {
@@ -160,16 +181,16 @@ setup() {
   export STACK_ENV_LABEL=dev
   run public_host_for STACK_CODER_NAME coder
   [ "${status}" -eq 0 ]
-  [ "${output}" = "coder-dev-gmktecbeast.overeazy.io" ]
+  [ "${output}" = "coder-dev-mybox.example.com" ]
   run public_host_for STACK_GRAFANA_NAME grafana
   [ "${status}" -eq 0 ]
-  [ "${output}" = "grafana-dev-gmktecbeast.overeazy.io" ]
+  [ "${output}" = "grafana-dev-mybox.example.com" ]
 }
 
 @test "public_host_for: an empty service label yields the zone apex" {
   run public_host_for STACK_DASHBOARD_NAME ""
   [ "${status}" -eq 0 ]
-  [ "${output}" = "gmktecbeast.overeazy.io" ]
+  [ "${output}" = "mybox.example.com" ]
 }
 
 @test "public_host_for: the apex path survives set -u with no service label" {
@@ -179,7 +200,7 @@ setup() {
   run bash -c 'set -u; source "$1/scripts/lib/domain.sh"; public_host_for STACK_DASHBOARD_NAME ""' \
     _ "${REPO_ROOT}"
   [ "${status}" -eq 0 ]
-  [ "${output}" = "gmktecbeast.overeazy.io" ]
+  [ "${output}" = "mybox.example.com" ]
 }
 
 @test "public_host_for: base, suffix and the service label are all operator-controlled" {
@@ -198,12 +219,61 @@ setup() {
   [ "${output}" = "" ]
 }
 
-@test "public_host_for: a suffix that normalizes to nothing is refused, not joined" {
-  # `-.` strips to empty; joining it anyway would emit `coder-..overeazy.io`.
-  export STACK_SUBDOMAIN_SUFFIX="-.-"
+@test "public_host_for: an unusable suffix is refused, not joined" {
+  # A suffix that cannot be a DNS label is refused rather than pasted into an origin,
+  # a certificate SAN or a server_name; a junk value must never compose a name.
+  export STACK_SUBDOMAIN_SUFFIX="bad suffix!"
   run public_host_for STACK_CODER_NAME coder
   [ "${status}" -eq 1 ]
   [ "${output}" = "" ]
+}
+
+@test "public_host_for: a suffix that normalizes to no label is refused, not read as empty" {
+  # `---` and `.` carry characters but strip away to nothing. Reading them as "no suffix"
+  # would silently compose the bare apex, the one name a `*.<base>` wildcard does not
+  # cover, so the refusal is the honest answer: nothing composes and the caller stays on
+  # its LAN default. Only a genuinely empty or whitespace-only value means "no suffix".
+  local junk
+  for junk in "---" "." "-.-" "..." "-"; do
+    export STACK_SUBDOMAIN_SUFFIX="${junk}"
+    run public_host_for STACK_CODER_NAME coder
+    [ "${status}" -eq 1 ]
+    [ "${output}" = "" ]
+  done
+}
+
+@test "public_host_for: a whitespace-only suffix is empty, not junk" {
+  # The two cases above are the seam this pins from the other side: spaces trim away
+  # before normalization, so this is the optional-suffix path and not a refusal.
+  export STACK_SUBDOMAIN_SUFFIX="   "
+  run public_host_for STACK_CODER_NAME coder
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "coder.example.com" ]
+}
+
+@test "public_host_for: an empty suffix is dropped, not refused, and leaves no stray hyphen" {
+  # The suffix is optional: empty composes <service>.<base>, and the dropped part must
+  # not leave a hyphen behind as in `coder-.example.com`.
+  export STACK_SUBDOMAIN_SUFFIX=""
+  run public_host_for STACK_CODER_NAME coder
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "coder.example.com" ]
+  assert_not_match "no stray hyphen" "coder-\." "${output}"
+}
+
+@test "public_host_for: an unset suffix composes the same name" {
+  unset STACK_SUBDOMAIN_SUFFIX
+  run public_host_for STACK_CODER_NAME coder
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "coder.example.com" ]
+}
+
+@test "public_host_for: the bare apex is reached when service, label and suffix are all empty" {
+  # With no service, environment label or suffix the name is the bare zone itself.
+  unset STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL
+  run public_host_for STACK_DASHBOARD_NAME ""
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "example.com" ]
 }
 
 # ------------------------------------------------------------ public_hosts_default
@@ -211,13 +281,13 @@ setup() {
 @test "public_hosts_default: the ten names come out dashboard-first" {
   run public_hosts_default
   [ "${status}" -eq 0 ]
-  [ "${output}" = "gmktecbeast.overeazy.io,coder-gmktecbeast.overeazy.io,kasm-gmktecbeast.overeazy.io,litellm-gmktecbeast.overeazy.io,hermes-gmktecbeast.overeazy.io,grafana-gmktecbeast.overeazy.io,infisical-gmktecbeast.overeazy.io,notediscovery-gmktecbeast.overeazy.io,anchor-gmktecbeast.overeazy.io,drawio-gmktecbeast.overeazy.io" ]
+  [ "${output}" = "mybox.example.com,coder-mybox.example.com,kasm-mybox.example.com,litellm-mybox.example.com,hermes-mybox.example.com,grafana-mybox.example.com,infisical-mybox.example.com,notediscovery-mybox.example.com,anchor-mybox.example.com,drawio-mybox.example.com" ]
 }
 
 @test "public_hosts_default: an environment label reaches all ten names" {
   export STACK_ENV_LABEL=dev
   run public_hosts_default
-  [ "${output}" = "dev-gmktecbeast.overeazy.io,coder-dev-gmktecbeast.overeazy.io,kasm-dev-gmktecbeast.overeazy.io,litellm-dev-gmktecbeast.overeazy.io,hermes-dev-gmktecbeast.overeazy.io,grafana-dev-gmktecbeast.overeazy.io,infisical-dev-gmktecbeast.overeazy.io,notediscovery-dev-gmktecbeast.overeazy.io,anchor-dev-gmktecbeast.overeazy.io,drawio-dev-gmktecbeast.overeazy.io" ]
+  [ "${output}" = "dev-mybox.example.com,coder-dev-mybox.example.com,kasm-dev-mybox.example.com,litellm-dev-mybox.example.com,hermes-dev-mybox.example.com,grafana-dev-mybox.example.com,infisical-dev-mybox.example.com,notediscovery-dev-mybox.example.com,anchor-dev-mybox.example.com,drawio-dev-mybox.example.com" ]
 }
 
 @test "public_hosts_default: a single broken service is skipped, the rest survive" {
@@ -225,9 +295,9 @@ setup() {
   run public_hosts_default
   [ "${status}" -eq 0 ]
   assert_not_match "the broken service is left out" "kasm" "${output}"
-  assert_match "coder survives" "coder-gmktecbeast\.overeazy\.io" "${output}"
-  assert_match "hermes survives" "hermes-gmktecbeast\.overeazy\.io" "${output}"
-  assert_match "grafana survives" "grafana-gmktecbeast\.overeazy\.io" "${output}"
+  assert_match "coder survives" "coder-mybox\.example\.com" "${output}"
+  assert_match "hermes survives" "hermes-mybox\.example\.com" "${output}"
+  assert_match "grafana survives" "grafana-mybox\.example\.com" "${output}"
   # A skipped service must not leave an empty list item behind.
   assert_not_match "no empty list item" ",," "${output}"
 }
@@ -246,9 +316,9 @@ setup() {
   export STACK_GRAFANA_NAME="graf ana!"
   run public_hosts_default
   [ "${status}" -eq 0 ]
-  assert_not_match "grafana is left out" "grafana-gmktecbeast" "${output}"
-  assert_match "coder survives" "coder-gmktecbeast\.overeazy\.io" "${output}"
-  assert_match "hermes survives" "hermes-gmktecbeast\.overeazy\.io" "${output}"
+  assert_not_match "grafana is left out" "grafana-mybox" "${output}"
+  assert_match "coder survives" "coder-mybox\.example\.com" "${output}"
+  assert_match "hermes survives" "hermes-mybox\.example\.com" "${output}"
   assert_not_match "no empty list item" ",," "${output}"
 }
 
@@ -258,16 +328,16 @@ setup() {
   run public_urls_default
   [ "${status}" -eq 0 ]
   [ "${#lines[@]}" -eq 10 ]
-  [ "${lines[0]}" = "STACK_DASHBOARD_URL=https://gmktecbeast.overeazy.io" ]
-  [ "${lines[1]}" = "STACK_CODER_URL=https://coder-gmktecbeast.overeazy.io" ]
-  [ "${lines[2]}" = "STACK_KASM_URL=https://kasm-gmktecbeast.overeazy.io" ]
-  [ "${lines[3]}" = "STACK_LITELLM_URL=https://litellm-gmktecbeast.overeazy.io" ]
-  [ "${lines[4]}" = "STACK_HERMES_URL=https://hermes-gmktecbeast.overeazy.io" ]
-  [ "${lines[5]}" = "STACK_GRAFANA_URL=https://grafana-gmktecbeast.overeazy.io" ]
-  [ "${lines[6]}" = "STACK_INFISICAL_URL=https://infisical-gmktecbeast.overeazy.io" ]
-  [ "${lines[7]}" = "STACK_NOTEDISCOVERY_URL=https://notediscovery-gmktecbeast.overeazy.io" ]
-  [ "${lines[8]}" = "STACK_ANCHOR_URL=https://anchor-gmktecbeast.overeazy.io" ]
-  [ "${lines[9]}" = "STACK_DRAWIO_URL=https://drawio-gmktecbeast.overeazy.io" ]
+  [ "${lines[0]}" = "STACK_DASHBOARD_URL=https://mybox.example.com" ]
+  [ "${lines[1]}" = "STACK_CODER_URL=https://coder-mybox.example.com" ]
+  [ "${lines[2]}" = "STACK_KASM_URL=https://kasm-mybox.example.com" ]
+  [ "${lines[3]}" = "STACK_LITELLM_URL=https://litellm-mybox.example.com" ]
+  [ "${lines[4]}" = "STACK_HERMES_URL=https://hermes-mybox.example.com" ]
+  [ "${lines[5]}" = "STACK_GRAFANA_URL=https://grafana-mybox.example.com" ]
+  [ "${lines[6]}" = "STACK_INFISICAL_URL=https://infisical-mybox.example.com" ]
+  [ "${lines[7]}" = "STACK_NOTEDISCOVERY_URL=https://notediscovery-mybox.example.com" ]
+  [ "${lines[8]}" = "STACK_ANCHOR_URL=https://anchor-mybox.example.com" ]
+  [ "${lines[9]}" = "STACK_DRAWIO_URL=https://drawio-mybox.example.com" ]
 }
 
 @test "public_urls_default: a name that will not compose is written empty, clearing the key" {
@@ -277,7 +347,7 @@ setup() {
   run public_urls_default
   [ "${status}" -eq 0 ]
   [ "${lines[4]}" = "STACK_HERMES_URL=" ]
-  [ "${lines[1]}" = "STACK_CODER_URL=https://coder-gmktecbeast.overeazy.io" ]
+  [ "${lines[1]}" = "STACK_CODER_URL=https://coder-mybox.example.com" ]
 }
 
 @test "public_urls_default: an unusable grafana name clears only STACK_GRAFANA_URL" {
@@ -289,7 +359,7 @@ setup() {
   [ "${status}" -eq 0 ]
   [ "${#lines[@]}" -eq 10 ]
   [ "${lines[5]}" = "STACK_GRAFANA_URL=" ]
-  [ "${lines[4]}" = "STACK_HERMES_URL=https://hermes-gmktecbeast.overeazy.io" ]
+  [ "${lines[4]}" = "STACK_HERMES_URL=https://hermes-mybox.example.com" ]
 }
 
 # -------------------------------------------------------- render_public_router_conf
@@ -298,11 +368,11 @@ setup() {
   export STACK_ENV_LABEL=dev
   render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" "${BATS_TEST_TMPDIR}/router.conf"
   [ -f "${BATS_TEST_TMPDIR}/router.conf" ]
-  for name in dev-gmktecbeast.overeazy.io coder-dev-gmktecbeast.overeazy.io \
-    kasm-dev-gmktecbeast.overeazy.io litellm-dev-gmktecbeast.overeazy.io \
-    hermes-dev-gmktecbeast.overeazy.io grafana-dev-gmktecbeast.overeazy.io \
-    infisical-dev-gmktecbeast.overeazy.io notediscovery-dev-gmktecbeast.overeazy.io \
-    anchor-dev-gmktecbeast.overeazy.io drawio-dev-gmktecbeast.overeazy.io; do
+  for name in dev-mybox.example.com coder-dev-mybox.example.com \
+    kasm-dev-mybox.example.com litellm-dev-mybox.example.com \
+    hermes-dev-mybox.example.com grafana-dev-mybox.example.com \
+    infisical-dev-mybox.example.com notediscovery-dev-mybox.example.com \
+    anchor-dev-mybox.example.com drawio-dev-mybox.example.com; do
     grep -qF -- "server_name ${name};" "${BATS_TEST_TMPDIR}/router.conf" ||
       fail "rendered router conf is missing server_name ${name};"
   done
@@ -335,9 +405,13 @@ setup() {
 }
 
 @test "render_public_router_conf: the template and the shipped default conf cannot drift" {
-  # proxy/router.conf is this template rendered under the shipped defaults, and it is
-  # what compose mounts when STACK_ROUTER_CONF is empty. If the two diverge, a
-  # LAN-only deploy serves a vhost table that no longer matches the naming rules.
+  # proxy/router.conf is this template rendered under the example zone (base plus
+  # suffix, no environment label), and it is what compose mounts when STACK_ROUTER_CONF
+  # is empty. If the two diverge, a LAN-only deploy serves a vhost table that no longer
+  # matches the naming rules.
+  export STACK_DOMAIN_BASE=example.com
+  export STACK_SUBDOMAIN_SUFFIX=mybox
+  unset STACK_ENV_LABEL
   render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" "${BATS_TEST_TMPDIR}/router.conf"
   run cmp "${REPO_ROOT}/proxy/router.conf" "${BATS_TEST_TMPDIR}/router.conf"
   [ "${status}" -eq 0 ]

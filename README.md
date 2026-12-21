@@ -898,23 +898,23 @@ the Traefik side, is in [docs/public-access.md](docs/public-access.md).
 
 ### The composed names
 
-Under the shipped defaults (`overeazy.io` + `gmktecbeast`) `auto` composes:
+With `STACK_DOMAIN_BASE=example.com` and `STACK_SUBDOMAIN_SUFFIX=mybox`, `auto` composes:
 
 | Name | Upstream |
 |---|---|
-| `gmktecbeast.overeazy.io` | `homepage:3000` |
-| `coder-gmktecbeast.overeazy.io` | `coder:3000` - plain listener |
-| `coder-dev-gmktecbeast.overeazy.io` | `coder:3000` - the dev stack's own name |
-| `kasm-gmktecbeast.overeazy.io` | `https://kasm:4443` (TLS verify off) |
-| `litellm-gmktecbeast.overeazy.io` | `litellm:4000` |
-| `hermes-gmktecbeast.overeazy.io` | `hermes:9119` |
-| `grafana-gmktecbeast.overeazy.io` | `grafana:3000` - the observability bundle's only name |
-| `infisical-gmktecbeast.overeazy.io` | `infisical:8080` - the secrets bundle's only name |
+| `mybox.example.com` | `homepage:3000` |
+| `coder-mybox.example.com` | `coder:3000` - plain listener |
+| `coder-dev-mybox.example.com` | `coder:3000` - the dev stack's own name |
+| `kasm-mybox.example.com` | `https://kasm:4443` (TLS verify off) |
+| `litellm-mybox.example.com` | `litellm:4000` |
+| `hermes-mybox.example.com` | `hermes:9119` |
+| `grafana-mybox.example.com` | `grafana:3000` - the observability bundle's only name |
+| `infisical-mybox.example.com` | `infisical:8080` - the secrets bundle's only name |
 
 The dev row is what `bazelisk run //scripts:dev-stack -- up` composes: it applies
 `STACK_ENV_LABEL=dev` for the `evo-t1-dev` project only, and only when neither the shell
 nor the env file already sets a label. A label goes on every name, so that stack's
-dashboard is `dev-gmktecbeast.overeazy.io` as well.
+dashboard is `dev-mybox.example.com` as well.
 
 `bazelisk run
 //scripts:prod-stack -- up` never invents one.
@@ -1478,7 +1478,7 @@ the docker socket (root-equivalent, same standing as Coder), so approvals stay `
   port stays.
 
   The public name (`hermes-<suffix>.<base>`, so
-  `https://hermes-gmktecbeast.overeazy.io` under the shipped defaults) is
+  `https://hermes-mybox.example.com` in the example zone above) is
   opt-in with `STACK_PUBLIC_HOSTS=auto`: Authelia in front, the same basic
   auth behind it, Traefik pointed at `:8080`.
 
@@ -1622,7 +1622,7 @@ The full version of these three: [docs/litellm-routing.md](docs/litellm-routing.
 │                          #     Docker log dir, and it reads it read-only
 ├── proxy/homepage.conf    # nginx TLS terminator for the dashboard
 ├── proxy/router.conf      # nginx Host-header router for the public subdomains (no cert):
-│                          #   the render below, under the shipped defaults
+│                          #   the render below, under the example zone
 ├── proxy/router.conf.template # the same ten vhosts with __EVO_HOST_*__ tokens; bootstrap
 │                          #   renders them into proxy/router.gen.conf (gitignored), and
 │                          #   STACK_ROUTER_CONF tells compose which one to mount

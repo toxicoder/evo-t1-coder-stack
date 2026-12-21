@@ -528,13 +528,13 @@ model:
   mkdir -p "${seed}"
   printf 'terminal:\n  cwd: ${STACK_HOST_PATH}\n' >"${seed}/config.yaml"
 
-  HERMES_SEED_CWD="/home/alx/code/toxicoder/evo-t1-coder-stack"
+  HERMES_SEED_CWD="/home/coder/code/toxicoder/evo-t1-coder-stack"
   export STACK_HOST_PATH="/opt/stack"
   run seed_one_file "${seed}" "${data}" config.yaml 0
   [ "${status}" -eq 0 ]
   assert_eq "the flag won" \
     'terminal:
-  cwd: /home/alx/code/toxicoder/evo-t1-coder-stack' "$(cat "${data}/config.yaml")"
+  cwd: /home/coder/code/toxicoder/evo-t1-coder-stack' "$(cat "${data}/config.yaml")"
 }
 
 @test "hermes-bootstrap: no known path falls back to /opt/stack and says so" {

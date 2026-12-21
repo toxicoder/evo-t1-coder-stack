@@ -26,14 +26,17 @@ setup() {
   source "${REPO_ROOT}/scripts/lib/bootstrap.sh"
   [[ -f "${REPO_ROOT}/scripts/lib/domain.sh" ]] ||
     skip "scripts/lib/domain.sh is absent, so the router render cannot be exercised"
-  # The naming parts come from the environment, so a shell that exported its .env must
-  # not tilt a render: drop every part (and the two *_DEFAULT knobs) BEFORE domain.sh
-  # is sourced, which puts its own shipped defaults back.
+  # The naming parts come from the environment and the library composes from nothing but
+  # those, so a shell that exported its .env must not tilt a render: drop every part
+  # BEFORE domain.sh is sourced, then name the example zone this suite composes against.
+  # A test whose env file carries its own base or suffix overrides these, because
+  # resolve_auto_public_hosts lifts a non-empty file value over the shell one.
   unset STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL STACK_DASHBOARD_NAME
   unset STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
   unset STACK_GRAFANA_NAME STACK_INFISICAL_NAME
   unset STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME
-  unset STACK_DOMAIN_BASE_DEFAULT STACK_SUBDOMAIN_SUFFIX_DEFAULT
+  export STACK_DOMAIN_BASE=example.com
+  export STACK_SUBDOMAIN_SUFFIX=mybox
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/domain.sh"
 }
@@ -268,35 +271,35 @@ assert_no_router_vhost() {
 }
 
 @test "bootstrap: warn_missing_router_hosts is silent for a served name" {
-  printf '    server_name gmktecbeast.overeazy.io;\n' > router.conf
-  run warn_missing_router_hosts router.conf gmktecbeast.overeazy.io
+  printf '    server_name mybox.example.com;\n' > router.conf
+  run warn_missing_router_hosts router.conf mybox.example.com
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
 }
 
 @test "bootstrap: warn_missing_router_hosts warns once per unserved name" {
-  printf '    server_name gmktecbeast.overeazy.io;\n' > router.conf
-  run warn_missing_router_hosts router.conf coder-gmktecbeast.overeazy.io hermes-gmktecbeast.overeazy.io
+  printf '    server_name mybox.example.com;\n' > router.conf
+  run warn_missing_router_hosts router.conf coder-mybox.example.com hermes-mybox.example.com
   [ "${status}" -eq 0 ]
   [ "${#lines[@]}" -eq 2 ]
-  [[ "${lines[0]}" == "warning:"*"coder-gmktecbeast.overeazy.io"* ]]
-  [[ "${lines[1]}" == "warning:"*"hermes-gmktecbeast.overeazy.io"* ]]
+  [[ "${lines[0]}" == "warning:"*"coder-mybox.example.com"* ]]
+  [[ "${lines[1]}" == "warning:"*"hermes-mybox.example.com"* ]]
 }
 
 @test "bootstrap: warn_missing_router_hosts will not match on a name suffix" {
-  printf '    server_name coder-gmktecbeast.overeazy.io;\n' > router.conf
-  run warn_missing_router_hosts router.conf gmktecbeast.overeazy.io coder-gmktecbeast.overeazy.io
+  printf '    server_name coder-mybox.example.com;\n' > router.conf
+  run warn_missing_router_hosts router.conf mybox.example.com coder-mybox.example.com
   [ "${status}" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
-  [[ "${lines[0]}" == "warning:"*"gmktecbeast.overeazy.io is not a server_name"* ]]
-  [[ "${lines[0]}" != *"coder-gmktecbeast.overeazy.io is not a server_name"* ]]
+  [[ "${lines[0]}" == "warning:"*"mybox.example.com is not a server_name"* ]]
+  [[ "${lines[0]}" != *"coder-mybox.example.com is not a server_name"* ]]
 }
 
 @test "bootstrap: warn_missing_router_hosts no-ops on a missing conf or no names" {
-  run warn_missing_router_hosts no-such-router.conf gmktecbeast.overeazy.io
+  run warn_missing_router_hosts no-such-router.conf mybox.example.com
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
-  printf '    server_name gmktecbeast.overeazy.io;\n' > router.conf
+  printf '    server_name mybox.example.com;\n' > router.conf
   run warn_missing_router_hosts router.conf
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
@@ -305,17 +308,17 @@ assert_no_router_vhost() {
   [ -z "${output}" ]
 }
 
-@test "bootstrap: render_public_router_conf fills the ten vhosts from the shipped defaults" {
+@test "bootstrap: render_public_router_conf fills the ten vhosts from the naming parts" {
   run render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" router.gen.conf
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
   [ -f router.gen.conf ]
   local names=(
-    gmktecbeast.overeazy.io coder-gmktecbeast.overeazy.io
-    kasm-gmktecbeast.overeazy.io litellm-gmktecbeast.overeazy.io
-    hermes-gmktecbeast.overeazy.io grafana-gmktecbeast.overeazy.io
-    infisical-gmktecbeast.overeazy.io notediscovery-gmktecbeast.overeazy.io
-    anchor-gmktecbeast.overeazy.io drawio-gmktecbeast.overeazy.io
+    mybox.example.com coder-mybox.example.com
+    kasm-mybox.example.com litellm-mybox.example.com
+    hermes-mybox.example.com grafana-mybox.example.com
+    infisical-mybox.example.com notediscovery-mybox.example.com
+    anchor-mybox.example.com drawio-mybox.example.com
   )
   local name served
   for name in "${names[@]}"; do
@@ -333,11 +336,12 @@ assert_no_router_vhost() {
   fi
 }
 
-@test "bootstrap: the checked-in router.conf is the template rendered with the shipped defaults" {
+@test "bootstrap: the checked-in router.conf is the template rendered with the naming parts" {
   run render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" router.gen.conf
   [ "${status}" -eq 0 ]
   if ! cmp -s "${REPO_ROOT}/proxy/router.conf" router.gen.conf; then
-    printf 'FAIL: proxy/router.conf has drifted from proxy/router.conf.template rendered with the shipped defaults.\n' >&2
+    printf 'FAIL: proxy/router.conf has drifted from proxy/router.conf.template rendered with the naming parts in this suite (STACK_DOMAIN_BASE=%s, STACK_SUBDOMAIN_SUFFIX=%s).\n' \
+      "${STACK_DOMAIN_BASE-}" "${STACK_SUBDOMAIN_SUFFIX-}" >&2
     printf 'FAIL: keep the two byte-identical (rerun `bazelisk run //scripts:bootstrap`, or fix the template).\n' >&2
     diff -u "${REPO_ROOT}/proxy/router.conf" router.gen.conf | head -n 40 >&2
     return 1
@@ -364,9 +368,9 @@ router_server_block() {
   # /api/authenticate as "invalid credentials", and Kasm's own nginx caches the
   # login document for four hours -- so a stale tab refuses good passwords.
   local conf="${REPO_ROOT}/proxy/router.conf" block
-  block="$(router_server_block "${conf}" kasm-gmktecbeast.overeazy.io)"
+  block="$(router_server_block "${conf}" kasm-mybox.example.com)"
   [ -n "${block}" ] || {
-    printf 'FAIL: no server block answers kasm-gmktecbeast.overeazy.io\n' >&2
+    printf 'FAIL: no server block answers kasm-mybox.example.com\n' >&2
     return 1
   }
   if ! printf '%s\n' "${block}" |
@@ -418,11 +422,11 @@ router_doc_cache_map() {
 @test "bootstrap: the no-store override rides the kasm vhost alone" {
   local conf="${REPO_ROOT}/proxy/router.conf" name block n
   local others=(
-    gmktecbeast.overeazy.io coder-gmktecbeast.overeazy.io
-    litellm-gmktecbeast.overeazy.io hermes-gmktecbeast.overeazy.io
-    grafana-gmktecbeast.overeazy.io infisical-gmktecbeast.overeazy.io
-    notediscovery-gmktecbeast.overeazy.io anchor-gmktecbeast.overeazy.io
-    drawio-gmktecbeast.overeazy.io
+    mybox.example.com coder-mybox.example.com
+    litellm-mybox.example.com hermes-mybox.example.com
+    grafana-mybox.example.com infisical-mybox.example.com
+    notediscovery-mybox.example.com anchor-mybox.example.com
+    drawio-mybox.example.com
   )
   # The override belongs to kasm alone: the eight other interactive names and
   # the LiteLLM API keep whatever cache their own upstream sets.
@@ -442,7 +446,7 @@ router_doc_cache_map() {
   # sibling location declares its own, so a second location block here could
   # serve a document path without the no-store and without X-Evo-Proxy while
   # every textual pin above still passes.
-  block="$(router_server_block "${conf}" kasm-gmktecbeast.overeazy.io)"
+  block="$(router_server_block "${conf}" kasm-mybox.example.com)"
   n="$(printf '%s\n' "${block}" | grep -cE '^[[:space:]]*location ' || true)"
   [ "${n}" -eq 1 ] || {
     printf 'FAIL: the kasm vhost holds %s location blocks, expected the single one whose add_header chain carries the no-store\n' "${n}" >&2
@@ -455,8 +459,8 @@ router_doc_cache_map() {
   run render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" router.dev.conf
   [ "${status}" -eq 0 ]
   [ -f router.dev.conf ]
-  assert_router_vhost router.dev.conf coder-dev-gmktecbeast.overeazy.io
-  assert_no_router_vhost router.dev.conf coder-gmktecbeast.overeazy.io
+  assert_router_vhost router.dev.conf coder-dev-mybox.example.com
+  assert_no_router_vhost router.dev.conf coder-mybox.example.com
 }
 
 @test "bootstrap: render_public_router_conf refuses an unusable part and writes no file" {
@@ -482,22 +486,22 @@ router_doc_cache_map() {
 @test "bootstrap: warn_missing_router_hosts checks the rendered router conf" {
   run render_public_router_conf "${REPO_ROOT}/proxy/router.conf.template" router.gen.conf
   [ "${status}" -eq 0 ]
-  run warn_missing_router_hosts router.gen.conf gmktecbeast.overeazy.io coder-gmktecbeast.overeazy.io \
-    grafana-gmktecbeast.overeazy.io
+  run warn_missing_router_hosts router.gen.conf mybox.example.com coder-mybox.example.com \
+    grafana-mybox.example.com
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
-  run warn_missing_router_hosts router.gen.conf coder-dev-gmktecbeast.overeazy.io
+  run warn_missing_router_hosts router.gen.conf coder-dev-mybox.example.com
   [ "${status}" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
   printf '%s\n' "${lines[0]}" |
-    grep -q '^warning: coder-dev-gmktecbeast\.overeazy\.io is not a server_name in router\.gen\.conf'
+    grep -q '^warning: coder-dev-mybox\.example\.com is not a server_name in router\.gen\.conf'
 }
 
 @test "bootstrap: classify_public_entry routes a labelled name to its service" {
   local name
-  name=coder-dev-gmktecbeast.overeazy.io
+  name=coder-dev-mybox.example.com
   [ "$(classify_public_entry "${name}")" = "ok coder https://${name}" ]
-  name=hermes-dev-gmktecbeast.overeazy.io
+  name=hermes-dev-mybox.example.com
   [ "$(classify_public_entry "${name}")" = "ok hermes https://${name}" ]
 }
 
@@ -506,11 +510,11 @@ router_doc_cache_map() {
   # the name falls through to the dashboard branch and, since it is last in the composed
   # list, it would overwrite STACK_DASHBOARD_URL with the observability UI's origin.
   local name
-  name=grafana-gmktecbeast.overeazy.io
+  name=grafana-mybox.example.com
   [ "$(classify_public_entry "${name}")" = "ok grafana https://${name}" ]
-  name=grafana-dev-gmktecbeast.overeazy.io
+  name=grafana-dev-mybox.example.com
   [ "$(classify_public_entry "${name}")" = "ok grafana https://${name}" ]
-  name=grafana.overeazy.io
+  name=grafana.example.com
   [ "$(classify_public_entry "${name}")" = "ok grafana https://${name}" ]
 }
 
@@ -537,13 +541,17 @@ resolve_public_case() {
   printf '%s' "${content}" >"${envf}"
   (
     set -uo pipefail
-    # The keys go first: domain.sh fills any part it finds unset with its shipped
-    # default at source time, so unsetting afterwards would erase those defaults.
-    unset STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL STACK_DASHBOARD_NAME
+    # The zone and the suffix are the two parts the library composes from with no
+    # default of its own, so name the example zone before sourcing: the lift below
+    # exports a non-empty file value over this one, and a key the file leaves empty or
+    # absent keeps it. The remaining parts are unset so one case cannot leak into the
+    # next, and no label rides the names unless the case says so.
+    export STACK_DOMAIN_BASE=example.com
+    export STACK_SUBDOMAIN_SUFFIX=mybox
+    unset STACK_ENV_LABEL STACK_DASHBOARD_NAME
     unset STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
     unset STACK_GRAFANA_NAME STACK_INFISICAL_NAME
     unset STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME
-    unset STACK_DOMAIN_BASE_DEFAULT STACK_SUBDOMAIN_SUFFIX_DEFAULT
     # shellcheck source=/dev/null
     source "${REPO_ROOT}/scripts/lib/common.sh"
     unset JSON_MODE
@@ -574,9 +582,9 @@ resolve_public_case() {
 STACK_ENV_LABEL=dev
 '
   [ "${status}" -eq 0 ]
-  assert_match "the label rides every service name" 'raw=.*coder-dev-gmktecbeast\.overeazy\.io' "${output}"
-  assert_match "the dashboard carries it too" '^raw=dev-gmktecbeast\.overeazy\.io,' "${output}"
-  assert_match "the observability UI is one of the names" 'raw=.*grafana-dev-gmktecbeast\.overeazy\.io' "${output}"
+  assert_match "the label rides every service name" 'raw=.*coder-dev-mybox\.example\.com' "${output}"
+  assert_match "the dashboard carries it too" '^raw=dev-mybox\.example\.com,' "${output}"
+  assert_match "the observability UI is one of the names" 'raw=.*grafana-dev-mybox\.example\.com' "${output}"
   assert_match "the mode is recorded" '^mode=auto$' "${output}"
   assert_match "the caller is told it composed" '^auto=1$' "${output}"
   assert_match "the label reached the environment" '^label=dev$' "${output}"
@@ -585,13 +593,13 @@ STACK_ENV_LABEL=dev
 @test "bootstrap: the mode key alone turns composition on" {
   # The bookkeeping key is what makes a later run re-derive, so it has to work as the
   # only signal, and it has to beat a list that is still sitting in the file.
-  run resolve_public_case 'STACK_PUBLIC_HOSTS=gmktecbeast.overeazy.io,coder-gmktecbeast.overeazy.io
+  run resolve_public_case 'STACK_PUBLIC_HOSTS=mybox.example.com,coder-mybox.example.com
 STACK_PUBLIC_HOSTS_MODE=auto
 STACK_SUBDOMAIN_SUFFIX=beastbox
 '
   [ "${status}" -eq 0 ]
-  assert_match "the edited suffix wins" 'raw=.*coder-beastbox\.overeazy\.io' "${output}"
-  assert_not_match "the stale list is gone" 'raw=.*coder-gmktecbeast\.overeazy\.io' "${output}"
+  assert_match "the edited suffix wins" 'raw=.*coder-beastbox\.example\.com' "${output}"
+  assert_not_match "the stale list is gone" 'raw=.*coder-mybox\.example\.com' "${output}"
   assert_match "it says the list was ignored" 'note:.*STACK_PUBLIC_HOSTS_MODE' "${output}"
 }
 
@@ -602,7 +610,7 @@ STACK_SUBDOMAIN_SUFFIX=beastbox
   assert_match "the list passes through" 'raw=coder-pin\.example\.com$' "${output}"
   assert_match "not an auto run" '^auto=0$' "${output}"
   assert_match "no mode invented" '^mode=$' "${output}"
-  assert_not_match "no composed name leaks in" 'gmktecbeast' "${output}"
+  assert_not_match "no composed name leaks in" 'mybox' "${output}"
 }
 
 @test "bootstrap: an env file with no switch composes nothing" {
@@ -620,7 +628,7 @@ STACK_SUBDOMAIN_SUFFIX=beastbox
 '
   [ "${status}" -eq 0 ]
   assert_not_match "no literal auto in the list" '^raw=auto$' "${output}"
-  assert_match "real names instead" '^raw=gmktecbeast\.overeazy\.io,coder-gmktecbeast' "${output}"
+  assert_match "real names instead" '^raw=mybox\.example\.com,coder-mybox' "${output}"
 }
 
 @test "bootstrap: a part that cannot be a DNS label keeps the run LAN-only and names it" {
@@ -642,7 +650,7 @@ STACK_ENV_LABEL=
 ' green
   [ "${status}" -eq 0 ]
   assert_match "the shell value is kept" '^label=green$' "${output}"
-  assert_match "and it lands in the names" 'raw=.*coder-green-gmktecbeast\.overeazy\.io' "${output}"
+  assert_match "and it lands in the names" 'raw=.*coder-green-mybox\.example\.com' "${output}"
 }
 
 @test "bootstrap: the parts the file carries reach the environment" {
@@ -653,8 +661,8 @@ STACK_CODER_NAME=coderctl
 '
   [ "${status}" -eq 0 ]
   assert_match "the file's prefix was lifted" '^coder_name=coderctl$' "${output}"
-  assert_match "and composed with it" 'raw=.*coderctl-gmktecbeast\.overeazy\.io' "${output}"
-  assert_not_match "the shipped prefix is not used" 'raw=.*[^a-z]coder-gmktecbeast' "${output}"
+  assert_match "and composed with it" 'raw=.*coderctl-mybox\.example\.com' "${output}"
+  assert_not_match "the shipped prefix is not used" 'raw=.*[^a-z]coder-mybox' "${output}"
 }
 
 @test "bootstrap: a grafana prefix the file carries is lifted and composed" {
@@ -665,9 +673,9 @@ STACK_CODER_NAME=coderctl
 STACK_GRAFANA_NAME=boards
 '
   [ "${status}" -eq 0 ]
-  assert_match "the file's prefix was lifted" 'raw=.*boards-gmktecbeast\.overeazy\.io' "${output}"
+  assert_match "the file's prefix was lifted" 'raw=.*boards-mybox\.example\.com' "${output}"
   assert_match "and it reached the environment" '^grafana_name=boards$' "${output}"
-  assert_not_match "the shipped prefix is not used" 'raw=.*grafana-gmktecbeast' "${output}"
+  assert_not_match "the shipped prefix is not used" 'raw=.*grafana-mybox' "${output}"
 }
 
 @test "bootstrap: STACK_GRAFANA_NAME is read wherever its sibling naming keys are" {

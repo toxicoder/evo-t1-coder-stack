@@ -6,17 +6,26 @@
 # operator sets a zone and a box label once instead of typing ten long names into
 # STACK_PUBLIC_HOSTS and again into the router's vhost table.
 #
-# The grammar is fixed: `<service>-<environment>-<suffix>.<base>`, always ONE label
+# The grammar is `[<service>-][<environment>-][<suffix>-]<base>`, always ONE label
 # under the zone. A wildcard certificate covers exactly one label, so the dotted
-# two-label form (`coder.gmktecbeast.`) has no certificate at the public edge and the
+# two-label form (`coder.<suffix>.`) has no certificate at the public edge and the
 # browser aborts the handshake before Traefik is reached. The environment label sits
 # AFTER the service prefix for that same reason and because classify_public_entry in
 # lib/bootstrap.sh routes an entry by its service prefix: `coder-dev-box.example.com`
 # is Coder, while `dev-coder-box.example.com` would fall through to the dashboard.
 #
+# Nothing here ships a zone. STACK_DOMAIN_BASE is the only required part and no default
+# supplies it, so a checkout whose environment names no zone composes no public name and
+# stays LAN-only. STACK_SUBDOMAIN_SUFFIX is optional: empty for `<service>.<base>`, set
+# for `<service>-<suffix>.<base>`. Every part but the base is optional, and an empty part
+# is dropped rather than left behind as a stray hyphen. With no service, environment
+# label or suffix the name is the bare base, which a `*.<base>` wildcard certificate does
+# NOT cover, so a zone-less-suffix deploy needs its own certificate for the apex.
+#
 # Every part is normalized before it is joined. A part that cannot be a DNS label is
-# dropped and reported rather than pasted into an `https://` origin, a
-# HOMEPAGE_ALLOWED_HOSTS entry, a certificate SAN or an nginx server_name.
+# refused rather than pasted into an `https://` origin, a HOMEPAGE_ALLOWED_HOSTS entry,
+# a certificate SAN or an nginx server_name: the composition prints nothing and the
+# caller keeps its LAN default. Only an empty part is dropped from the join.
 #
 # Nothing here reads .env: callers resolve the keys they want and hand the values over
 # through the environment, which is what lets a dev deploy carry a label the stable
@@ -25,15 +34,18 @@
 # Usage (after set -euo pipefail and the repo-root cd):
 #   # shellcheck source=lib/domain.sh disable=SC1091
 #   source "scripts/lib/domain.sh"
-#   public_host_for STACK_CODER_NAME coder   # -> coder-gmktecbeast.overeazy.io
+#   # with STACK_DOMAIN_BASE=example.com and STACK_SUBDOMAIN_SUFFIX=mybox in the
+#   # environment, the same call composes the labelled name:
+#   public_host_for STACK_CODER_NAME coder   # -> coder-mybox.example.com
+#   # with no suffix set it yields coder.example.com instead
 #   STACK_ENV_LABEL=dev public_host_for STACK_CODER_NAME coder
 
-# The shipped defaults, in one table so .env.sample, the docs and the tests cannot
-# drift from each other. The environment label and the dashboard name have no default
-# on purpose: an unlabelled stable deploy and a zone-apex dashboard are the shapes that
-# work without them.
-: "${STACK_DOMAIN_BASE_DEFAULT:=overeazy.io}"
-: "${STACK_SUBDOMAIN_SUFFIX_DEFAULT:=gmktecbeast}"
+# The zone and the box suffix carry no default on purpose: a checkout whose environment
+# names no zone composes no public name and stays LAN-only, which is a handled path
+# rather than a broken one. STACK_ENV_LABEL and STACK_DASHBOARD_NAME have no default for
+# the same reason. The service labels in the table below are the one shipped default
+# family left, because `coder` or `grafana` is this stack's own vocabulary rather than
+# an operator's state.
 
 # @function domain_service_default
 # Print the shipped default service label for one naming key, so the defaults live in
@@ -74,10 +86,11 @@ domain_service_default() {
 # Arguments:
 #   $1 - the raw part
 # Outputs:
-#   The normalized part on stdout, or nothing when the part is empty
+#   The normalized part on stdout, or nothing when the part is empty or unusable
 # Returns:
 #   0 when the part is empty or a valid DNS name, 1 when it holds characters a DNS name
-#   cannot carry (a scheme, a slash, a port, an underscore, or punctuation at a join)
+#   cannot carry (a scheme, a slash, a port, an underscore, or punctuation at a join), or
+#   when it carried characters but normalizes to no label at all (`---`, `.`)
 domain_part_value() {
   local raw="${1-}" normalized
   raw="${raw//"$(printf '\r')"/}"
@@ -86,7 +99,11 @@ domain_part_value() {
   [ -n "${raw}" ] || return 0
   normalized="$(printf '%s' "${raw}" | tr '[:upper:]' '[:lower:]' |
     sed -E 's/^[-.]+//; s/[-.]+$//')"
-  [ -n "${normalized}" ] || return 0
+  # A value that carried characters but normalizes to no label is unusable, not absent.
+  # `---` and `.` are mistakes an operator wrote, and reading them as "no part" would
+  # compose the bare apex -- the one name a `*.<base>` wildcard does not cover -- with
+  # nothing said. Only an empty or whitespace-only value means "no part here".
+  [ -n "${normalized}" ] || return 1
   if [[ ! ${normalized} =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
     return 1
   fi
@@ -115,32 +132,43 @@ domain_part() {
 
 # @function public_host_for
 # Print the public DNS name for one service: the service label, then the optional
-# environment label, then the box suffix, then the domain base, joined with hyphens. An
-# empty service label yields the zone apex, which is the dashboard's shape. Prints
-# nothing when the zone is missing or any part is unusable, so a caller keeps its LAN
-# default instead of building `https://-gmktecbeast.overeazy.io`.
+# environment label, then the optional box suffix, then the domain base, joined with
+# hyphens and with every empty part dropped. An empty service label yields the apex of
+# whatever is left, which is the dashboard's shape. Prints nothing when the zone is
+# missing or any part is unusable, so a caller keeps its LAN default instead of building
+# an `https://` origin out of a stray hyphen.
 # Globals:
 #   STACK_DOMAIN_BASE, STACK_SUBDOMAIN_SUFFIX, STACK_ENV_LABEL, and the key named by $1
 # Arguments:
-#   $1 - naming key to read the service label from; empty or omitted for the zone apex
+#   $1 - naming key to read the service label from; empty or omitted for the apex
 #   $2 - default service label when that key is unset or empty
 # Outputs:
 #   One DNS name on stdout, or nothing
 # Returns:
 #   0 when a name was printed, 1 when a part was missing or invalid
 public_host_for() {
-  local key="${1:-}" label_default="${2:-}" base suffix label service="" host
-  base="$(domain_part STACK_DOMAIN_BASE "${STACK_DOMAIN_BASE_DEFAULT}")" || return 1
-  suffix="$(domain_part STACK_SUBDOMAIN_SUFFIX "${STACK_SUBDOMAIN_SUFFIX_DEFAULT}")" || return 1
+  local key="${1:-}" label_default="${2:-}" base suffix label service="" host part
+  base="$(domain_part STACK_DOMAIN_BASE)" || return 1
+  suffix="$(domain_part STACK_SUBDOMAIN_SUFFIX)" || return 1
   label="$(domain_part STACK_ENV_LABEL)" || return 1
   if [ -n "${key}" ]; then
     service="$(domain_part "${key}" "${label_default}")" || return 1
   fi
-  [ -n "${base}" ] && [ -n "${suffix}" ] || return 1
+  [ -n "${base}" ] || return 1
   host=""
-  [ -n "${service}" ] && host="${service}-"
-  [ -n "${label}" ] && host="${host}${label}-"
-  printf '%s%s.%s\n' "${host}" "${suffix}" "${base}"
+  for part in "${service}" "${label}" "${suffix}"; do
+    [ -n "${part}" ] || continue
+    if [ -n "${host}" ]; then
+      host="${host}-${part}"
+    else
+      host="${part}"
+    fi
+  done
+  if [ -n "${host}" ]; then
+    printf '%s\n' "${host}.${base}"
+  else
+    printf '%s\n' "${base}"
+  fi
 }
 
 # @function public_hosts_default

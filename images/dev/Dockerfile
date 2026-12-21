@@ -127,7 +127,7 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean \
 #   - apt's gh is 2.45 and predates several subcommands the agent experience uses,
 #     so gh comes from a pinned tarball in the CLI layer instead.
 # ansible-lint comes from apt (it pulls ansible-core, which supplies the `ansible`
-# CLI too) — a noble-native ansible-core is current enough for inkorporated's
+# CLI too) — a noble-native ansible-core is current enough for example-repo's
 # roles and installs no extra Python venv.
 # bats' --jobs path runs the suite through GNU parallel, so parallel ships here
 # too: //tests:shell_coverage replays every suite in parallel by default
@@ -292,7 +292,7 @@ RUN case "${TARGETARCH}" in \
     && chmod 0755 /usr/local/bin/buildifier \
     && fetch /usr/local/bin/shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_ASSET_VERSION}/shfmt_v${SHFMT_ASSET_VERSION}_linux_${ARCH}" \
     && chmod 0755 /usr/local/bin/shfmt \
-    # Terraform / tflint / terragrunt — templates/workspace plus inkorporated.
+    # Terraform / tflint / terragrunt — templates/workspace plus example-repo.
     && fetch /tmp/terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${ARCH}.zip" \
     && unzip -q -d /usr/local/bin /tmp/terraform.zip terraform \
     # tflint is published under terraform-linters/tflint; the old

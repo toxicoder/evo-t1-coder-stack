@@ -88,14 +88,15 @@ The full reference - every subcommand and flag, and what the stack runners take 
 ### The public name
 
 - **Public name, opt-in:** `hermes-<suffix>.<base>`, so
-  `https://hermes-gmktecbeast.overeazy.io` under the shipped defaults, when
-  `STACK_PUBLIC_HOSTS=auto` composes it or an explicit list names it. Bootstrap
-  classifies `hermes-*` and `hermes.*` and writes `STACK_HERMES_URL`.
+  `https://hermes-mybox.example.com` with `STACK_DOMAIN_BASE=example.com` and
+  `STACK_SUBDOMAIN_SUFFIX=mybox`, when `STACK_PUBLIC_HOSTS=auto` composes it or an
+  explicit list names it. Bootstrap classifies `hermes-*` and `hermes.*` and writes
+  `STACK_HERMES_URL`.
 
   The path is the same as the other public names:
 
   1. Cloudflare (orange cloud, WebSockets on by default)
-  2. Traefik on the other LAN server (TLS `*.overeazy.io`, Authelia)
+  2. Traefik on the other LAN server (TLS `*.example.com`, Authelia)
   3. the `router` on this box `:8080`
   4. `http://hermes:9119`, with the original Host preserved
 

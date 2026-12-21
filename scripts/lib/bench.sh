@@ -39,13 +39,16 @@ fi
 # these three tokens, so no box argument can reach an arbitrary environment key.
 export BENCH_BOXES="1 2 turbo"
 
-# The shipped addresses, i.e. the defaults docker-compose.yml and .env.example give the
-# _HOST keys. A checkout with no .env still probes the boxes the stack would publish, so
-# `status` is useful on a fresh boot; a box that answers nothing says DOWN rather than
-# passing silently.
-BENCH_DEFAULT_HOST_1="192.168.86.98"
-BENCH_DEFAULT_HOST_2="192.168.86.45"
-BENCH_DEFAULT_TURBO_HOST="192.168.86.83"
+# The address fallbacks, empty on purpose. The boxes sit on an operator LAN, so no address
+# compiled into this library can be right, and a stale one is worse than none: it gets
+# dialled and read as a dead box instead of being refused as an unaddressed one. The names
+# stay so the composition path has one shape whether the host came from the env file or
+# from here, and with all three empty a checkout that names no host has no box to probe --
+# bench_endpoint_url answers "cannot be addressed" for each of the three rather than
+# composing the http://:<port>/v1 that a blank host would build.
+BENCH_DEFAULT_HOST_1=""
+BENCH_DEFAULT_HOST_2=""
+BENCH_DEFAULT_TURBO_HOST=""
 
 # BENCH_PORT / BENCH_TURBO_PORT -- the llama.cpp and vLLM serving ports. docker-compose.yml
 # composes every bench and turbo URL from EVOX2_PORT and TURBO_PORT, so one value covers
@@ -134,7 +137,7 @@ bench_endpoint_url() {
     esac
     return 0
   fi
-  host="$(bench_env_value "${file}" "${prefix}_HOST")"
+  host="$(bench_env_value "${file}" "$(bench_host_key "${box}")")"
   if [ -z "${host}" ]; then
     case "${box}" in
       1) host="${BENCH_DEFAULT_HOST_1}" ;;
@@ -227,6 +230,28 @@ bench_key_box() {
     EVOX2_1_OPENAI_URL) printf '1' ;;
     EVOX2_2_OPENAI_URL) printf '2' ;;
     TURBO_OPENAI_URL) printf 'turbo' ;;
+    *) return 1 ;;
+  esac
+}
+
+# @function bench_host_key
+# Print the env-file key that names one box's address, the forward direction of the
+# prefix bench_endpoint_url composes. The box token is not the key: box 1 reads
+# EVOX2_1_HOST and the serving box reads TURBO_HOST, so a message that interpolates the
+# token names a key no operator has and the fix it points at does not exist.
+# Globals:
+#   None
+# Arguments:
+#   $1 - box token, one of 1, 2, turbo
+# Outputs:
+#   The env-file key on stdout, or nothing
+# Returns:
+#   0 for a box this CLI knows, 1 for anything else
+bench_host_key() {
+  case "${1:-}" in
+    1) printf 'EVOX2_1_HOST' ;;
+    2) printf 'EVOX2_2_HOST' ;;
+    turbo) printf 'TURBO_HOST' ;;
     *) return 1 ;;
   esac
 }
