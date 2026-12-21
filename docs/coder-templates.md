@@ -1740,7 +1740,7 @@ workspace restart.
 
   - Stage 6 reads the pair the moment the render
   lands: right after `boot_ok "config.toml re-materialized with the stack markers"`
-  (`templates/workspace/startup.sh.tftpl:273`) it compares them and, when the width is the
+  (`templates/workspace/startup.sh.tftpl:265`) it compares them and, when the width is the
   narrower of the two, prints one `note:` line naming the gap through `boot_note`
   (`templates/common/boot-log.lib.sh:51`, the verb that carries no counter), pointing at
   [the rendered width is below fleet-width](troubleshooting.md#the-rendered-width-is-below-fleet-width).
@@ -1753,6 +1753,50 @@ workspace restart.
   touching the file.
 - The config file usually already exists, because an earlier start of this workspace
   wrote it, so the marker rather than first boot is what decides.
+
+#### The ask seam and the deny/ask/allow precedence
+
+- An ask rule prompts even under always-approve - that is the human-in-the-loop
+  seam: routine commands run, and the sensitive ones - trunk pushes, hard
+  resets, branch and remote-ref deletion, merges, sudo, volume destruction -
+  wait for the operator. deny outranks ask, and ask outranks allow, in every
+  mode.
+- Both `grok-config.toml.tftpl` twins carry the rule as data and one comment
+  line above `[permission]` that points here, so the reasoning stays out of
+  the argument [the one byte gate](#the-one-argument-ceiling) weighs.
+
+#### Rationale the startup twins no longer carry
+
+The startup twins carry the what; the why of the comments they no longer hold
+lives here, so [the one byte gate](#the-one-argument-ceiling) never weighs
+reasoning against code.
+
+- The fleet-width sidecar: the CLI strips every comment from `config.toml` at
+  session start, so the echo can vanish from every out-of-boot reader; boot
+  parks the same figure in a sibling the CLI never touches, in the same comment
+  form, so `subagent-check` can still price the width against this render's
+  fleet. It is written whenever the echo line is present, so the reader falls
+  back to it only where the echo is gone.
+- The width repair: `sub_narrow` means the file's own width sits below the
+  ceiling the same render echoes, so the value outlived its template. The
+  rewrite goes through a temp file, so a boot that cannot finish leaves the
+  file it was given intact, and the awk's header normalization is copied from
+  `sub_prog` so both select one table.
+- The fleet drift probe: it compares the box count the rendered `fleet-width`
+  line bakes into its parenthetical against the deployments LiteLLM serves
+  now: a push that moved boxes without re-pushing the template leaves the
+  rendered width stale, and this is the one boot line that says so. Fail-open
+  throughout - a missing key, a missing config, a missing parenthetical, or any
+  curl or parse failure prints one skip note and returns clean; the probe never
+  fails a boot. The live count reads `/v1/model/info`, the one endpoint that
+  carries deployment identities (each deployment's `model_info.id`; the
+  group-level `/model_group/info` answers groups and carries none of them), and
+  counts the served deployments whose identity contains `agent-swarm-spark-`.
+- The vault hook's own comment and the writer-lane advisory's were dropped
+  without a copy here: this file already carries both - the vault hook in
+  [What a successful fetch writes](#what-a-successful-fetch-writes) and
+  [Re-emitting the export](#re-emitting-the-export), the writer lane in
+  [The startup lane advisories](#the-startup-lane-advisories) above.
 
 #### The startup lane advisories
 
@@ -1788,7 +1832,7 @@ argument, which [one byte gate](#the-one-argument-ceiling) holds to 126976 bytes
   - The `[ui]` carry-over is filtered, not copied: the render owns `theme` and
   `permission_mode` in that table, so the startup drops those keys - the alternation
   `(theme|auto_dark_theme|auto_light_theme|ui_theme|permission_mode)` at
-  `templates/workspace/startup.sh.tftpl:243` - from what it carries across.
+  `templates/workspace/startup.sh.tftpl:235` - from what it carries across.
 
   - The strip is what makes the render's answer the only one in the file: an operator's
   `permission_mode` left beside the render's own line gives one `[ui]` table two identical
@@ -1802,7 +1846,7 @@ argument, which [one byte gate](#the-one-argument-ceiling) holds to 126976 bytes
   leaves a trace, but only when it matters. The body compares the dropped value
   against the `permission_mode` the render itself is about to write and prints
   one `warning:` line naming the dropped value only when the two differ
-  (`templates/workspace/startup.sh.tftpl:250`). The equal case is the common
+  (`templates/workspace/startup.sh.tftpl:242`). The equal case is the common
   one: the file carried what the render was going to write anyway, so the
   replacement loses nothing, and the boot stays silent. The differing case is
   how a workspace starts prompting, or stops prompting, with nobody able to say
@@ -2334,7 +2378,7 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   `~/.grok/notes-setup.sh` uses above.
 
   Its one reader is `~/.bashrc`, which sources it under
-  `set -a` (`templates/workspace/startup.sh.tftpl:83-87`), and that login shell is what every
+  `set -a` (`templates/workspace/startup.sh.tftpl:74-78`), and that login shell is what every
   terminal, tmux pane and command in the workspace inherits from. The file sits on the
   workspace's own home volume (`templates/common/infisical-secrets.sh.tftpl:111-114`), where every shell
   that workspace runs can read it.
@@ -2345,9 +2389,10 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   as `export KEY='value'` under quoting with no escape hatch, because the CLI's own dotenv
   writer leaves an embedded single quote raw, which makes its output either unsources or
   runnable (`templates/common/infisical-secrets.sh.tftpl:124-130`, `:242`). That is what makes the
-  `.bashrc` source above safe, and it is why the reader and the publish step are one pair -
-  the startup comment says to read the publish step before changing either side
-  (`templates/workspace/startup.sh.tftpl:78-79`).
+  `.bashrc` source above safe, and it is why the reader and the publish step are one pair:
+  sourcing is safe only because of what the writer does, so read the publish step of
+  `templates/common/infisical-secrets.sh.tftpl` and
+  [operate/secrets.md](operate/secrets.md) before changing either side.
 - Every `INFISICAL_` name is filtered out of that file, and that filter is the load-bearing
   line (`templates/common/infisical-secrets.sh.tftpl:205`): the vault's own address and
   Universal Auth pair are plausible keys in the very project being exported, and they must
@@ -2361,7 +2406,7 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   promised order (`coder_script_order` needs Coder >= v2.39, see
   [The one-argument ceiling](#the-one-argument-ceiling)): a first boot whose startup script
   wins the race still ends up with a working hook, and the leading `grep -qs` keeps a later
-  start from appending the block twice (`templates/workspace/startup.sh.tftpl:71-87`).
+  start from appending the block twice (`templates/workspace/startup.sh.tftpl:74-78`).
 
 #### Best-effort, and bounded
 

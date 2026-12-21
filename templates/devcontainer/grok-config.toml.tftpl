@@ -875,11 +875,7 @@ SEARXNG_DEFAULT_LANGUAGE = "all"
 # neither list stays readable and editable, so prefer the plain `.env` for
 # anything secret and keep every populated variant out of git (.gitignore
 # ignores the family and un-ignores only the names allowed below).
-# An ask rule prompts even under always-approve - that is the human-in-the-loop
-# seam: routine commands run, and the sensitive ones - trunk pushes, hard
-# resets, branch and remote-ref deletion, merges, sudo, volume destruction -
-# wait for the operator. deny outranks ask, and ask outranks allow, in every
-# mode.
+# The ask seam and the deny/ask/allow precedence are documented in docs/coder-templates.md.
 [permission]
 deny = [
   "Bash(rm -rf *)",

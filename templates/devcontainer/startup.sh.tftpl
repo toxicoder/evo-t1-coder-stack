@@ -68,15 +68,6 @@ if ! grep -qs 'grok/bin' "$HOME/.bashrc"; then
 fi
 export PATH="$HOME/.grok/bin:$PATH"
 
-# Vault-fed credentials. The infisical_secrets coder_script writes the project's
-# secrets to ~/.infisical/agent.env; sourcing it here puts them in every shell and
-# command this workspace runs, and set -a exports each line rather than leaving it
-# shell-local. Gated on infisical_hook (main.tf, from var.infisical_enabled), so a
-# stack that never adopted the vault gets no line in a file the operator owns. The
-# existence test sits inside the appended line because the fetch is a separate
-# coder_script with no promised order; the grep stops a later start doubling it.
-# Sourcing is safe only because of what the writer does: read the publish step of
-# infisical-secrets.sh.tftpl and docs/operate/secrets.md before changing either side.
 # The trim markers are load-bearing. A ~} on either tag eats a newline, and with the one on
 # the opening tag the whole if lands inside the comment above it, leaving its fi for bash to
 # trip over -- which the render gate catches and a rendered-fragment test alone will not.
@@ -276,19 +267,11 @@ GROK_CONFIG_EOF
   sub_prog='/^[[:space:]]*\[/{h=$0;sub(/[[:space:]]*#.*$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);sub(/^\[/,"",h);sub(/\]$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);inside=(h==want);next} inside{print}'
   sub_w="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | sed -nE 's/^[[:space:]]*"?max_concurrent"?[[:space:]]*=[[:space:]]*\+?([0-9][0-9]*)([[:space:]]*#.*)?[[:space:]]*$/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
   sub_f="$(awk -v want=subagents "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null | awk '/^[[:space:]]*$/{next} /^[[:space:]]*max_concurrent[[:space:]]*=/{print prev;exit} {prev=$0}' | sed -nE 's/^[[:space:]]*#[[:space:]]*fleet-width:[[:space:]]*([0-9]+).*/\1/p' | head -1 | sed 's/^0*\([0-9]\)/\1/')"
-    # fleet-width sidecar: the CLI strips every comment from config.toml at session
-    # start, so the echo above can vanish from every out-of-boot reader; park the same
-    # figure in a sibling it never touches, in the same comment form, so subagent-check
-    # can still price the width against this render's fleet. Written whenever the echo
-    # line is present, so the reader falls back to it only where the echo is gone.
     if [ -n "$sub_f" ]; then
       printf '# fleet-width: %s\n' "$sub_f" >"$HOME/.grok/.fleet-width" 2>/dev/null || true
     fi
   sub_narrow="$(awk -v w="$sub_w" -v f="$sub_f" 'BEGIN{if (w ~ /^[0-9]+$/ && f ~ /^[0-9]+$/ && w+0 <= 9999 && f+0 <= 9999 && w+0 < f+0) print "y"}')"
-  # width repair: sub_narrow means this file's own width sits below the ceiling the
-  # same render echoes, so the value outlived its template. The rewrite goes through a
-  # temp file, so a boot that cannot finish leaves the file it was given intact, and
-  # the awk's header normalization is copied from sub_prog so both select one table.
+  # width repair: this file's own width sits below the ceiling the same render echoes.
   sub_fix_prog='/^[[:space:]]*\[/{h=$0;sub(/[[:space:]]*#.*$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);sub(/^\[/,"",h);sub(/\]$/,"",h);sub(/^[[:space:]]+/,"",h);sub(/[[:space:]]+$/,"",h);inside=(h==want);print;next} inside && !fixed && /^[[:space:]]*"?max_concurrent"?[[:space:]]*=/{match($0,/^[[:space:]]*/);cr=($0 ~ /\r$/)?"\r":"";printf "%smax_concurrent = %s%s\n", substr($0,1,RLENGTH), new, cr; fixed=1; next} {print} END {if (!fixed) exit 1}'
   if [ "$sub_narrow" = "y" ]; then
     sub_fixed="$(mktemp 2>/dev/null || true)"
@@ -323,16 +306,7 @@ else
 fi
 
 # --- Fleet drift probe (advisory) ---------------------------------------------
-# Compares the box count the rendered fleet-width line bakes into its
-# parenthetical against the deployments LiteLLM serves now: a push that moved
-# boxes without re-pushing the template leaves the rendered width stale, and
-# this is the one boot line that says so. Fail-open throughout - a missing key,
-# a missing config, a missing parenthetical, or any curl or parse failure prints
-# one skip note and returns clean; the probe never fails a boot. The live count
-# reads /v1/model/info, the one endpoint that carries deployment identities
-# (each deployment's model_info.id; the group-level /model_group/info answers
-# groups and carries none of them), and counts the served deployments whose
-# identity contains agent-swarm-spark-.
+# Rationale: docs/coder-templates.md#rationale-the-startup-twins-no-longer-carry
 fleet_probe() {
   local cfg="$HOME/.grok/config.toml" note baked body live rc url
   [ -n "$${LITELLM_API_KEY:-}" ] || { boot_note "fleet probe skipped (no key)"; return 0; }
