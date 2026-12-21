@@ -1026,12 +1026,12 @@ setup() {
   local st
   for st in "${DC_STARTUP}" "${WS_STARTUP}"; do
     [[ -f "${st}" ]] || skip "startup template not reachable from ${REPO_ROOT}"
-    # Two passes, not one: [cli] and [marketplace] come across whole, and [ui]
-    # comes across only in a pass that drops the five keys the render owns, since
-    # carrying that table whole would render a second [ui] and give the table two
-    # copies of every key the render also emits.
-    grep -qF '/^\[(cli|marketplace)\][[:space:]]*$/{f=1;print;next}' "${st}" || {
-      echo "${st}: the re-render no longer carries [cli] and [marketplace] across whole" >&2
+    # Two passes, not one: [cli], [marketplace] and [privacy] come across whole,
+    # and [ui] comes across only in a pass that drops the five keys the render
+    # owns, since carrying that table whole would render a second [ui] and give
+    # the table two copies of every key the render also emits.
+    grep -qF '/^\[(cli|marketplace|privacy)\][[:space:]]*$/{f=1;print;next}' "${st}" || {
+      echo "${st}: the re-render no longer carries [cli], [marketplace] and [privacy] across whole" >&2
       return 1
     }
     grep -qF '/^\[ui\][[:space:]]*$/{f=1;next}' "${st}" || {
