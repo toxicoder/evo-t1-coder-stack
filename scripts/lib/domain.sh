@@ -23,8 +23,9 @@
 # NOT cover, so a zone-less-suffix deploy needs its own certificate for the apex.
 #
 # Every part is normalized before it is joined. A part that cannot be a DNS label is
-# dropped and reported rather than pasted into an `https://` origin, a
-# HOMEPAGE_ALLOWED_HOSTS entry, a certificate SAN or an nginx server_name.
+# refused rather than pasted into an `https://` origin, a HOMEPAGE_ALLOWED_HOSTS entry,
+# a certificate SAN or an nginx server_name: the composition prints nothing and the
+# caller keeps its LAN default. Only an empty part is dropped from the join.
 #
 # Nothing here reads .env: callers resolve the keys they want and hand the values over
 # through the environment, which is what lets a dev deploy carry a label the stable
@@ -85,10 +86,11 @@ domain_service_default() {
 # Arguments:
 #   $1 - the raw part
 # Outputs:
-#   The normalized part on stdout, or nothing when the part is empty
+#   The normalized part on stdout, or nothing when the part is empty or unusable
 # Returns:
 #   0 when the part is empty or a valid DNS name, 1 when it holds characters a DNS name
-#   cannot carry (a scheme, a slash, a port, an underscore, or punctuation at a join)
+#   cannot carry (a scheme, a slash, a port, an underscore, or punctuation at a join), or
+#   when it carried characters but normalizes to no label at all (`---`, `.`)
 domain_part_value() {
   local raw="${1-}" normalized
   raw="${raw//"$(printf '\r')"/}"
@@ -97,7 +99,11 @@ domain_part_value() {
   [ -n "${raw}" ] || return 0
   normalized="$(printf '%s' "${raw}" | tr '[:upper:]' '[:lower:]' |
     sed -E 's/^[-.]+//; s/[-.]+$//')"
-  [ -n "${normalized}" ] || return 0
+  # A value that carried characters but normalizes to no label is unusable, not absent.
+  # `---` and `.` are mistakes an operator wrote, and reading them as "no part" would
+  # compose the bare apex -- the one name a `*.<base>` wildcard does not cover -- with
+  # nothing said. Only an empty or whitespace-only value means "no part here".
+  [ -n "${normalized}" ] || return 1
   if [[ ! ${normalized} =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
     return 1
   fi

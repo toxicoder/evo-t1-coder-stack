@@ -80,6 +80,23 @@ setup() {
   [ "${status}" -eq 1 ]
 }
 
+@test "domain_part_value: a part that strips away to nothing is refused, not empty" {
+  # The empty case above is a legal "no part here". A value that carried characters and
+  # then lost all of them to the leading/trailing dot-and-hyphen strip is a different
+  # answer: the operator wrote something that is not a label, and reading it as empty
+  # would compose the bare apex with nothing said.
+  run domain_part_value "---"
+  [ "${status}" -eq 1 ]
+  run domain_part_value "."
+  [ "${status}" -eq 1 ]
+  run domain_part_value "-.-"
+  [ "${status}" -eq 1 ]
+  # Whitespace-only is still empty: the trim runs before the strip, so this stays legal.
+  run domain_part_value "   "
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}
+
 # ---------------------------------------------------------------------- domain_part
 
 @test "domain_part: an unset variable falls back to the caller's default" {
@@ -209,6 +226,29 @@ setup() {
   run public_host_for STACK_CODER_NAME coder
   [ "${status}" -eq 1 ]
   [ "${output}" = "" ]
+}
+
+@test "public_host_for: a suffix that normalizes to no label is refused, not read as empty" {
+  # `---` and `.` carry characters but strip away to nothing. Reading them as "no suffix"
+  # would silently compose the bare apex, the one name a `*.<base>` wildcard does not
+  # cover, so the refusal is the honest answer: nothing composes and the caller stays on
+  # its LAN default. Only a genuinely empty or whitespace-only value means "no suffix".
+  local junk
+  for junk in "---" "." "-.-" "..." "-"; do
+    export STACK_SUBDOMAIN_SUFFIX="${junk}"
+    run public_host_for STACK_CODER_NAME coder
+    [ "${status}" -eq 1 ]
+    [ "${output}" = "" ]
+  done
+}
+
+@test "public_host_for: a whitespace-only suffix is empty, not junk" {
+  # The two cases above are the seam this pins from the other side: spaces trim away
+  # before normalization, so this is the optional-suffix path and not a refusal.
+  export STACK_SUBDOMAIN_SUFFIX="   "
+  run public_host_for STACK_CODER_NAME coder
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "coder.example.com" ]
 }
 
 @test "public_host_for: an empty suffix is dropped, not refused, and leaves no stray hyphen" {
