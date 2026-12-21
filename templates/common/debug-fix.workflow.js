@@ -157,9 +157,11 @@ export default async function debugFix(args) {
             `${fix.status === "completed" ? fix.text : "(the fixer did not finish)"}\n\n` +
             `Your angle is ${skeptic.name}: ${skeptic.focus}. The other skeptics on this panel cover the ` +
             `rest, so stay on yours. Speed the angle: if your tools include spawn_subagent, ` +
-            `fan its units out to read-only mappers (at least three - one per acceptance check, per command ` +
-            `to re-run, or per surface to break) and verify each mapper's report before you file a finding; if ` +
-            `you cannot spawn, run the units yourself. Default position: the claim is wrong until the ` +
+            `fan its units out to read-only mappers (one per unit - one per acceptance check, per command to ` +
+            `re-run, per surface to break - three as the floor) and verify each mapper's report before you file ` +
+            `a finding; if you cannot spawn, run the units yourself; the mappers run at depth 1 from the parent ` +
+            `when the angle's harness withholds spawn_subagent - 2026-12-21 measurement, probe session ` +
+            `01a29a1a-62c8-7890-a4a0-e31c061de033. Default position: the claim is wrong until the ` +
             `artifact proves it. Cite path:line and the command you ran for each finding, and write nothing.\n\n` +
             (skeptic.name === "requirements" && acceptance
               ? `Reporter's acceptance wording:\n${acceptance}\n`
