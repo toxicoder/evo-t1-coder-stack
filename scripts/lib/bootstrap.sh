@@ -269,8 +269,8 @@ warn_missing_router_hosts() {
   local name
   for name in ${names[@]+"${names[@]}"}; do
     [ -n "${name}" ] || continue
-    # Fixed string, trailing semicolon included: a bare "gmktecbeast" must not
-    # be satisfied by the "coder-gmktecbeast" block that merely ends with it.
+    # Fixed string, trailing semicolon included: a bare suffix such as "mybox" must not
+    # be satisfied by the "coder-mybox" block that merely ends with it.
     if ! grep -Fq -- "server_name ${name};" "${conf}"; then
       echo "warning: ${name} is not a server_name in ${conf}: the router answers 421 for that Host, so add the server block or fix STACK_PUBLIC_HOSTS"
     fi
