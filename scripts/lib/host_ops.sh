@@ -234,10 +234,18 @@ host_ops_purpose() {
 # Returns:
 #   0; 1 when the root or the stem is empty
 host_ops_build_run_argv() {
-  local root="${1:-}" stem="${2:-}" user=""
+  local root="${1:-}" stem="${2:-}" user="" user_name=""
   [ -n "${root}" ] && [ -n "${stem}" ] || return 1
   shift 2
   user="$(id -u):$(id -g)"
+  # USER gives bazelisk a name for the runner uid, which the golden image passwd
+  # file does not list. Resolve it so the lookup can never fail the call: a uid
+  # with no passwd name (a CI runner uid such as 1001) makes `id -un` exit
+  # non-zero, and a failing command substitution inside this array assignment
+  # aborts the whole call under `set -e`. Fall back to the numeric uid, which
+  # `id -u` always answers.
+  user_name="${USER:-$(id -un 2>/dev/null || true)}"
+  [ -n "${user_name}" ] || user_name="$(id -u)"
   HOST_OPS_DOCKER_ARGV=(
     docker run --rm
     --user "${user}"
@@ -245,7 +253,7 @@ host_ops_build_run_argv() {
     -v "${HOST_OPS_DOCKER_SOCKET}:/var/run/docker.sock"
     -w "${root}"
     -e "HOME=/tmp"
-    -e "USER=${USER:-$(id -un)}"
+    -e "USER=${user_name}"
     --add-host=host.docker.internal:host-gateway
     "${HOST_OPS_IMAGE_TAG}"
     bazelisk run "//scripts:${stem}"

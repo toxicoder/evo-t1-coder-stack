@@ -327,6 +327,29 @@ PY
   fi
 }
 
+@test "host-ops: build_run_argv survives a runner uid the image has no name for" {
+  source_cli
+  # A CI runner uid need not appear in the golden image passwd file, so `id -un`
+  # fails for it. The argv is one array assignment, and under `set -e` a failing
+  # command substitution inside an assignment aborts the whole call: the old
+  # ${USER:-$(id -un)} left that substitution in the array, so every `run` test
+  # went red on a nameless-uid runner while passing on a named-uid laptop. Shadow
+  # id so -un fails (uid 1001 has no name, as on the runner) but -u/-g still
+  # answer, clear USER to force the fallback, and prove the argv is built with
+  # USER falling back to the numeric uid.
+  id() {
+    case "${1:-}" in
+      -un) return 1 ;;
+      -u | -g) printf '1001\n' ;;
+      *) return 0 ;;
+    esac
+  }
+  unset USER
+  host_ops_build_run_argv "${REPO_ROOT}" github-auth -- check --source=env
+  [[ "${HOST_OPS_DOCKER_ARGV[*]}" == "docker run --rm --user 1001:1001 "* ]]
+  [[ "${HOST_OPS_DOCKER_ARGV[*]}" == *"-e USER=1001"* ]]
+}
+
 @test "host-ops: parse_args splits options from the verb and the stem's words" {
   source_cli
   parse_args --json --dry-run run github-auth -- check --source=env
