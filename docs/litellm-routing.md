@@ -707,9 +707,9 @@ the other two boxes sit reachable and under-offered.
 
 That check is a panel of three skeptics dispatched in one turn - the requirements angle,
 the proof angle that re-runs the producers' own `done:` commands, and the adversary angle -
-each riding `agent-review`, each owning no file, and each running three read-only mappers
-of its own at minimum under `max_depth` 2, with more going out while the tree budget still
-has free streams.
+each riding `agent-review`, each owning no file, and each running read-only mappers of its
+own - one per unit of its angle under `max_depth` 2, three per angle as the floor, and as
+many more as the tree budget still has free streams.
 
 Three spawners with the floor's three mappers each is a 12-stream what-if this page does the
 arithmetic for, priced against the fleet's stream count rather than a figure written down

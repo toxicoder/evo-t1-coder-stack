@@ -1337,11 +1337,15 @@ rather than reading their reports. The default panel is three angles:
 - proof, which runs the `done:` commands and quotes what they printed
 - adversary, which looks for the regression, the edge state and the flag-off path
 
-Each skeptic runs at least three read-only mappers of its own under the depth above - three is
-the floor `templates/common/feature-implementation.SKILL.md` gives the panel, never a ceiling,
-and what bounds the number is the free streams the tree budget leaves rather than the count
-three - so a skeptic scopes its own evidence instead of handing the request back through the
-parent, while the tree's `1 + spawns` total still has to stay inside the fleet's streams.
+Each skeptic runs its angle through read-only mappers under the depth above - one per unit of
+that angle, one per acceptance check, per `done:` command, per surface family, three per angle
+as the floor `templates/common/feature-implementation.SKILL.md` gives the panel and as many
+more as the tree budget leaves free, since a serial self-pass while the fleet has free streams
+is a refusal you earn with a sentence. An angle whose harness grants `spawn_subagent` spawns
+its unit mappers itself; one that does not - this build, re-measured 2026-12-21 by probe
+session 01a29a1a-62c8-7890-a4a0-e31c061de033 - gets them from the parent at depth 1 in the
+same turn as the panel, and the angle owner verifies every claim reported. The tree's
+`1 + spawns` total still has to stay inside the fleet's streams.
 
 `templates/common/ez-micro-plan.plan_check.py`'s `check_review_task` accepts a `review:`
 key naming the whole panel, comma or space separated, and its `check_reviewer` holds each
