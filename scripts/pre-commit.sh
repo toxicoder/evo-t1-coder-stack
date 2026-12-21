@@ -8,8 +8,9 @@
 # reach GitHub as easily as a green one.
 #
 # Three depths, so the expensive part is only paid where it earns its keep:
-#   default   hermetic: //:test-fast, //:lint, the compose file, the env samples.
-#             No network, no node_modules. This is what pre-commit runs.
+#   default   hermetic: //:test-fast, //:lint, //:validate, the compose file,
+#             the env samples. No network, no node_modules. This is what
+#             pre-commit runs.
 #   --all     adds //:test-all: the npm-backed docs gates and the measured
 #             coverage targets. Needs node_modules (the npm runner installs on
 #             demand) and network for the first install. This is what pre-push
@@ -87,6 +88,9 @@ run_hermetic_gate() {
   # server, which is also how the //:test-fast line above works.
   phase "${bazel} run //tests:owned_files_audit"
   "${bazel}" run //tests:owned_files_audit || rc=1
+  # //:validate is an sh_binary, not a test member: it joins as its own `run`.
+  phase "${bazel} run //:validate"
+  "${bazel}" run //:validate || rc=1
   phase "cmp .env.sample .env.example"
   cmp .env.sample .env.example || rc=1
   if has_tool docker; then

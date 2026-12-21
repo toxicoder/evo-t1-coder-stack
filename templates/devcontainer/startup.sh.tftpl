@@ -303,9 +303,8 @@ GROK_CONFIG_EOF
       boot_warn "subagents width $sub_w is below the fleet's $sub_f and boot could not rewrite the stack-owned file - a value that outlived its template (docs/troubleshooting.md#the-rendered-width-is-below-fleet-width)"
     fi
   fi
-  # writer-lane advisory: same verdict as is_unpinned_lane in scripts/subagent-check.sh,
-  # over the pins this render just wrote. Why each piece reads the way it does is in
-  # docs/coder-templates.md#the-startup-lane-advisories.
+  # writer-lane advisory: the is_unpinned_lane verdict over the pins this render
+  # just wrote (docs/coder-templates.md#the-startup-lane-advisories).
   sub_lanes="$(awk -v want='subagents.models' "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null |
     sed -nE 's/^[[:space:]]*"?(general-purpose|implementer|documenter|tester)"?[[:space:]]*=[[:space:]]*"([^"]*)".*/\2/p')"
   sub_pinned="$(awk -v lanes="$sub_lanes" 'BEGIN{lifted=" agent-swarm agent-explore agent-review agent-swarm-fast ";for(i=1;i<=split(lanes,a);i++){n++;if(index(lifted," "a[i]" ")>0)unpinned++;else if(!seen)seen=a[i]}if(n&&unpinned==0)print seen}')"

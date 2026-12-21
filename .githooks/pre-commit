@@ -7,7 +7,8 @@
 # behind your back).
 #
 # Runs the fast, hermetic half of the gate through scripts/pre-commit.sh:
-# //:test-fast, //:lint, docker compose config, and the env-sample comparison.
+# //:test-fast, //:lint, //:validate, docker compose config, and the
+# env-sample comparison.
 # No network, no node_modules. The full set, including the npm-backed docs gates
 # and the measured coverage targets, runs on pre-push and on GitHub.
 #

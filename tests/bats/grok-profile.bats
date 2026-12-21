@@ -707,19 +707,10 @@ dropdown_fields() {
         return 1
       }
     done < <(grep -E '^# fleet-width:' "${tf}" | grep -oE '\([^)]*\)' || true)
-    # The bare shape: the workspace twin's %{else} line is the bare form itself,
-    # and the devcontainer twin appends the note only through its empty-branch
-    # conditional, so an empty note still renders the bare line.
-    case "${twin}" in
-      workspace)
-        require_count "${twin} twin ships the bare fleet-width line" 1 \
-          '^# fleet-width: [$][{]grok_subagent_fleet_width[}]$' "${tf}" || return 1
-        ;;
-      devcontainer)
-        require_fixed "${twin} twin's echo appends the note only when set" \
-          'grok_fleet_note == "" ? "" :' "${tf}" || return 1
-        ;;
-    esac
+    # The bare shape: each twin's %{else} line is the bare form itself, so an
+    # empty note still renders the bare line.
+    require_count "${twin} twin ships the bare fleet-width line" 1 \
+      '^# fleet-width: [$][{]grok_subagent_fleet_width[}]$' "${tf}" || return 1
   done
 }
 
