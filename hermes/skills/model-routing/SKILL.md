@@ -175,15 +175,18 @@ Notes that matter:
 
 ### The turbo box and the two bench boxes
 
-- `agent-turbo` is one vLLM box, not a fleet. It answers at roughly 60 tok/s -- faster
-  than any Spark -- it always emits a `reasoning` field, and it holds roughly one
-  stream, so it is a box for one conversation at a time.
+- `agent-turbo` is one vLLM box, not a fleet. It always emits a `reasoning` field. The
+  previous weights answered at roughly 60 tok/s on one stream -- faster than any Spark --
+  and the checkpoint it serves now, `Qwen4-35B-A3B-NVFP4`, publishes no throughput; the
+  launcher defaults the box to 2 concurrent streams (`--max-num-seqs 2`), so it is a box
+  for a conversation or two.
 
-  A fan-out still goes to `agent-swarm`: a second request to this box queues behind the
-  first rather than spreading. And the level it bakes is a shape rather than a speed --
-  the box takes `reasoning_effort` and answers the same length at the same speed (measured
-  59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`) -- so `agent-turbo` is the row
-  that bakes `xhigh` and `deep-chat` the one that bakes `medium`.
+  A fan-out still goes to `agent-swarm`: a third request to this box queues behind the
+  first two rather than spreading. And the level it bakes is a shape rather than a dial --
+  the previous weights measured 59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`,
+  and the checkpoint served now takes no per-request thinking level at all, `--reasoning-
+  parser qwen4` being a launch flag -- so `agent-turbo` is the row that bakes `xhigh` and
+  `deep-chat` the one that bakes `medium`.
 - `deep-chat` is that same box, that same served id and that same window as `agent-turbo`,
   with `medium` baked: the dense conversational row, for a conversation that wants the
   fast box without asking for the xhigh shape. It is one of the four lanes that compact,

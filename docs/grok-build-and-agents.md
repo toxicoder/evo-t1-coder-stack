@@ -759,9 +759,14 @@ The seventeen at a glance:
   is the dense conversational alias for interactive surfaces: the same Turbo vLLM box
   and the same served id as `agent-turbo`, under its own alias, the level a new session
   starts on being `medium` rather than `xhigh`. The picker is offering a choice that does
-  not change the answer: that box runs at the same speed at every level and emits its
-  `reasoning` field whatever the request asks (measured 2026-12-06), so the level there
-  is not a throughput switch.
+  not change the answer, and the reason is stronger than the old measurement: that box
+  exposes no per-request thinking level at all, so a level baked here never reaches the
+  engine - thinking is a launch-time choice there, `--reasoning-parser qwen4` in its
+  launcher, and not a field a request can set
+  (`github.com/toxicoder/proxmox-lxc-qwen-rtx5090`). The measurement pointed the same way
+  on the weights that box served then, `Qwen3.8-27B-NVFP4`: it ran at the same speed at
+  every level and emitted its `reasoning` field whatever the request asked (measured
+  2026-12-06), so the level there was not a throughput switch either.
   The figures sit in
   [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
 - The three bench entries set `supports_reasoning_effort = false`, and those three

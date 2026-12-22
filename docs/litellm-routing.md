@@ -385,9 +385,9 @@ whole group instead of queueing behind one box.
 | `coder-fast` | `qwen2.5-coder:14b` | Arc | kept, one deployment | the small coder alias |
 | `compaction-fast` | `qwen2.5-coder:14b` | Arc | kept, one deployment | the cross-family summary target `EVO_T1_FAST_COMPACTION_TARGET` can name; not a client choice |
 | `chat` | `qwen2.5:7b` | Arc | kept, one deployment | the text-only fallback; a Coder Agents chat model |
-| `agent-turbo` | `/models/Qwen3.8-27B-NVFP4` | turbo (vLLM) | kept, one deployment | the default session lane, `grok_default_model` |
-| `deep-chat` | `/models/Qwen3.8-27B-NVFP4` | turbo | kept, one deployment | the dense conversational alias at `medium`, in both create-form dropdowns |
-| `compaction-turbo` | `/models/Qwen3.8-27B-NVFP4` | turbo | kept, one deployment | the turbo family's compaction target |
+| `agent-turbo` | `/models/Qwen4-35B-A3B-NVFP4` | turbo (vLLM) | kept, one deployment | the default session lane, `grok_default_model` |
+| `deep-chat` | `/models/Qwen4-35B-A3B-NVFP4` | turbo | kept, one deployment | the dense conversational alias at `medium`, in both create-form dropdowns |
+| `compaction-turbo` | `/models/Qwen4-35B-A3B-NVFP4` | turbo | kept, one deployment | the turbo family's compaction target |
 | `bench` | whatever GGUF the boxes hold | both EVO-X2 (llama.cpp) | lifted | the bench pair |
 | `bench-1` | whatever GGUF the first box holds | first EVO-X2 | kept, one deployment | the first hop of `bench`'s chain |
 | `bench-2` | whatever GGUF the second box holds | second EVO-X2 | kept, one deployment | the second hop of `bench`'s chain |
@@ -516,7 +516,7 @@ rests on is four sentences:
 - `model:` is sent to the backend verbatim, so `qwen4-35b-a3b-nvfp4` has to match the
   served id byte-for-byte, case and hyphens included. The turbo box is the same way:
   vLLM validates the id it is asked for, so `agent-turbo` carries
-  `/models/Qwen3.8-27B-NVFP4` exactly.
+  `/models/Qwen4-35B-A3B-NVFP4` exactly.
 - The llama.cpp boxes on the bench tier are the exception: that runtime answers from
   whichever GGUF is loaded and never reads the requested id, so the `model:` line there
   is inert by design. See
@@ -1128,6 +1128,10 @@ whatever GGUF each was handed.
   262144 window the box must run with: vLLM has to launch it with
   `max_model_len >= 262144`. `bazelisk run //scripts:bench -- status` reports what it
   answers.
+- Both load-bearing facts about the box come from its own launcher,
+  `github.com/toxicoder/proxmox-lxc-qwen-rtx5090` (`scripts/launch-vllm.sh`): the served
+  id is `/models/Qwen4-35B-A3B-NVFP4`, which is what `model:` has to carry byte-for-byte,
+  and `--max-num-seqs 2`, so the box admits two concurrent streams by default.
 - `agent-turbo` bakes `reasoning_effort: xhigh`; `deep-chat` bakes `medium` - the
   dense conversational alias of the tier, registered as a Coder Agents chat model and
   offered in both create-form dropdowns, with the same `max_tokens: 73728` ceiling as
@@ -1144,11 +1148,14 @@ whatever GGUF each was handed.
   box holds, which is the shape the rest of this section argues for: the box serves one
   deep conversation at a time, so the fan-out lives beside it on the Spark lanes and
   never on it.
-- Measured 2026-12-06 against the box's own `/v1`: 59.8 tok/s, a real `tool_calls`
-  array, `/health` 200, and roughly one stream of concurrency.
+- Measured 2026-12-06 against the box's own `/v1`, on the previous weights: 59.8 tok/s,
+  a real `tool_calls` array, `/health` 200, and roughly one stream of concurrency. That
+  stream count is what that box measured under those weights, not a cap this config sets;
+  the cap is the launcher's `--max-num-seqs 2`.
 - The baked level is for parity, not for choice: `reasoning_effort` reaches that box and
   changes nothing about the answer - 59.8 / 59.8 / 59.6 tok/s at `low` / `medium` /
-  `xhigh`, with a `reasoning` field emitted whatever the request asks for.
+  `xhigh`, measured on the same previous weights, with a `reasoning` field emitted
+  whatever the request asks for.
 
 #### Why this box never joins a fan-out lane
 
@@ -1236,9 +1243,10 @@ whatever GGUF each was handed.
   own `model` field carries the id of what actually answered. Measured 2026-12-06 on
   both.
 - The turbo box across the aisle does the opposite, which is the contrast that settles
-  the rule: `Qwen3.8-27B-NVFP4` and `qwen3.8-27b-nvfp4` both answer 404 there and only
-  `/models/Qwen3.8-27B-NVFP4` answers 200, so `agent-turbo` has to name the served id
-  byte-for-byte. The bench boxes will not tell you a wrong id is wrong.
+  the rule: measured 2026-12-06 on the previous weights, the served id without its
+  `/models/` path and a lower-cased copy of it both answered 404 there, and only the
+  served id verbatim answered 200, so `agent-turbo` names the served id byte-for-byte and
+  keeps its leading slash. The bench boxes will not tell you a wrong id is wrong.
 - So `bench`'s `model:` line reads `openai/evo-x2-bench`, a string no runtime reads, and
   the alias names the tier and the boxes instead. What those boxes may hold is a
   `MODEL_FILE` decision in the `llama-server` unit on each - any of

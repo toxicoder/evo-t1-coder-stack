@@ -1075,8 +1075,12 @@ the box agree at 262144: auto-compaction fires near 183,500, 0.70 of the declare
 while the box clamps the prompt at 188,416, and 183,500 plus the 73728 completion budget is
 257,228, under the 262144 the box serves. The summary leaves before the clamp is reached.
 
-Measured 2026-12-21 on the stack host, across the restart that closed it. Each command is its
-own invocation and prints its own counters, so both halves are recorded separately:
+Measured 2026-12-21 on the stack host, across the restart that closed it, and on the weights
+that box served then, `Qwen3.8-27B-NVFP4`: the block below is a transcript of those runs and
+not of the checkpoint the box serves now, and the `model` string in both `status` lines is
+that id, which `//scripts:bench` reads off the box's own `/v1/models` rather than out of any
+config (`scripts/bench.sh:18`). Each command is its own invocation and prints its own counters,
+so both halves are recorded separately:
 
 ```text
 before, bazelisk run //scripts:bench -- status:
@@ -1096,6 +1100,10 @@ after, bazelisk run //scripts:bench -- verify turbo:
 Nothing in the config changed between the two: the restart is what moved the window the box
 reports from 131072 to 262144. A box still serving the shorter window answers UP in `status`
 and fails `verify`, so `verify turbo` is the half of the pair that settles the question.
+The window the rule is about did not move with the checkpoint: the box serves
+`Qwen4-35B-A3B-NVFP4` at the same 262144
+(`github.com/toxicoder/proxmox-lxc-qwen-rtx5090`), so what changed on the swap is the `model`
+string `status` prints, not the window `verify` compares.
 
 #### Why auto-compaction does not catch it
 
