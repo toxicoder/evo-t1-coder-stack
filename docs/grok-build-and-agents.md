@@ -997,9 +997,11 @@ The four pins at a glance:
   `auto`, `always-approve`) names another, and the contributor seed takes the same
   choice from `GROK_PERMISSION_MODE`.
 
-  What relaxes is prompting, not the guardrails: a
+  What relaxes is ordinary prompting, not the guardrails: a
   `deny` rule still outranks every other list under always-approve, so the dotenv reads
-  and the `rm -rf` deny still refuse.
+  and the `rm -rf` deny still refuse, and the `ask` rules on shell commands still hold
+  the sensitive ones - trunk pushes, hard resets, branch and remote-ref deletion,
+  merges, sudo, volume destruction - for the operator.
 
 #### The notification protocol is a stack decision
 

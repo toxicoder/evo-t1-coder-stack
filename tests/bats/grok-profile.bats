@@ -1734,15 +1734,18 @@ lift_cli_carry_over() {
 }
 
 @test "grok_profile: docs/coder-templates.md states the ask precedence both twins point at" {
-  # The pointer above is only true if the page it names carries the two claims: that an
-  # ask rule prompts under always-approve, and the order the three tables answer in.
-  # Pinned as the sentences themselves, so a rewrite that keeps the meaning but drops
-  # the seam's name is a doc edit this suite makes visible.
+  # The pointer above is only true if the page it names carries the three claims: that an
+  # ask rule on a shell command prompts under always-approve, that the other ask rules
+  # do not, and the order the three tables answer in. Pinned as the sentences
+  # themselves, so a rewrite that keeps the meaning but drops the seam's name is a doc
+  # edit this suite makes visible.
   local page
   page="${REPO_ROOT}/docs/coder-templates.md"
   require_page "${page}" || return 1
-  require_fixed "the page states that an ask rule prompts under always-approve" \
-    'An ask rule prompts even under always-approve' "${page}" || return 1
+  require_fixed "the page states that a shell-command ask rule prompts under always-approve" \
+    'An ask rule on a shell command prompts even under always-approve' "${page}" || return 1
+  require_fixed "the page states that the other ask rules do not prompt under always-approve" \
+    'Other, non-shell ask rules do not prompt under always-approve' "${page}" || return 1
   require_fixed "the page states the order deny, ask, allow answer in" \
     'deny outranks ask, and ask outranks allow' "${page}" || return 1
 }

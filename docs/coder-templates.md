@@ -939,12 +939,14 @@ What a create form shows, in `workspace` order.
     - `default` (the CLI's own policy, which does prompt)
     - `ask` (a tool call waits for a person)
     - `auto` (prompts less than `ask`)
-    - `always-approve` (nothing prompts; the product name for `bypassPermissions`).
+    - `always-approve` (the product name for `bypassPermissions`; ordinary prompts are
+      skipped, and the `deny` list and the `ask` rules on shell commands still hold).
 
     - What it
-    relaxes is prompting only - the `[permission]` deny list the render ships still
-    refuses the dotenv reads, the `Bash(rm -rf *)` form and the commit guards in every
-    mode.
+    relaxes is ordinary prompting only - the `[permission]` deny list the render ships
+    still refuses the dotenv reads, the `Bash(rm -rf *)` form and the commit guards in
+    every mode, and the `ask` list still waits for the operator on the sensitive shell
+    commands it names.
 
     - `order = 10`, so it sorts after the editor theme rather than beside the two
     themes.
@@ -1756,11 +1758,13 @@ workspace restart.
 
 #### The ask seam and the deny/ask/allow precedence
 
-- An ask rule prompts even under always-approve - that is the human-in-the-loop
-  seam: routine commands run, and the sensitive ones - trunk pushes, hard
-  resets, branch and remote-ref deletion, merges, sudo, volume destruction -
-  wait for the operator. deny outranks ask, and ask outranks allow, in every
-  mode.
+- An ask rule on a shell command prompts even under always-approve - that
+  is the human-in-the-loop seam: routine commands run, and the sensitive
+  ones - trunk pushes, hard resets, branch and remote-ref deletion,
+  merges, sudo, volume destruction - wait for the operator on both
+  routes, an unattended session declined without ending its turn.
+  Other, non-shell ask rules do not prompt under always-approve.
+  deny outranks ask, and ask outranks allow, in every mode.
 - Both `grok-config.toml.tftpl` twins carry the rule as data and one comment
   line above `[permission]` that points here, so the reasoning stays out of
   the argument [the one byte gate](#the-one-argument-ceiling) weighs.
