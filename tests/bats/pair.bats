@@ -99,7 +99,7 @@ compose_volumes_block() {
   run awk '/^FROM/ {img = $2} END {print img}' "${DOCKERFILE}"
   [ "${output}" = "debian:bookworm-slim" ]
   # The builder stage is the pinned golang image.
-  run grep -E '^FROM[[:space:]]+golang:1\.25' "${DOCKERFILE}"
+  run grep -E '^FROM[[:space:]]+golang:1\.27' "${DOCKERFILE}"
   [ "${status}" -eq 0 ]
 }
 
