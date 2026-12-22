@@ -110,7 +110,7 @@ The full reference - every subcommand and flag, and what the stack runners take 
   Homepage password, and `bazelisk run //scripts:dashboard-password` does not rotate it.
 
   That basic auth stays on every door. Hermes refuses to bind `0.0.0.0` with no
-  provider (measured at v0.22.5; the release notes through v0.23.2 record no change
+  provider (measured at v0.22.5; the release notes through v1.0.8 record no change
   to it). v0.23.0 added a second door - the Webapp, which serves the Desktop
   workspace from the gateway on its own listener - and this stack ships it open on
   `:9120` behind the same basic auth: the seed sets `webapp.enabled` to `true`.
@@ -430,9 +430,10 @@ What adopting it takes, in order:
 
 - **The Webapp listener.** The app talks to the gateway's Webapp listener - the
   second listener v0.23.0 added, which serves the Desktop workspace single-user,
-  acting as the signed-in operator. The seed ships it on at `:9120` behind the
-  dashboard basic-auth triple, and the `webapp-door` doctor check warns when an
-  operator edit closes the door in the seed, the volume copy, or the container env.
+  acting as the signed-in operator. It is the shipped browser door on `:9120`,
+  guarded by the dashboard basic-auth triple, and the `webapp-door` doctor check
+  warns when an operator edit closes it in the seed, the volume copy, or the
+  container env.
 - **Reach.** This stack publishes the listener on LAN `:9120` behind the basic-auth
   triple, and it rides the public name when one is set, so a phone's reach is the
   LAN or the public origin with those credentials; upstream's own path for a
@@ -444,9 +445,9 @@ What adopting it takes, in order:
   (https://github.com/NousResearch/hermes-official-plugins), which this stack does
   not install: the seed carries no plugin configuration.
 
-Until an operator opens all three, the phone story is the Chat tab over the public
-name or LAN, the push channel above, and the coding-agent verbs - every one of
-them already wired.
+The first two are shipped; until an operator installs the connector plugin, the
+phone story is the Chat tab over the public name or LAN, the push channel above,
+and the coding-agent verbs - every one of them already wired.
 
 ### The questions you ask, and the verbs that answer them
 
@@ -511,7 +512,7 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 | `approvals` | manual, with cron and unattended both deny |
 | `terminal-cwd`, `write-root`, `web-lane`, `keyless-egress`, `mcp-servers`, `seed-drift`, `mount-identity`, `image-pin`, `model-key`, `dashboard`, `memories` | - |
 | `anywhere-door` | the API server's enabled/keyed/bound state, and whether the push channel can be answered by strangers |
-| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is on by default on `:9120` behind the same basic-auth triple, and an operator edit closing the door warns |
+| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is open on `:9120` behind basic auth, so the gateway's browser door is the Webapp, and an operator edit closing the door warns |
 | `agent-verbs` | whether the assistant can still reach `scripts/coder-sessions.sh` and the socket those verbs read |
 | `workspace-ops` | whether `scripts/workspace-ops.sh` is on the checkout, parses, and its read-only `list` verb answers 0 |
 | `host-ops` | whether `scripts/host-ops.sh` is on the checkout, parses, and its read-only `check` verb answers 0 |
