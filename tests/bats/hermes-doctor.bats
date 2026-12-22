@@ -1292,7 +1292,7 @@ load_cli_fn() {
 
 @test "doctor_pinned_image: reads the assistant's own image and no other service's" {
   load_cli_fn doctor_pinned_image || fail "could not load doctor_pinned_image"
-  printf 'services:\n  db:\n    image: postgres:17\n  hermes:\n    image: nousresearch/hermes-agent:v1.0.8\n  litellm:\n    image: ghcr.io/berriai/litellm:v1.102.1\n' \
+  printf 'services:\n  db:\n    image: postgres:17.12\n  hermes:\n    image: nousresearch/hermes-agent:v1.0.8\n  litellm:\n    image: ghcr.io/berriai/litellm:v1.114.2\n' \
     >"${CHECKOUT}/docker-compose.yml"
   assert_eq "the assistant's image, not postgres or litellm" \
     "nousresearch/hermes-agent:v1.0.8" "$(doctor_pinned_image)"
