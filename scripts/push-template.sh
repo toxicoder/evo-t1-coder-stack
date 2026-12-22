@@ -84,6 +84,11 @@ set -euo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/template-push.sh disable=SC1091
 source "${SELF_DIR}/lib/template-push.sh" # sources common.sh + coder_api.sh itself
+# dind_image_ref / ensure_dind_image, the DinD arming helpers the Preflight phase
+# below reads the pins through. bootstrap.sh is helpers only, so sourcing it here
+# runs nothing.
+# shellcheck source=lib/bootstrap.sh disable=SC1091
+source "${SELF_DIR}/lib/bootstrap.sh"
 # No --json mode: an inherited JSON_MODE would send every line to stderr.
 unset JSON_MODE
 
@@ -332,6 +337,47 @@ if [ "${probe_rc}" != "0" ]; then
   fi
   die "the Coder API at ${CONTAINER_API_URL} is not answering inside the ${CODER_SERVICE} container ($(first_line "${buildinfo}")) — check: bazelisk run //scripts:prod-stack -- logs --tail 100 ${CODER_SERVICE}"
 fi
+
+# The devcontainer template's dind data source only inspects the host store and
+# never pulls, so a dind_image bump no bootstrap has run since leaves every push
+# dying at Terraform plan time with "did not find docker image". Arm the refs the
+# selected templates pin, host-side, before a root-equivalent token is minted. A
+# ref that cannot be pulled is a warning and not a refusal: the push runs and the
+# summary counts the warning like any other.
+phase "ensure the DinD sidecar image is in the host store"
+dind_refs=()
+for dind_entry in "${selected[@]}"; do
+  dind_ref="$(dind_image_ref "${dind_entry#*:}/main.tf")"
+  dind_known=0
+  for dind_seen in ${dind_refs[@]+"${dind_refs[@]}"}; do
+    if [ "${dind_seen}" = "${dind_ref}" ]; then
+      dind_known=1
+    fi
+  done
+  if [ "${dind_known}" = 0 ]; then
+    dind_refs+=("${dind_ref}")
+  fi
+done
+for dind_ref in ${dind_refs[@]+"${dind_refs[@]}"}; do
+  # Every selected template whose main.tf pins this ref, so one ref two templates
+  # share is one pull and one warning that names both.
+  dind_pinners=""
+  for dind_entry in "${selected[@]}"; do
+    if [ "$(dind_image_ref "${dind_entry#*:}/main.tf")" = "${dind_ref}" ]; then
+      dind_pinners="${dind_pinners:+${dind_pinners}, }${dind_entry%%:*}"
+    fi
+  done
+  if docker image inspect "${dind_ref}" >/dev/null 2>&1; then
+    log "${dind_ref} is in the host store (present)"
+  elif ensure_dind_image "${dind_ref}"; then
+    log "${dind_ref} is in the host store (pulled)"
+  else
+    # "can die", not "dies": a template whose lookup is count-gated on a toggle
+    # only reaches that plan when the toggle is on, and this line names every
+    # template pinning the ref without knowing which of them gate it.
+    warn "${dind_ref} is not in the host store and could not be pulled - the push of ${dind_pinners} can die at Terraform plan time with: Error: did not find docker image '${dind_ref}'. Retry with: docker pull ${dind_ref}"
+  fi
+done
 
 # -- Push freshness -----------------------------------------------------------
 # A push deploys the bytes this checkout holds, and nothing on the server records

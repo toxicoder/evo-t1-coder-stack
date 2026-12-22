@@ -270,6 +270,53 @@ assert_no_router_vhost() {
   [ "$(dind_image_ref missing.tf)" = "docker:29.10.2-dind" ]
 }
 
+# The helper is silent and prints nothing, so the recorded argv is the only observable:
+# each case installs a fake docker that appends every argv to ${DOCKER_CALLS} and answers
+# `image ...` with one status and every other form with another.
+
+@test "bootstrap: ensure_dind_image returns 0 and pulls nothing when the image is present" {
+  DOCKER_CALLS="${BATS_TEST_TMPDIR}/docker-calls.log"
+  : >"${DOCKER_CALLS}"
+  # A pull that would fail is the proof: only the inspect may reach the log.
+  docker() {
+    printf '%s\n' "$*" >>"${DOCKER_CALLS}"
+    if [ "${1}" = "image" ]; then return 0; fi
+    return 9
+  }
+  run ensure_dind_image docker:29.10.2-dind
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+  [ "$(cat "${DOCKER_CALLS}")" = "image inspect docker:29.10.2-dind" ]
+}
+
+@test "bootstrap: ensure_dind_image pulls the ref when the image is absent" {
+  DOCKER_CALLS="${BATS_TEST_TMPDIR}/docker-calls.log"
+  : >"${DOCKER_CALLS}"
+  docker() {
+    printf '%s\n' "$*" >>"${DOCKER_CALLS}"
+    if [ "${1}" = "image" ]; then return 1; fi
+    return 0
+  }
+  run ensure_dind_image docker:29.10.2-dind
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+  [ "$(cat "${DOCKER_CALLS}")" = "$(printf 'image inspect docker:29.10.2-dind\npull docker:29.10.2-dind')" ]
+}
+
+@test "bootstrap: ensure_dind_image returns non-zero when the image is absent and the pull fails" {
+  DOCKER_CALLS="${BATS_TEST_TMPDIR}/docker-calls.log"
+  : >"${DOCKER_CALLS}"
+  docker() {
+    printf '%s\n' "$*" >>"${DOCKER_CALLS}"
+    if [ "${1}" = "image" ]; then return 1; fi
+    return 7
+  }
+  run ensure_dind_image docker:29.10.2-dind
+  [ "${status}" -ne 0 ]
+  [ "${output}" = "" ]
+  [ "$(cat "${DOCKER_CALLS}")" = "$(printf 'image inspect docker:29.10.2-dind\npull docker:29.10.2-dind')" ]
+}
+
 @test "bootstrap: warn_missing_router_hosts is silent for a served name" {
   printf '    server_name mybox.example.com;\n' > router.conf
   run warn_missing_router_hosts router.conf mybox.example.com

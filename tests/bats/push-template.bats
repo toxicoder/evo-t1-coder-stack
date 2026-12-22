@@ -451,6 +451,51 @@ logs_absent() {
   logs_absent 'docker compose' "${STUB_LOG}/docker.log"
 }
 
+@test "push-template: an image already in the host store is never pulled" {
+  root="$(fake_root push-template.sh)"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"docker:29.10.2-dind is in the host store (present)"* ]]
+  logs_absent 'docker pull' "${STUB_LOG}/docker.log"
+}
+
+@test "push-template: a dind pin missing from the host store is pulled before the push" {
+  root="$(fake_root push-template.sh)"
+  running_stack
+  # Both fake main.tf hold no dind_image pin, so both read the helper's default
+  # tag and the run arms that one ref once.
+  unset STUB_DOCKER_INSPECT
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"docker:29.10.2-dind is in the host store (pulled)"* ]]
+  grep -Fq -- 'docker pull docker:29.10.2-dind' "${STUB_LOG}/docker.log"
+  # One ref two templates share is one pull, not one per template.
+  [ "$(grep -cF -- 'docker pull docker:29.10.2-dind' "${STUB_LOG}/docker.log")" -eq 1 ]
+}
+
+@test "push-template: a dind image that cannot be pulled warns and still pushes" {
+  root="$(fake_root push-template.sh)"
+  running_stack
+  # The inspect has to fail first (running_stack answers it with success) and the
+  # pull has to fail after it, which is what STUB_DOCKER_RC decides.
+  unset STUB_DOCKER_INSPECT
+  export STUB_DOCKER_RC=1
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  # Never fatal: the warning names every template pinning the ref, quotes the
+  # plan-time error, gives the retry, and the pushes run anyway.
+  [[ ${output} == *"warning: docker:29.10.2-dind is not in the host store and could not be pulled - the push of workspace, devcontainer can die at Terraform plan time with: Error: did not find docker image 'docker:29.10.2-dind'. Retry with: docker pull docker:29.10.2-dind"* ]]
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"template workspace pushed; active version ${ACTIVE_ID}"* ]]
+  grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+}
+
 @test "push-template: the guards measure the real twin with no ambient REPO_ROOT" {
   root="$(fake_root push-template.sh)"
   # The throwaway main.tf above has no templatefile() bodies, which is how the size
