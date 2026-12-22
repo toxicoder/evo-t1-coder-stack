@@ -90,7 +90,7 @@ ROOT=""
 # The image this repo pins, read from the compose file at run time. The default
 # is what the audit compares a live container against when the compose file is
 # unreachable, so a stale default reads as drift rather than passing silently.
-HERMES_IMAGE_DEFAULT="nousresearch/hermes-agent:v0.23.2"
+HERMES_IMAGE_DEFAULT="nousresearch/hermes-agent:v1.0.8"
 
 # The web vendors with a bundled provider and a key env. Used only to answer
 # "is one of these present in this container" - the seed routes every search to
@@ -985,7 +985,7 @@ check_dashboard() {
   if [ -n "${user}" ] && [ "${user}" = "${pass}" ]; then
     warn "dashboard: the basic-auth user and the password are the same string"
   fi
-  value="$(doctor_env_of HERMES_DASHBOARD_PUBLIC_URL)"
+  value="$(doctor_env_of HERMES_WEBAPP_PUBLIC_URL)"
   case "${value}" in
     https://*) ok "dashboard: public URL is https" ;;
     http://*) warn "dashboard: public URL is plain http (${value}) - that name rides the router on https" ;;
@@ -994,21 +994,22 @@ check_dashboard() {
 }
 
 # @function check_webapp_door
-# Report the second gateway listener upstream v0.23.0 added.
+# Report the state of the browser door the gateway serves.
 #
-# The Webapp serves the Desktop workspace from the gateway on its own listener,
-# single-user and acting as the signed-in operator, and the dashboard's
-# basic-auth triple does not sit in front of it. It ships off and this stack
-# names it nowhere, so an answer of "on" can only come from an operator edit to
-# the config the container loads or from an env override compose never set -
-# which is why both are read, and why the config is read in the volume as well
-# as in the seed. The env form is tested under either name it may arrive with.
+# The Webapp serves the browser UI from the gateway on :9120, single-user and
+# acting as the signed-in operator, and the dashboard basic-auth triple in
+# docker-compose.yml guards it. The shipped seed pins enabled: true, so a seed
+# that says false is a failure - the door this stack ships is open - while a
+# volume copy or an env override that says false is an operator edit that
+# closed the door: a warning, because the terminal door still works. That is
+# why the config is read in the volume as well as in the seed, and why the env
+# form is tested under either name it may arrive with.
 # Globals:
 #   ROOT, ENV_FILE, COMPOSE_FILE, DRY_RUN
 # Arguments:
 #   None
 # Outputs:
-#   ok:, error:, or note: lines; never a value
+#   ok:, warning:, error:, or note: lines; never a value
 # Returns:
 #   0 always; a failure is recorded with fail_item
 check_webapp_door() {
@@ -1024,7 +1025,7 @@ check_webapp_door() {
     [ -f "${file}" ] || continue
     block="$(sed -n '/^[[:space:]]*webapp:/,/^[^[:space:]]/p' "${file}")"
     if printf '%s\n' "${block}" |
-      grep -qE '^[[:space:]]*enabled:[[:space:]]*(true|True|TRUE|yes|Yes|YES|on|On|ON|1)[[:space:]]*$'; then
+      grep -qE '^[[:space:]]*enabled:[[:space:]]*(false|False|FALSE|no|No|NO|off|Off|OFF|0)[[:space:]]*$'; then
       where="${file}"
       break
     fi
@@ -1034,17 +1035,19 @@ check_webapp_door() {
       value="$(doctor_env_of "${name}")"
       [ -n "${value}" ] || value="$(env_get "${envf}" "${name}")"
       case "${value}" in
-        1 | true | True | TRUE | yes | Yes | YES | on | On | ON)
+        0 | false | False | FALSE | no | No | NO | off | Off | OFF)
           where="the environment it was created with"
           break
           ;;
       esac
     done
   fi
-  if [ -n "${where}" ]; then
-    fail_item "webapp is enabled (${where}): the Webapp listener is a second door no basic auth covers - set webapp.enabled back to false and drop the override"
+  if [ "${where}" = "${seed}" ]; then
+    fail_item "webapp is disabled (${where}): the shipped posture serves the browser from the gateway Webapp on :9120 - set webapp.enabled to true"
+  elif [ -n "${where}" ]; then
+    warn "webapp is disabled in an operator edit (${where}): the browser door is closed; the terminal door still works"
   else
-    ok "webapp door: closed, so the gateway has one listener and it is behind basic auth"
+    ok "webapp door: open on 9120 behind basic auth, so the gateway's browser door is the Webapp"
   fi
 }
 

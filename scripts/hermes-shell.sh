@@ -3,8 +3,8 @@
 #
 # ## hermes-shell.sh - open the Hermes host assistant in the terminal you are already in.
 #
-# Hermes is the stack's on-host assistant, and until now its only door was the Web
-# Dashboard: a PTY over WebSocket, rendered as a Chat tab on :9119, behind HTTP basic
+# Hermes is the stack's on-host assistant, and until now its only door was the
+# Webapp: a PTY over WebSocket, rendered as a Chat tab on :9120, behind HTTP basic
 # auth, in a browser you had to open first. This opens the same agent on the door an
 # operator on the box already has - the terminal. One command, and the assistant is
 # answering in front of you with the same identity, the same seeded config, the same
@@ -129,7 +129,7 @@ usage: bazelisk run //scripts:hermes-shell [--project-name NAME] [--file FILE]
                     [--dry-run] [-h|--help] [SUBCOMMAND [ARGS...]]
 
 Opens the stack's Hermes host assistant in the terminal you are already in - the
-same agent, config, skills and approvals as the Web Dashboard on :9119. While the
+same agent, config, skills and approvals as the Webapp on :9120. While the
 assistant's container is running its CLI runs inside it, on the same memory store;
 when nothing is running, a one-shot container opens on that volume alone.
 
