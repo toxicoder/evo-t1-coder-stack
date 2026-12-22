@@ -1143,8 +1143,13 @@ With it on, per workspace:
   resolve and never answer, and the agent would strand. See
   [SECURITY.md](https://github.com/toxicoder/evo-t1-coder-stack/blob/main/SECURITY.md).
 - The daemon image is resolved with `data "docker_image"`, which inspects the host store
-  and **never pulls**, so `docker:29.10.2-dind` must already be there. `bootstrap.sh`
-  pre-arms it; to do it manually:
+  and **never pulls**, so `docker:29.10.2-dind` must already be there. Two callers arm the
+  store ahead of that lookup: `bootstrap.sh` on a host boot, and the Preflight phase of
+  `scripts/push-template.sh`, which reads the pinned tag out of every template the run is
+  about to push and pulls whatever the host is missing. A tag bump therefore reaches the
+  store on the next push instead of failing the `devcontainer` plan, which declares the
+  image unconditionally. That pull is best-effort - a failure warns with the retry command
+  and the push goes on - so a box with no route to a registry still wants the manual pull:
 
   ```sh
   docker pull docker:29.10.2-dind
