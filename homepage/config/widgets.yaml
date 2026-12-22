@@ -76,7 +76,7 @@
     cache: 10
 
 # The header search asks the box's own SearXNG, the same instance the agents
-# and Hermes dial and the Search card above reports on. v2.4.0 has no SearXNG
+# and Hermes dial and the Search card above reports on. v2.10.0 has no SearXNG
 # provider and no {{query}} token: `provider: custom` opens `<url>` with the
 # encoded query appended, so the URL has to end at `?q=`. Only the first
 # `search` entry renders, and it wins over any settings.yaml quicklaunch block.
