@@ -121,7 +121,7 @@ every job's keep filter.
 The three exporters feeding those rules sit beside the bundle on the same
 `observability` profile, all published to `127.0.0.1` only:
 
-- node_exporter (`quay.io/prometheus/node-exporter:v1.12.1`) on `OBS_NODE_EXPORTER_PORT` (9101)
+- node_exporter (`quay.io/prometheus/node-exporter:v1.13.1`) on `OBS_NODE_EXPORTER_PORT` (9101)
 - cAdvisor (`ghcr.io/google/cadvisor:v0.61.0`) on `OBS_CADVISOR_PORT` (9290)
 - blackbox_exporter (`prom/blackbox-exporter:v0.29.1`) on `OBS_BLACKBOX_PORT` (9115)
 
