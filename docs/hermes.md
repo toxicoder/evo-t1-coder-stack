@@ -432,8 +432,8 @@ What adopting it takes, in order:
   second listener v0.23.0 added, which serves the Desktop workspace single-user,
   acting as the signed-in operator. It is the shipped browser door on `:9120`,
   guarded by the dashboard basic-auth triple, and the `webapp-door` doctor check
-  warns when an operator edit closes it in the seed, the volume copy, or the
-  container env.
+  fails when the seed closes it, and warns when an operator edit closes the
+  volume copy or the container env.
 - **Reach.** This stack publishes the listener on LAN `:9120` behind the basic-auth
   triple, and it rides the public name when one is set, so a phone's reach is the
   LAN or the public origin with those credentials; upstream's own path for a
@@ -512,7 +512,7 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 | `approvals` | manual, with cron and unattended both deny |
 | `terminal-cwd`, `write-root`, `web-lane`, `keyless-egress`, `mcp-servers`, `seed-drift`, `mount-identity`, `image-pin`, `model-key`, `dashboard`, `memories` | - |
 | `anywhere-door` | the API server's enabled/keyed/bound state, and whether the push channel can be answered by strangers |
-| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is open on `:9120` behind basic auth, so the gateway's browser door is the Webapp, and an operator edit closing the door warns |
+| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is open on `:9120` behind basic auth, so the gateway's browser door is the Webapp. A seed that closes the door fails, and an operator edit that closes the volume copy or the container env warns |
 | `agent-verbs` | whether the assistant can still reach `scripts/coder-sessions.sh` and the socket those verbs read |
 | `workspace-ops` | whether `scripts/workspace-ops.sh` is on the checkout, parses, and its read-only `list` verb answers 0 |
 | `host-ops` | whether `scripts/host-ops.sh` is on the checkout, parses, and its read-only `check` verb answers 0 |
