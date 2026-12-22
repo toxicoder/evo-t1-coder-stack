@@ -2,7 +2,7 @@ terraform {
   required_providers {
     # Pinned to what .terraform.lock.hcl records, so a provider release cannot
     # break a rebuild. The coder provider 2.x requires a Coder server >= 2.18
-    # (this stack runs v2.36.6); coder_devcontainer itself needs >= 2.21.
+    # (this stack runs v2.39.7); coder_devcontainer itself needs >= 2.21.
     coder = {
       source  = "coder/coder"
       version = "~> 2.18"
@@ -31,7 +31,7 @@ data "coder_workspace" "me" {}
 data "coder_workspace_owner" "me" {}
 
 # GitHub auth for the whole stack is ONE Coder External Auth provider. The id
-# is var.github_auth_id (default "github"): Coder CE v2.36 injects a managed
+# is var.github_auth_id (default "github"): Coder CE v2.39 injects a managed
 # GitHub App with that id when no CODER_EXTERNAL_AUTH_* keys are set. A custom
 # OAuth app in coder.env uses its own id (commonly primary-github);
 # push-template.sh forwards CODER_EXTERNAL_AUTH_0_ID so those account links
@@ -56,7 +56,7 @@ data "coder_external_auth" "github" {
 data "coder_parameter" "repo_url" {
   name         = "repo_url"
   display_name = "Git repository"
-  description  = "Clone URL of the repository to open. With the dev-container toggle below on it must contain .devcontainer/devcontainer.json, otherwise the build fails and the workspace comes up without an editor; with the toggle off any repository works and the editor opens the clone directly. The clone runs as the workspace user and consults whatever HTTPS credential it finds (a credential helper, ~/.git-credentials, or the external-auth account connected in Coder — which must also GRANT the repo, or the fetch is refused). Everything the repo builds runs on this workspace's privileged docker:29.8.1-dind sidecar, so a Dockerfile in the repo is root-equivalent on the stack host: only point this at repositories you trust."
+  description  = "Clone URL of the repository to open. With the dev-container toggle below on it must contain .devcontainer/devcontainer.json, otherwise the build fails and the workspace comes up without an editor; with the toggle off any repository works and the editor opens the clone directly. The clone runs as the workspace user and consults whatever HTTPS credential it finds (a credential helper, ~/.git-credentials, or the external-auth account connected in Coder — which must also GRANT the repo, or the fetch is refused). Everything the repo builds runs on this workspace's privileged docker:29.10.2-dind sidecar, so a Dockerfile in the repo is root-equivalent on the stack host: only point this at repositories you trust."
   type         = "string"
   form_type    = "input"
   # Mutable: switching repository is a re-clone plus a devcontainer build, not a
@@ -569,7 +569,7 @@ locals {
   # the daemon is always on here, because a devcontainer workspace is useless
   # without one and a plain-mode workspace still wants a daemon its own `docker`
   # commands and the devcontainer CLI can reach.
-  dind_image = "docker:29.8.1-dind"
+  dind_image = "docker:29.10.2-dind"
   dind_alias = "dind"
   dind_host  = "tcp://${local.dind_alias}:2375"
   # Same shape as docker_volume.home's name: coder- prefix plus the workspace id.
@@ -600,7 +600,7 @@ resource "coder_agent" "main" {
   startup_script_behavior = "blocking"
 
   # Agent-bar buttons. These are driven here, not by any CODER_*IDE* server
-  # flag (no such flag family exists in v2.36). display_apps.vscode is the
+  # flag (no such flag family exists in v2.39). display_apps.vscode is the
   # desktop helper: a locally installed VS Code plus the coder.coder-remote
   # extension. The in-browser editor is the code-server app attached to the
   # dev-container sub-agent below. web_terminal stays off on purpose: the
@@ -846,8 +846,9 @@ resource "coder_agent" "main" {
     # not a risk here: this template always provisions the sidecar.
     DOCKER_HOST = local.dind_host
     # Same trio-less config as templates/workspace/main.tf, same verification (v2.36.6
-    # binary + its agentcontextconfig source): the keys REPLACE the discovery
-    # defaults (~/.coder + the file AGENTS.md; ~/.coder/skills + a
+    # binary + its agentcontextconfig source) (re-prove on v2.39.7 at bring-up):
+    # the keys REPLACE the discovery defaults (~/.coder + the file AGENTS.md;
+    # ~/.coder/skills + a
     # working-dir-relative .agents/skills) rather than appending to them, so
     # unset keys keep every default path alive. Two facts make the defaults
     # the right choice here specifically: the dev container's working dir is
@@ -1459,7 +1460,7 @@ resource "coder_devcontainer" "repo" {
 # /icon/code.svg and has no icon input, so the stack's own
 # templates/common/vscode-alt.svg travels as a data: URL (the local below
 # says why the file has to travel, and why it has to stay small:
-# workspace_apps.icon is varchar(256) on Coder v2.36), the editor binary
+# workspace_apps.icon is varchar(256) on Coder v2.39), the editor binary
 # is installed fresh into /tmp/code-server on every start because both
 # modes rebuild the
 # container that hosts the editor (a persistent prefix would hold nothing),
@@ -1497,7 +1498,7 @@ locals {
   # value as the workspace twin (both twins move together; the coder-apps
   # suite fails a drift). Nothing to clean up on a bump: this copy installs
   # into /tmp of a container that is rebuilt on every start.
-  code_server_version = "4.145.2"
+  code_server_version = "4.151.0"
 }
 
 resource "coder_script" "code_server" {
@@ -1575,7 +1576,7 @@ resource "coder_app" "web_terminal" {
   order        = 6
 }
 
-# One-click GitHub connect/reauth on the workspace page: Coder v2.36's
+# One-click GitHub connect/reauth on the workspace page: Coder v2.39's
 # /external-auth/<id> page (device flow or OAuth, plus a Reauthenticate
 # control when the account is already linked). external = true so it
 # opens in the user's Coder browser session; the id is var.github_auth_id
@@ -1749,8 +1750,8 @@ resource "docker_volume" "home" {
 # untestable on a LAN box with no internet). Chosen over the docker_image
 # resource with keep_locally, which pulls on a miss *mid-apply* and would leave
 # a half-built workspace behind; this fails at plan time, before anything is
-# created, with "did not find docker image 'docker:29.8.1-dind'". Counter that
-# with: docker pull docker:29.8.1-dind
+# created, with "did not find docker image 'docker:29.10.2-dind'". Counter that
+# with: docker pull docker:29.10.2-dind
 data "docker_image" "dind" {
   name = local.dind_image
 }

@@ -202,7 +202,7 @@ variable "vscode_color_theme" {
 # github_auth_id (see the data source in main.tf), which mints a short-lived
 # per-host token for the workspace owner's own connected account — nothing
 # long-lived is declared here, pushed with the template, or written to a file.
-# The id is not a credential: Coder CE v2.36 injects a managed GitHub App whose
+# The id is not a credential: Coder CE v2.39 injects a managed GitHub App whose
 # id is "github" when coder.env is absent; a custom OAuth app in coder.env keeps
 # its own CODER_EXTERNAL_AUTH_0_ID, which push-template.sh forwards here so
 # existing account links keep working.
