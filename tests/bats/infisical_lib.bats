@@ -715,7 +715,7 @@ EOS
   run infisical_cli_url
   [ "${status}" -eq 0 ]
   assert_eq "the default pin, spelled exactly" \
-    "https://github.com/Infisical/cli/releases/download/v0.45.8/cli_0.45.8_linux_amd64.tar.gz" \
+    "https://github.com/Infisical/cli/releases/download/v0.46.4/cli_0.46.4_linux_amd64.tar.gz" \
     "${output}"
 
   INFISICAL_CLI_VERSION=1.2.3-rc1 run infisical_cli_url
@@ -727,7 +727,7 @@ EOS
   # interpolated.
   INFISICAL_CLI_VERSION="../../etc/passwd" run infisical_cli_url
   [ "${status}" -eq 5 ]
-  INFISICAL_CLI_VERSION="0.45.8 --silent" run infisical_cli_url
+  INFISICAL_CLI_VERSION="0.46.4 --silent" run infisical_cli_url
   [ "${status}" -eq 5 ]
 }
 
@@ -853,7 +853,7 @@ EOS
   lib_default="$(sed -n 's/.*version="\([0-9][0-9.]*\)".*/\1/p' "${lib}" | tail -n 1)"
   dockerfile_arg="$(sed -n 's/^[[:space:]]*INFISICAL_CLI_VERSION=\([0-9][0-9.]*\).*/\1/p' \
     "${dockerfile}" | tail -n 1)"
-  assert_eq "the image pin is a bare version" "0.45.8" "${image_pin}"
+  assert_eq "the image pin is a bare version" "0.46.4" "${image_pin}"
   assert_eq "the Dockerfile's own default agrees" "${image_pin}" "${dockerfile_arg}"
   assert_eq "the operator default agrees" "${image_pin}" "${env_pin}"
   # The two dotenv files are one document with two names -- bootstrap copies the
@@ -961,7 +961,7 @@ EOS
   write_env "${envf}" "INFISICAL_URL=http://vault.example:8182"
   run infisical_run_cli --version
   [ "${status}" -eq 0 ]
-  assert_eq "the version answer comes from the stub" "0.45.8" "${output}"
+  assert_eq "the version answer comes from the stub" "0.46.4" "${output}"
   # The stub records argv only, so prove the export through a probe the lib itself runs.
   run env INFISICAL_DOMAIN=http://from-env:1 bash -c \
     "source '${LIB}' >/dev/null 2>&1; printf '%s' \"\${INFISICAL_DOMAIN}\""
