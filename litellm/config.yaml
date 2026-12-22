@@ -1146,7 +1146,8 @@ router_settings:
   # that key across that user's workspaces). Cline/Roo carry none — the
   # extension settings have no custom-header field — and neither does the Coder
   # control-plane chat agent (2.36.6 aibridge forwards no per-conversation and
-  # no custom session header); both are spread by least-busy, as intended.
+  # no custom session header; re-check on v2.39.7); both are spread by least-busy,
+  # as intended.
   optional_pre_call_checks: ["session_affinity"]
   # Per-group affinity. Real at this tag: it is a Router.__init__ argument and is
   # not in ROUTER_SETTINGS_MANAGED_OUTSIDE_CONFIG, so config.yaml reaches it, and

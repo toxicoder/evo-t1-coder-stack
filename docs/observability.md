@@ -363,9 +363,9 @@ what a hand-built board costs you, and the way to change a shipped panel are tol
 ### The Grafana environment settings
 
 The `grafana` service carries settings that live in its `environment:` block rather than
-in any file above. Two of them quiet a Grafana 13.3.1 defect this box pays for as log
-noise; the rest are the login, the trace wiring and the quota path the rest of this page
-names.
+in any file above. Two of them quiet a Grafana log-noise defect this box pays for,
+observed on 13.3.1 (re-prove on the 13.4.0 pin); the rest are the login, the trace
+wiring and the quota path the rest of this page names.
 
 | Key | Value as shipped | What it buys |
 |---|---|---|
@@ -720,9 +720,9 @@ the bearer file not holding the key the proxy answers with.
 That failure describes itself twice over: a file that is not there leaves one red target
 whose `lastError` names `/etc/prometheus-secrets/litellm_token` while Prometheus loads the
 rest of the config normally, and a file holding the wrong key brings LiteLLM's 401 body
-`No connected db.`, which at v1.114.2 is the wrong-token branch rather than a database
-complaint - its auth path compares the bearer against `LITELLM_MASTER_KEY` and returns
-PROXY_ADMIN before it looks for a DB.
+`No connected db.`, which at v1.102.1 was the wrong-token branch rather than a database
+complaint - its auth path compared the bearer against `LITELLM_MASTER_KEY` and returned
+PROXY_ADMIN before it looked for a DB (re-prove on v1.114.2).
 
 Either way the fix is the one **What the read-only mounts mean** above gives for a rotated
 key: recreate `prometheus` so Compose renders the file again, and the metrics stay

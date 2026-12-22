@@ -841,11 +841,11 @@ boot_wiring_assert() {
 # The workspace home carries the per-owner Grok volumes as bind mounts under ~/.grok, and
 # the Docker daemon creates a bind mount's target path as root, so ~/.grok arrives
 # root-owned on any boot where those mount points are new. The startup script repairs that
-# ownership, and Coder v2.39 starts it in the same concurrent errgroup as every
-# run_on_start body, so a body that writes under $HOME can reach a directory it cannot
-# write. That is the whole reason this verb exists, and these tests drive exactly that
-# shape: a ~/.grok the boot cannot write, with chown(8) and sudo(8) stubbed so the repair
-# is observed rather than performed.
+# ownership, and Coder v2.36 started it in the same concurrent errgroup as every
+# run_on_start body (re-check on v2.39), so a body that writes under $HOME can reach a
+# directory it cannot write. That is the whole reason this verb exists, and these tests
+# drive exactly that shape: a ~/.grok the boot cannot write, with chown(8) and sudo(8)
+# stubbed so the repair is observed rather than performed.
 
 @test "boot_ensure_dir: a missing directory is created under an open HOME and nothing is printed" {
   # The common case owes silence: a body calls this on every boot, and a verb that

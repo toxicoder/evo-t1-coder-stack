@@ -428,7 +428,8 @@ CASE_TAIL
 # mounted file that container reads. Until now nothing in the gate opened those lines,
 # so a compose edit that quietly reintroduced an empty TZ, or a bind that regrew a
 # missing host file as a directory, stayed green. Both were measured against compose
-# v5.8.1 on docker 29.10.2 before the form below was picked:
+# v5.5.1 on docker 29.8.1 before the form below was picked (re-measure on compose
+# v5.8.1, docker 29.10.2):
 #
 #   TZ: ${TZ:-}    -> the container gets TZ present and empty, and Go's initLocal reads
 #                     that as UTC without ever opening /etc/localtime;

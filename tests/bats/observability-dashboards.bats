@@ -543,7 +543,8 @@ traces_spanmetrics_calls_total traces_spanmetrics_latency
 # The plane watching the plane. Every name is the component's own published
 # exposition, read off its source or docs rather than a guess: Grafana's
 # request-middleware and build-info families (the stable core set the stack's
-# 13.4.0 pin carries, verified against the grafana/grafana source), Alloy's
+# 13.4.0 pin carries; verified against the grafana/grafana source at 13.3.1,
+# re-prove on 13.4.0), Alloy's
 # config-load gauges and its loki.source.docker target counters (the v1.23.0
 # component docs; a component's up/down is the scraper's own up series, which
 # BUNDLE already lists), Coder's coderd exposition (the docs' Prometheus page;
@@ -593,7 +594,7 @@ DCGM_FI_DEV_POWER_VIOLATION DCGM_FI_DEV_THERMAL_VIOLATION
 DCGM_FI_DEV_BOARD_LIMIT_VIOLATION DCGM_FI_DEV_SYNC_BOOST_VIOLATION
 DCGM_FI_DEV_LOW_UTIL_VIOLATION DCGM_FI_DEV_RELIABILITY_VIOLATION
 """
-# Read off the pinned tag's own source (the grafana/tempo tree at v3.1.1, not a
+# Read off the tag's own source (the grafana/tempo tree at v3.1.1, not a
 # docs page): the distributor's counters replaced the old tempo_ingest_* family
 # in 3.x, beside the receiver's accepted/refused counters, the live store's
 # trace and block lifecycle, and the block reader's partition lag.

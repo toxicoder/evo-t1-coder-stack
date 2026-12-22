@@ -13,7 +13,7 @@
 # config — or no model config to fall back to — errors on the very first send.
 # A deployment that never gets this script has a visible but dead Agents chat.
 #
-# What each step does and why (all verified against the v2.39.7 source):
+# What each step does and why (all verified against the v2.36.6 source; re-prove on v2.39.7):
 #
 #   1. AI provider `litellm`, type `openai-compat`, base_url pointing at the
 #      compose-internal LiteLLM URL. The chat agent never dials model

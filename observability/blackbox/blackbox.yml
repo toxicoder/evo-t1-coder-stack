@@ -19,7 +19,7 @@
 # outage. On a LAN that handshake is well under a millisecond; a trustworthy
 # red/green is worth it. The pinned image already behaves this way -- v0.30.0
 # builds the probe's HTTP client with keep-alives disabled
-# (blackbox_exporter prober/http.go:457) -- and the http block has no knob for
+# (blackbox_exporter prober/http.go:462) -- and the http block has no knob for
 # it, so there is nothing to turn off here. Do not add one: blackbox decodes
 # that block strictly, and an unknown field there rejects the whole file at
 # boot, which reads as a container in a restart loop rather than as a bad probe.
