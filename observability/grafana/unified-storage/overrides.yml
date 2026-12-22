@@ -10,12 +10,12 @@
 #
 # The file's presence is the fix; nothing in it is. With `overrides: {}` the quota
 # call answers 200 and reports Grafana's own per-resource default - measured on
-# grafana/grafana:13.3.1, `{"usage":0,"limit":1000}` for both
+# grafana/grafana:13.4.0, `{"usage":0,"limit":1000}` for both
 # dashboard.grafana.app/dashboards and folder.grafana.app/folders. It is not
 # "unlimited", and it is not a cap this stack chose.
 #
 # Edit this file only against the pinned image, because Grafana decodes it at boot
-# and refuses to start on anything it cannot read. Measured on 13.3.1, each of
+# and refuses to start on anything it cannot read. Measured on 13.4.0, each of
 # these exits 1 with `failed to load runtime config` - and the service's
 # `restart: unless-stopped` turns that into a crash-looping dashboard:
 #
@@ -31,7 +31,7 @@
 #
 # Worse than all four is a guess that parses: it boots, the endpoint keeps
 # reporting its own default, and the operator believes the limit is set. Four
-# plausible shapes for a dashboard cap were tried on 13.3.1 and not one moved the
+# plausible shapes for a dashboard cap were tried on 13.4.0 and not one moved the
 # 1000. The gate parses the shape this file ships
 # (tests/bats/observability-exporters.bats); prove any real limit on the pinned image
 # by reading that endpoint back before committing it.
