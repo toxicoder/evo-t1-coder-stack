@@ -8,7 +8,7 @@
 # host* for the agent, not a service image.
 #
 # Agent-bootstrap contract (coder/provisionersdk/scripts/bootstrap_linux.sh at
-# v2.36.6) — the image must satisfy this or workspace creation hangs:
+# v2.39.7) — the image must satisfy this or workspace creation hangs:
 #   - a working /bin/sh            (Ubuntu's dash is fine; the script is POSIX)
 #   - mktemp                       (coreutils)
 #   - curl, wget, or busybox wget  (curl is installed below)
@@ -48,42 +48,44 @@ LABEL org.opencontainers.image.source="https://github.com/toxicoder/evo-t1-coder
 
 # ── Version pins (see images/dev/tool-versions.env) ──────────────────────────
 ARG NODE_VERSION_DEFAULT=24 \
-    NODE_22_VERSION=22.23.3 \
-    NODE_24_VERSION=24.21.0 \
+    NODE_22_VERSION=22.24.0 \
+    NODE_24_VERSION=24.24.0 \
     PRETTIER_VERSION=3.9.4 \
     PYTHON_DEFAULT_VERSION=3.12 \
     PYTHON_311_VERSION=3.11 \
-    UV_VERSION=0.12.19 \
-    RUFF_VERSION=0.16.9 \
-    MYPY_VERSION=2.3.1 \
-    COVERAGE_VERSION=7.17.0 \
-    MCP_NODE_SERVERS_VERSION=2026.8.31 \
-    MCP_PY_SERVERS_VERSION=2026.8.18 \
-    SEARXNG_MCP_SERVER_VERSION=0.5.1 \
-    CONTEXT7_MCP_VERSION=4.4.4 \
+    UV_VERSION=0.14.0 \
+    RUFF_VERSION=0.17.8 \
+    MYPY_VERSION=2.5.0 \
+    COVERAGE_VERSION=7.18.0 \
+    MCP_NODE_FILESYSTEM_VERSION=2.5.0 \
+    MCP_NODE_MEMORY_VERSION=2.2.4 \
+    MCP_NODE_SEQ_THINKING_VERSION=2.2.2 \
+    MCP_PY_SERVERS_VERSION=2026.12.18 \
+    SEARXNG_MCP_SERVER_VERSION=2.0.0 \
+    CONTEXT7_MCP_VERSION=4.9.15 \
     MCP_CACHE_PROXY_VERSION=0.5.0 \
-    GO_VERSION=1.24.13 \
+    GO_VERSION=1.27.5 \
     PROTOBUF_GO_MODULE=google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12 \
-    PROTOC_GEN_GO_GRPC_MODULE=google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.1 \
-    STRINGER_MODULE=golang.org/x/tools/cmd/stringer@v0.40.0 \
-    PROTOC_VERSION=36.2 \
-    TERRAFORM_VERSION=1.16.4 \
-    TFLINT_VERSION=0.64.0 \
-    TERRAGRUNT_VERSION=1.1.6 \
-    GH_VERSION=2.101.0 \
+    PROTOC_GEN_GO_GRPC_MODULE=google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2 \
+    STRINGER_MODULE=golang.org/x/tools/cmd/stringer@v0.54.0 \
+    PROTOC_VERSION=37.1 \
+    TERRAFORM_VERSION=1.17.3 \
+    TFLINT_VERSION=0.66.0 \
+    TERRAGRUNT_VERSION=1.2.4 \
+    GH_VERSION=2.108.0 \
     GH_STACK_VERSION=v0.3.0 \
-    CODER_CLI_VERSION=v2.36.6 \
-    INFISICAL_CLI_VERSION=0.45.8 \
-    BAZELISK_VERSION=v1.25.0 \
-    BUILDIFIER_VERSION=v8.2.1 \
-    SHFMT_ASSET_VERSION=3.10.0 \
+    CODER_CLI_VERSION=v2.39.7 \
+    INFISICAL_CLI_VERSION=0.46.4 \
+    BAZELISK_VERSION=v1.31.0 \
+    BUILDIFIER_VERSION=v10.3.0 \
+    SHFMT_ASSET_VERSION=3.15.0 \
     KUBECONFORM_VERSION=v0.8.0 \
-    HELM_VERSION=v3.15.0 \
-    KUBECTL_VERSION=v1.30.14 \
-    DOCKER_CLI_VERSION=29.8.1 \
-    BUILDX_VERSION=v0.37.1 \
-    COMPOSE_VERSION=v5.5.1 \
-    GROK_VERSION=1.0.77
+    HELM_VERSION=v4.3.3 \
+    KUBECTL_VERSION=v1.38.0 \
+    DOCKER_CLI_VERSION=29.10.2 \
+    BUILDX_VERSION=v0.39.1 \
+    COMPOSE_VERSION=v5.8.1 \
+    GROK_VERSION=1.0.116
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -96,8 +98,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     # uv must not fetch a managed CPython at build time just to run four tools
     # when a matching system interpreter is already installed.
     UV_PYTHON_PREFERENCE=only-system \
-    # Auto is set, but the three plugin pins below are deliberately the newest
-    # releases whose `go` directive still fits Go 1.24 — see the Go layer.
+    # Auto is set, and the three plugin pins below fit Go 1.27 without asking
+    # for a newer toolchain - see the Go layer.
     GOTOOLCHAIN=auto \
     CGO_ENABLED=0 \
     GOPATH=/home/coder/go \
@@ -258,7 +260,7 @@ RUN if id -u ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi \
 # both repos drive the same toolchain.
 #
 # The `coder` CLI is baked at the server's version: `coder template push` from
-# inside a workspace needs a CLI that agrees with ghcr.io/coder/coder:v2.36.6 in
+# inside a workspace needs a CLI that agrees with ghcr.io/coder/coder:v2.39.7 in
 # docker-compose.yml, and baking it keeps workspace start working with no internet
 # (a startup-script download would not).
 #
@@ -271,8 +273,8 @@ RUN case "${TARGETARCH}" in \
     esac; \
     echo "Installing pinned CLIs for linux/${ARCH}..."; \
     fetch() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --http1.1 -o "$1" "$2"; }; \
-    # kubectl / helm / kubeconform — kubectl is pinned to the same minor as the
-    # 1.30 schemas kubeconform validates against.
+    # kubectl / helm / kubeconform - kubeconform v0.8.0 validates the 1.30
+    # schemas; the kubectl pin below is independent of that bundle.
     fetch /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" \
     && chmod 0755 /usr/local/bin/kubectl \
     && fetch /tmp/helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" \
@@ -298,10 +300,10 @@ RUN case "${TARGETARCH}" in \
     # tflint is published under terraform-linters/tflint; the old
     # aquasecurity/tflint repo path 404s upstream. The pin is bare semver and the
     # GitHub tag carries a leading "v", so the URL adds it (verified against the
-    # release API: v0.64.0 serves tflint_linux_amd64.zip).
+    # release API: v0.66.0 serves tflint_linux_amd64.zip).
     && fetch /tmp/tflint.zip "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_${ARCH}.zip" \
     && unzip -q -d /usr/local/bin /tmp/tflint.zip tflint \
-    # terragrunt keeps the leading "v" in its 1.x tags (v1.1.6) while the asset
+    # terragrunt keeps the leading "v" in its 1.x tags (v1.2.4) while the asset
     # name is unprefixed, so only the tag part of the URL is prefixed here.
     && fetch /usr/local/bin/terragrunt "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_${ARCH}" \
     && chmod 0755 /usr/local/bin/terragrunt \
@@ -355,7 +357,7 @@ RUN case "${TARGETARCH}" in \
     # containerd, containerd-shim-runc-v2, docker-proxy and runc, so it must
     # never be unpacked wholesale: selecting the docker/docker member alone is
     # what keeps the daemon out of this image (it runs as the per-workspace
-    # docker:29.8.1-dind sidecar that templates/workspace provisions). The
+    # docker:29.10.2-dind sidecar that templates/workspace provisions). The
     # selected member is a static ELF, so noble needs no extra libs for it.
     #
     # No `ENV DOCKER_HOST`: the endpoint differs per workspace (sidecar vs. a
@@ -496,9 +498,9 @@ RUN case "${TARGETARCH}" in \
     && /usr/local/bin/grok --version \
     && /usr/local/bin/agent --version
 
-# ── Go 1.24 + protoc/stringer plugins ───────────────────────────────────────
-# Official tarball, not the golang-1.24 apt package: the Debian package puts its
-# binaries in /usr/lib/go-1.24/bin, which breaks every snippet that expects
+# ── Go 1.27 + protoc/stringer plugins ───────────────────────────────────────
+# Official tarball, not the golang-1.27 apt package: the Debian package puts its
+# binaries in /usr/lib/go-1.27/bin, which breaks every snippet that expects
 # /usr/local/go/bin.
 #
 # The tarball is gzip (.tar.gz), not xz — `tar -xJf` fails on it with
@@ -508,11 +510,11 @@ RUN case "${TARGETARCH}" in \
 # cleanly: INTERNAL_ERROR"), so the download goes straight to dl.google.com with
 # --http1.1 and retries.
 #
-# GOTOOLCHAIN=auto is on, but the three plugin pins below are deliberately the
-# newest releases whose `go` directive still fits Go 1.24 (protoc-gen-go v1.36.12
-# → 1.23, protoc-gen-go-grpc v1.6.1 → 1.24.0, x/tools v0.40.0 → 1.24.0). The next
-# patch of each needs 1.25/1.26 and would make this layer quietly download a newer
-# toolchain, so bump GO_VERSION together with these three.
+# GOTOOLCHAIN=auto is on, and the three plugin pins below fit Go 1.27 without
+# asking for a newer toolchain (protoc-gen-go v1.36.12 -> go 1.23,
+# protoc-gen-go-grpc v1.6.2 -> go 1.25.0, x/tools v0.54.0 -> go 1.26.0, the
+# directives read off the proxy's .mod files on 2026-12-21). Bump GO_VERSION
+# together with these three: a newer release of each can raise its `go` line.
 #
 # Build/module caches are cache mounts, so their contents stay in the mount and
 # never enter the layer — there is nothing to prune (and `rm -rf` on a mount point
@@ -594,9 +596,9 @@ RUN for pair in "22:${NODE_22_VERSION}" "24:${NODE_24_VERSION}"; do \
     # the registry on every boot.
     && npm install -g --no-audit --no-fund \
          "prettier@${PRETTIER_VERSION}" \
-         "@modelcontextprotocol/server-filesystem@${MCP_NODE_SERVERS_VERSION}" \
-         "@modelcontextprotocol/server-memory@${MCP_NODE_SERVERS_VERSION}" \
-         "@modelcontextprotocol/server-sequential-thinking@${MCP_NODE_SERVERS_VERSION}" \
+         "@modelcontextprotocol/server-filesystem@${MCP_NODE_FILESYSTEM_VERSION}" \
+         "@modelcontextprotocol/server-memory@${MCP_NODE_MEMORY_VERSION}" \
+         "@modelcontextprotocol/server-sequential-thinking@${MCP_NODE_SEQ_THINKING_VERSION}" \
          "searxng-mcp-server@${SEARXNG_MCP_SERVER_VERSION}" \
          "@upstash/context7-mcp@${CONTEXT7_MCP_VERSION}" \
          "mcp-cache-proxy@${MCP_CACHE_PROXY_VERSION}" \
