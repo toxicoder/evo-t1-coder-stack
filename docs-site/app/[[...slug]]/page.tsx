@@ -81,14 +81,13 @@ export default async function DocsRoute({ params }: PageProps) {
         // The trail is the reader's cue for which section and which sidebar folder they are
         // in, since the left menu keeps every other section folded beside their own.
         // fumadocs' own breadcrumb prints page titles, so it names neither the section nor
-        // the menu's wording for the leaf; `component` replaces the slot with a trail that
-        // does both.
-        breadcrumb={
+        // the menu's wording for the leaf; fumadocs 17 fills the page's `breadcrumb` slot
+        // with the trail that does both, instead of taking a `component` option.
+        breadcrumb={trail ? undefined : { includePage: true }}
+        slots={
           trail
-            ? {
-                component: <DocsTrail trail={trail} page={trail.label || title} url={page.url} />
-              }
-            : { includePage: true }
+            ? { breadcrumb: () => <DocsTrail trail={trail} page={trail.label || title} url={page.url} /> }
+            : undefined
         }
         footer={{
           items: neighborsOf(source, page.path),

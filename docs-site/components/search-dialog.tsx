@@ -11,8 +11,7 @@ import {
   SearchDialogOverlay,
   type SharedProps
 } from "fumadocs-ui/components/dialog/search";
-import { useDocsSearch } from "fumadocs-core/search/client";
-import { staticClient } from "fumadocs-core/search/client/orama-static";
+import { useStaticSearch } from "fumadocs-core/search/client/orama-static";
 import { useI18n } from "fumadocs-ui/contexts/i18n";
 
 import { useSearchFrom } from "@/components/search-from";
@@ -34,12 +33,12 @@ export function SearchDialog(props: SharedProps) {
   const from = useSearchFrom();
   // exactOptionalPropertyTypes: `locale` is genuinely absent when no locale is set, so
   // the two option shapes are written out instead of passing an explicit `undefined`.
-  const { search, setSearch, query } = useDocsSearch({
-    client: locale === undefined ? staticClient({ from }) : staticClient({ locale, from }),
+  const { search, onSearchChange, isLoading, data } = useStaticSearch({
+    ...(locale === undefined ? { from } : { locale, from })
   });
 
   return (
-    <SearchDialogRoot search={search} onSearchChange={setSearch} isLoading={query.isLoading} {...props}>
+    <SearchDialogRoot search={search} onSearchChange={onSearchChange} isLoading={isLoading} {...props}>
       <SearchDialogOverlay />
       <SearchDialogContent>
         <SearchDialogHeader>
@@ -47,7 +46,7 @@ export function SearchDialog(props: SharedProps) {
           <SearchDialogInput />
           <SearchDialogClose />
         </SearchDialogHeader>
-        <SearchDialogList items={query.data !== "empty" ? query.data : null} />
+        <SearchDialogList items={data?.items ?? null} />
       </SearchDialogContent>
     </SearchDialogRoot>
   );
