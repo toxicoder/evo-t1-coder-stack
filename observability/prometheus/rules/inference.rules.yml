@@ -2,7 +2,7 @@
 # boxes behind it. The host and GPU rules sit beside this file and share nothing
 # with it but the directory.
 #
-# Every litellm_* name here is one LiteLLM v1.102.1's own prometheus logger
+# Every litellm_* name here is one LiteLLM v1.114.2's own prometheus logger
 # emits (checked against that tag's source, not the docs). Two properties decide
 # the shape of everything below:
 #
