@@ -1,4 +1,4 @@
-# blackbox_exporter modules for the EVO-T1 stack, image pin v0.29.1.
+# blackbox_exporter modules for the EVO-T1 stack, image pin v0.30.0.
 #
 # This is the only component in the bundle that probes something it cannot
 # scrape: Prometheus passes each probe's URL to it as `__param_target` and the
@@ -7,7 +7,7 @@
 # file names a host or a port -- both arrive per scrape, composed from
 # SPARK_HTTP_PORT by whoever owns the scrape configs (scripts/lib/spark.sh).
 #
-# v0.29.1 has no `json:` body matcher, so a body is gated by regex and the
+# v0.30.0 has no `json:` body matcher, so a body is gated by regex and the
 # built-in series (probe_success, probe_duration_seconds,
 # probe_http_status_code) carry the verdict. The two module names below are
 # the seam a scrape config passes verbatim, so renaming one is a two-file
@@ -17,9 +17,9 @@
 # connection left idle for a whole scrape interval gets closed by the peer's own
 # idle timeout, so the next probe trips on the stale socket and reads as an
 # outage. On a LAN that handshake is well under a millisecond; a trustworthy
-# red/green is worth it. The pinned image already behaves this way -- v0.29.1
+# red/green is worth it. The pinned image already behaves this way -- v0.30.0
 # builds the probe's HTTP client with keep-alives disabled
-# (blackbox_exporter prober/http.go:457) -- and the http block has no knob for
+# (blackbox_exporter prober/http.go:462) -- and the http block has no knob for
 # it, so there is nothing to turn off here. Do not add one: blackbox decodes
 # that block strictly, and an unknown field there rejects the whole file at
 # boot, which reads as a container in a restart loop rather than as a bad probe.

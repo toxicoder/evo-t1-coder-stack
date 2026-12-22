@@ -92,7 +92,7 @@ Every `.tftpl` body in that directory, the `coder_script` resource that execs it
   gives: it is the largest payload the twins inline.
 - `vscode-alt.svg` is the editor icon (read with `filebase64()`). It stays small
   enough that the resulting `data:image/svg+xml;base64,...` URL fits Coder
-  v2.36's `workspace_apps.icon` column (`varchar(256)`).
+  v2.39's `workspace_apps.icon` column (`varchar(256)`).
 - `notes-setup.sh` is the library behind each clone's private `notes.md`. The
   startup script inlines it with `file()` the same way, writes it into
   `~/.grok/`, sources it, and calls `notes_materialize` per clone.
@@ -436,7 +436,7 @@ Presets collapse the create form to one click.
 - No `.terraform.lock.hcl` is committed under `templates/`. Each `main.tf` pins
   `coder/coder` `~> 2.18` and `kreuzwerker/docker` `~> 4.6` in `required_providers`; Coder
   pushes with a warning when no lockfile sits beside them. `coder_devcontainer` needs a
-  server `>= 2.21`, which this stack runs (v2.36.6).
+  server `>= 2.21`, which this stack runs (v2.39.7).
 - `terraform init` on the server still talks to `registry.terraform.io` (and
   `registry.coder.com` for `devcontainer`'s `devcontainers_cli` module), even
   when a previous provider version is cached. The `coder` compose service
@@ -484,7 +484,7 @@ Two things follow from the mechanism:
 
 - **Each body is its own `execve`, so each gets its own ceiling.** Splitting a body into
   two `coder_script` resources relocates the wall; it does not raise it. On this server
-  (v2.36) the start scripts fan out concurrently in an errgroup and `ready` is set only
+  (v2.39) the start scripts fan out concurrently in an errgroup and `ready` is set only
   after all of them return, so splitting does not reduce a peak either.
   `coder_script_order` needs Coder `>= v2.39`.
 
@@ -703,7 +703,7 @@ The script mints a short-lived token by inserting a row into the stack's own Pos
   way out including on a failed or interrupted run, never printed, and minted **once** for
   the whole run however many templates it covers.
 - Its scope has to be `coder:all` with `allow_list` `{*:*}`: a narrowed token fails the
-  CLI's opening organization lookups, so least privilege is not available on v2.36.
+  CLI's opening organization lookups, so least privilege is not available on v2.39.
 - Template source travels as a tar on stdin (`coder templates push --directory -`), so
   nothing is copied into the container or its volumes.
 - A push is also the only thing that *registers* a template: Coder stores the source as a
@@ -1002,7 +1002,7 @@ alias (`templates/workspace/coder.tf:37-40`).
 | `grok_review_lane` | `agent-review` | The Grok catalog key the skeptics run on: `[subagents.models]` for `reviewer` and `security-auditor`, the two seeded definitions the mandatory independent-review phase of a multi-file change runs as. `agent-review` bakes thinking to `xhigh` and lifts the session pin the way `agent-swarm` does, so a wave of reviewers spreads over the fleet. It is also the single seam for the cost of that phase: `--var grok_review_lane=agent-medium`, with the alias in `litellm/config.yaml` moved with it, makes every review cheaper without touching the writers, the mappers or the planner. Same bare-key validation (`templates/workspace/coder.tf:66-69`). |
 | `grok_swarm_width` | `24` | The fleet's own ceiling, rendered as the `# fleet-width: 24` line directly above `max_concurrent` inside `[subagents]` (the `# fleet-width:` comment in `templates/workspace/grok-config.toml.tftpl`, fed by `grok_subagent_fleet_width = var.grok_swarm_width` beside `grok_fleet_note = var.grok_fleet_note` in `templates/workspace/main.tf`). A workspace gets this width only when it sets `grok_subagent_max_concurrent = null` on purpose, so the cap is 24 on every lane, pinned or unpinned. `default = 24` (`templates/workspace/coder.tf:75`), same 1..64 validation, and above the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity (`templates/workspace/coder.tf:72-80`). The fleet is derived here rather than remembered: `recipe_parallel` in `scripts/lib/spark_recipe.sh` reads the per-box figure off the `keys="PARALLEL=<n> ...` line `scripts/spark-configure.sh` writes onto a box with `--apply`, that same script enumerates the box count (the `SPARKn_HOST` keys in `.env`, or `SPARK_HOSTS`), and `bazelisk run //scripts:subagent-check` multiplies the two and prints the product. A plain default rather than a lane-conditional number, because `[model."agent-swarm"]` ships ungated in `grok-config.toml.tftpl`, so a session whose default lane is pinned can still name it on any subagent, and a config sized at one box's `PARALLEL` would cap a swarm the operator had only to ask for. Shrinking a shared fleet is two knobs now: dropping this one moves that ceiling line alone, so set `grok_subagent_max_concurrent` with it, or the width outruns the fleet and the box refuses the extra streams with `NoRoom`. The derivation note and the boot's drift probe: the `grok_fleet_note` row below. |
 | `grok_fleet_note` | `""` | The derivation note that rides the fleet's own ceiling: a plain `string` variable in both `coder.tf` twins, fed through `templates/workspace/main.tf` beside the existing `grok_subagent_fleet_width` feed. `bazelisk run //scripts:push-template` pushes it with the measured width as a pair - `--var grok_swarm_width=<boxes x PARALLEL>` beside `--var grok_fleet_note="<N> boxes x PARALLEL <M>"` - and only when the fleet figure is fully derived, the recipe reachable and measured rather than a fallback; when it is not, the push forwards neither and logs a note line, and the typed `grok_swarm_width` default stands. It is the parenthetical of the rendered ceiling line: empty leaves `# fleet-width: 24`, and a note renders `# fleet-width: 24 (3 boxes x PARALLEL 8)`. Each workspace boot then probes the live fleet after writing the profile, counting the live `agent-swarm-spark-` deployments against the box count baked in that parenthetical, and prints exactly one `warning: fleet moved since push: baked <w> (<note>), live <n> boxes - re-push the template and restart (host: bazelisk run //scripts:push-template)` line on drift; a match prints nothing, and an unreachable proxy, a missing key, or a missing note prints exactly one `note: fleet probe skipped (<reason>)` line. The probe is fail-open and never fails the boot, and `grok_subagent_max_concurrent` is never forwarded by any script, so the operator override stays an explicit push-time choice. |
-| `grok_subagent_max_concurrent` | `24` | `[subagents] max_concurrent`: how many subagents one session may have in flight. The variable ships its own 24 outright (`default = 24` at `templates/workspace/coder.tf:85`), so the width is this variable's own number and tracks no other knob, and the cap is 24 on every lane. `null` is the opt-in that hands the width to `grok_swarm_width` above: `main.tf` renders it with no lane test anywhere in the expression (`templates/workspace/main.tf:685`). An explicit `--var` still overrides the shipped 24, and a validation keeps any explicit value between 1 and 64 (`templates/workspace/coder.tf:82-90`); past the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity. It is a plain Terraform `variable`, not a `coder_parameter`: `--var` is a `coder templates push` flag alone (on Coder v2.36.6 `coder start --help` lists no `--var`), while `coder start --parameter`, `coder update --parameter` and the Variables tab act only on `coder_parameter` fields, so a `--parameter` line run against this knob binds nothing and still exits 0. The one route that moves it is a re-push carrying the value (`coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=<n>` on the stack host, or `bazelisk run //scripts:push-template`, which forwards the fleet's own ceiling and never forwards this knob), then a build of the workspace on that template version and a restart, because the value is baked into the workspace's startup script at push time. Which template version a workspace runs is not visible from inside the container: that record lives in the Coder database, on the host. `bazelisk run //scripts:subagent-check` reads the pair and asks to be run again after the restart, because the number moving is the only proof the re-push had an effect; on a stack-managed profile a writer set whose every key names a session-pinned alias while the declared width sits past that box's `PARALLEL` is an `error:` (the failing line names the width, the reason, and the remedy `--var grok_subagents_lane=agent-swarm`), and the same finding on a profile no stack marker claims is a `warning:`. Stage 6 of `templates/workspace/startup.sh.tftpl` prints the same mismatch on the startup log (see [The config render and its two markers](#the-config-render-and-its-two-markers)). Overflow is held, not failed (`limit_behavior = "queue"`), so overshoot costs a subagent latency rather than its life, and `sampling_limit` is left unset because it defaults to `max_concurrent`; a managed profile that lost the `limit_behavior` line, or carries the other value of the pair, is a finding the depth phase reads. Set the number from what the check reports and keep it inside the box's streams; the fleet arithmetic lives in the `grok_swarm_width` row above. |
+| `grok_subagent_max_concurrent` | `24` | `[subagents] max_concurrent`: how many subagents one session may have in flight. The variable ships its own 24 outright (`default = 24` at `templates/workspace/coder.tf:85`), so the width is this variable's own number and tracks no other knob, and the cap is 24 on every lane. `null` is the opt-in that hands the width to `grok_swarm_width` above: `main.tf` renders it with no lane test anywhere in the expression (`templates/workspace/main.tf:685`). An explicit `--var` still overrides the shipped 24, and a validation keeps any explicit value between 1 and 64 (`templates/workspace/coder.tf:82-90`); past the fleet's derived stream count a number deepens LiteLLM's queue rather than buying capacity. It is a plain Terraform `variable`, not a `coder_parameter`: `--var` is a `coder templates push` flag alone (on Coder v2.39.7 `coder start --help` lists no `--var`), while `coder start --parameter`, `coder update --parameter` and the Variables tab act only on `coder_parameter` fields, so a `--parameter` line run against this knob binds nothing and still exits 0. The one route that moves it is a re-push carrying the value (`coder templates push <template> --directory templates/workspace --yes --var grok_subagent_max_concurrent=<n>` on the stack host, or `bazelisk run //scripts:push-template`, which forwards the fleet's own ceiling and never forwards this knob), then a build of the workspace on that template version and a restart, because the value is baked into the workspace's startup script at push time. Which template version a workspace runs is not visible from inside the container: that record lives in the Coder database, on the host. `bazelisk run //scripts:subagent-check` reads the pair and asks to be run again after the restart, because the number moving is the only proof the re-push had an effect; on a stack-managed profile a writer set whose every key names a session-pinned alias while the declared width sits past that box's `PARALLEL` is an `error:` (the failing line names the width, the reason, and the remedy `--var grok_subagents_lane=agent-swarm`), and the same finding on a profile no stack marker claims is a `warning:`. Stage 6 of `templates/workspace/startup.sh.tftpl` prints the same mismatch on the startup log (see [The config render and its two markers](#the-config-render-and-its-two-markers)). Overflow is held, not failed (`limit_behavior = "queue"`), so overshoot costs a subagent latency rather than its life, and `sampling_limit` is left unset because it defaults to `max_concurrent`; a managed profile that lost the `limit_behavior` line, or carries the other value of the pair, is a finding the depth phase reads. Set the number from what the check reports and keep it inside the box's streams; the fleet arithmetic lives in the `grok_swarm_width` row above. |
 | `grok_subagent_max_depth` | `2` | `[subagents] max_depth`: how deep the subagent tree may go (`default = 2` at `templates/workspace/coder.tf:101`). `1` keeps nesting off - only the top-level session spawns - and that is the rollback. `2` is the shipped default: a child may spawn read-only mappers of its own, so a skeptic scopes out its own evidence and the parent skips a round trip. `3` is the operator's experiment ceiling. Nesting is bounded by the role definitions: only `reviewer`, `security-auditor`, `tester` and `documenter` name `spawn_subagent` in `tools`, so a depth-2 wave is read-only work and a mapper has no spawner to recurse with - each of those four fans out nothing but read-only mappers, and writes only its own deliverable. Every in-flight child holds one of the fleet's streams, and the total the fleet can admit is derived rather than quoted here: a parent sums `1 + spawns` over its in-flight tasks and keeps that total at or below the fleet's stream count - the `fleet:` figure a micro-plan states, which is a separate figure from the session's `slots` - and an over-admitted stream is refused by the box. `--var grok_subagent_max_depth=N` sets it for one workspace; same bounded-knob shape as the width above, and the same rendering pass. The key is never simply absent from a rendered profile, and the manual gives it two defaults by route - deep on one, one on the other, where a child never receives the spawn tool at all - so `bazelisk run //scripts:subagent-check` refuses a stack-managed profile that lost the line and warns on an `1` it did not render, which is the state where a skeptic pays the parent for every read (`templates/workspace/coder.tf:98-106`). |
 | `docker_socket` | `""` | Optional Docker socket URI; empty means the provider default. |
 | `coder_agent_url` | `http://host.docker.internal:3002` | The URL the agent dials. Kept on the local plain listener so a public `CODER_ACCESS_URL` does not hairpin agent traffic through the reverse proxy. Empty keeps the provider-rendered access URL. |
@@ -1095,9 +1095,9 @@ Autostart, autostop and TTLs are template *metadata*, so they stay out of the Te
 
   - `--failure-ttl` (Failure cleanup), `--dormancy-threshold` and
     `--dormancy-auto-deletion` are all marked "This licensed feature's default is 0h
-    (off)" in `templates edit --help` on v2.36.6, and `--allow-user-autostart` works
+    (off)" in `templates edit --help` on v2.39.7, and `--allow-user-autostart` works
     the same way.
-  - Older notes also list `--inactivityTTL` among the rejected names; v2.36.6 has no
+  - Older notes also list `--inactivityTTL` among the rejected names; v2.39.7 has no
     flag of that name, and `--default-ttl` and `--activity-bump` are the closest.
 
 Check it in the Coder UI: the template editor's **Default autostop** reads *Disabled*
@@ -1113,7 +1113,7 @@ the normal way rather than against a daemon that does not exist.
 
 With it on, per workspace:
 
-- One privileged `docker:29.8.1-dind` sidecar on a bridge network private to that
+- One privileged `docker:29.10.2-dind` sidecar on a bridge network private to that
   workspace (`coder-<wsid>-dind`, network alias `dind`).
 - The workspace container attaches to **both** `bridge` and that private network; once a
   `networks_advanced` block appears the provider stops letting `network_mode` do the
@@ -1143,22 +1143,22 @@ With it on, per workspace:
   resolve and never answer, and the agent would strand. See
   [SECURITY.md](https://github.com/toxicoder/evo-t1-coder-stack/blob/main/SECURITY.md).
 - The daemon image is resolved with `data "docker_image"`, which inspects the host store
-  and **never pulls**, so `docker:29.8.1-dind` must already be there. `bootstrap.sh`
+  and **never pulls**, so `docker:29.10.2-dind` must already be there. `bootstrap.sh`
   pre-arms it; to do it manually:
 
   ```sh
-  docker pull docker:29.8.1-dind
+  docker pull docker:29.10.2-dind
   ```
 
 - A missing image fails the workspace build at **plan** time, before anything is
-  created, with `did not find docker image 'docker:29.8.1-dind'` - see
+  created, with `did not find docker image 'docker:29.10.2-dind'` - see
   [troubleshooting.md](troubleshooting.md).
 - `cgroupns_mode = "private"` and `shm_size = 1024` (MB to the provider, so 1 GiB) are
   both load-bearing; the sidecar is torn down with the workspace because it is gated on
   `start_count` as well as on the toggle.
-- `DOCKER_CLI_VERSION` in `images/dev/tool-versions.env` and the `docker:29.8.1-dind` tag
+- `DOCKER_CLI_VERSION` in `images/dev/tool-versions.env` and the `docker:29.10.2-dind` tag
   in `templates/workspace/main.tf` and `templates/devcontainer/main.tf` are the same
-  engine line (29.8.1). Bump all three together.
+  engine line (29.10.2). Bump all three together.
 
 ## The `devcontainer` template
 
@@ -1171,7 +1171,7 @@ toolchain.
   has to be the golden image, because that is what ships the Docker client the
   devcontainer flow talks through. The editor's real environment is whatever the repo
   builds, so `image` decides nothing about the toolchain inside it.
-- An always-on privileged `docker:29.8.1-dind` sidecar on the per-workspace bridge
+- An always-on privileged `docker:29.10.2-dind` sidecar on the per-workspace bridge
   network, with `DOCKER_HOST=tcp://dind:2375` injected **unconditionally** and
   `DOCKER_TLS_CERTDIR=` empty for the reasons above. `internal` stays false for the same
   one reason.
@@ -1336,7 +1336,7 @@ workspace: see
 ### The image and the container it runs as
 
 - Image from `images/dev/Dockerfile` (overridable with the `image` variable) carrying:
-  Node 22 + 24, Python 3.12 + 3.11, Go 1.24, Bazelisk/buildifier,
+  Node 22 + 24, Python 3.12 + 3.11, Go 1.27, Bazelisk/buildifier,
   Terraform/tflint/terragrunt, protoc and its Go plugins, kubectl/helm/kubeconform,
   shfmt/shellcheck/bats/ruff/mypy/prettier, the Coder CLI, and the pinned Grok Build CLI
   at `/usr/local/bin/grok`.
@@ -2026,14 +2026,15 @@ this checkout when the intent really is to rewrite it.
 ### The Coder Agents seeds and their agents-tree twins
 
 - The chat agent discovers its context through its *default* paths (verified against the
-  v2.36.6 agent binary and its `agentcontextconfig` source): the instruction file
+  v2.36.6 agent binary and its `agentcontextconfig` source) (re-prove on v2.39.7 at
+  bring-up): the instruction file
   `AGENTS.md` under `~/.coder`, skills under `~/.coder/skills`, and a working-dir-relative
   `.agents/skills`, which here resolves to `/home/coder/.agents/skills` - the same folder
   the Grok Build CLI looks in.
 - Neither `main.tf` sets `CODER_AGENT_EXP_SKILLS_DIRS` or the
   `CODER_AGENT_EXP_INSTRUCTIONS_*` keys: those *replace* the default lists rather than
   appending, and the seeded copies already sit where the unmodified defaults point. Chat
-  itself is on by default in 2.36.6 - no experiment name and no entitlement gates it.
+  itself is on by default in 2.39.7 - no experiment name and no entitlement gates it.
 - Each file also gets a twin in the `~/.agents` tree, because the `execute`-lane delegation
   this stack teaches starts `grok -p` inside the workspace and that CLI reads the
   `~/.agents` convention. The chat agent would only ever take the `~/.coder` copies - skill
@@ -2153,13 +2154,13 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
 - The bound every body is written against: one agent's whole log stream - `startup_script`
   and every `coder_script` on it together - is 1 MiB. It is a Postgres check,
   `CONSTRAINT max_logs_length CHECK ((logs_length <= 1048576))` on `workspace_agents`
-  ([dump.sql, v2.36.6](https://github.com/coder/coder/blob/v2.36.6/coderd/database/dump.sql#L2996)),
+  ([dump.sql, v2.39.7](https://github.com/coder/coder/blob/v2.39.7/coderd/database/dump.sql#L4071)),
   and `workspace_agents` is the only table in that schema that carries agent logs at all, so
   a script's lines draw on the same budget as the startup script's.
 
   - The agent's uploader
   holds the same number as a constant
-  ([`codersdk/agentsdk/logs.go`](https://github.com/coder/coder/blob/v2.36.6/codersdk/agentsdk/logs.go),
+  ([`codersdk/agentsdk/logs.go`](https://github.com/coder/coder/blob/v2.39.7/codersdk/agentsdk/logs.go),
   `maxBytesQueued = 1048576`) and counts it across every log source at once, returning before
   it appends when the queue is full: the lines you lose are the NEWEST ones, and once the
   server answers `LogLimitExceeded: true` the uploader drops everything still queued.
@@ -2575,7 +2576,7 @@ What the vault is, how to adopt it, and how to rotate a key in it is
 - The custom icon `templates/common/vscode-alt.svg` travels as a
   `data:image/svg+xml;base64` data URL read from `templates/common/`. Coder serves icons
   only from its bundled `/icon/*` set or from a full `https`/`data` URL, and that icon is
-  not bundled. `workspace_apps.icon` is `varchar(256)` on Coder v2.36, so the SVG is a
+  not bundled. `workspace_apps.icon` is `varchar(256)` on Coder v2.39, so the SVG is a
   compact ribbon whose data URL fits that column; a larger file fails `templates push`
   with `pq: value too long for type character varying(256)`. `push-template` rejects
   that locally, before the CLI runs.
@@ -2755,7 +2756,7 @@ repeating it.
 - Fill every `CODER_EXTERNAL_AUTH_0_*` key or omit them all. A defined-but-empty key
   crash-loops the server, which is why these keys live in `coder.env` and not in `.env`.
 - Then connect your GitHub account. On a running workspace, click **GitHub reauth** on
-  the agent bar (Coder v2.36's `/external-auth/<id>` page; use **Reauthenticate** if the
+  the agent bar (Coder v2.39's `/external-auth/<id>` page; use **Reauthenticate** if the
   page says you are already authenticated). First-time connect also works from the
   workspace create/update form and from Settings -> Tokens / external auth.
 

@@ -28,7 +28,7 @@
 #                                             organization id the seam parses), exit
 #                                             STUB_INFISICAL_BOOTSTRAP_RC (0)
 #   --version | version                    -> print STUB_INFISICAL_VERSION (default
-#                                             "0.45.8"), exit 0
+#                                             "0.46.4"), exit 0
 #   anything else                          -> exit STUB_INFISICAL_RC (0)
 # Records the full argv, one call per line, to $STUB_LOG/infisical.log when STUB_LOG is
 # set. Suites assert on that log: it is how they prove `--format=dotenv` and
@@ -125,7 +125,7 @@ fi
 
 case "${1:-}" in
   --version | version)
-    printf '%s\n' "${STUB_INFISICAL_VERSION:-0.45.8}"
+    printf '%s\n' "${STUB_INFISICAL_VERSION:-0.46.4}"
     exit 0
     ;;
 esac

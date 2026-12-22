@@ -83,7 +83,8 @@ export function resetStubs(): void {
   hrefResolution.current = { href: "/operate" };
   Object.assign(docsSearchState, {
     search: "",
-    query: { data: [] as unknown[], isLoading: false }
+    isLoading: false,
+    data: { query: "", items: [] as unknown[] }
   });
   Object.assign(themeState, { resolvedTheme: "light" });
   Object.assign(localeState, { locale: "en" });
@@ -329,34 +330,35 @@ export function useI18nStub(): { locale: string | undefined } {
   return { locale: localeState.locale };
 }
 
-/** Arguments the stubbed static client and search hook were called with. */
+/** Arguments the stubbed search hook was called with. */
 export const searchClientArgs: unknown[] = [];
 
-/** What the stubbed `useDocsSearch` reports; a suite assigns to it before it renders. */
-export const docsSearchState: { search: string; query: { data: unknown; isLoading: boolean } } = {
+/** What the stubbed `useStaticSearch` reports; a suite assigns to it before it renders. */
+export const docsSearchState: {
+  search: string;
+  isLoading: boolean;
+  data?: { query: string; items: unknown[] };
+} = {
   search: "",
-  query: { data: [], isLoading: false }
+  isLoading: false,
+  data: { query: "", items: [] }
 };
 
-/** Stub for `staticClient` from `fumadocs-core/search/client/orama-static`. */
-export function staticClientStub(options: unknown): { kind: "static-client" } {
-  searchClientArgs.push(options);
-  return { kind: "static-client" };
-}
-
-/** Stub for `useDocsSearch` from `fumadocs-core/search/client`. */
-export function useDocsSearchStub(options: unknown): {
+/** Stub for `useStaticSearch` from `fumadocs-core/search/client/orama-static`. */
+export function useStaticSearchStub(options: unknown): {
   search: string;
-  setSearch: (value: string) => void;
-  query: { data: unknown; isLoading: boolean };
+  onSearchChange: (value: string) => void;
+  isLoading: boolean;
+  data?: { query: string; items: unknown[] };
 } {
   searchClientArgs.push(options);
   return {
     search: docsSearchState.search,
-    setSearch: (value: string) => {
+    onSearchChange: (value: string) => {
       docsSearchState.search = value;
     },
-    query: docsSearchState.query
+    isLoading: docsSearchState.isLoading,
+    data: docsSearchState.data
   };
 }
 

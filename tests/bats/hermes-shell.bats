@@ -124,12 +124,12 @@ case "$*" in
     # block picks up postgres or litellm instead.
     if [ "${STUB_CONFIG_ERR:-0}" = "1" ]; then exit 1; fi
     asked="${*: -1}"
-    printf 'name: evo-t1-prod\nservices:\n  db:\n    image: postgres:17\n'
+    printf 'name: evo-t1-prod\nservices:\n  db:\n    image: postgres:17.12\n'
     printf '  %s:\n' "${asked}"
     printf '    command:\n      - gateway\n'
     if [ -n "${STUB_IMAGE_REF:-}" ]; then printf '    image: %s\n' "${STUB_IMAGE_REF}"; fi
     printf '    labels:\n      note: image: decoy\n'
-    printf '  litellm:\n    image: ghcr.io/berriai/litellm:v1.102.1\n'
+    printf '  litellm:\n    image: ghcr.io/berriai/litellm:v1.114.2\n'
     printf 'volumes:\n  hermes-data:\n'
     exit 0
     ;;

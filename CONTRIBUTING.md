@@ -218,7 +218,7 @@ image. `scripts/build-dev-image.sh` refuses to build if a pin has no matching
 |---|---|---|
 | Docker client trio: `DOCKER_CLI_VERSION`, `BUILDX_VERSION`, `COMPOSE_VERSION` | `images/dev/tool-versions.env` | Two upstream spellings in one layer: download.docker.com and compose name their assets `x86_64`/`aarch64`, buildx uses `amd64`/`arm64`. The Dockerfile normalises `TARGETARCH` into both, so check each asset list rather than reusing one spelling across the three URLs - a wrong one is a 404 that aborts the layer, not a value you can spot in `docker --version` output. |
 | Go tool pins | `images/dev/tool-versions.env` | `go install` wants the version as a suffix of the full package path (`.../cmd/protoc-gen-go@v1.36.12`); `module@version/cmd/tool` is rejected as a disallowed version string. |
-| `DOCKER_CLI_VERSION` + the dind sidecar | `images/dev/tool-versions.env`, plus the `dind_image` tag in `templates/workspace/main.tf` and `templates/devcontainer/main.tf` | Same engine line as the per-workspace `docker:29.8.1-dind` sidecar: bump the two together. |
+| `DOCKER_CLI_VERSION` + the dind sidecar | `images/dev/tool-versions.env`, plus the `dind_image` tag in `templates/workspace/main.tf` and `templates/devcontainer/main.tf` | Same engine line as the per-workspace `docker:29.10.2-dind` sidecar: bump the two together. |
 
 - Confirm the upstream asset exists before you commit a new version. A wrong
   download URL now fails the build (`curl -f`), which is the point - earlier
@@ -232,7 +232,7 @@ image. `scripts/build-dev-image.sh` refuses to build if a pin has no matching
   `test ! -x /usr/local/bin/dockerd` (plus `containerd`, `runc`, `docker-proxy`)
   because the static tarball ships all of them and unpacking it wholesale passes
   every positive check while putting a daemon in the image. The daemon belongs to
-  the per-workspace `docker:29.8.1-dind` sidecar; keep those `test ! -x` guards
+  the per-workspace `docker:29.10.2-dind` sidecar; keep those `test ! -x` guards
   when touching that layer.
 - After editing pins, `bazelisk run //scripts:build-dev-image` and then
   `docker image inspect evo-t1-dev:latest` - the script proves the tag is in the

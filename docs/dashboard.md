@@ -323,7 +323,7 @@ bazelisk test //tests:bats_homepage_config_test
   app drops the keys it did not ask for
 - a local `icon:` path is under `/icons/`, the one path the auth middleware exempts from
   the sign-in redirect
-- a `search` widget with `provider: custom` carries a url ending in `=`, because v2.4.0
+- a `search` widget with `provider: custom` carries a url ending in `=`, because v2.10.0
   appends the encoded query to whatever `url` says and has no `{{query}}` token
 - a Spark URL in `docker-compose.yml` takes its host from an env var. The boxes are
   off-stack, so compose DNS cannot reach them and a hostname written here names a
@@ -336,7 +336,7 @@ failing fails the build.
 
 ### After a recreate: revalidate once
 
-v2.4.0 serves a prerendered page with the settings baked in, so a freshly created
+v2.10.0 serves a prerendered page with the settings baked in, so a freshly created
 container shows an empty default layout (`initialSettings {}`) until the config is
 re-read. Click the refresh button in the header, or:
 

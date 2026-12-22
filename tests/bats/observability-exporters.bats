@@ -52,7 +52,7 @@
 #     inside another (runc mkdirs a mountpoint, which the read-only parent
 #     refuses unless its own source already carries that directory), every
 #     file_sd path lands in a bind compose declares, every alertmanagers and
-#     blackbox http key is one the pinned image decodes, and no rule template
+#     blackbox http key is one the recorded key set knows, and no rule template
 #     uses an infix operator: each is fatal at boot, not a log line.
 #
 # Structure is read through the YAML, never grepped: every fact comes from
@@ -118,7 +118,7 @@ GPU_PROBE_DEST="/probe"
 # scripts/observability-check.sh already dials (:454, :1038), so the bundle gains no
 # new pull, and it is busybox-based, which is what puts /bin/sh and awk under the
 # probe. A running `docker compose up` on the host is the only true proof of that.
-GPU_SAMPLER_IMAGE="curlimages/curl:8.10.1"
+GPU_SAMPLER_IMAGE="curlimages/curl:8.24.0"
 # The gauges the probe emits, one unlabeled series each, and the names the homepage
 # card and docs/dashboard.md query. The producer is the seam, so a name here is
 # pinned against the card rather than the card being free to invent one.
@@ -130,8 +130,9 @@ GPU_METRICS=(
 )
 
 # Keys Prometheus v3.16.0 decodes in an alerting.alertmanagers[] entry. Derived by
-# planting each candidate at that level and asking promtool on the pinned image, so it
-# is the decoder's own answer rather than a reading of config/config.go: accepted are
+# planting each candidate at that level and asking promtool on that image (re-run on
+# the v3.17.0 pin), so it is the decoder's own answer rather than a reading of
+# config/config.go: accepted are
 # these, and max_alerts, username, password, password_file, max_idle_conns,
 # max_idle_conns_per_host, queue_capacity, min_backoff, max_backoff, max_retries,
 # max_items and enable_http3 each came back "field <k> not found in type
@@ -146,11 +147,12 @@ PINNED_ALERTMANAGER_KEYS=(
 )
 
 # Keys blackbox_exporter v0.29.1 decodes in a module's http block, from the same
-# plant-and-ask against --config.check on the pinned image. The loader runs with
-# KnownFields(true), so an unknown key there rejects the whole file and the container
-# restart-loops. keep_alive is the reason this list exists: it was set in all three
-# modules, and the prober already builds its client with keep-alives disabled
-# (prober/http.go:457), so the field bought nothing and cost the boot. username,
+# plant-and-ask against --config.check on that image (re-run on the v0.30.0 pin).
+# The loader runs with KnownFields(true), so an unknown key there rejects the whole
+# file and the container restart-loops. keep_alive is the reason this list exists:
+# it was set in all three modules, and the prober already builds its client with
+# keep-alives disabled (prober/http.go:457 in v0.29.1, :462 in the v0.30.0 pin), so
+# the field bought nothing and cost the boot. username,
 # password, keepalive, max_idle_conns and max_idle_conns_per_host are all refused.
 PINNED_BLACKBOX_HTTP_KEYS=(
   authorization basic_auth bearer_token bearer_token_file body body_file
@@ -1013,7 +1015,7 @@ assert_file_namespace() {
   assert_eq "no module names a host, a port, or a URL" "" "${findings}"
 }
 
-@test "every blackbox http key is one the pinned image decodes" {
+@test "every blackbox http key is one v0.29.1 decodes" {
   local facts unknown="" seen=0 lines module key
   facts="$(blackbox_facts "${BLACKBOX_YML}")"
   lines="$(printf '%s\n' "${facts}" | awk -F'|' '$1=="httpkey"')"
@@ -1258,7 +1260,7 @@ LISTEN_CONTRACT=(
     "" "${findings}"
 }
 
-@test "the alertmanagers block carries only keys the pinned Prometheus decodes" {
+@test "the alertmanagers block carries only keys Prometheus v3.16.0 decodes" {
   local keys unknown="" key
   keys="$(prom_alertmanager_keys "${PROMETHEUS_YML}" | awk -F'|' '$1=="key"{print $2}')"
   [[ -n ${keys} ]] ||
@@ -1417,7 +1419,7 @@ LISTEN_CONTRACT=(
     fail "${GRAFANA_OVERRIDES_SOURCE} carries no top-level overrides: key - a comment-only file leaves the 501 in place with no error to say so"
   printf '%s\n' "${facts}" | grep -qx 'map|overrides' ||
     fail "overrides: is not a mapping, which Grafana's decoder refuses at boot"
-  # Measured on the pinned grafana/grafana:13.3.1: `dashboards.grafana.app: banana`
+  # Measured on grafana/grafana:13.3.1: `dashboards.grafana.app: banana`
   # under overrides: exits 1 with "failed to load runtime config: load file: yaml:
   # unmarshal errors: line 2: cannot unmarshal !!str `banana` into
   # resource.NamespaceOverrides". The shipped file carries no group at all, so this

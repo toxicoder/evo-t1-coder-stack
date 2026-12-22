@@ -56,6 +56,15 @@ beforeEach(() => {
 /** Options the loader received while `lib/source.ts` was imported. */
 const loaderOptions = loaderCalls[0];
 
+/**
+ * The arguments `createFromSource` received while `lib/source.ts` was imported.
+ *
+ * Snapshotted at import, for the same reason as `loaderOptions`: vitest 5 clears every mock
+ * before each test (`clearMocks` defaults to true), so the import-time call is gone by the
+ * time the suite runs.
+ */
+const searchArgs = createFromSourceStub.mock.calls[0];
+
 describe("source", () => {
   it("mounts the collection at the application root", () => {
     expect(loaderOptions).toMatchObject({ baseUrl: "/", source: { kind: "fumadocs-source" } });
@@ -69,7 +78,7 @@ describe("source", () => {
 describe("search", () => {
   it("builds the server API over the loader with the custom index builder", () => {
     expect(search).toEqual({ kind: "search-api" });
-    expect(createFromSourceStub).toHaveBeenCalledWith(source, { buildIndex: buildSearchIndex });
+    expect(searchArgs).toEqual([source, { buildIndex: buildSearchIndex }]);
   });
 });
 

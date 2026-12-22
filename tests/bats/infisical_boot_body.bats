@@ -608,7 +608,7 @@ EOS
 @test "security: sourcing the published file under set -a runs nothing and round-trips every value byte for byte" {
   local m0="${SCRATCH}/pwn-control" m1="${SCRATCH}/pwn-one" m2="${SCRATCH}/pwn-two"
   local dump="${SCRATCH}/stress-dump.env" home agent sourced
-  # These bytes are what the pinned CLI v0.45.8 against server image v0.167.10 writes: the
+  # These bytes are what the pinned CLI v0.46.4 against server image v0.167.29 writes: the
   # wrapper is one pair of single quotes and an embedded apostrophe is left raw, so the
   # second line below closes its quote at 'ok' and the rest of the line is shell.
   write_dump "${dump}" M1="${m1}" M2="${m2}" <<'EOS'

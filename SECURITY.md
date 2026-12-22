@@ -374,7 +374,7 @@ Each secret, where it lives, and who can read it.
   `/etc/prometheus-secrets/litellm_token`, mode 0444, and the `litellm` job reads
   that path with `authorization.credentials_file`
   (observability/prometheus/prometheus.yml).
-- The pinned Prometheus (v3.16.0) expands `$VAR` and `${VAR}` under
+- The pinned Prometheus (v3.17.0) expands `$VAR` and `${VAR}` under
   `global.external_labels` - measured at `/api/v1/status/config`, where `$(VAR)`
   stays literal even there - and leaves them verbatim in a scrape target address
   and in `authorization.credentials`, measured at a listener that logs its request
@@ -468,7 +468,7 @@ credential chain):
 ### Workspace DinD sidecars
 
 - **Workspace DinD sidecars are privileged too.** With the template's `dind`
-  toggle on, a workspace gets its own `docker:29.8.1-dind` container running
+  toggle on, a workspace gets its own `docker:29.10.2-dind` container running
   `privileged: true` - the same root-equivalent-on-the-host-kernel standing Kasm
   has, so a compromised workspace reaches the host kernel and the blast radius
   widens from the workspace to the machine.

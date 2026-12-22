@@ -63,6 +63,14 @@ export default async function DocsRoute({ params }: PageProps) {
   const title = data.title ?? page.path;
   const stamp = publishedAt();
   const trail = trailFor(page.path);
+  /**
+   * The slot is a client component reference, so the trail data cannot ride a closure across
+   * the server-client edge; it rides the serializable `breadcrumb` options the layout spreads
+   * into the slot.
+   */
+  const breadcrumbOptions = trail
+    ? { trail, page: trail.label || title, url: page.url }
+    : { includePage: true };
 
   return (
     <DocsLayout tree={tree} githubUrl={REPO_URL} nav={{ title: Wordmark }}>
@@ -81,15 +89,10 @@ export default async function DocsRoute({ params }: PageProps) {
         // The trail is the reader's cue for which section and which sidebar folder they are
         // in, since the left menu keeps every other section folded beside their own.
         // fumadocs' own breadcrumb prints page titles, so it names neither the section nor
-        // the menu's wording for the leaf; `component` replaces the slot with a trail that
-        // does both.
-        breadcrumb={
-          trail
-            ? {
-                component: <DocsTrail trail={trail} page={trail.label || title} url={page.url} />
-              }
-            : { includePage: true }
-        }
+        // the menu's wording for the leaf; the page's `breadcrumb` slot takes the trail
+        // component that does both, with its data in `breadcrumbOptions` above.
+        breadcrumb={breadcrumbOptions}
+        slots={trail ? { breadcrumb: DocsTrail } : undefined}
         footer={{
           items: neighborsOf(source, page.path),
           children: (

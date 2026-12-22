@@ -615,7 +615,7 @@ rests on is four sentences:
 ### The pin: session_affinity
 
 - `session_affinity` sits above the picker, in `router_settings.optional_pre_call_checks`,
-  and it arms the router's `DeploymentAffinityCheck`. Checked on LiteLLM 1.102.1.
+  and it arms the router's `DeploymentAffinityCheck`. Checked on LiteLLM 1.114.2.
 - One conversation from one client sticks to the box that answered its first turn, for as
   long as that box stays healthy.
 - The pin idles out after 1 h (3600 s) without a request, and every request refreshes it.
@@ -650,7 +650,7 @@ router_settings:
     agent-swarm: []
 ```
 
-At the pinned `v1.102.1` tag that key is a real `Router.__init__` argument and is not in
+At the pinned `v1.114.2` tag that key is a real `Router.__init__` argument and is not in
 `ROUTER_SETTINGS_MANAGED_OUTSIDE_CONFIG`, so `config.yaml` reaches it, and its valid flags
 are exactly `deployment_affinity`, `responses_api_deployment_check`, `session_affinity`
 and `encrypted_content_affinity`.
@@ -1001,7 +1001,7 @@ LiteLLM and the other two are silent, which is why the silent two are what the g
   `compaction_router.proxy_handler_instance`, never the class. `ProxyLogging` dispatches
   `async_pre_call_hook` only to a callback that IS a `CustomLogger` and overrides that hook
   in its own class dict.
-  - At the pinned `v1.102.1` a class entry fails loudly:
+  - At the pinned `v1.114.2` a class entry fails loudly:
     `litellm/proxy/common_utils/callback_utils.py` maps it to a `ValueError` that names
     `proxy_handler_instance` and the config does not load.
   - That check is recent, so the older wording you may find in a comment - a class boots
@@ -1362,7 +1362,7 @@ whatever GGUF each was handed.
 - With a pin, it names the pinned box; without one, whichever box `least-busy` picked.
 - The proxy's own `/health` lists every deployment, so trust it over the absence of
   boot errors.
-- A wrong model id does not crash the proxy: 1.102.1 builds the Router with
+- A wrong model id does not crash the proxy: 1.114.2 builds the Router with
   `ignore_invalid_deployments` forced to True, so a bad id drops that deployment at boot
   with one log line and later surfaces as "No deployments available".
 
@@ -1559,7 +1559,7 @@ TensorFold on the Spark boxes refuses an over-admitted stream with the Zig error
 `NoRoom`, delivered as an HTTP 500 body.
 
 The OpenAI SDK hands that to LiteLLM with no int
-`status_code`, which at the pinned `v1.102.1` puts it on the status-less branch of
+`status_code`, which at the pinned `v1.114.2` puts it on the status-less branch of
 `exception_mapping_utils`, so the router sees `APIConnectionError`.
 
 `RetryPolicy` in that tag has no `APIConnectionErrorRetries` field.

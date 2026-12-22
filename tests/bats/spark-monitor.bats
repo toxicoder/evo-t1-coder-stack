@@ -128,7 +128,7 @@ bare_bin() {
   # tag form that matcher can reach.
   local ps_file counters
   ps_file="${BATS_TEST_TMPDIR}/ps.txt"
-  printf '%s\n' 'i1 node-exporter:v1.12.1' \
+  printf '%s\n' 'i1 node-exporter:v1.13.1' \
     'i2 dcgm-exporter:4.4.2-4.7.0-ubuntu22.04' >"${ps_file}"
   counters="$(printf '%s\n' 'DCGM_FI_DEV_GPU_UTIL, gauge, util' \
     'DCGM_FI_DEV_FB_USED, gauge, fb' 'DCGM_FI_DEV_GPU_UTIL, gauge, dup')"
@@ -199,9 +199,9 @@ bare_bin() {
   # The matcher is grep " <name>" over the "id image" line, so it reaches the tag
   # form of a name, not one namespaced behind a slash; the fixture is that form.
   docker() {
-    printf '%s\n' 'i1 node-exporter:v1.12.1' \
+    printf '%s\n' 'i1 node-exporter:v1.13.1' \
       'i2 dcgm-exporter:4.4.2-4.7.0-ubuntu22.04' \
-      'i3 node-exporter:v1.12.1'
+      'i3 node-exporter:v1.13.1'
   }
   [[ "$(exporter_cid node-exporter)" == "i3" ]]
   [[ "$(exporter_cid dcgm-exporter)" == "i2" ]]
@@ -275,7 +275,7 @@ bare_bin() {
 @test "cli: the plan prints both pinned images and the scrape pair for each box" {
   run_cli
   [ "${status}" -eq 0 ]
-  assert_match "node_exporter's pin is the verified tag" 'quay\.io/prometheus/node-exporter:v1\.12\.1' "${output}"
+  assert_match "node_exporter's pin is the verified tag" 'quay\.io/prometheus/node-exporter:v1\.13\.1' "${output}"
   assert_match "dcgm's pin is the corrected tag" 'nvcr\.io/nvidia/k8s/dcgm-exporter:4\.4\.2-4\.7\.0-ubuntu22\.04' "${output}"
   assert_match "the node scrape pair names the default port" 'alpha\.test:9100' "${output}"
   assert_match "the dcgm scrape pair names the default port" 'alpha\.test:9400' "${output}"
@@ -407,7 +407,7 @@ sys.exit(1 if [g for g in groups if not want <= set(g["labels"])] else 0)' \
   [ "${status}" -eq 0 ]
   assert_match "the mode is in the document" '"mode":"plan"' "${body}"
   assert_match "the node pin is in the document" \
-    '"node_exporter_image":"quay\.io/prometheus/node-exporter:v1\.12\.1"' "${body}"
+    '"node_exporter_image":"quay\.io/prometheus/node-exporter:v1\.13\.1"' "${body}"
   assert_match "the summary is in the document" '"summary":\{' "${body}"
   [[ "$(stub_log_count ssh)" == "0" ]]
 }
@@ -492,7 +492,7 @@ sys.exit(1 if [g for g in groups if not want <= set(g["labels"])] else 0)' \
   report="${BATS_TEST_TMPDIR}/report"
   printf '%s\n' 'probe_version=1' 'spark_host=alpha' 'docker_available=present' \
     'node_exporter_running=running' 'node_exporter_port=9100' \
-    'node_exporter_image=quay.io/prometheus/node-exporter:v1.12.1' \
+    'node_exporter_image=quay.io/prometheus/node-exporter:v1.13.1' \
     'dcgm_running=running' 'dcgm_port=9400' \
     'dcgm_image=nvcr.io/nvidia/k8s/dcgm-exporter:4.3.0-4.7.0-ubuntu22.04' \
     'dcgm_counter_count=18' 'gpu_count=0' 'gpu_names=absent' >"${report}"
@@ -500,7 +500,7 @@ sys.exit(1 if [g for g in groups if not want <= set(g["labels"])] else 0)' \
   run_cli --status --box 1
   [ "${status}" -eq 0 ]
   assert_match "the running node_exporter is an ok with its port and tag" \
-    'ok: alpha\.test: node_exporter is running on :9100 \(quay\.io/prometheus/node-exporter:v1\.12\.1\)' "${output}"
+    'ok: alpha\.test: node_exporter is running on :9100 \(quay\.io/prometheus/node-exporter:v1\.13\.1\)' "${output}"
   assert_match "the running dcgm exporter is an ok with its tag" \
     'ok: alpha\.test: DCGM exporter is running on :9400, tag nvcr\.io/nvidia/k8s/dcgm-exporter:4\.3\.0-4\.7\.0-ubuntu22\.04' "${output}"
   assert_match "the counters and the gpu count are noted" \

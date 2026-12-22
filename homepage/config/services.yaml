@@ -17,7 +17,7 @@
 # in widgets.yaml.
 #
 # Each customapi widget fills the stat band under the card title with at most
-# four mappings (the shipped v2.4.0 bundle slices the list to four), so a card
+# four mappings (the shipped v2.10.0 bundle slices the list to four), so a card
 # gets its breadth from several single-field widgets over separate endpoints.
 # `format: size` reduces an array field to its length.
 #
@@ -443,7 +443,7 @@
     # would be a link only this container could follow.
     #
     # The badge is "/" on purpose. The image's own HEALTHCHECK (frontend/scripts/
-    # healthcheck.js at the pinned infisical/infisical:v0.167.10) requests "/" on its
+    # healthcheck.js at the pinned infisical/infisical:v0.167.29) requests "/" on its
     # listening port and calls the service healthy on 200, so that is what upstream
     # treats as liveness; the same tag ships no separate health route an unauthenticated
     # probe could use, and an API path behind auth would badge a live service DOWN.

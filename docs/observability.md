@@ -52,17 +52,17 @@ can be green, and a panel can still be empty.
 
 | Service | Image | Job on this box |
 |---|---|---|
-| `prometheus` | `prom/prometheus:v3.16.0` | Scrape. Holds the last `PROMETHEUS_RETENTION_TIME` of series on its own TSDB and copies every sample to Mimir. |
-| `mimir` | `grafana/mimir:3.2.5` | Long-term metric store. Prometheus `remote_write`s into it; Grafana queries the long view out of it. |
-| `loki` | `grafana/loki:3.7.10` | Log store. Takes the lines Alloy ships and answers LogQL from Grafana's Explore. |
-| `tempo` | `grafana/tempo:3.1.1` | Trace store. Listens for OTLP on `4317` and answers trace queries on `3200`. |
-| `grafana` | `grafana/grafana:13.3.1` | The only read path and the only published UI. Metrics, logs and traces all render here, from four provisioned datasources. |
-| `alloy` | `grafana/alloy:v1.22.0` | The collector. Tails the host's Docker json-file logs and pushes them to Loki. |
-| `node_exporter` | `quay.io/prometheus/node-exporter:v1.12.1` | The stack host as a machine. Reads `/proc` and `/sys` read-only under `--path.rootfs=/host` with `pid: host`, and adds `--collector.processes` so the process series exist at all. |
-| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.0` | Per-container metrics. The bundle's one privileged container, `--docker_only` with `image,name` whitelisted as labels. |
-| `host-gpu-sampler` | `curlimages/curl:8.10.1` | The stack host's GPU gauges. Runs `scripts/lib/probes/host_gpu.sh` every 60 seconds and writes the four `evo_t1_host_gpu_*` gauges into the textfile directory `node_exporter` reads; its healthcheck goes unhealthy when the drop stops advancing for more than 180 seconds. |
-| `blackbox_exporter` | `prom/blackbox-exporter:v0.29.1` | The prober for anything with no `/metrics` to scrape: Prometheus hands it each URL as `__param_target`, so one container probes every Spark. |
-| `alertmanager` | `prom/alertmanager:v0.35.0` | Delivery. Groups, inhibits and silences what the rule files fire, and holds the repeat interval. |
+| `prometheus` | `prom/prometheus:v3.17.0` | Scrape. Holds the last `PROMETHEUS_RETENTION_TIME` of series on its own TSDB and copies every sample to Mimir. |
+| `mimir` | `grafana/mimir:3.2.7` | Long-term metric store. Prometheus `remote_write`s into it; Grafana queries the long view out of it. |
+| `loki` | `grafana/loki:3.7.11` | Log store. Takes the lines Alloy ships and answers LogQL from Grafana's Explore. |
+| `tempo` | `grafana/tempo:3.1.2` | Trace store. Listens for OTLP on `4317` and answers trace queries on `3200`. |
+| `grafana` | `grafana/grafana:13.4.0` | The only read path and the only published UI. Metrics, logs and traces all render here, from four provisioned datasources. |
+| `alloy` | `grafana/alloy:v1.23.0` | The collector. Tails the host's Docker json-file logs and pushes them to Loki. |
+| `node_exporter` | `quay.io/prometheus/node-exporter:v1.13.1` | The stack host as a machine. Reads `/proc` and `/sys` read-only under `--path.rootfs=/host` with `pid: host`, and adds `--collector.processes` so the process series exist at all. |
+| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.1` | Per-container metrics. The bundle's one privileged container, `--docker_only` with `image,name` whitelisted as labels. |
+| `host-gpu-sampler` | `curlimages/curl:8.24.0` | The stack host's GPU gauges. Runs `scripts/lib/probes/host_gpu.sh` every 60 seconds and writes the four `evo_t1_host_gpu_*` gauges into the textfile directory `node_exporter` reads; its healthcheck goes unhealthy when the drop stops advancing for more than 180 seconds. |
+| `blackbox_exporter` | `prom/blackbox-exporter:v0.30.0` | The prober for anything with no `/metrics` to scrape: Prometheus hands it each URL as `__param_target`, so one container probes every Spark. |
+| `alertmanager` | `prom/alertmanager:v0.35.1` | Delivery. Groups, inhibits and silences what the rule files fire, and holds the repeat interval. |
 
 The split is upstream's own:
 
@@ -116,7 +116,7 @@ Fifteen jobs in all - `prometheus`, `mimir`, `loki`, `tempo`, `grafana`, `alloy`
 scrape carries a bearer token, so the metrics stay behind `LITELLM_MASTER_KEY` the way
 every other LiteLLM endpoint is.
 
-Measured on the pinned v3.16.0: `$VAR` and `${VAR}`
+Measured on v3.16.0: `$VAR` and `${VAR}`
 under `global.external_labels` come back filled in at `/api/v1/status/config`, where
 `$(VAR)` stays literal, and a scrape target address and `authorization.credentials`
 expand nothing at all - `$(VAR)`, `${VAR}` and `$VAR` in the latter each reached a
@@ -363,9 +363,9 @@ what a hand-built board costs you, and the way to change a shipped panel are tol
 ### The Grafana environment settings
 
 The `grafana` service carries settings that live in its `environment:` block rather than
-in any file above. Two of them quiet a Grafana 13.3.1 defect this box pays for as log
-noise; the rest are the login, the trace wiring and the quota path the rest of this page
-names.
+in any file above. Two of them quiet a Grafana log-noise defect this box pays for,
+observed on 13.3.1 (re-prove on the 13.4.0 pin); the rest are the login, the trace
+wiring and the quota path the rest of this page names.
 
 | Key | Value as shipped | What it buys |
 |---|---|---|
@@ -392,7 +392,7 @@ that a logging defect (grafana/grafana#137058) and confirms search keeps working
 retrying an empty source is intended and only the level is wrong.
 
 The filter is a workaround for that defect, not a preference: it comes out when the pin
-moves to a release carrying the fix, and the pin today is `grafana/grafana:13.3.1`.
+moves to a release carrying the fix, and the pin today is `grafana/grafana:13.4.0`.
 
 #### The unified-storage overrides file
 
@@ -720,9 +720,9 @@ the bearer file not holding the key the proxy answers with.
 That failure describes itself twice over: a file that is not there leaves one red target
 whose `lastError` names `/etc/prometheus-secrets/litellm_token` while Prometheus loads the
 rest of the config normally, and a file holding the wrong key brings LiteLLM's 401 body
-`No connected db.`, which at v1.102.1 is the wrong-token branch rather than a database
-complaint - its auth path compares the bearer against `LITELLM_MASTER_KEY` and returns
-PROXY_ADMIN before it looks for a DB.
+`No connected db.`, which at v1.102.1 was the wrong-token branch rather than a database
+complaint - its auth path compared the bearer against `LITELLM_MASTER_KEY` and returned
+PROXY_ADMIN before it looked for a DB (re-prove on v1.114.2).
 
 Either way the fix is the one **What the read-only mounts mean** above gives for a rotated
 key: recreate `prometheus` so Compose renders the file again, and the metrics stay
@@ -801,7 +801,7 @@ goes to a provisioned datasource by UID through Grafana's datasource proxy
 (`/api/datasources/proxy/uid/<uid>/...`), so the query language is the one the panel already
 uses and the read-only service-account token is the only credential involved. The backends
 that need no credential and bind loopback are reached with a one-shot
-`curlimages/curl:8.10.1` container on `${PROJECT_NAME}_default` - the same transport
+`curlimages/curl:8.24.0` container on `${PROJECT_NAME}_default` - the same transport
 `scripts/observability-check.sh` uses, and the only transport that works from a
 workspace container, which cannot see the host's loopback. `--no-docker` switches that verb
 to the host's own loopback, for a run in a host shell.
@@ -1050,7 +1050,7 @@ The 30-day default is the point of the table above: a credential that outlives i
 is what it defaults against, so the endless token is an explicit opt-in.
 
 The request is made the way the rest of the bundle reaches the plane: the one-shot
-`curlimages/curl:8.10.1` container on `${PROJECT_NAME}_default` calling `http://grafana:3000`
+`curlimages/curl:8.24.0` container on `${PROJECT_NAME}_default` calling `http://grafana:3000`
 that **Asking the plane from a shell** above describes, so a box where `GRAFANA_PORT` is
 taken mints just the same. The token is never taken back: to change it, re-run with
 `--rotate`.

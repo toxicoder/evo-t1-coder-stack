@@ -29,10 +29,10 @@
 # The parent compose file wires the service; it must run with
 # network_mode: host (the entrypoint header states why).
 
-# Go 1.25: upstream's documented minimum is 1.25 (Makefile MIN_GO; every
+# Go 1.27: upstream's documented minimum is 1.25 (Makefile MIN_GO; every
 # go.mod says go 1.25.0). The patch is pinned rather than the floating
-# 1.25 tag; bookworm matches the runtime stage.
-FROM golang:1.25.14-bookworm AS builder
+# 1.27 tag; bookworm matches the runtime stage.
+FROM golang:1.27.5-bookworm AS builder
 
 ARG PAIR_TAG=v1.1.1
 ARG PAIR_COMMIT=782f8b95000925a0b7da82457defd475df7af442

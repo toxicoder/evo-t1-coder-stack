@@ -13,7 +13,7 @@
 # Upstream ground truth: https://github.com/NVIDIA-NeMo/Switchyard
 # pinned at commit d8e4f54385c205a47426a0a40e72fd3c7f30007f.
 
-FROM rust:1.96.1-slim-bookworm AS switchyard-builder
+FROM rust:1.100.1-slim-bookworm AS switchyard-builder
 
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates git patchelf python3 python3-pip python3-venv \
@@ -24,7 +24,7 @@ RUN git init /src \
     && git -C /src fetch --depth 1 origin d8e4f54385c205a47426a0a40e72fd3c7f30007f \
     && git -C /src checkout --detach FETCH_HEAD
 RUN python3 -m venv /opt/maturin \
-    && /opt/maturin/bin/pip install --no-cache-dir "maturin==1.14.1"
+    && /opt/maturin/bin/pip install --no-cache-dir "maturin==1.16.0"
 WORKDIR /src
 RUN /opt/maturin/bin/maturin build \
     --release \

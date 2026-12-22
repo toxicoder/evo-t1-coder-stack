@@ -55,7 +55,7 @@ OBSQ_TOKEN_REDACTION="[redacted]"
 # tag, so the two CLIs cannot disagree about what "reachable from inside the
 # project network" costs.
 # shellcheck disable=SC2034 # the sourcing CLI is the reader
-OBSQ_CURL_IMAGE="curlimages/curl:8.10.1"
+OBSQ_CURL_IMAGE="curlimages/curl:8.24.0"
 
 # @function obsq_allowed_labels
 # Print the Loki label set this CLI filters on, one per line, in declaration

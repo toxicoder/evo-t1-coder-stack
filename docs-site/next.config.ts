@@ -40,7 +40,19 @@ const nextConfig: NextConfig = {
      * something else can sit above the checkout. It also cannot read content above the root
      * it picks, and the pages live in `docs/` beside this package.
      */
-    root: path.resolve(packageRoot, "..")
+    root: path.resolve(packageRoot, ".."),
+    /**
+     * The pages compile to modules that live in `docs/`, above this package, so a bare
+     * specifier in one of them - `fumadocs-core/server`, which the mdx loader adds to every
+     * page - cannot reach `docs-site/node_modules` by walking up. Anchor the subpath here;
+     * the alias is exact, so the bare package name would not cover it. The `import`-
+     * condition file re-exports `asMarkdown` from the same core module as the
+     * `react-server` variant, and every consumer of the import is a server-rendered
+     * page, so no browser-variant stub is needed.
+     */
+    resolveAlias: {
+      "fumadocs-core/server": "./node_modules/fumadocs-core/dist/server.js"
+    }
   }
 };
 

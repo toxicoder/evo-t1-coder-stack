@@ -207,7 +207,7 @@ Related: [coder-templates.md](coder-templates.md) (the template files themselves
 - The icon travels as a `data:image/svg+xml;base64` data URL read from
   `templates/common/vscode-alt.svg`: Coder serves icons only from its bundled
   `/icon/*` set or a full `https`/`data` URL, and that icon is not bundled.
-  `workspace_apps.icon` is `varchar(256)` on Coder v2.36, so the SVG is a compact
+  `workspace_apps.icon` is `varchar(256)` on Coder v2.39, so the SVG is a compact
   ribbon whose data URL fits that column; a larger file fails `templates push`
   with `pq: value too long for type character varying(256)`.
 
@@ -226,7 +226,7 @@ Where each claim below comes from:
 - the tmux ones were read off the shipped tmux 3.4 on this box (what an attach
   writes to the client, and what `list-keys` still holds once the payload is sourced)
 - the setting names, values and defaults were read out of code-server 4.145.0's
-  own config registry (VS Code base 1.145.0). Both twins pin 4.145.2 now and that
+  own config registry (VS Code base 1.145.0). Both twins pin 4.151.0 now and that
   registry has not been re-read against it, so every default named below is a
   4.145.0 reading
 - the two Clipboard-API observations -- that a client selection fires
@@ -234,7 +234,7 @@ Where each claim below comes from:
   fallback that still lands on an insecure origin -- come from the earlier
   headless-Chromium pass over that same 4.145.0 build with the rendered
   `settings.json` twin and the tmux payload loaded, when `mouse` was still on and
-  the copy out was a Shift+drag; neither has been repeated on 4.145.2
+  the copy out was a Shift+drag; neither has been repeated on 4.151.0
 
 That path is the client's own selection, which is what a plain drag drives now; the
 plain drag is due the same pass before it is restated as measured under `mouse off`.
@@ -253,7 +253,7 @@ plain drag is due the same pass before it is restated as measured under `mouse o
   `terminal.integrated.middleClickBehavior: "paste"`, because the config registry in
   code-server 4.145.0 gives that setting the default `"default"`, which pastes only
   on the Linux build - a reading off that build, not re-checked against the
-  4.145.2 the twins pin now. tmux has no middle-click paste of its own to answer
+  4.151.0 the twins pin now. tmux has no middle-click paste of its own to answer
   first: `MouseDown2Pane` is unbound in the root table.
 - **tmux keeps no buffer, so there is nothing to paste out of one.** `Prefix-[`
   still enters vi copy-mode and it is a viewer: the cursor keys, `PPage`/`NPage`,
@@ -298,7 +298,7 @@ plain drag is due the same pass before it is restated as measured under `mouse o
   - Upstream
     [microsoft/vscode#318254](https://github.com/microsoft/vscode/issues/318254) is
     open with two unmerged fixes, and code-server 4.145.0 registers no OSC 52
-    setting at all -- read off that build, not re-read on the 4.145.2 the twins
+    setting at all -- read off that build, not re-read on the 4.151.0 the twins
     pin now -- so there is nothing here to turn on.
   - Nothing on the tmux side can spoil that clipboard either: tmux has no copy left to
     send, so an accidental selection in the pane cannot overwrite what the client just
@@ -483,7 +483,7 @@ What the report should read here:
 
 - Baked in at `/usr/local/bin/grok`, with an `agent` link beside it, **outside** the
   `/home/coder` home volume, so a rebuilt volume cannot lose it.
-- Pinned as `GROK_VERSION` in `images/dev/tool-versions.env` (1.0.77 at the time of
+- Pinned as `GROK_VERSION` in `images/dev/tool-versions.env` (1.0.116 at the time of
   writing, mirrored as the Dockerfile `ARG` default). The image build unpacks that
   pinned `.zst` and runs `grok --version` in two PATH contexts as a build-time smoke
   check.
@@ -2506,7 +2506,7 @@ workspace on that daemon mounts the same volume, each writing under its own
     cache that ships disabled, so a repeated query stops re-dialling backends that already
     refused this instance)
   - `SEARXNG_MAX_RESULTS` (a ceiling that keeps one search inside the MCP output cap - on the
-    pinned 1.0.77 CLI that cap rides `GROK_MAX_MCP_OUTPUT_BYTES`, because `grok inspect`
+    pinned 1.0.116 CLI that cap rides `GROK_MAX_MCP_OUTPUT_BYTES`, because `grok inspect`
     still answers `[mcp] - unrecognized config key` and never applies it)
   - `SEARXNG_DEFAULT_SAFESEARCH` (mirrors `search.safe_search` in `searxng/settings.yml`)
   - `SEARXNG_DEFAULT_LANGUAGE` (`all`, so an image bump cannot quietly start geo-filtering
@@ -2676,7 +2676,7 @@ host it is the volume's `settings.json`:
 
 ## Coder Agents (control-plane)
 
-Coder v2.36.6 ships *Coder Agents*: a coding agent that lives in the Coder **server** -
+Coder v2.39.7 ships *Coder Agents*: a coding agent that lives in the Coder **server** -
 a chat UI and an API beside your workspaces, not inside one. A chat runs its tools
 (`read_file`, `edit_files`, `execute`, `spawn_agent`) against a workspace over that
 workspace's agent connection, and consults two pieces of per-workspace context first:

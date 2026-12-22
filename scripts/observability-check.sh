@@ -451,7 +451,7 @@ probe_loopback() {
 probe_in_network() {
   local service="$1" port="$2" path="$3" url answer="" rc=0 code=""
   url="http://${service}:${port}${path}"
-  answer="$(docker run --rm --network "${PROJECT_NAME}_default" curlimages/curl:8.10.1 \
+  answer="$(docker run --rm --network "${PROJECT_NAME}_default" curlimages/curl:8.24.0 \
     -s -o /dev/null -w '%{http_code}' "${url}" 2>&1)" || rc=$?
   if [ "${rc}" -ne 0 ]; then
     fail_item "${service} could not be probed on ${url}: $(first_line "${answer}") (docker exit ${rc})"
@@ -667,7 +667,8 @@ targets_tally() {
       # Decode the JSON string that starts at raw. A lastError carries quotes of
       # its own, and the encoder escapes them, so cutting at the first " byte
       # ends the field inside the `Get "http://host:port/metrics": ` prefix that
-      # prom/prometheus:v3.16.0 puts on every transport error - which throws away
+      # prom/prometheus:v3.16.0 puts on every transport error (re-check on v3.17.0) -
+      # which throws away
       # the cause and sends the caller down its fallback. So walk the string and
       # stop at the first *unescaped* quote, undoing the escapes on the way.
       # Control bytes are folded to a space, whether they arrive as a two-byte
@@ -1039,7 +1040,7 @@ check_endpoints() {
       note "${service} ${path} skipped (--no-docker): it publishes no host port, so only the project network can answer for it"
       continue
     fi
-    phase "docker run --rm --network ${PROJECT_NAME}_default curlimages/curl:8.10.1 http://${service}:${port}${path}"
+    phase "docker run --rm --network ${PROJECT_NAME}_default curlimages/curl:8.24.0 http://${service}:${port}${path}"
     probe_in_network "${service}" "${port}" "${path}"
   done
 }
@@ -1109,7 +1110,8 @@ check_data_flow() {
     while IFS=$'\t' read -r _ job status last_error; do
       [ -n "${job}" ] || continue
       warn "prometheus target job '${job}' reports '${status}', not up: lastError '${last_error}' - its panel will be empty"
-      # What prom/prometheus:v3.16.0 records for one red litellm target is at
+      # What prom/prometheus:v3.16.0 records for one red litellm target (re-check on
+      # v3.17.0) is at
       # least three different things: an unreadable bearer file, a bearer the
       # proxy rejects with a 401, and a proxy that is not listening at all. Only
       # the first two are the bearer file, so the pointer below follows the

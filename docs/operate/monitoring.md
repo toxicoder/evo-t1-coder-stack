@@ -31,7 +31,7 @@ Three rule files arrive with Prometheus and need no second registration:
 - `inference.rules.yml` the ten inference alerts - 30 in all
 
 Prometheus evaluates them. The bundle now also runs Alertmanager
-(`prom/alertmanager:v0.35.0`) to group them, hold them, and decide who hears about them.
+(`prom/alertmanager:v0.35.1`) to group them, hold them, and decide who hears about them.
 
 ### The alert rules
 
@@ -121,9 +121,9 @@ every job's keep filter.
 The three exporters feeding those rules sit beside the bundle on the same
 `observability` profile, all published to `127.0.0.1` only:
 
-- node_exporter (`quay.io/prometheus/node-exporter:v1.12.1`) on `OBS_NODE_EXPORTER_PORT` (9101)
-- cAdvisor (`ghcr.io/google/cadvisor:v0.61.0`) on `OBS_CADVISOR_PORT` (9290)
-- blackbox_exporter (`prom/blackbox-exporter:v0.29.1`) on `OBS_BLACKBOX_PORT` (9115)
+- node_exporter (`quay.io/prometheus/node-exporter:v1.13.1`) on `OBS_NODE_EXPORTER_PORT` (9101)
+- cAdvisor (`ghcr.io/google/cadvisor:v0.61.1`) on `OBS_CADVISOR_PORT` (9290)
+- blackbox_exporter (`prom/blackbox-exporter:v0.30.0`) on `OBS_BLACKBOX_PORT` (9115)
 
 The data path behind them, and what each config file costs to change, is
 [observability.md](../observability.md).

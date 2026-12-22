@@ -13,7 +13,7 @@
 # config — or no model config to fall back to — errors on the very first send.
 # A deployment that never gets this script has a visible but dead Agents chat.
 #
-# What each step does and why (all verified against the v2.36.6 source):
+# What each step does and why (all verified against the v2.36.6 source; re-prove on v2.39.7):
 #
 #   1. AI provider `litellm`, type `openai-compat`, base_url pointing at the
 #      compose-internal LiteLLM URL. The chat agent never dials model
@@ -789,7 +789,7 @@ fi
 ok "model health"
 
 # ── 2. Chat model configs ───────────────────────────────────────────────────
-# Both reads and writes below go through /api/experimental; on v2.36.6 the
+# Both reads and writes below go through /api/experimental; on v2.39.7 the
 # chat-model surface lives ONLY there (no guarantee of API stability, by
 # design). `is_default` matters twice: the default config is what a
 # chat without an explicit model pick resolves to, and its absence makes

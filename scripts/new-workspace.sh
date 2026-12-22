@@ -398,7 +398,7 @@ if [ "$TEMPLATE_CHOSEN" = "devcontainer" ] && [ "$DC_FOUND" != 1 ]; then
 fi
 if [ "$DIND_SET" = 1 ]; then
   params+=(--parameter "dind=true")
-  note "dind=true passed for a privileged DinD sidecar on this workspace (docker:29.8.1-dind must be in the host image store, and switching it later means a rebuild)"
+  note "dind=true passed for a privileged DinD sidecar on this workspace (docker:29.10.2-dind must be in the host image store, and switching it later means a rebuild)"
 fi
 params+=(--use-parameter-defaults --yes --no-wait)
 

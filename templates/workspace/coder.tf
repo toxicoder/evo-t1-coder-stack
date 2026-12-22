@@ -150,7 +150,7 @@ variable "tz" {
 
 variable "dind" {
   type        = bool
-  description = "Default for the docker-in-docker toggle. When on, the workspace gets a dedicated privileged docker:29.8.1-dind sidecar on a network private to that workspace, plus DOCKER_HOST pointed at it, so docker build, docker run and docker compose work inside. The sidecar runs privileged, so keep this off unless someone is actually testing container builds; the daemon image is never pulled by Terraform, so docker:29.8.1-dind must already be in the host's local image store (docker pull docker:29.8.1-dind)."
+  description = "Default for the docker-in-docker toggle. When on, the workspace gets a dedicated privileged docker:29.10.2-dind sidecar on a network private to that workspace, plus DOCKER_HOST pointed at it, so docker build, docker run and docker compose work inside. The sidecar runs privileged, so keep this off unless someone is actually testing container builds; the daemon image is never pulled by Terraform, so docker:29.10.2-dind must already be in the host's local image store (docker pull docker:29.10.2-dind)."
   default     = false
 }
 
@@ -221,7 +221,7 @@ variable "vscode_color_theme" {
 # github_auth_id (see the data source in main.tf), which mints a short-lived
 # per-host token for the workspace owner's own connected account — nothing
 # long-lived is declared here, pushed with the template, or written to a file.
-# The id is not a credential: Coder CE v2.36 injects a managed GitHub App whose
+# The id is not a credential: Coder CE v2.39 injects a managed GitHub App whose
 # id is "github" when coder.env is absent; a custom OAuth app in coder.env keeps
 # its own CODER_EXTERNAL_AUTH_0_ID, which push-template.sh forwards here so
 # existing account links keep working.

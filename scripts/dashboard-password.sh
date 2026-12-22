@@ -4,7 +4,7 @@
 #
 # Change the Homepage dashboard login password (HOMEPAGE_AUTH_PASSWORD in .env).
 #
-# Upstream homepage v2.4.0 hashes this value itself — its NextAuth chunk does
+# Upstream homepage v2.10.0 hashes this value itself — its NextAuth chunk does
 # sha256(HOMEPAGE_AUTH_PASSWORD) and a timingSafeEqual — so it only accepts the
 # plaintext form and .env has to carry it as-is. What this script controls is
 # where the value leaks: never into shell history, never into the argv of an

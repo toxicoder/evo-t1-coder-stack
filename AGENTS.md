@@ -382,7 +382,7 @@ empty query is not proof that nothing depends on a file) see
   The push stages all of them beside each staged `main.tf`; pushing without any one of them fails
   early by design. The SVG must produce a data URL of at most 256 characters
   (`workspace_apps.icon` is varchar(256) on Coder
-  v2.36).
+  v2.39).
 
 ### Tests and the contributor container
 

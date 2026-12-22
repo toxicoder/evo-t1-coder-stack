@@ -74,7 +74,7 @@ docker_run() {
 #   0
 exporter_cid() {
   # Matched with index() rather than a leading-space grep: the image a box runs is
-  # the full reference (quay.io/prometheus/node-exporter:v1.12.1), so anchoring the
+  # the full reference (quay.io/prometheus/node-exporter:v1.13.1), so anchoring the
   # substring on a space only ever matched a name that begins a path component, and
   # a real box read as having no exporter at all. The last match wins, which is the
   # newest container when docker ps lists in its default created-descending order.

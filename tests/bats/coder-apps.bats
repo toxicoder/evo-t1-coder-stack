@@ -7,7 +7,7 @@
 # serves /icon/ only from its own bundled set and that set has no
 # vscode-alt.svg; the same local also feeds coder_script.code_server, so
 # dropping it moves the editor button and the script row together. The data
-# URL has to stay at or under 256 characters: Coder v2.36 stores
+# URL has to stay at or under 256 characters: Coder v2.39 stores
 # workspace_apps.icon as varchar(256), and a longer value fails templates
 # push with pq: value too long for type character varying(256). The proxied
 # editor app rides the path form (/@<owner>/<ws>.<agent>/apps/<slug>) on the coder
@@ -151,7 +151,7 @@ code_server_pin() {
 }
 
 @test "github: both twins surface a GitHub reauth button on the workspace page" {
-  # Coder v2.36 serves connect/reauth at /external-auth/<id>. That page
+  # Coder v2.39 serves connect/reauth at /external-auth/<id>. That page
   # needs the user's Coder browser session (OAuth redirect or device
   # flow), so the app is external and opens access_url, with the id the
   # templates already declare. A hardcoded /external-auth/github would
@@ -366,7 +366,7 @@ code_server_pin() {
   # out of the file it is checking. The literal below is the only place this suite
   # states what the editor ships, so a bump has to move the twins and this line
   # together, and a downgrade or a silent float back to latest fails here by name.
-  local tf pin want="4.145.2"
+  local tf pin want="4.151.0"
   for tf in "${TEMPLATE_TWINS[@]}"; do
     pin="$(code_server_pin "${tf}")"
     [ "${pin}" = "${want}" ] || {

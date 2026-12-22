@@ -4,7 +4,7 @@
 `homepage/config/*.yaml` is bind-mounted into the dashboard file by file, and nothing else
 in this repository reads it: `//:validate` only proves the five files parse. These are the
 invariants that a parse cannot catch, each one learned from a real dashboard failure or
-from the shipped v2.4.0 bundle:
+from the v2.4.0 bundle (re-prove on v2.10.0):
 
   token-declared   every `{{HOMEPAGE_VAR_X}}` a config file uses has a `HOMEPAGE_VAR_X:`
                    key in docker-compose.yml. An undeclared token renders literally, so a
@@ -65,7 +65,10 @@ COMPOSE_VAR_RE = re.compile(r"^[ \t]+(HOMEPAGE_(?:VAR|FILE)_[A-Z0-9_]+):")
 # The two URL spaces the payload keeps apart. An address literal in a committed dashboard
 # file is the classic mix-up: it is either a browser link that only works on the box, or
 # a server probe that breaks with the LAN.
-ADDRESS_LITERAL_RE = re.compile(r"^[a-z][a-z0-9+.-]*://(?:localhost|127\.(?:\d{1,3}\.){2}\d{1,3}|(?:10|192\.168)\.|172\.(?:1[6-9]|2\d|3[01])\.)", re.I)
+ADDRESS_LITERAL_RE = re.compile(
+    r"^[a-z][a-z0-9+.-]*://(?:localhost|127\.(?:\d{1,3}\.){2}\d{1,3}|(?:10|192\.168)\.|172\.(?:1[6-9]|2\d|3[01])\.)",
+    re.I,
+)
 # compose service names, which resolve only inside the container's network.
 COMPOSE_SERVICES = frozenset(
     {
@@ -207,12 +210,22 @@ def check_tokens(config_text: dict[str, str], compose_text: str) -> list[str]:
     return findings
 
 
-def check_layout(settings: JsonDict, service_groups: dict[str, JsonList], bookmark_groups: dict[str, JsonList]) -> list[str]:
+def check_layout(
+    settings: JsonDict,
+    service_groups: dict[str, JsonList],
+    bookmark_groups: dict[str, JsonList],
+) -> list[str]:
     """Keep settings.yaml's layout block and the group names in the payload in step."""
     layout = as_dict(settings.get("layout"))
     groups = {**service_groups, **bookmark_groups}
-    findings = [f"error: layout-group: group '{name}' has no layout entry in settings.yaml" for name in sorted(set(groups) - set(layout))]
-    findings += [f"error: layout-group: layout names '{name}', which no service or bookmark group defines" for name in sorted(set(layout) - set(groups))]
+    findings = [
+        f"error: layout-group: group '{name}' has no layout entry in settings.yaml"
+        for name in sorted(set(groups) - set(layout))
+    ]
+    findings += [
+        f"error: layout-group: layout names '{name}', which no service or bookmark group defines"
+        for name in sorted(set(layout) - set(groups))
+    ]
     for name, entry in sorted(layout.items()):
         spec = as_dict(entry)
         if spec.get("style") != "row":
@@ -220,11 +233,15 @@ def check_layout(settings: JsonDict, service_groups: dict[str, JsonList], bookma
         cards = groups.get(name, [])
         columns = spec.get("columns")
         if not isinstance(columns, int) or columns != len(cards):
-            findings.append(f"error: row-columns: group '{name}' is style: row with columns={columns!r} but holds {len(cards)} card(s)")
+            findings.append(
+                f"error: row-columns: group '{name}' is style: row with columns={columns!r} but holds {len(cards)} card(s)"
+            )
     return findings
 
 
-def check_hrefs(service_groups: dict[str, JsonList], bookmark_groups: dict[str, JsonList]) -> list[str]:
+def check_hrefs(
+    service_groups: dict[str, JsonList], bookmark_groups: dict[str, JsonList]
+) -> list[str]:
     """An href is what the browser opens, so it may not name a compose service."""
     findings: list[str] = []
     for group, cards in sorted(service_groups.items()):
@@ -236,14 +253,21 @@ def check_hrefs(service_groups: dict[str, JsonList], bookmark_groups: dict[str, 
                 continue
             host = url_host(href)
             if host in COMPOSE_SERVICES or ADDRESS_LITERAL_RE.match(href):
-                findings.append(f"error: href-browser: {group}/{name} href '{href}' resolves only inside the compose network")
+                findings.append(
+                    f"error: href-browser: {group}/{name} href '{href}' resolves only inside the compose network"
+                )
     for group, entries in sorted(bookmark_groups.items()):
         for bookmark in entries:
             for title, body in as_dict(bookmark).items():
                 for item in as_list(body):
                     href = as_dict(item).get("href")
-                    if isinstance(href, str) and (url_host(href) in COMPOSE_SERVICES or ADDRESS_LITERAL_RE.match(href)):
-                        findings.append(f"error: href-browser: {group}/{title} bookmark points at '{href}', which no browser can resolve")
+                    if isinstance(href, str) and (
+                        url_host(href) in COMPOSE_SERVICES
+                        or ADDRESS_LITERAL_RE.match(href)
+                    ):
+                        findings.append(
+                            f"error: href-browser: {group}/{title} bookmark points at '{href}', which no browser can resolve"
+                        )
     return findings
 
 
@@ -262,7 +286,9 @@ def check_monitors(service_groups: dict[str, JsonList]) -> list[str]:
                     targets.append(("widget url", url))
             for kind, target in targets:
                 if ADDRESS_LITERAL_RE.match(target):
-                    findings.append(f"error: monitor-network: {group}/{name} {kind} hard-codes the address '{target}'")
+                    findings.append(
+                        f"error: monitor-network: {group}/{name} {kind} hard-codes the address '{target}'"
+                    )
     return findings
 
 
@@ -279,18 +305,22 @@ def check_spark_hosts(compose_text: str) -> list[str]:
         # separator or closing brace. It has to carry an interpolation.
         scheme_end = value.find("://")
         if scheme_end >= 0:
-            rest = value[scheme_end + 3:]
+            rest = value[scheme_end + 3 :]
             host = re.split(r"[/?#}]", rest, maxsplit=1)[0]
             if "${" not in host:
-                findings.append(f"error: spark-host: {key} hard-codes the host '{host}'; compose builds Spark URLs from SPARKn_HOST in .env")
+                findings.append(
+                    f"error: spark-host: {key} hard-codes the host '{host}'; compose builds Spark URLs from SPARKn_HOST in .env"
+                )
         baked = LAN_HOSTNAME_RE.search(value)
         if baked is not None:
-            findings.append(f"error: spark-host: {key} names the LAN host '{baked.group(0)}' in compose; a box's hostname belongs in .env")
+            findings.append(
+                f"error: spark-host: {key} names the LAN host '{baked.group(0)}' in compose; a box's hostname belongs in .env"
+            )
     return findings
 
 
 def check_widgets(service_groups: dict[str, JsonList]) -> list[str]:
-    """Per-widget rules from the shipped v2.4.0 component."""
+    """Per-widget rules from the v2.4.0 component (re-prove on v2.10.0)."""
     findings: list[str] = []
     for group, cards in sorted(service_groups.items()):
         for name, card in named_entries(cards):
@@ -322,16 +352,26 @@ def check_bookmarks(bookmark_groups: dict[str, JsonList]) -> list[str]:
                     continue
                 items = as_list(body)
                 if not items:
-                    findings.append(f"error: bookmark-shape: {group}/{title} has no bookmark entry")
+                    findings.append(
+                        f"error: bookmark-shape: {group}/{title} has no bookmark entry"
+                    )
                 for item in items:
                     fields = as_dict(item)
-                    missing = [key for key in ("abbr", "href") if not isinstance(fields.get(key), str)]
+                    missing = [
+                        key
+                        for key in ("abbr", "href")
+                        if not isinstance(fields.get(key), str)
+                    ]
                     if missing:
-                        findings.append(f"error: bookmark-shape: {group}/{title} entry is missing {' and '.join(missing)}")
+                        findings.append(
+                            f"error: bookmark-shape: {group}/{title} entry is missing {' and '.join(missing)}"
+                        )
     return findings
 
 
-def check_icons(settings: JsonDict, service_groups: dict[str, JsonList], widgets_doc: JsonValue) -> list[str]:
+def check_icons(
+    settings: JsonDict, service_groups: dict[str, JsonList], widgets_doc: JsonValue
+) -> list[str]:
     """Anything served from the app's own static tree has to sit under the exempt path."""
     findings: list[str] = []
     wanted: list[tuple[str, str]] = []
@@ -353,7 +393,9 @@ def check_icons(settings: JsonDict, service_groups: dict[str, JsonList], widgets
                 wanted.append((f"widgets {name} icon", icon))
     for label, value in wanted:
         if value.startswith("/") and not value.startswith("/icons/"):
-            findings.append(f"error: icon-path: {label} '{value}' sits outside /icons/, which the auth middleware exempts")
+            findings.append(
+                f"error: icon-path: {label} '{value}' sits outside /icons/, which the auth middleware exempts"
+            )
     return findings
 
 
@@ -371,20 +413,36 @@ def check_widgets_file(document: JsonValue) -> list[str]:
                 continue
             url = options.get("url")
             if not isinstance(url, str) or not url.endswith("="):
-                findings.append("error: search-url: provider: custom needs a url ending in the query parameter, e.g. .../search?q=")
+                findings.append(
+                    "error: search-url: provider: custom needs a url ending in the query parameter, e.g. .../search?q="
+                )
     return findings
 
 
 def main(argv: list[str]) -> int:
     """Run every check against one checkout and print the findings."""
-    parser = argparse.ArgumentParser(prog="homepage_config_check.py", description="Pin the Homepage dashboard payload invariants.")
-    parser.add_argument("--root", default=".", help="checkout to inspect (default: the current directory)")
-    parser.add_argument("--quiet", action="store_true", help="print only the summary line")
+    parser = argparse.ArgumentParser(
+        prog="homepage_config_check.py",
+        description="Pin the Homepage dashboard payload invariants.",
+    )
+    parser.add_argument(
+        "--root",
+        default=".",
+        help="checkout to inspect (default: the current directory)",
+    )
+    parser.add_argument(
+        "--quiet", action="store_true", help="print only the summary line"
+    )
     args = parser.parse_args(argv[1:])
 
     config_dir = os.path.join(args.root, "homepage", "config")
     compose_path = os.path.join(args.root, "docker-compose.yml")
-    missing = [p for p in [os.path.join(config_dir, name) for name in CONFIG_FILES] + [compose_path] if not os.path.isfile(p)]
+    missing = [
+        p
+        for p in [os.path.join(config_dir, name) for name in CONFIG_FILES]
+        + [compose_path]
+        if not os.path.isfile(p)
+    ]
     if missing:
         for path in missing:
             sys.stdout.write(f"error: missing: {path} is not in the tree\n")
@@ -392,7 +450,9 @@ def main(argv: list[str]) -> int:
         return 1
 
     try:
-        text = {name: read_text(os.path.join(config_dir, name)) for name in CONFIG_FILES}
+        text = {
+            name: read_text(os.path.join(config_dir, name)) for name in CONFIG_FILES
+        }
         settings = as_dict(load_yaml(os.path.join(config_dir, "settings.yaml")))
         services = load_yaml(os.path.join(config_dir, "services.yaml"))
         widgets = load_yaml(os.path.join(config_dir, "widgets.yaml"))

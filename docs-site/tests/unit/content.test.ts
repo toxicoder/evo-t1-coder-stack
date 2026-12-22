@@ -63,8 +63,10 @@ describe("docSchema", () => {
     expect(docSchema.parse({ title: "Operate", sidebarPosition: 3 })).toEqual({ title: "Operate" });
   });
 
-  it("requires the title the sidebar and the search index both need", () => {
-    expect(() => docSchema.parse({ tags: ["docker"] })).toThrow();
+  it("accepts a page without a title, which the site indexes under its path", () => {
+    // fumadocs 17 made the base schema's title optional; lib/source.ts falls back to the
+    // page path, so a title-less page still builds and indexes.
+    expect(docSchema.parse({ tags: ["docker"] })).toEqual({ tags: ["docker"] });
   });
 
   it("refuses tags that are not a list of strings", () => {

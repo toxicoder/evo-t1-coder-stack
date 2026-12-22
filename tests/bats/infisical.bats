@@ -1093,7 +1093,7 @@ EOS
   local cli_output="${output}"
   assert_match "the section header" '^== Install the CLI ==$' "${cli_output}"
   assert_match "the fetch names the pinned release URL and nothing else" \
-    '^-> fetching the Infisical CLI from https://github\.com/Infisical/cli/releases/download/v0\.45\.8/cli_0\.45\.8_linux_amd64\.tar\.gz$' \
+    '^-> fetching the Infisical CLI from https://github\.com/Infisical/cli/releases/download/v0\.46\.4/cli_0\.46\.4_linux_amd64\.tar\.gz$' \
     "${cli_output}"
   local installed="${SCRATCH}/xdg/evo-t1/infisical/bin/infisical"
   assert_file_exists "the binary landed under this test's data dir" "${installed}"

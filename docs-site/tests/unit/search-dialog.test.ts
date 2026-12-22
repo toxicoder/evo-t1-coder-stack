@@ -2,11 +2,11 @@
  * Tests for the search dialog over the exported index.
  *
  * The build is a static export, so the dialog has to search an index fetched from
- * `/api/search` rather than a server: `staticClient` gets the active locale, and the results
- * the hook reports are what the list renders. A regression that drops the locale, or that
- * hands the list the `"empty"` sentinel instead of `null`, is a dialog that silently finds
- * nothing on GitHub Pages. The fumadocs dialog parts are mocked because the real ones are
- * Radix primitives that want a DOM.
+ * `/api/search` rather than a server: `useStaticSearch` gets the active locale, and the
+ * results the hook reports are what the list renders. A regression that drops the locale,
+ * or that hands the list `undefined` instead of `null` when nothing was searched, is a
+ * dialog that silently finds nothing on GitHub Pages. The fumadocs dialog parts are mocked
+ * because the real ones are dialog primitives that want a DOM.
  */
 
 import { createElement } from "react";
@@ -32,14 +32,9 @@ vi.mock("fumadocs-ui/components/dialog/search", async () => {
   };
 });
 
-vi.mock("fumadocs-core/search/client", async () => {
-  const { useDocsSearchStub: hook } = await import("./helpers/fumadocs-stub");
-  return { useDocsSearch: hook };
-});
-
 vi.mock("fumadocs-core/search/client/orama-static", async () => {
-  const { staticClientStub: client } = await import("./helpers/fumadocs-stub");
-  return { staticClient: client };
+  const { useStaticSearchStub: hook } = await import("./helpers/fumadocs-stub");
+  return { useStaticSearch: hook };
 });
 
 vi.mock("fumadocs-ui/contexts/i18n", async () => {
@@ -51,7 +46,7 @@ const results = [{ id: "1", url: "/operate", title: "Operate" }];
 
 beforeEach(() => {
   resetStubs();
-  docsSearchState.query = { data: results, isLoading: false };
+  docsSearchState.data = { query: "", items: results };
 });
 
 /** Props the layout's search provider hands the dialog. */
@@ -96,8 +91,8 @@ describe("SearchDialog", () => {
     expect(list?.props.items).toBe(results);
   });
 
-  it("passes null rather than the empty sentinel", () => {
-    docsSearchState.query = { data: "empty", isLoading: false };
+  it("passes null rather than undefined when nothing was searched", () => {
+    docsSearchState.data = undefined;
     renderToStaticMarkup(createElement(SearchDialog, dialogProps()));
     const [list] = callsFor("SearchDialogList");
     expect(list?.props.items).toBeNull();
@@ -105,7 +100,7 @@ describe("SearchDialog", () => {
 
   it("forwards the query state to the dialog shell", () => {
     docsSearchState.search = "kasm";
-    docsSearchState.query = { data: results, isLoading: true };
+    docsSearchState.isLoading = true;
     const props = dialogProps();
     renderToStaticMarkup(createElement(SearchDialog, props));
     expect(rootProps().search).toBe("kasm");
@@ -120,10 +115,9 @@ describe("SearchDialog", () => {
     expect(docsSearchState.search).toBe("bazel");
   });
 
-  it("builds the static client for the active locale at the exported index", () => {
+  it("passes the active locale and the exported index to the search hook", () => {
     renderToStaticMarkup(createElement(SearchDialog, dialogProps()));
     expect(searchClientArgs[0]).toEqual({ locale: "en", from: "/api/search" });
-    expect(searchClientArgs[1]).toEqual({ client: { kind: "static-client" } });
   });
 
   it("asks for the index under the base path the build was published at", () => {
@@ -137,7 +131,7 @@ describe("SearchDialog", () => {
     expect(searchClientArgs[0]).toEqual({ locale: "en", from: "/evo-t1-coder-stack/latest/api/search" });
   });
 
-  it("drops the locale from the client options when the site has none", () => {
+  it("drops the locale from the hook options when the site has none", () => {
     localeState.locale = undefined;
     renderToStaticMarkup(createElement(SearchDialog, dialogProps()));
     expect(searchClientArgs[0]).toEqual({ from: "/api/search" });
