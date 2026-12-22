@@ -69,7 +69,7 @@ boot_summary() {
 # volumes as bind mounts at ~/.grok/notes, /memory and /sessions, and the Docker daemon
 # creates a bind mount's target path as root, so ~/.grok arrives root-owned on every
 # boot where those mount points are new. The startup script does repair that ownership,
-# and nothing orders it before this body: on Coder v2.36 the start scripts fan out in
+# and nothing orders it before this body: on Coder v2.39 the start scripts fan out in
 # one concurrent errgroup, startup script included, so a seed that writes under $HOME
 # can reach a directory it cannot write. mkdir alone then fails quietly and the body
 # goes on printing ok: about a file that never landed. So each body makes the directory
