@@ -481,7 +481,7 @@ DCGM_FI_PROF_PCIE_TX_BYTES DCGM_FI_PROF_PCIE_RX_BYTES
 DCGM_FI_DEV_NVLINK_BANDWIDTH_TOTAL DCGM_FI_DEV_CORRECTABLE_REMAPPED_ROWS
 DCGM_FI_DEV_UNCORRECTABLE_REMAPPED_ROWS DCGM_FI_DEV_ROW_REMAP_FAILURE
 """
-# The LiteLLM surface this stack is pinned to (v1.102.1), read off LiteLLM's own
+# The LiteLLM surface this stack is pinned to (v1.114.2), read off LiteLLM's own
 # Prometheus exposition docs rather than off a page in this folder. That is deliberate:
 # these names used to be lifted from litellm.json's own expressions, which let a page
 # audit itself - a family invented there became legal there and on every page that

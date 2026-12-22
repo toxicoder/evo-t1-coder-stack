@@ -118,7 +118,7 @@ GPU_PROBE_DEST="/probe"
 # scripts/observability-check.sh already dials (:454, :1038), so the bundle gains no
 # new pull, and it is busybox-based, which is what puts /bin/sh and awk under the
 # probe. A running `docker compose up` on the host is the only true proof of that.
-GPU_SAMPLER_IMAGE="curlimages/curl:8.10.1"
+GPU_SAMPLER_IMAGE="curlimages/curl:8.24.0"
 # The gauges the probe emits, one unlabeled series each, and the names the homepage
 # card and docs/dashboard.md query. The producer is the seam, so a name here is
 # pinned against the card rather than the card being free to invent one.
