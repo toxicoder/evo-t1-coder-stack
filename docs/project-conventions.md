@@ -237,7 +237,7 @@ it, and the escape hatches:
 
 ### The push and the SVG
 
-The SVG stays small enough that the resulting data URL fits Coder v2.36's 256-character
+The SVG stays small enough that the resulting data URL fits Coder v2.39's 256-character
 `workspace_apps.icon` column.
 
 The push

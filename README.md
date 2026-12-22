@@ -91,7 +91,7 @@ command, quoted from the detailed section it came from; run them from a
    ```
 
 7. Prepare the box: rotate secrets, set `CODER_ACCESS_URL`, issue the self-signed
-   certs, build `evo-t1-dev:latest`, pull `docker:29.8.1-dind`:
+   certs, build `evo-t1-dev:latest`, pull `docker:29.10.2-dind`:
 
    ```sh
    bazelisk run //scripts:bootstrap
@@ -447,7 +447,7 @@ Infisical; the default front door stays LiteLLM on `4000`.
    ```
 
 5. Prepare the box: rotate secrets, set `CODER_ACCESS_URL`, issue the self-signed
-   certs, build `evo-t1-dev:latest`, pull `docker:29.8.1-dind`.
+   certs, build `evo-t1-dev:latest`, pull `docker:29.10.2-dind`.
 
    ```sh
    bazelisk run //scripts:bootstrap
@@ -1093,7 +1093,7 @@ as a tar on stdin:
     leaves one background watcher per container copying those files to the owner's notes
     volume (`grok-notes-<owner-id>`, mounted at `~/.grok/notes`) between boots)
 
-  The SVG stays small enough that the inlined data URL fits Coder v2.36's 256-character
+  The SVG stays small enough that the inlined data URL fits Coder v2.39's 256-character
   `workspace_apps.icon` column. A push missing any payload, or an SVG that would overflow
   that column, fails early by design. Every other `.tftpl` payload is copied per template
   - edit both twins.
