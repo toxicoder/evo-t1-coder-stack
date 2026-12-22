@@ -79,10 +79,10 @@ cd "${ROOT_DIR}"
 node_container="spark-node-exporter"
 dcgm_container="spark-dcgm-exporter"
 
-# node_exporter's pin is verified (github tag prometheus/node_exporter v1.12.1, HTTP
+# node_exporter's pin is verified (github tag prometheus/node_exporter v1.13.1, HTTP
 # 200). The DCGM pin is NOT: nvcr.io manifests answer 404 to an anonymous token, so the
 # tag is a .env key the operator can correct without a code change.
-node_exporter_image="quay.io/prometheus/node-exporter:v1.12.1"
+node_exporter_image="quay.io/prometheus/node-exporter:v1.13.1"
 node_port_default=9100
 dcgm_port_default=9400
 dcgm_image_default="nvcr.io/nvidia/k8s/dcgm-exporter:4.4.2-4.7.0-ubuntu22.04"
