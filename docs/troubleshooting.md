@@ -82,7 +82,7 @@ One row per entry, in page order; the **Entry** column jumps to the heading that
 | `E325: ATTENTION / Found a swap file by the name "~/.grok/.config.toml.swp"` | a vim the last workspace stop killed | [the entry](#e325-attention--found-a-swap-file-by-the-name-grokconfigtomlswp---a-vim-the-last-workspace-stop-killed) |
 | The rendered width is below fleet-width, or the effective width sits below the seat ceiling | a pinned writer lane, or `grok_subagent_max_concurrent` set below the fleet's ceiling | [the entry](#the-rendered-width-is-below-fleet-width) |
 | `Cannot connect to the Docker daemon at tcp://dind:2375` | the sidecar, or DinD off | [the entry](#cannot-connect-to-the-docker-daemon-at-tcpdind2375---the-sidecar-or-dind-off) |
-| `did not find docker image 'docker:29.8.1-dind'` | plan-time failure, not runtime | [the entry](#did-not-find-docker-image-docker2981-dind---plan-time-failure-not-runtime) |
+| `did not find docker image 'docker:29.10.2-dind'` | plan-time failure, not runtime | [the entry](#did-not-find-docker-image-docker29102-dind---plan-time-failure-not-runtime) |
 | `lookup registry.terraform.io on 127.0.0.11:53: server misbehaving` from `push-template` | coder cannot reach the Terraform registry | [the entry](#lookup-registryterraformio-on-127001153-server-misbehaving-from-push-template---coder-cannot-reach-the-terraform-registry) |
 | `pq: value too long for type character varying(256)` from `push-template` | editor icon data URL | [the entry](#pq-value-too-long-for-type-character-varying256-from-push-template---editor-icon-data-url) |
 | `Error: No configuration files` from `push-template` | runfiles symlinks in the tar | [the entry](#error-no-configuration-files-from-push-template---runfiles-symlinks-in-the-tar) |
@@ -877,7 +877,7 @@ Each link in the chain, measured:
   attempt. Observed failure durations were 1366 s, about 2400 s and 3465 s - the deadline
   honoured once, twice and three times.
 - Those re-dispatches came from this repo's own config. At the pinned tag
-  `ghcr.io/berriai/litellm:v1.102.1` a stream that dies before its first chunk raises
+  `ghcr.io/berriai/litellm:v1.114.2` a stream that dies before its first chunk raises
   `MidStreamFallbackError`, which subclasses `ServiceUnavailableError`
   (`litellm/exceptions.py:1114` at that tag), and `get_num_retries_from_retry_policy` walks the
   exception MRO most-specific first, so it lands on `ServiceUnavailableErrorRetries` and
@@ -1593,9 +1593,9 @@ summary: N ok, W warnings, F failed (+Ns, <body>)
 - A log that stops mid-boot is a spent budget, not lost scrollback. One agent's whole stream -
   `startup_script` plus every `coder_script` on it - is 1 MiB, a Postgres check on
   `workspace_agents.logs_length`
-  ([dump.sql, v2.36.6](https://github.com/coder/coder/blob/v2.36.6/coderd/database/dump.sql#L2996)).
+  ([dump.sql, v2.39.7](https://github.com/coder/coder/blob/v2.39.7/coderd/database/dump.sql#L2996)).
   - When it fills the agent's uploader drops the NEWEST lines
-  ([`codersdk/agentsdk/logs.go`](https://github.com/coder/coder/blob/v2.36.6/codersdk/agentsdk/logs.go),
+  ([`codersdk/agentsdk/logs.go`](https://github.com/coder/coder/blob/v2.39.7/codersdk/agentsdk/logs.go),
   `maxBytesQueued = 1048576`, the `log queue full; truncating new logs` path), and once the
   server answers `LogLimitExceeded: true` nothing further is uploaded.
   - So the head of the boot
@@ -1761,7 +1761,7 @@ ls -d ~/.coder/skills/learn ~/.agents/skills/learn 2>/dev/null
   disagreeing is never on
   its own a reason to rebuild the image.
 - A golden image that predates a pin bump reports an older `/usr/local/bin/grok` than
-  `GROK_VERSION` (1.0.77 at the time of writing), and rebuilding `images/dev`
+  `GROK_VERSION` (1.0.116 at the time of writing), and rebuilding `images/dev`
   (`bazelisk run //scripts:build-dev-image`) is the CLI upgrade path - but the seeded skill commands
   work on either CLI, so this symptom alone never justifies an image rebuild.
 - Pin notes and the seeding contract: [grok-build-and-agents.md](grok-build-and-agents.md).
@@ -1911,7 +1911,7 @@ tmux new-session -d -s probe && tmux attach -t probe; echo "exit=$?"   # replay 
 #### Why the repair missed
 
 - Why the repair missed: the startup script does chown `~/.grok` to the home owner, and
-  nothing orders that before this body. On Coder v2.36 the startup script and every
+  nothing orders that before this body. On Coder v2.39 the startup script and every
   `run_on_start` body fan out in one concurrent errgroup - ten bodies launched inside the
   same millisecond in the start log - so the seeds run first and meet a directory they
   cannot write.
@@ -3405,13 +3405,13 @@ docker logs --tail 100 coder-<wsid>-dind-sidecar
 ```
 
 ```sh
-docker pull docker:29.8.1-dind
+docker pull docker:29.10.2-dind
 ```
 
 - That probe only asks whether the daemon answers `docker version`. It says nothing
   about the workspace that used to reach it.
 
-### `did not find docker image 'docker:29.8.1-dind'` -> plan-time failure, not runtime
+### `did not find docker image 'docker:29.10.2-dind'` -> plan-time failure, not runtime
 
 - Cause: that image is not in the host's local image store, and Terraform never pulls
   it. The `docker_image` data source only inspects the store.
@@ -3474,7 +3474,7 @@ template version is active.
   Coder logs `coder_app's id was unexpectedly empty` and then that Postgres error
   at `inserting template import job resource`.
 - Cause: both templates inline `templates/common/vscode-alt.svg` as a
-  `data:image/svg+xml;base64` URL on `coder_app.code_server`. Coder v2.36 stores
+  `data:image/svg+xml;base64` URL on `coder_app.code_server`. Coder v2.39 stores
   `workspace_apps.icon` as `varchar(256)`. A multi-kilobyte SVG produces a data
   URL thousands of characters long, and the insert fails.
 
@@ -3689,7 +3689,7 @@ read-only client attached, OSC 52 reached that client with `allow-passthrough of
 and reached nowhere with `set-clipboard off`.
 
 There is no setting for it: no OSC 52 key was registered in the 4.145.0 build
-that was inspected, and that reading has not been repeated on the 4.145.2 the
+that was inspected, and that reading has not been repeated on the 4.151.0 the
 templates pin now - treat it as a 4.145.0 measurement, not as a claim about the
 current build. Upstream
 [microsoft/vscode#318254](https://github.com/microsoft/vscode/issues/318254) is
@@ -3749,7 +3749,7 @@ none)
 - the settings seed's `terminal.integrated.copyOnSelection: true` puts
 that highlight on the machine clipboard with no chord (the headless harness
 recorded `navigator.clipboard.writeText` firing on a client selection, before
-this switch - that pass ran on 4.145.0 and has not been repeated on the 4.145.2
+this switch - that pass ran on 4.145.0 and has not been repeated on the 4.151.0
 the templates pin now).
 
 Right-click pastes
@@ -4888,7 +4888,7 @@ curl -s http://127.0.0.1:9090/api/v1/targets
 
   - The response body names the fault: LiteLLM answers a
   missing bearer with "Malformed API Key passed in", and a wrong one with
-  `No connected db.` - which is an auth failure at v1.102.1, not a database complaint
+  `No connected db.` - which is an auth failure at v1.114.2, not a database complaint
   (this bundle runs LiteLLM with no DB at all).
 
   - `bazelisk run //scripts:observability-check`
