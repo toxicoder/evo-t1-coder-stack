@@ -385,9 +385,9 @@ gat_ensure_service_account() {
   phase "POST ${base}/api/serviceaccounts (create ${ACCOUNT_NAME} as ${GAT_SA_ROLE})"
   gat_write_payload "service-account.json" \
     "{\"name\":\"${ACCOUNT_NAME}\",\"role\":\"${GAT_SA_ROLE}\"}" || {
-    fail_item "could not write the create body into the scratch directory"
-    return 1
-  }
+      fail_item "could not write the create body into the scratch directory"
+      return 1
+    }
   gat_container_curl POST "${base}/api/serviceaccounts" "service-account.json" "created.json" || true
   case "${GAT_CODE}" in
     200 | 201) : ;;

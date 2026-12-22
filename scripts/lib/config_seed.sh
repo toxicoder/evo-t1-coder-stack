@@ -331,8 +331,8 @@ seed_target_owner() {
   fi
   state="$(seed_container_exec "${target}" "$(cat "${_CONFIG_SEED_DIR}/probes/seed-owner.sh")" \
     sh "${path}" "${STACK_MARKER_TEXT}" "${STACK_MARKER_JSON}" "${STACK_MARKER_TOML}")" || {
-    return 1
-  }
+      return 1
+    }
   case "${state}" in
     *absent*) printf 'absent\n' ;;
     *managed*) printf 'managed\n' ;;
