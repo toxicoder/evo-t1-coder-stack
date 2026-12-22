@@ -719,28 +719,29 @@ assert_report_lacks() {
 }
 
 
-@test "doctor: the shipped seed keeps the Webapp door shut" {
+@test "doctor: the shipped seed opens the Webapp door" {
   seed_volume
   run_doctor --check webapp-door
   assert_status 0 "the shipped state"
-  assert_report_has "reports one listener behind basic auth" \
-    'ok: webapp door: closed, so the gateway has one listener'
+  assert_report_has "reports the browser door open behind basic auth" \
+    'ok: webapp door: open on 9120 behind basic auth, so the gateway'"'"'s browser door is the Webapp'
 }
 
-@test "doctor: a Webapp turned on in the seed is a failure naming the door" {
-  printf 'webapp:\n  enabled: true\n' >>"${CHECKOUT}/hermes/config.yaml"
+@test "doctor: a Webapp turned off in the seed is a failure naming the door" {
+  printf 'webapp:\n  enabled: false\n' >>"${CHECKOUT}/hermes/config.yaml"
   run_doctor --check webapp-door
-  assert_status 1 "a seed that opens the Webapp listener"
-  assert_report_has "names the second door basic auth does not cover" \
-    'error: webapp is enabled .*second door no basic auth covers'
+  assert_status 1 "a seed that closes the Webapp door"
+  assert_report_has "names the file and the fix" \
+    'error: webapp is disabled .*set webapp.enabled to true'
 }
 
-@test "doctor: a Webapp opened inside the volume is read where the container reads it" {
+@test "doctor: a Webapp closed inside the volume is read where the container reads it" {
   seed_volume
-  printf 'webapp:\n  enabled: true\n' >>"${VOL}/config.yaml"
+  printf 'webapp:\n  enabled: false\n' >>"${VOL}/config.yaml"
   run_doctor --check webapp-door
-  assert_status 1 "the volume copy the container loads"
-  assert_report_has "names the file it read" 'webapp is enabled \(.*volume.*/config.yaml\)'
+  assert_status 0 "the volume copy the container loads"
+  assert_report_has "names the file it read" \
+    'webapp is disabled in an operator edit .*volume.*/config.yaml'
 }
 
 @test "doctor: a Webapp the container was created with is refused too" {
@@ -751,11 +752,13 @@ assert_report_lacks() {
     'webapp is enabled \(the environment it was created with\)'
 }
 
-@test "doctor: an override that leaves the Webapp off is the shipped state" {
+@test "doctor: an override that turns the Webapp off is an operator edit, not the shipped state" {
   container_env "WEBAPP_ENABLED=false"
   run_doctor --check webapp-door
-  assert_status 0 "an override that keeps it off"
-  assert_report_has "reports the door closed" 'ok: webapp door: closed'
+  assert_status 0 "an override that closes the door"
+  assert_report_has "names the environment as the source" \
+    'webapp is disabled in an operator edit \(the environment it was created with\)'
+  assert_report_has "says the browser door is closed" 'the browser door is closed'
 }
 
 # ── the volume against the seed ──────────────────────────────────────────────
