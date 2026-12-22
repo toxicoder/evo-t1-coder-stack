@@ -1658,15 +1658,17 @@ lift_cli_carry_over() {
   done
 }
 
-@test "grok_profile: both config twins deny the four shapes that reach a shared branch unreviewed" {
-  # deny outranks ask and outranks allow, so these four are the only ones that still
-  # refuse under always-approve: the rewrite paths and the refspec push. An entry that
+@test "grok_profile: both config twins deny the five shapes that reach a shared branch unreviewed" {
+  # deny outranks ask and outranks allow, so these five are the only ones that still
+  # refuse under always-approve: the rewrite paths, the forced refspec pushes, and the
+  # force flags in trailing position, the order a refspec push uses. An entry that
   # leaves the deny table moves to the operator's discretion, which is a policy change
   # and not a formatting one. Pinned as the quoted rules the table holds.
   local -a denies=(
     'Bash(git push -f*)'
     'Bash(git push --force*)'
     'Bash(git push --force-with-lease*)'
+    'Bash(git push * --force*)'
     'Bash(git push * +*)'
   )
   local twin cf dir table entry
