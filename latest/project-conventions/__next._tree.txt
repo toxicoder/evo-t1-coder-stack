@@ -1,2 +1,4 @@
-:HL["/evo-t1-coder-stack/latest/_next/static/chunks/366zlefobfdb-.css","style"]
-0:{"tree":{"name":"","param":null,"prefetchHints":4176,"slots":{"children":{"name":"slug","param":{"type":"oc","key":"project-conventions","siblings":["api"]},"prefetchHints":4192,"slots":{"children":{"name":"__PAGE__","param":null,"prefetchHints":4256,"slots":null}}}}},"staleTime":300,"buildId":"q3rNTxAxE7Q-MfgfNi0Hz"}
+:HL["/evo-t1-coder-stack/latest/_next/static/chunks/3wkit5ves231n.css","style"]
+2:[["children",{"s":"__PAGE__","h":160}]]
+1:[["children",{"s":{"n":"slug","t":"oc","k":"project-conventions","s":["api"]},"h":96,"c":"$Q2"}]]
+0:{"b":"O1xLW2lbvO1Gy46rnnGP2","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
