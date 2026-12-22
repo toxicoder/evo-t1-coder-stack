@@ -231,18 +231,19 @@ skills:
 
 dashboard:
   # The router sidecar is not loopback, so uvicorn only honours
-  # X-Forwarded-Proto from listed peers. /0 is rejected upstream.
-  # public_url is env HERMES_DASHBOARD_PUBLIC_URL, not this file (the
-  # volume seed is copy-once).
+  # X-Forwarded-Proto from listed peers. /0 is rejected upstream. This block
+  # is shared with the Webapp; the dashboard door itself (HERMES_DASHBOARD,
+  # :9119) is deprecated and no longer started.
   trusted_proxies: ["172.16.0.0/12"]
 
 webapp:
-  # Named here on purpose, unlike the keys above that ride their upstream default.
-  # Upstream v0.23.0 added this second gateway listener: with enabled: true the gateway
-  # serves the Desktop workspace on its own port, single-user, acting as the signed-in
-  # operator. The dashboard basic-auth triple in docker-compose.yml guards the dashboard
-  # door only, so a Webapp left on would be a listener this stack has no credential on.
-  # It is off upstream; pinning it here makes the posture a fact in the file rather than
-  # an assumption about a default, and //scripts:hermes-doctor --check webapp-door
-  # refuses a true in the seed, in the volume copy, or in the container env.
-  enabled: false
+  # The gateway-served browser UI (official default port 9120): single-user,
+  # acting as the signed-in operator. The dashboard basic-auth triple in
+  # docker-compose.yml guards this door, so a non-loopback bind fails closed
+  # without it. The deprecated standalone dashboard (HERMES_DASHBOARD, :9119)
+  # is no longer started. public_url rides the env ref compose always sets,
+  # so LAN expands to "" and the public origin applies on recreate, not reseed.
+  enabled: true
+  host: 0.0.0.0
+  port: 9120
+  public_url: ${HERMES_WEBAPP_PUBLIC_URL}
