@@ -2,7 +2,7 @@ terraform {
   required_providers {
     # Pinned to what .terraform.lock.hcl records, so a provider release cannot
     # break a rebuild. The coder provider 2.x requires a Coder server >= 2.18
-    # (this stack runs v2.36.6).
+    # (this stack runs v2.39.7).
     coder = {
       source  = "coder/coder"
       version = "~> 2.18"
@@ -31,7 +31,7 @@ data "coder_workspace" "me" {}
 data "coder_workspace_owner" "me" {}
 
 # GitHub auth for the whole stack is ONE Coder External Auth provider. The id
-# is var.github_auth_id (default "github"): Coder CE v2.36 injects a managed
+# is var.github_auth_id (default "github"): Coder CE v2.39 injects a managed
 # GitHub App with that id when no CODER_EXTERNAL_AUTH_* keys are set. A custom
 # OAuth app in coder.env uses its own id (commonly primary-github);
 # push-template.sh forwards CODER_EXTERNAL_AUTH_0_ID so those account links
@@ -263,7 +263,7 @@ data "coder_parameter" "workspace_image" {
 data "coder_parameter" "dind" {
   name         = "dind"
   display_name = "Docker-in-docker"
-  description  = "Provision a dedicated privileged docker:29.8.1-dind sidecar for this workspace, on a network private to it, and point DOCKER_HOST at that daemon. docker build, docker run and docker compose then work inside the workspace. The daemon image is never pulled by Terraform, so docker:29.8.1-dind must already exist in the host image store. Turn this on only when you actually need to build containers: privileged means the workspace can reach the host kernel."
+  description  = "Provision a dedicated privileged docker:29.10.2-dind sidecar for this workspace, on a network private to it, and point DOCKER_HOST at that daemon. docker build, docker run and docker compose then work inside the workspace. The daemon image is never pulled by Terraform, so docker:29.10.2-dind must already exist in the host image store. Turn this on only when you actually need to build containers: privileged means the workspace can reach the host kernel."
   type         = "bool"
   # "radio" is only legal for a bool once options exist — the provider errors
   # with: "form_type" attribute="radio" is not supported for "type"="bool" when
@@ -536,7 +536,7 @@ data "coder_workspace_preset" "minimal" {
 # sidecar, so it should be its own visible choice, not a default.
 data "coder_workspace_preset" "dind_workspace" {
   name        = "AI workspace + DinD"
-  description = "Golden image plus a privileged docker:29.8.1-dind sidecar, for workspaces that build or run containers themselves."
+  description = "Golden image plus a privileged docker:29.10.2-dind sidecar, for workspaces that build or run containers themselves."
 
   parameters = {
     (data.coder_parameter.workspace_image.name) = "evo-t1-dev:latest"
@@ -576,7 +576,7 @@ resource "coder_agent" "main" {
   startup_script_behavior = "blocking"
 
   # Agent-bar buttons. These are driven here, not by any CODER_*IDE* server
-  # flag (no such flag family exists in v2.36). display_apps.vscode is the
+  # flag (no such flag family exists in v2.39). display_apps.vscode is the
   # desktop helper: a locally installed VS Code plus the coder.coder-remote
   # extension. The in-browser editor is the separate code-server app below.
   # web_terminal stays off on purpose: the built-in terminal is hardwired to
@@ -806,8 +806,9 @@ resource "coder_agent" "main" {
     # it again from zero.
     GROK_COMPACTION_WALL_CLOCK_SECS = "1200"
     # No CODER_AGENT_EXP_* overrides on purpose (verified against the v2.36.6
-    # binary + its agentcontextconfig source): these keys REPLACE the agent's
-    # discovery defaults rather than appending to them, and the defaults are
+    # binary + its agentcontextconfig source) (re-prove on v2.39.7 at bring-up):
+    # these keys REPLACE the agent's discovery defaults rather than appending
+    # to them, and the defaults are
     # exactly what the stack seeds — the instruction file AGENTS.md under
     # ~/.coder plus the working dir, and skills under ~/.coder/skills plus a
     # working-dir-relative .agents/skills. The agent's working dir here is
@@ -1338,7 +1339,7 @@ resource "coder_script" "stack_workflows" {
 # push-template exactly like GROK_BUILD_AGENTS.md and read back through the
 # local below. Coder resolves an icon either against its bundled icon set or
 # through a full https:/data: URL, and vscode-alt.svg is not bundled, hence
-# the data URL. workspace_apps.icon is varchar(256) on Coder v2.36, so the
+# the data URL. workspace_apps.icon is varchar(256) on Coder v2.39, so the
 # SVG has to stay small enough that this URL fits; a larger file fails
 # templates push with pq: value too long for type character varying(256).
 # Forking also removes a module download from every terraform init: with
@@ -1371,7 +1372,7 @@ locals {
   # code-server.sh.tftpl is versioned, so an older copy already on the home
   # volume does not hold the pin. Each bump leaves its predecessor under
   # ~/.local/share/code-server/lib/code-server-<version>/ on that volume.
-  code_server_version = "4.145.2"
+  code_server_version = "4.151.0"
 }
 
 resource "coder_script" "code_server" {
@@ -1452,7 +1453,7 @@ resource "coder_app" "web_terminal" {
   order        = 6
 }
 
-# One-click GitHub connect/reauth on the workspace page: Coder v2.36's
+# One-click GitHub connect/reauth on the workspace page: Coder v2.39's
 # /external-auth/<id> page (device flow or OAuth, plus a Reauthenticate
 # control when the account is already linked). external = true so it
 # opens in the user's Coder browser session; the id is var.github_auth_id
@@ -1613,7 +1614,7 @@ locals {
   # deliberate: what the gate protects is a privileged container.
   dind_enabled = data.coder_parameter.dind.value == "true"
 
-  dind_image = "docker:29.8.1-dind"
+  dind_image = "docker:29.10.2-dind"
   dind_alias = "dind"
   dind_host  = "tcp://${local.dind_alias}:2375"
   # Same shape as docker_volume.home's name: coder- prefix plus the workspace id.
@@ -1635,8 +1636,8 @@ locals {
 # untestable on a LAN box with no internet). Chosen over the docker_image
 # resource with keep_locally, which pulls on a miss *mid-apply* and would leave
 # a half-built workspace behind; this fails at plan time, before anything is
-# created, with "did not find docker image 'docker:29.8.1-dind'". Counter that
-# with: docker pull docker:29.8.1-dind
+# created, with "did not find docker image 'docker:29.10.2-dind'". Counter that
+# with: docker pull docker:29.10.2-dind
 data "docker_image" "dind" {
   count = local.dind_enabled ? 1 : 0
   name  = local.dind_image
