@@ -104,12 +104,12 @@ model_list:
   # `model:` is sent to the backend verbatim and must match the served id
   # byte-for-byte — "qwen4-35b-a3b-nvfp4" with that exact case and hyphens,
   # measured against the live boxes and equal to the recipe's SERVED_NAME
-  # default. A wrong id does not crash the proxy: v1.102.1 builds the Router
+  # default. A wrong id does not crash the proxy: v1.114.2 builds the Router
   # with ignore_invalid_deployments forced to True (not settable from
   # config.yaml), so a bad model id drops that deployment at boot with one
   # log line and later surfaces as "No deployments available", not an error.
   # /health shows every deployment — trust it, not the absence of boot errors.
-  # api_key below resolves from SPARKn_API_KEY and MUST be non-empty: v1.102.1
+  # api_key below resolves from SPARKn_API_KEY and MUST be non-empty: v1.114.2
   # fails every request inside the proxy ("The api_key client option must be
   # set...") when it is empty, before the request ever reaches the box. The
   # shipped default is the placeholder `local-spark` — not a secret, ignored
@@ -132,7 +132,7 @@ model_list:
       reasoning_effort: xhigh
       max_tokens: 73728
     model_info:
-      # v1.102.1 has no `deploy_name` key. Health checks, cooldowns and the
+      # v1.114.2 has no `deploy_name` key. Health checks, cooldowns and the
       # least-busy in-flight counters all attribute per deployment via
       # model_info.id, so each box gets a unique id — that is what keeps a
       # cooled box visibly OUT of healthy_deployments instead of blending into
@@ -319,7 +319,7 @@ model_list:
   # boxes sit reachable and under-offered.
   #
   # `agent-swarm` asks the fleet instead of the box. model_group_affinity_config
-  # (router_settings, below) gives this group an empty flag list, which at v1.102.1
+  # (router_settings, below) gives this group an empty flag list, which at v1.114.2
   # REPLACES the global affinity flags for this group only, so no pin resolves and
   # each request goes to the global least-busy picker and lands on the healthy
   # deployment with the fewest requests in flight. One workspace's fan-out ceiling
@@ -702,7 +702,7 @@ model_list:
     litellm_params:
       model: openai//models/Qwen3.8-27B-NVFP4
       api_base: os.environ/TURBO_OPENAI_URL
-      # Must be non-empty for the same reason the Spark keys must be: v1.102.1
+      # Must be non-empty for the same reason the Spark keys must be: v1.114.2
       # refuses the request inside the proxy before it reaches the box when it is
       # empty. The box itself runs keyless, so the shipped default `local-turbo`
       # is a placeholder the backend ignores, not a secret.
@@ -832,7 +832,7 @@ model_list:
     litellm_params:
       model: openai/evo-x2-bench
       api_base: os.environ/EVOX2_1_OPENAI_URL
-      # Non-empty for the v1.102.1 reason given under `agent-turbo`; llama-server
+      # Non-empty for the v1.114.2 reason given under `agent-turbo`; llama-server
       # runs no key, so `local-bench` is an ignored placeholder.
       api_key: os.environ/EVOX2_1_API_KEY
     model_info:
@@ -1060,7 +1060,7 @@ litellm_settings:
   # of the config file, so the module has to be a sibling of config.yaml). LiteLLM
   # dispatches async_pre_call_hook only to a callback that IS a CustomLogger and overrides
   # the method in its own class dict, so the dotted path names the instance: at the pinned
-  # v1.102.1 an entry that resolves to a class is a ValueError at config load, from
+  # v1.114.2 an entry that resolves to a class is a ValueError at config load, from
   # litellm/proxy/common_utils/callback_utils.py, naming proxy_handler_instance back at you.
   callbacks: ["prometheus", "compaction_router.proxy_handler_instance"]
   # The box-side Nemotron 3.5 Decision classifier, surfaced on this front
@@ -1104,7 +1104,7 @@ litellm_settings:
 # (If a concurrency cap is ever reintroduced, its fallback pairing is
 # `fallbacks` + `context_window_fallbacks` — both, not one.)
 router_settings:
-  # Verified in v1.102.1: least-busy picks the healthy deployment with the
+  # Verified in v1.114.2: least-busy picks the healthy deployment with the
   # fewest in-flight requests (per-deployment request counters, 3600 s TTL;
   # health checks, cooldowns and those counters all attribute per deployment,
   # which is why each box carries a unique model_info.id above). It decides
@@ -1242,7 +1242,7 @@ router_settings:
   # enough to move a session pin that was warm on that box.
   # TensorFold on the Spark boxes answers an over-admitted stream with the Zig
   # error value NoRoom as an HTTP 500 body, and the SDK hands it to LiteLLM with
-  # no int status_code. At v1.102.1 that puts it on the status-less branch of
+  # no int status_code. At v1.114.2 that puts it on the status-less branch of
   # exception_mapping_utils, so the router sees APIConnectionError -- and
   # RetryPolicy has no APIConnectionErrorRetries field to catch it. DefaultRetries
   # is the only field that can reach this error, which is why it is set here; do

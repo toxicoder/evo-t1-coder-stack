@@ -350,7 +350,7 @@ unpinned_lanes() {
 }
 
 @test "swarm: the session pin is lifted for the fan-out lanes and for no other group" {
-  # One key buys the spread. At v1.102.1 model_group_affinity_config is a Router
+  # One key buys the spread. At v1.114.2 model_group_affinity_config is a Router
   # argument reachable from router_settings, and an entry there REPLACES the global
   # optional_pre_call_checks flags for the group it names -- so the empty list is
   # what leaves this group unpinned and lets least-busy place every request on the
@@ -446,7 +446,7 @@ router_settings_block() {
 # counts can sit on two source lines. Both patterns refuse adjacency only -- the
 # fleet's derived product, "PARALLEL on each reachable box - 24 across three", sits
 # many words from the word and stays this file's to state. The dot in each pattern's
-# edge keeps a tag like v1.102.1, which this prose quotes, from reading as a count.
+# edge keeps a tag like v1.114.2, which this prose quotes, from reading as a count.
 @test "prose: no comment types a literal per-box admission count" {
   local flat pattern name
   local -a banned=(
@@ -988,7 +988,7 @@ litellm_settings_block() {
 
 @test "retry: the NoRoom retry and the dead-stream retry stay on separate fields" {
   # The whole fix rests on these two classes reaching two different fields, so
-  # pin both halves. At v1.102.1 a TensorFold NoRoom refusal arrives as
+  # pin both halves. At v1.114.2 a TensorFold NoRoom refusal arrives as
   # APIConnectionError, which is absent from _RETRIES_BY_EXCEPTION_TYPE, so the
   # MRO walk in get_retry_from_policy.py falls through to DefaultRetries. A
   # stream that dies before its first chunk raises MidStreamFallbackError, which
@@ -1031,7 +1031,7 @@ litellm_settings_block() {
 }
 
 @test "retry: no retry key from newer docs was pasted in" {
-  # Verified absent from the v1.102.1 tag: the proxy warns and ignores these,
+  # Verified absent from the v1.114.2 tag: the proxy warns and ignores these,
   # so a config that looks right would silently do nothing.
   run grep -Eq 'fallbacks_by_model|NotFoundErrorRetries|retry_after' "${CONFIG}"
   [ "${status}" -ne 0 ]
@@ -1064,7 +1064,7 @@ general_settings_block() {
 }
 
 @test "health: the background probe loop is a loop and not a hammer" {
-  # A probe is a real generation on the box: at v1.102.1 the proxy forwards the whole
+  # A probe is a real generation on the box: at v1.114.2 the proxy forwards the whole
   # litellm_params into acompletion, so the baked reasoning_effort rides along and the
   # probe asks for the default 16 max_tokens. A thinking reply cannot finish reasoning in
   # 16 tokens, so it returns empty content, logs a max_tokens warning, and still takes a
