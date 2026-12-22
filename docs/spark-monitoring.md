@@ -49,7 +49,7 @@ Two containers per box, both created by this CLI and by nothing else:
 
 | Container | Image | Port (.env key, default) | What it answers |
 |---|---|---|---|
-| `spark-node-exporter` | `quay.io/prometheus/node-exporter:v1.12.1` | `SPARK_NODE_EXPORTER_PORT` (9100) | CPU, memory, disk, filesystems, network, conntrack, file descriptors, `node_processes_*` |
+| `spark-node-exporter` | `quay.io/prometheus/node-exporter:v1.13.1` | `SPARK_NODE_EXPORTER_PORT` (9100) | CPU, memory, disk, filesystems, network, conntrack, file descriptors, `node_processes_*` |
 | `spark-dcgm-exporter` | `nvcr.io/nvidia/k8s/dcgm-exporter:4.4.2-4.7.0-ubuntu22.04` | `SPARK_DCGM_EXPORTER_PORT` (9400) | The `DCGM_FI_*` GPU series - utilisation, memory copy, framebuffer used and free, temperatures, clocks, power, PCIe replays, remapped rows |
 
 **Neither of them exists until you run `--apply`.** A box that has never been enrolled
@@ -129,7 +129,7 @@ warning: no SPARK_HOSTS, no exported SPARKn_HOST and no SPARKn_HOST key in .env:
 warning: SPARK_MONITOR_ENABLED is 'false': --apply starts nothing and --targets prints an empty set, so no Spark is a scrape target. Set it to true in .env when the boxes should be scraped. --status still probes.
 
 == box <host> ==
-ok: <host>: scrape pair is <host>:9100 (node_exporter quay.io/prometheus/node-exporter:v1.12.1) and <host>:9400 (DCGM nvcr.io/nvidia/k8s/dcgm-exporter:4.4.2-4.7.0-ubuntu22.04)
+ok: <host>: scrape pair is <host>:9100 (node_exporter quay.io/prometheus/node-exporter:v1.13.1) and <host>:9400 (DCGM nvcr.io/nvidia/k8s/dcgm-exporter:4.4.2-4.7.0-ubuntu22.04)
 note: <host>: SPARK_MONITOR_ENABLED is 'false', so --apply would start nothing on this box and --targets would publish no group for it
 warning: <host>: nothing has been measured -- a plan run opens no ssh session, so whether either exporter runs here is unknown until --status
 summary: 3 ok, 5 warnings, 0 failed

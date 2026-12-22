@@ -268,9 +268,9 @@ body, and the order the boot body runs in.
 
 | Service | Image | Job | Published | Volume |
 |---|---|---|---|---|
-| `infisical` | `infisical/infisical:v0.167.10` | The vault. Serves the UI and the API on container port `8080`, runs its own cron and queue loop against Postgres and Redis. | `"${INFISICAL_PORT:-8182}:8080"` - published plainly, the way `:4000` and `:8181` are, so a workspace reaches it through the host-gateway | - |
+| `infisical` | `infisical/infisical:v0.167.29` | The vault. Serves the UI and the API on container port `8080`, runs its own cron and queue loop against Postgres and Redis. | `"${INFISICAL_PORT:-8182}:8080"` - published plainly, the way `:4000` and `:8181` are, so a workspace reaches it through the host-gateway | - |
 | `infisical-db` | `postgres:16-alpine` | Infisical's store. Infisical is PostgreSQL-only; the Mongo path is retired. | nothing - compose DNS only | `infisical-db-data` -> `/var/lib/postgresql/data` |
-| `infisical-redis` | `redis:7-alpine` | Job queue and cache. Runs `--save '' --appendonly no` under the `noeviction` policy: a `volatile-*` policy evicts queued jobs under memory pressure, and a dropped job is a sync that silently never runs. | nothing - compose DNS only | `infisical-redis-data` -> `/data` (empty while persistence is off; declared so a future change lands on a volume, not the writable layer) |
+| `infisical-redis` | `redis:7.4.12-alpine` | Job queue and cache. Runs `--save '' --appendonly no` under the `noeviction` policy: a `volatile-*` policy evicts queued jobs under memory pressure, and a dropped job is a sync that silently never runs. | nothing - compose DNS only | `infisical-redis-data` -> `/data` (empty while persistence is off; declared so a future change lands on a volume, not the writable layer) |
 
 All three carry `restart: unless-stopped`, the `secrets` profile, and the same three-line
 `json-file` logging block the rest of the stack uses, with `tag:` equal to the service
@@ -378,7 +378,7 @@ The sequence, in this order. Each step names what it changes.
 
     This writes only the binary, at the path `infisical_cli_install_path` prints, and nothing
     else changes. The release it fetches is the pin: `INFISICAL_CLI_VERSION` in `.env.example`
-    (0.45.8 as shipped), from the goreleaser asset name the seam builds. Nothing here pulls a
+    (0.46.4 as shipped), from the goreleaser asset name the seam builds. Nothing here pulls a
     version out of the network.
 
 4.  Start the three services. `up` selects the profile now that the flag is on:
@@ -388,7 +388,7 @@ The sequence, in this order. Each step names what it changes.
     ```
 
     That creates `infisical`, `infisical-db` and `infisical-redis`, on the image tags the
-    `image:` lines in `docker-compose.yml` pin (`infisical/infisical:v0.167.10` as shipped).
+    `image:` lines in `docker-compose.yml` pin (`infisical/infisical:v0.167.29` as shipped).
 
     The vault answers on `http://127.0.0.1:8182` (`INFISICAL_PORT`) on the stack host, and on
     the published LAN face. Expect the two alpine containers to read `running` rather than
