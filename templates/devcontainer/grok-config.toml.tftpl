@@ -389,8 +389,8 @@ inference_idle_timeout_secs = 1800
 [model."agent-turbo"]
 model = "agent-turbo"
 base_url = "${litellm_url}"
-name = "Agent (Turbo vLLM box)"
-description = "Turbo box agent lane; emits reasoning and native tool_calls"
+name = "Agent (Turbo vLLM box, fast compaction)"
+description = "Turbo box agent lane; xhigh baked, summary call served by compaction-turbo"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
@@ -403,8 +403,8 @@ max_retries = 1
 inference_idle_timeout_secs = 1800
 
 # The turbo box emits a reasoning field at every level and runs at the same
-# speed across them (measured 59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh).
-# `high` stays out, unlike the Spark lane above: this box was never asked that one.
+# speed across them (59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh measured
+# on Qwen3.8-27B-NVFP4). `high` stays out, unlike the Spark lane above: never asked.
 [[model."agent-turbo".reasoning_efforts]]
 id = "low"
 value = "low"
@@ -432,8 +432,8 @@ default = true
 [model."deep-chat"]
 model = "deep-chat"
 base_url = "${litellm_url}"
-name = "Deep chat (turbo vLLM)"
-description = "Turbo box chat lane; emits reasoning and native tool_calls"
+name = "Deep chat (turbo vLLM, fast compaction)"
+description = "Turbo box chat lane; medium baked, summary call served by compaction-turbo"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
