@@ -14,7 +14,7 @@
 # beside the seed with matching frontmatter, SOUL.md teaches both doors,
 # compose interpolation defaults for dashboard
 # basic-auth stay non-empty (v0.22.5 refuses 0.0.0.0 with no provider),
-# HERMES_DASHBOARD_PUBLIC_URL comes from STACK_HERMES_URL, the seed trusts
+# HERMES_WEBAPP_PUBLIC_URL comes from STACK_HERMES_URL, the seed trusts
 # the router subnet, the web lane stays on the stack's own SearXNG with both
 # keyless switches off, and proxy/router.conf vhosts the public hermes name.
 # The anywhere door is pinned too: the gateway's API server ships disabled, keyed
@@ -376,7 +376,7 @@ git push -f*'
 
 @test "hermes SOUL: names both doors, the deploy workspace, and the manual gate" {
   assert_contains_file "terminal door" "${SOUL}" 'scripts:hermes-shell'
-  assert_contains_file "dashboard door" "${SOUL}" '9119'
+  assert_contains_file "webapp door" "${SOUL}" '9120'
   assert_contains_file "deploy workspace" "${SOUL}" 'STACK_DEPLOY_PATH'
   assert_contains_file "manual approvals stay" "${SOUL}" 'approvals\.mode. is .manual'
   assert_contains_file "one writer on /opt/data" "${SOUL}" 'second container'
@@ -434,7 +434,7 @@ git push -f*'
   local compose="${REPO_ROOT}/docker-compose.yml"
   assert_file_exists "compose file" "${compose}"
   assert_contains_file "public url env" "${compose}" \
-    'HERMES_DASHBOARD_PUBLIC_URL: \$\{STACK_HERMES_URL:-\}'
+    'HERMES_WEBAPP_PUBLIC_URL: \$\{STACK_HERMES_URL:-\}'
 }
 
 @test "hermes compose: the working directory arrives resolved" {
@@ -508,7 +508,7 @@ git push -f*'
   assert_contains_file "hermes server name" "${router}" \
     'server_name hermes-mybox\.example\.com'
   assert_contains_file "hermes upstream" "${router}" \
-    'http://hermes:9119'
+    'http://hermes:9120'
   assert_contains_file "forwarded host" "${router}" \
     'proxy_set_header X-Forwarded-Host'
 }
