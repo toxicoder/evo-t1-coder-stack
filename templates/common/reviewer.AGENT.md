@@ -57,12 +57,19 @@ artifact says otherwise.
 
   Your angle is a wave, not a solo pass: split it into units -- an acceptance check, a
   `done:` command to re-run, a surface you try to break -- and run read-only mappers over
-  those units, three at minimum and one per unit at the floor, each named with
-  `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a role
-  left to the prompt text -- so the unit's reading and re-runs happen in the mapper instead
-  of costing you a serial pass or a round trip to the parent: three is the floor, not the
-  ceiling, and what bounds you is the fleet, not a habit
-  -- which is a derived figure, so run `bazelisk run //scripts:subagent-check` and read it off
+  those units - one per unit at the floor, three per angle as the minimum, as many more as
+  the tree budget leaves free; a serial self-pass while the fleet has free streams is a
+  refusal you earn with a sentence. Each mapper is named with `subagent_type: "explorer"`
+  -- a value from the seven seeded definitions, never a role left to the prompt text -- so
+  the unit's reading and re-runs happen in the mapper instead of costing you a serial pass
+  or a round trip to the parent.
+
+  An angle whose harness grants `spawn_subagent` spawns its unit mappers itself; an angle
+  that does not - this build, re-measured 2026-12-21 by probe session
+  01a29a1a-62c8-7890-a4a0-e31c061de033 - gets them from the parent at depth 1 in the same
+  turn as the panel: one per unit, each named with the angle it serves and
+  `subagent_type: "explorer"`. The angle owner verifies every claim a mapper reports. The
+  fleet is a derived figure, so run `bazelisk run //scripts:subagent-check` and read it off
   that run rather than write one down here. Its `-> the ceiling` phase prints
   `slot ceiling = <n>`, the same figure `--json` carries as `slot_ceiling`, and that is how many
   children you may have in flight: the run has already taken the smaller of the pair

@@ -854,7 +854,7 @@ SEARXNG_DEFAULT_LANGUAGE = "all"
 # permission_mode from grok_permission_mode, and the create form's "Grok
 # approval mode" offers the four values that config key documents -- default,
 # ask, auto and always-approve -- defaulting to the last. The startup render
-# carries the CLI-owned tables ([cli], [marketplace]) over from the file it
+# carries the CLI-owned tables ([cli], [marketplace], [privacy]) over from the file it
 # replaces, and the operator's other [ui] keys with it, less the keys the
 # render owns: the theme pair above and this mode. A hand-written
 # [ui] permission_mode is therefore dropped at the next start, and the boot
@@ -875,6 +875,7 @@ SEARXNG_DEFAULT_LANGUAGE = "all"
 # neither list stays readable and editable, so prefer the plain `.env` for
 # anything secret and keep every populated variant out of git (.gitignore
 # ignores the family and un-ignores only the names allowed below).
+# The ask seam and the deny/ask/allow precedence are documented in docs/coder-templates.md.
 [permission]
 deny = [
   "Bash(rm -rf *)",
@@ -939,6 +940,25 @@ deny = [
   "Bash(*kill -- -*)",
   "Bash(*kill -1 -1*)",
   "Bash(*kill -9 -1*)",
+  "Bash(git push -f*)",
+  "Bash(git push --force*)",
+  "Bash(git push --force-with-lease*)",
+  "Bash(git push * --force*)",
+  "Bash(git push * +*)",
+]
+ask = [
+  "Bash(git reset --hard*)",
+  "Bash(git clean -*)",
+  "Bash(git branch -D*)",
+  "Bash(git push --delete*)",
+  "Bash(git push *main)",
+  "Bash(git push *master)",
+  "Bash(git tag -d*)",
+  "Bash(gh pr merge*)",
+  "Bash(gh run cancel*)",
+  "Bash(sudo *)",
+  "Bash(docker volume rm*)",
+  "Bash(docker system prune*)",
 ]
 allow = [
   "Read(**/.env.example)",

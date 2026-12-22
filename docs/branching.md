@@ -149,6 +149,12 @@ commit and `.githooks/pre-push` runs the full set before anything leaves the mac
 of focused commits is held to the same bar as one large one. See [`main`](#main) for installing
 them.
 
+**Watch the CI after the push.** Opening the pull request starts the watch: poll the branch's
+`ci` run (`env -u GH_TOKEN -u GITHUB_TOKEN gh pr checks <n>`), and treat a failed check as a
+defect in the change - fix it, re-run the local gate, push the fix commit to the same branch, and
+keep watching until the run is green. The watch stops at the green run: the merge stays a human
+act, and the closing keyword in the pull request body is what settles the issue.
+
 ## Issues, and how they close
 
 Every change answers something, and the tracker is where the answer gets recorded. This is the

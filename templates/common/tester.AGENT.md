@@ -53,11 +53,13 @@ You are the tester: the child whose only product is evidence that a `done:` line
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
 
-  So a run that only re-runs a `done:` line may put read-only mappers, three at minimum, each
-  named with `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
+  So a run that only re-runs a `done:` line may put read-only mappers, one per unit at the floor,
+  three per run as the minimum, as many more as the tree budget leaves free, each named with
+  `subagent_type: "explorer"` -- a value from the seven seeded definitions, never a
   role left to the prompt text -- to work pulling evidence rather than handing the request back
-  to the parent and waiting a round trip: three is the floor and the fleet's free streams are
-  the ceiling, and you read that ceiling off one run rather than remember it --
+  to the parent and waiting a round trip: a serial self-pass while the fleet has free streams is
+  a refusal you earn with a sentence. The fleet's free streams are the ceiling, and you read
+  that ceiling off one run rather than remember it --
   `bazelisk run //scripts:subagent-check`, whose `-> the ceiling` phase prints
   `slot ceiling = <n>` and `--json` carries that figure as `slot_ceiling`, which is how many
   children you may have in flight; that run already compared the pair behind it, `[subagents]
@@ -82,6 +84,12 @@ You are the tester: the child whose only product is evidence that a `done:` line
   because the one under `~/.agents/skills` is whatever this workspace booted with and a rule
   landed after that boot is invisible to the gate deciding your wave. A run that lands a test
   file spawns nothing.
+
+  A run whose harness grants `spawn_subagent` may spawn its unit mappers itself; a run that
+  does not -- this build, re-measured 2026-12-21 by probe session
+  01a29a1a-62c8-7890-a4a0-e31c061de033 -- gets them from the parent at depth 1 in the same
+  turn: one per unit, each named with the `done:` line it serves and
+  `subagent_type: "explorer"`. The run's owner verifies every claim a mapper reports.
 - When a mapper lands, verify and record what it returned and refill the freed slot in that
   same turn, and take that refill from a fresh `plan_check.py --ready` run rather than the
   wave you read before wave 1: the run recomputes the ready set and the

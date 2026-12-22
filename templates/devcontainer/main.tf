@@ -293,7 +293,7 @@ data "coder_parameter" "grok_permission_mode" {
   option {
     name        = "Always approve (stack default)"
     value       = "always-approve"
-    description = "The product name for bypassPermissions: nothing prompts, so a tool call runs the moment the agent asks for it. The [permission] deny list still refuses secrets and destructive rm here as in every mode."
+    description = "The product name for bypassPermissions: ordinary prompts are skipped, so a tool call runs the moment the agent asks for it, the [permission] deny list still refuses secrets and destructive rm here as in every mode, and the ask list still holds the sensitive shell commands for the operator."
   }
 }
 

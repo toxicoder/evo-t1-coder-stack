@@ -369,7 +369,8 @@ setup() {
     '**Push once, when the PR opens.**' \
     '**Stage by path.**' \
     'git switch -c' \
-    'git log --oneline main..HEAD'; do
+    'git log --oneline main..HEAD' \
+    '**Watch the CI after it opens.**'; do
     run grep -F -- "${phrase}" "${common_md}"
     [ "${status}" -eq 0 ] || {
       echo "the seed dropped: ${phrase}" >&2
@@ -390,7 +391,8 @@ setup() {
     '**Branch first, then edit.**' \
     '**Commit each unit as it lands.**' \
     '**A local commit is free, a push is not.**' \
-    '**Push once, when the pull request opens**'; do
+    '**Push once, when the pull request opens**' \
+    '**Watch the CI after the push.**'; do
     run grep -F -- "${phrase}" "${branching}"
     [ "${status}" -eq 0 ] || {
       echo "docs/branching.md dropped: ${phrase}" >&2
@@ -401,6 +403,35 @@ setup() {
   # tests/bats/trunk-refactor-skill.bats, which is the suite that already owns
   # that file. AGENTS.md restates the rule in prose and defers to
   # docs/branching.md as the rule of record.
+}
+
+@test "review panel: the per-unit fan-out mandate survives in seed, roles, skills, and workflows" {
+  # The review panel used to close each angle with a serial self-pass. The
+  # per-unit mandate - one unit mapper per acceptance check, per done: line,
+  # per surface family, three per angle as the floor - replaced it in the
+  # seed, the three skeptic role definitions, the two review skills, and the
+  # three workflow bodies. One common tree feeds all nine, so the loop pins
+  # the phrase in every one of them; a drop in any of them is a regression to
+  # serial.
+  local common="${REPO_ROOT}/templates/common"
+  [ -d "${common}" ] || skip "no common payload directory at ${common}"
+  local file
+  for file in \
+    GROK_BUILD_AGENTS.md \
+    reviewer.AGENT.md \
+    security-auditor.AGENT.md \
+    tester.AGENT.md \
+    skeptical-review.SKILL.md \
+    feature-implementation.SKILL.md \
+    fleet-verify.workflow.js \
+    implement-reviewed.workflow.js \
+    debug-fix.workflow.js; do
+    run grep -F -- "one per unit" "${common}/${file}"
+    [ "${status}" -eq 0 ] || {
+      echo "the fan-out mandate left: ${file}" >&2
+      return 1
+    }
+  done
 }
 
 @test "issue policy: the seed reads the issue, links it once, and closes only on a full fix" {
@@ -1026,12 +1057,12 @@ setup() {
   local st
   for st in "${DC_STARTUP}" "${WS_STARTUP}"; do
     [[ -f "${st}" ]] || skip "startup template not reachable from ${REPO_ROOT}"
-    # Two passes, not one: [cli] and [marketplace] come across whole, and [ui]
-    # comes across only in a pass that drops the five keys the render owns, since
-    # carrying that table whole would render a second [ui] and give the table two
-    # copies of every key the render also emits.
-    grep -qF '/^\[(cli|marketplace)\][[:space:]]*$/{f=1;print;next}' "${st}" || {
-      echo "${st}: the re-render no longer carries [cli] and [marketplace] across whole" >&2
+    # Two passes, not one: [cli], [marketplace] and [privacy] come across whole,
+    # and [ui] comes across only in a pass that drops the five keys the render
+    # owns, since carrying that table whole would render a second [ui] and give
+    # the table two copies of every key the render also emits.
+    grep -qF '/^\[(cli|marketplace|privacy)\][[:space:]]*$/{f=1;print;next}' "${st}" || {
+      echo "${st}: the re-render no longer carries [cli], [marketplace] and [privacy] across whole" >&2
       return 1
     }
     grep -qF '/^\[ui\][[:space:]]*$/{f=1;next}' "${st}" || {

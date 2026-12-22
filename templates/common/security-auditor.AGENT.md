@@ -61,13 +61,21 @@ credential is about to leak.
 - A depth-1 child may spawn `spawn_subagent` for read-only mappers only, and only when it
   ships no file of its own.
   Your audit is a wave, not a solo pass: split it into units -- a source-to-sink trace, a
-  shipped artifact, an egress surface -- and run read-only mappers over those units, three
-  at minimum and one per unit at the floor, each named with `subagent_type: "explorer"` --
-  a value from the seven seeded definitions, never a role left to the prompt text -- so the
-  unit's trace and artifact reads happen in the mapper instead of costing you a serial pass
-  or a round trip to the parent: three is the floor, not the ceiling, and what bounds you
-  is the fleet, not a habit -- a count you read rather than remember, and the reading
-  is one run: `bazelisk run //scripts:subagent-check`. Its `-> the ceiling` phase prints
+  shipped artifact, an egress surface -- and run read-only mappers over
+  those units - one per unit at the floor, three per angle as the minimum, as many more as
+  the tree budget leaves free; a serial self-pass while the fleet has free streams is a
+  refusal you earn with a sentence. Each mapper is named with `subagent_type: "explorer"`
+  -- a value from the seven seeded definitions, never a role left to the prompt text -- so
+  the unit's trace and artifact reads happen in the mapper instead of costing you a serial
+  pass or a round trip to the parent.
+
+  An angle whose harness grants `spawn_subagent` spawns its unit mappers itself; an angle
+  that does not - this build, re-measured 2026-12-21 by probe session
+  01a29a1a-62c8-7890-a4a0-e31c061de033 - gets them from the parent at depth 1 in the same
+  turn as the panel: one per unit, each named with the angle it serves and
+  `subagent_type: "explorer"`. The angle owner verifies every claim a mapper reports. The
+  fleet is a count you read rather than remember, and the reading is one run:
+  `bazelisk run //scripts:subagent-check`. Its `-> the ceiling` phase prints
   `slot ceiling = <n>`, the same figure `--json` carries as `slot_ceiling`, and that is how many
   mappers you may have in flight; the run has already weighed the pair behind it, `[subagents]
   max_concurrent` and `sampling_limit` -- `sampling_limit` only defaults to `max_concurrent`

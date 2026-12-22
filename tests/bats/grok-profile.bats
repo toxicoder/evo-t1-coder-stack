@@ -1549,3 +1549,205 @@ expect_probe() {
     fi
   done
 }
+
+# table_slice <ere> <file> - the table whose header line matches the anchored <ere>,
+# from that header through the first lone `]` that closes it. [permission] states its
+# rules as TOML arrays rather than as blocks, so the closing bracket is the table's own
+# edge; the header is matched in the file's words, the way hcl_block matches a block
+# header, and never reconstructed.
+table_slice() {
+  awk -v hdr="$1" '
+    !f && $0 ~ hdr { f = 1 }
+    f { print }
+    f && /^\][[:space:]]*$/ { exit }
+  ' "$2"
+}
+
+# table_end_line <ere> <file> - the line number of the lone `]` that closes the table
+# <ere> opens, and nothing when the table is absent.
+table_end_line() {
+  awk -v hdr="$1" '
+    !f && $0 ~ hdr { f = 1 }
+    f && /^\][[:space:]]*$/ { print NR; exit }
+  ' "$2"
+}
+
+# line_of <ere> <file> - the line number of the first line matching <ere>, and nothing
+# when no line does.
+line_of() {
+  grep -En -- "$1" "$2" | cut -d: -f1 | head -1
+}
+
+# lift_cli_carry_over <startup> <out> - write the CLI-owned-tables carry-over awk
+# PROGRAM out of the shipped twin into <out>: the single-quoted argument of the `awk`
+# call that copies the operator's [cli], [marketplace] and [privacy] tables across from
+# the file this boot replaces. Lifted rather than retyped for the same reason the [ui]
+# passes above are lifted - rewrite the alternation and this is the text that runs.
+lift_cli_carry_over() {
+  awk '
+    !s && /^[[:space:]]*awk / && index($0, "f=1;print;next") { s = 1 }
+    s {
+      t = $0
+      if (t ~ /[\\][[:space:]]*$/) { sub(/[[:space:]]*\\[[:space:]]*$/, "", t); buf = buf t; next }
+      buf = buf t; fin = 1; exit
+    }
+    END { if (!fin) exit 1; print buf }
+  ' "$1" | sed -e "s/^[^']*'//" -e "s/'[^']*\$//" >"$2"
+  [ -s "$2" ]
+}
+
+@test "grok_profile: both config twins ask for every rule that loses work or leaves the machine" {
+  # The ask list is the human-in-the-loop seam: these rules prompt even under
+  # always-approve, so an entry that drifts out of the table stops prompting and the
+  # command runs unattended. Each is pinned as the quoted rule the table holds - fixed
+  # string, the quotes and the trailing comma included - so a comment that happens to
+  # name the command cannot stand in for the rule, and no argument here is read as a
+  # regex.
+  local -a asks=(
+    'Bash(git reset --hard*)'
+    'Bash(git clean -*)'
+    'Bash(git branch -D*)'
+    'Bash(git push --delete*)'
+    'Bash(git push *main)'
+    'Bash(git push *master)'
+    'Bash(git tag -d*)'
+    'Bash(gh pr merge*)'
+    'Bash(gh run cancel*)'
+    'Bash(sudo *)'
+    'Bash(docker volume rm*)'
+    'Bash(docker system prune*)'
+  )
+  local twin cf dir table entry
+  for twin in workspace devcontainer; do
+    cf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    dir="$(make_scratch)"
+    table="${dir}/${twin}-ask"
+    table_slice '^ask = \[$' "${cf}" >"${table}"
+    if [ ! -s "${table}" ]; then
+      printf 'FAIL: %s ships no ask = [ ... ] table\n' "${cf}" >&2
+      return 1
+    fi
+    for entry in "${asks[@]}"; do
+      require_fixed "${twin} asks for ${entry}" "\"${entry}\"," "${table}" || return 1
+    done
+  done
+}
+
+@test "grok_profile: the ask table sits between the deny and allow tables in both config twins" {
+  # The three arrays are one precedence chain and the CLI reads them in the order the
+  # file states them, so an ask rule moved above the deny table it depends on is not a
+  # reordering, it is a rule that no longer answers. Pinned by line number: the deny
+  # table's closing bracket, then the ask table's own two edges, then the allow open.
+  local twin cf deny_close ask_open ask_close allow_open
+  for twin in workspace devcontainer; do
+    cf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    deny_close="$(table_end_line '^deny = \[$' "${cf}")"
+    ask_open="$(line_of '^ask = \[$' "${cf}")"
+    ask_close="$(table_end_line '^ask = \[$' "${cf}")"
+    allow_open="$(line_of '^allow = \[$' "${cf}")"
+    if [[ -z "${deny_close}" || -z "${ask_open}" || -z "${ask_close}" || -z "${allow_open}" ]]; then
+      printf 'FAIL: %s: the deny, ask, or allow table is missing (deny close %s, ask %s-%s, allow open %s)\n' \
+        "${cf}" "${deny_close}" "${ask_open}" "${ask_close}" "${allow_open}" >&2
+      return 1
+    fi
+    if [[ "${deny_close}" -ge "${ask_open}" || "${ask_open}" -ge "${ask_close}" || "${ask_close}" -ge "${allow_open}" ]]; then
+      printf 'FAIL: %s: the ask table at %s-%s does not sit between the deny close at %s and the allow open at %s\n' \
+        "${cf}" "${ask_open}" "${ask_close}" "${deny_close}" "${allow_open}" >&2
+      return 1
+    fi
+  done
+}
+
+@test "grok_profile: both config twins deny the five shapes that reach a shared branch unreviewed" {
+  # deny outranks ask and outranks allow, so these five are the only ones that still
+  # refuse under always-approve: the rewrite paths, the forced refspec pushes, and the
+  # force flags in trailing position, the order a refspec push uses. An entry that
+  # leaves the deny table moves to the operator's discretion, which is a policy change
+  # and not a formatting one. Pinned as the quoted rules the table holds.
+  local -a denies=(
+    'Bash(git push -f*)'
+    'Bash(git push --force*)'
+    'Bash(git push --force-with-lease*)'
+    'Bash(git push * --force*)'
+    'Bash(git push * +*)'
+  )
+  local twin cf dir table entry
+  for twin in workspace devcontainer; do
+    cf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    dir="$(make_scratch)"
+    table="${dir}/${twin}-deny"
+    table_slice '^deny = \[$' "${cf}" >"${table}"
+    if [ ! -s "${table}" ]; then
+      printf 'FAIL: %s ships no deny = [ ... ] table\n' "${cf}" >&2
+      return 1
+    fi
+    for entry in "${denies[@]}"; do
+      require_fixed "${twin} denies ${entry}" "\"${entry}\"," "${table}" || return 1
+    done
+  done
+}
+
+@test "grok_profile: the carry-over keeps the operator's [privacy] ack across a re-render" {
+  # [privacy] rides the CLI-owned carry-over beside [cli] and [marketplace], and the ack
+  # is the whole reason it is named there: a table the carry-over does not name is
+  # dropped when this boot replaces the file, so the opt-out banner returns and asks
+  # again. The pass is lifted out of the twin and EXECUTED over a fixture carrying all
+  # three owned tables and one unowned one, so the alternation is proven rather than
+  # grepped for - an [privacy] that survives by falling out of the pattern instead of
+  # being named in it goes red here.
+  local twin sf dir op out
+  for twin in workspace devcontainer; do
+    sf="$(twin_file "${twin}" startup.sh.tftpl)"
+    dir="$(make_scratch)"
+    if ! lift_cli_carry_over "${sf}" "${dir}/carry.awk"; then
+      printf 'FAIL: %s: no CLI-owned-tables carry-over awk to lift\n' "${sf}" >&2
+      return 1
+    fi
+    op="${dir}/operator"
+    printf '%s\n' '[cli]' 'default_model = "agent"' '' '[marketplace]' 'enabled = true' '' \
+      '[privacy]' 'privacy_banner_acked = true' '' '[foo]' 'unowned = true' >"${op}"
+    out="${dir}/carried"
+    awk -f "${dir}/carry.awk" "${op}" >"${out}"
+    require_fixed "the [cli] table rides across" '[cli]' "${out}" || return 1
+    require_fixed "the [marketplace] table rides across" '[marketplace]' "${out}" || return 1
+    require_fixed "the [privacy] table rides across" '[privacy]' "${out}" || return 1
+    require_fixed "the carried ack survives a re-render" 'privacy_banner_acked = true' "${out}" || return 1
+    require_absent "the unowned [foo] table is dropped" '^\[foo\]' "${out}" || return 1
+    require_absent "the dropped table's own key goes with it" 'unowned = true' "${out}" || return 1
+    python3 -c 'import tomllib,sys; tomllib.load(open(sys.argv[1],"rb"))' "${out}" || {
+      printf 'FAIL: %s: the carried tables are not valid TOML:\n%s\n' "${sf}" "$(cat "${out}")" >&2
+      return 1
+    }
+  done
+}
+
+@test "grok_profile: both config twins point the ask seam at the page that documents it" {
+  # The comment above [permission] explains the mode; the pointer line is where an
+  # operator reading the rendered config goes to read the precedence itself. Both twins
+  # are independent payload copies, so a pointer added to one alone leaves the other
+  # answering with a question.
+  local twin cf
+  for twin in workspace devcontainer; do
+    cf="$(twin_file "${twin}" grok-config.toml.tftpl)"
+    require_fixed "${twin} points at the ask-seam page" \
+      '# The ask seam and the deny/ask/allow precedence are documented in docs/coder-templates.md.' \
+      "${cf}" || return 1
+  done
+}
+
+@test "grok_profile: docs/coder-templates.md states the ask precedence both twins point at" {
+  # The pointer above is only true if the page it names carries the three claims: that an
+  # ask rule on a shell command prompts under always-approve, that the other ask rules
+  # do not, and the order the three tables answer in. Pinned as the sentences
+  # themselves, so a rewrite that keeps the meaning but drops the seam's name is a doc
+  # edit this suite makes visible.
+  local page
+  page="${REPO_ROOT}/docs/coder-templates.md"
+  require_page "${page}" || return 1
+  require_fixed "the page states that a shell-command ask rule prompts under always-approve" \
+    'An ask rule on a shell command prompts even under always-approve' "${page}" || return 1
+  require_fixed "the page states that the other ask rules do not prompt under always-approve" \
+    'Other, non-shell ask rules do not prompt under always-approve' "${page}" || return 1
+  require_fixed "the page states the order deny, ask, allow answer in" \
+    'deny outranks ask, and ask outranks allow' "${page}" || return 1
+}
