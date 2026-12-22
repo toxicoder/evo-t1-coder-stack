@@ -712,7 +712,7 @@ assert_report_lacks() {
 
 @test "doctor: a dashboard on plain http is a warning" {
   container_env "HERMES_DASHBOARD_USER=operator" "HERMES_DASHBOARD_PASSWORD=a-long-passphrase" \
-    "HERMES_DASHBOARD_SECRET=a-long-secret" "HERMES_DASHBOARD_PUBLIC_URL=http://hermes.example.test"
+    "HERMES_DASHBOARD_SECRET=a-long-secret" "HERMES_WEBAPP_PUBLIC_URL=http://hermes.example.test"
   run_doctor --check dashboard
   assert_status 0 "a public URL on http"
   assert_report_has "names the router's https" 'public URL is plain http'
