@@ -468,7 +468,7 @@ credential chain):
 ### Workspace DinD sidecars
 
 - **Workspace DinD sidecars are privileged too.** With the template's `dind`
-  toggle on, a workspace gets its own `docker:29.8.1-dind` container running
+  toggle on, a workspace gets its own `docker:29.10.2-dind` container running
   `privileged: true` - the same root-equivalent-on-the-host-kernel standing Kasm
   has, so a compromised workspace reaches the host kernel and the blast radius
   widens from the workspace to the machine.

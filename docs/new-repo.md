@@ -225,7 +225,7 @@ only sets parameter values.
 
 ### The optional Coder Task
 
-**`--task`** calls `coder task create` once the repository exists. The Coder server here is v2.36.6
+**`--task`** calls `coder task create` once the repository exists. The Coder server here is v2.39.7
 and does ship `coder task`, but the Terraform provider is pinned to `~> 2.18`, so a task cannot be
 declared inside a template. The CLI therefore creates it at run time and, when it cannot reach the
 Coder API -- the usual case outside a logged-in host shell -- prints the exact command and continues
