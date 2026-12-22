@@ -570,7 +570,7 @@ reseeds `~/.grok/config.toml` for exactly that reason.
   recognised) and upgrades `CODER_ACCESS_URL` to the coder name, so Coder builds
   workspace links on a secure context with a real certificate.
 - Compose sets
-  `HERMES_DASHBOARD_PUBLIC_URL` from `STACK_HERMES_URL` (the Chat tab's Host and
+  `HERMES_WEBAPP_PUBLIC_URL` from `STACK_HERMES_URL` (the Webapp's Host and
   Origin).
 - The names also go into `HOMEPAGE_ALLOWED_HOSTS` (compose appends this raw value)
   and into the Coder certificate's subjectAltName.
@@ -601,7 +601,7 @@ vhost table and rewrites the derived URLs, so a hostname is no longer an edit sp
 across `proxy/router.conf`, `scripts/bootstrap.sh` and `docker-compose.yml`.
 
 A `hermes-*` or `hermes.*` entry is part of that list:
-bootstrap writes `STACK_HERMES_URL`, and the LAN `:9119` listener stays either
+bootstrap writes `STACK_HERMES_URL`, and the LAN `:9120` listener stays either
 way. Leave the hermes name out and the Homepage card keeps the LAN URL.
 
 [public-access.md](public-access.md) owns the naming rule, the measured

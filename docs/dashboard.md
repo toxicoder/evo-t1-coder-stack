@@ -34,7 +34,7 @@ landing page) and Kasm Workspaces (streamed desktops).
 
 A card per service, with status pulled from each service's own API over the compose
 network - `http://coder:3000`, `http://litellm:4000`, `http://ollama:11434`,
-`http://hermes:9119/api/status` - so nothing here needs a daemon credential.
+`http://hermes:9120/api/status` - so nothing here needs a daemon credential.
 
 The header carries boxed tiles for host CPU, memory, CPU temperature, disk and `eth0`
 throughput, beside the clock (date and 24-hour time), local weather (open-meteo,
@@ -144,7 +144,7 @@ naming parts ([public-access.md](public-access.md)).
 
 The Hermes card
 follows `STACK_HERMES_URL` when bootstrap sets it, and stays on
-`http://<STACK_LAN_HOST>:9119` when that key is empty. See [hermes.md](hermes.md).
+`http://<STACK_LAN_HOST>:9120` when that key is empty. See [hermes.md](hermes.md).
 
 The search card and the header box share `STACK_SEARCH_URL`. The router composes public
 names for every service on the box except search, so search has no public name to fall
@@ -389,7 +389,7 @@ The docker socket stays unmounted: service status comes from each service's API,
 avoids handing the dashboard a root-equivalent host credential.
 
 The Hermes card in the
-**Host** group is the same pattern (`siteMonitor` of `http://hermes:9119/api/status`);
+**Host** group is the same pattern (`siteMonitor` of `http://hermes:9120/api/status`);
 the Hermes container itself *does* mount the socket - that credential lives there, not
 here. See [hermes.md](hermes.md).
 

@@ -489,8 +489,8 @@ Every key must also exist in `.env.example`, since compose keeps interpolating t
 | `LITELLM_MASTER_KEY` | LiteLLM, and every agent lane that authenticates with it | Every agent lane is refused. The Prometheus scrape of LiteLLM's `/metrics` carries this key as its bearer token too, so that target goes down with it. |
 | `HOMEPAGE_AUTH_SECRET` | Homepage | The dashboard's own login is refused. |
 | `HOMEPAGE_AUTH_PASSWORD` | Homepage basic auth | The dashboard asks for a credential nobody holds. |
-| `HERMES_DASHBOARD_PASSWORD` | Hermes dashboard basic auth | The dashboard on `:9119` and its public name both refuse the login, on every door. |
-| `HERMES_DASHBOARD_SECRET` | Hermes dashboard | The dashboard session does not hold; the Chat tab will not stay signed in. |
+| `HERMES_DASHBOARD_PASSWORD` | Hermes dashboard basic auth | The Webapp on `:9120` and its public name both refuse the login, on every door. |
+| `HERMES_DASHBOARD_SECRET` | Hermes dashboard | The Webapp session does not hold; the Chat tab will not stay signed in. |
 | `HERMES_API_SERVER_KEY` | Hermes API server | The programmatic door the agents call with answers unauthorised; the Chat tab still works. |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana (observability) | The observability admin login fails. `GRAFANA_ADMIN_USER` is not managed, so an operator who changed only the password is locked out by a half-sync. |
 | `STACK_SEARCH_SECRET_KEY` | SearXNG, handed to the service as `SEARXNG_SECRET` | SearXNG cannot sign its own requests; the MCP `search` lane answers empty rather than with an error. |
