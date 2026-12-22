@@ -9,7 +9,7 @@
 *[IPEX-LLM]: Intel's XPU runtime that puts the models on the Arc 140T iGPU.
 *[Kasm]: Workspaces that stream desktops from a privileged DinD container.
 *[Homepage]: The dashboard that links the services and shows live status.
-*[Hermes]: The Nous Research host assistant, with the Web Dashboard and its approval prompts.
+*[Hermes]: The Nous Research host assistant, with the gateway-served Webapp and its approval prompts.
 *[SearXNG]: The keyless metasearch lane that answers the agent's web searches.
 *[Bazel]: The hermetic build and test system every operator CLI is a target of.
 *[Bazelisk]: Version-aware launcher that runs the Bazel version this repo pins.
