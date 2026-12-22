@@ -102,7 +102,7 @@ scrape_configs:
   # LiteLLM's /metrics comes from `callbacks: ["prometheus"]` in
   # litellm/config.yaml, and it sits behind LITELLM_MASTER_KEY like every other
   # LiteLLM route (SECURITY.md). The token arrives as a file, not as a variable.
-  # Measured on v3.17.0: `$VAR` and `${VAR}` under `global.external_labels` come back
+  # Measured on v3.16.0: `$VAR` and `${VAR}` under `global.external_labels` come back
   # expanded at `/api/v1/status/config`, and `$(VAR)` stays literal even there, while
   # in a scrape config a target address and `authorization.credentials` keep the bytes
   # the operator wrote - all three forms reached a header-logging listener unchanged,
