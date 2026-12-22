@@ -476,6 +476,32 @@ logs_absent() {
   grep -Fq -- 'docker pull docker:29.10.2-dind' "${STUB_LOG}/docker.log"
   # One ref two templates share is one pull, not one per template.
   [ "$(grep -cF -- 'docker pull docker:29.10.2-dind' "${STUB_LOG}/docker.log")" -eq 1 ]
+  # Before the push, not after: the phase sits ahead of the token mint, so a slow
+  # pull cannot spend a root-equivalent token on a network fetch.
+  pull_line="$(grep -nF -- 'docker pull docker:29.10.2-dind' "${STUB_LOG}/docker.log" | cut -d: -f1)"
+  push_line="$(grep -nF -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log" | cut -d: -f1)"
+  [ -n "${pull_line}" ] && [ -n "${push_line}" ]
+  [ "${pull_line}" -lt "${push_line}" ]
+}
+
+@test "push-template: the preflight arms the tag each template's main.tf pins" {
+  root="$(fake_root push-template.sh)"
+  running_stack
+  # Two templates, two different pins: the run reads each main.tf through
+  # dind_image_ref instead of the helper's fallback, and arms one ref apiece.
+  printf '  dind_image = "docker:9.9.9-dind"\n' >>"${root}/templates/workspace/main.tf"
+  printf '  dind_image = "docker:8.8.8-dind"\n' >>"${root}/templates/devcontainer/main.tf"
+  unset STUB_DOCKER_INSPECT
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  grep -Fq -- 'docker pull docker:9.9.9-dind' "${STUB_LOG}/docker.log"
+  grep -Fq -- 'docker pull docker:8.8.8-dind' "${STUB_LOG}/docker.log"
+  [[ ${output} == *"docker:9.9.9-dind is in the host store (pulled)"* ]]
+  [[ ${output} == *"docker:8.8.8-dind is in the host store (pulled)"* ]]
+  # The fallback tag is not what either template pins, so it is not what gets pulled.
+  logs_absent 'docker pull docker:29\.10\.2-dind' "${STUB_LOG}/docker.log"
 }
 
 @test "push-template: a dind image that cannot be pulled warns and still pushes" {

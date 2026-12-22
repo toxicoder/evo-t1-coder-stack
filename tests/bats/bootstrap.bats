@@ -317,6 +317,12 @@ assert_no_router_vhost() {
   [ "$(cat "${DOCKER_CALLS}")" = "$(printf 'image inspect docker:29.10.2-dind\npull docker:29.10.2-dind')" ]
 }
 
+# The helper is half the fix; the call site is the other half, and this suite never
+# executes the entry script, so the call is pinned as text.
+@test "bootstrap: the entry script arms the dind image through the helper" {
+  grep -qF 'ensure_dind_image "${DIND_IMAGE}"' "${REPO_ROOT}/scripts/bootstrap.sh"
+}
+
 @test "bootstrap: warn_missing_router_hosts is silent for a served name" {
   printf '    server_name mybox.example.com;\n' > router.conf
   run warn_missing_router_hosts router.conf mybox.example.com
