@@ -4291,7 +4291,7 @@ bazelisk run //scripts:github-auth -- fix [repo-url]
   credential it points git at is the gh auth store. With no `gh` binary there is no
   env-proof helper to install and no store to write, so `fix` refuses and says so instead
   of leaving a half-repaired `~/.gitconfig` behind.
-- Install gh, then run `fix` again. The golden image ships a pinned copy (`gh 2.101.0`,
+- Install gh, then run `fix` again. The golden image ships a pinned copy (`gh 2.108.0`,
   from the release tarball, at `/usr/local/bin/gh`); apt's `gh` is 2.45 and predates
   subcommands the agent experience uses, so the durable fix is the image, not the distro
   package.
@@ -4910,7 +4910,7 @@ them means anything.
   through `GF_UNIFIED_STORAGE_OVERRIDES_PATH`, so the call answers `200`. The file sets
   no limit; its presence is the whole fix, and what the endpoint then reports is
   Grafana's own default - `{"usage":0,"limit":1000}` for both dashboards and folders on
-  `grafana/grafana:13.3.1`.
+  `grafana/grafana:13.4.0`.
 
   - No cap is known to take effect there: four plausible shapes
   written under `overrides:` left that 1000 untouched, and three other shapes stop the

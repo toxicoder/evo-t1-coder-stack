@@ -1426,7 +1426,7 @@ container log is the read there.
 
 - **Config:** `homepage/config/*.yaml` plus `custom.css`, each bind-mounted read-only,
   so `git diff` stays the record of dashboard changes.
-- **After a recreate, revalidate once** - v2.4.0 serves a prerendered page with the
+- **After a recreate, revalidate once** - v2.10.0 serves a prerendered page with the
   settings baked in, so a fresh container shows an empty default layout until the
   config is re-read. Click the refresh button in the header, or:
 

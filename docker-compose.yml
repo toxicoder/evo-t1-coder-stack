@@ -172,7 +172,7 @@ services:
       CODER_DERP_SERVER_STUN_ADDRESSES: ${CODER_DERP_STUN:-disable}
       # Experiment opt-ins, comma-separated; empty by default = none. Unlike
       # CODER_EXTERNAL_AUTH_* an empty value here is safe (parsed as an empty
-      # list), but an UNKNOWN name is no-ops with a warning: v2.36.6 knows no
+      # list), but an UNKNOWN name is no-ops with a warning: v2.39.7 knows no
       # experiment `agents` — that default only logged "ignoring unknown
       # experiment" on every boot, and nothing gates the built-in chat agent
       # anyway — it is compiled into coderd unconditionally, and the
@@ -408,7 +408,7 @@ services:
       SPARK1_OPENAI_URL: ${SPARK1_OPENAI_URL:-http://${SPARK1_HOST:-${STACK_LAN_HOST:-localhost}}:${SPARK_HTTP_PORT:-8888}/v1}
       SPARK2_OPENAI_URL: ${SPARK2_OPENAI_URL:-http://${SPARK2_HOST:-${STACK_LAN_HOST:-localhost}}:${SPARK_HTTP_PORT:-8888}/v1}
       SPARK3_OPENAI_URL: ${SPARK3_OPENAI_URL:-http://${SPARK3_HOST:-${STACK_LAN_HOST:-localhost}}:${SPARK_HTTP_PORT:-8888}/v1}
-      # NOT optional and not secrets: LiteLLM v1.102.1 refuses to build the
+      # NOT optional and not secrets: LiteLLM v1.114.2 refuses to build the
       # upstream client when a deployment's api_key is empty, so these carry a
       # placeholder unless the box was started with --api-key (then set the
       # real key per machine here). Verified: an empty value 500s every
@@ -434,7 +434,7 @@ services:
       EVOX2_1_OPENAI_URL: ${EVOX2_1_OPENAI_URL:-http://${EVOX2_1_HOST:-}:${EVOX2_PORT:-8080}/v1}
       EVOX2_2_OPENAI_URL: ${EVOX2_2_OPENAI_URL:-http://${EVOX2_2_HOST:-}:${EVOX2_PORT:-8080}/v1}
       # NOT optional and not secrets, for the same reason as the three above: LiteLLM
-      # v1.102.1 refuses to build the upstream client when a deployment's api_key is
+      # v1.114.2 refuses to build the upstream client when a deployment's api_key is
       # empty, so the alias takes its fallback before the box is reached. Both tiers run
       # keyless on the LAN (vLLM without --api-key, llama-server with no key at all), so
       # the placeholder each of these keys carries is a string the box ignores; set the

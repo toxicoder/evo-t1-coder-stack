@@ -543,8 +543,8 @@ traces_spanmetrics_calls_total traces_spanmetrics_latency
 # The plane watching the plane. Every name is the component's own published
 # exposition, read off its source or docs rather than a guess: Grafana's
 # request-middleware and build-info families (the stable core set the stack's
-# 13.3.1 pin carries, verified against the grafana/grafana source), Alloy's
-# config-load gauges and its loki.source.docker target counters (the v1.22
+# 13.4.0 pin carries, verified against the grafana/grafana source), Alloy's
+# config-load gauges and its loki.source.docker target counters (the v1.23.0
 # component docs; a component's up/down is the scraper's own up series, which
 # BUNDLE already lists), Coder's coderd exposition (the docs' Prometheus page;
 # it exists only once CODER_PROMETHEUS_ENABLE=1 reaches the service), the host
@@ -608,7 +608,7 @@ tempo_ingest_group_partition_lag_seconds
 tempo_ingest_storage_reader_receive_delay_seconds
 tempo_ingest_storage_reader_records_per_fetch
 """
-# Read off the pinned tag's own source (the grafana/mimir tree at mimir-3.2.5,
+# Read off the tag's own source (the grafana/mimir tree at mimir-3.2.5,
 # not a docs page): the components publish under the cortex_ prefix inherited
 # from Cortex, and only mimir_build_info carries the mimir_ prefix. The
 # distributor's received-samples counter beside its EWMA rate gauge, the

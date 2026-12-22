@@ -1336,7 +1336,7 @@ workspace: see
 ### The image and the container it runs as
 
 - Image from `images/dev/Dockerfile` (overridable with the `image` variable) carrying:
-  Node 22 + 24, Python 3.12 + 3.11, Go 1.24, Bazelisk/buildifier,
+  Node 22 + 24, Python 3.12 + 3.11, Go 1.27, Bazelisk/buildifier,
   Terraform/tflint/terragrunt, protoc and its Go plugins, kubectl/helm/kubeconform,
   shfmt/shellcheck/bats/ruff/mypy/prettier, the Coder CLI, and the pinned Grok Build CLI
   at `/usr/local/bin/grok`.

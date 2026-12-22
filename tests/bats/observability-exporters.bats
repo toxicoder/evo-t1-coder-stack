@@ -1417,7 +1417,7 @@ LISTEN_CONTRACT=(
     fail "${GRAFANA_OVERRIDES_SOURCE} carries no top-level overrides: key - a comment-only file leaves the 501 in place with no error to say so"
   printf '%s\n' "${facts}" | grep -qx 'map|overrides' ||
     fail "overrides: is not a mapping, which Grafana's decoder refuses at boot"
-  # Measured on the pinned grafana/grafana:13.3.1: `dashboards.grafana.app: banana`
+  # Measured on grafana/grafana:13.3.1: `dashboards.grafana.app: banana`
   # under overrides: exits 1 with "failed to load runtime config: load file: yaml:
   # unmarshal errors: line 2: cannot unmarshal !!str `banana` into
   # resource.NamespaceOverrides". The shipped file carries no group at all, so this

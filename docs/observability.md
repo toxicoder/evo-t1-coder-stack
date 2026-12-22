@@ -52,17 +52,17 @@ can be green, and a panel can still be empty.
 
 | Service | Image | Job on this box |
 |---|---|---|
-| `prometheus` | `prom/prometheus:v3.16.0` | Scrape. Holds the last `PROMETHEUS_RETENTION_TIME` of series on its own TSDB and copies every sample to Mimir. |
-| `mimir` | `grafana/mimir:3.2.5` | Long-term metric store. Prometheus `remote_write`s into it; Grafana queries the long view out of it. |
-| `loki` | `grafana/loki:3.7.10` | Log store. Takes the lines Alloy ships and answers LogQL from Grafana's Explore. |
-| `tempo` | `grafana/tempo:3.1.1` | Trace store. Listens for OTLP on `4317` and answers trace queries on `3200`. |
-| `grafana` | `grafana/grafana:13.3.1` | The only read path and the only published UI. Metrics, logs and traces all render here, from four provisioned datasources. |
-| `alloy` | `grafana/alloy:v1.22.0` | The collector. Tails the host's Docker json-file logs and pushes them to Loki. |
+| `prometheus` | `prom/prometheus:v3.17.0` | Scrape. Holds the last `PROMETHEUS_RETENTION_TIME` of series on its own TSDB and copies every sample to Mimir. |
+| `mimir` | `grafana/mimir:3.2.7` | Long-term metric store. Prometheus `remote_write`s into it; Grafana queries the long view out of it. |
+| `loki` | `grafana/loki:3.7.11` | Log store. Takes the lines Alloy ships and answers LogQL from Grafana's Explore. |
+| `tempo` | `grafana/tempo:3.1.2` | Trace store. Listens for OTLP on `4317` and answers trace queries on `3200`. |
+| `grafana` | `grafana/grafana:13.4.0` | The only read path and the only published UI. Metrics, logs and traces all render here, from four provisioned datasources. |
+| `alloy` | `grafana/alloy:v1.23.0` | The collector. Tails the host's Docker json-file logs and pushes them to Loki. |
 | `node_exporter` | `quay.io/prometheus/node-exporter:v1.13.1` | The stack host as a machine. Reads `/proc` and `/sys` read-only under `--path.rootfs=/host` with `pid: host`, and adds `--collector.processes` so the process series exist at all. |
-| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.0` | Per-container metrics. The bundle's one privileged container, `--docker_only` with `image,name` whitelisted as labels. |
+| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.1` | Per-container metrics. The bundle's one privileged container, `--docker_only` with `image,name` whitelisted as labels. |
 | `host-gpu-sampler` | `curlimages/curl:8.24.0` | The stack host's GPU gauges. Runs `scripts/lib/probes/host_gpu.sh` every 60 seconds and writes the four `evo_t1_host_gpu_*` gauges into the textfile directory `node_exporter` reads; its healthcheck goes unhealthy when the drop stops advancing for more than 180 seconds. |
-| `blackbox_exporter` | `prom/blackbox-exporter:v0.29.1` | The prober for anything with no `/metrics` to scrape: Prometheus hands it each URL as `__param_target`, so one container probes every Spark. |
-| `alertmanager` | `prom/alertmanager:v0.35.0` | Delivery. Groups, inhibits and silences what the rule files fire, and holds the repeat interval. |
+| `blackbox_exporter` | `prom/blackbox-exporter:v0.30.0` | The prober for anything with no `/metrics` to scrape: Prometheus hands it each URL as `__param_target`, so one container probes every Spark. |
+| `alertmanager` | `prom/alertmanager:v0.35.1` | Delivery. Groups, inhibits and silences what the rule files fire, and holds the repeat interval. |
 
 The split is upstream's own:
 
@@ -116,7 +116,7 @@ Fifteen jobs in all - `prometheus`, `mimir`, `loki`, `tempo`, `grafana`, `alloy`
 scrape carries a bearer token, so the metrics stay behind `LITELLM_MASTER_KEY` the way
 every other LiteLLM endpoint is.
 
-Measured on the pinned v3.16.0: `$VAR` and `${VAR}`
+Measured on v3.16.0: `$VAR` and `${VAR}`
 under `global.external_labels` come back filled in at `/api/v1/status/config`, where
 `$(VAR)` stays literal, and a scrape target address and `authorization.credentials`
 expand nothing at all - `$(VAR)`, `${VAR}` and `$VAR` in the latter each reached a
@@ -392,7 +392,7 @@ that a logging defect (grafana/grafana#137058) and confirms search keeps working
 retrying an empty source is intended and only the level is wrong.
 
 The filter is a workaround for that defect, not a preference: it comes out when the pin
-moves to a release carrying the fix, and the pin today is `grafana/grafana:13.3.1`.
+moves to a release carrying the fix, and the pin today is `grafana/grafana:13.4.0`.
 
 #### The unified-storage overrides file
 
