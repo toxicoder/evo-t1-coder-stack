@@ -71,4 +71,8 @@ describe("DocsTrail", () => {
   it("keeps a truncated crumb readable on hover", () => {
     expect(render()).toContain('title="Daily"');
   });
+
+  it("renders nothing when the options carry no trail data", () => {
+    expect(renderToStaticMarkup(createElement(DocsTrail, {}))).toBe("");
+  });
 });

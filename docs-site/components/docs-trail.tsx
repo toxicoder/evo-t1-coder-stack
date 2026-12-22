@@ -1,5 +1,9 @@
+"use client";
+
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+
+import type { BreadcrumbProps } from "fumadocs-ui/layouts/docs/page/slots/breadcrumb";
 
 import type { NavTrail } from "@/lib/nav";
 
@@ -11,8 +15,17 @@ import type { NavTrail } from "@/lib/nav";
  * would name neither the section nor the leaf the way the menu rows do. Folders stay plain
  * text: a trail link that jumped sideways through the sidebar would compete with the sidebar
  * itself.
+ *
+ * This renders as the page's `breadcrumb` slot, which the layout invokes as
+ * `slots.breadcrumb(...breadcrumb)`. The slot is a client component and the page that
+ * references it is a server component, so the trail data cannot ride a closure; it rides the
+ * serializable `breadcrumb` options instead, which is why every prop is optional and the
+ * trail renders nothing when the options carry none.
  */
-export function DocsTrail({ trail, page, url }: { trail: NavTrail; page: string; url: string }) {
+export function DocsTrail(
+  { trail, page, url }: BreadcrumbProps & { trail?: NavTrail; page?: string; url?: string }
+) {
+  if (!trail || !page || !url) return null;
   const items: { name: string; url?: string }[] = [
     { name: trail.tab },
     ...trail.groups.map((name) => ({ name })),
