@@ -245,7 +245,7 @@ dind_image_ref() {
   if [ -f "$1" ]; then
     image="$(sed -nE 's/^[[:space:]]*dind_image[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$1" | head -n 1)"
   fi
-  printf '%s\n' "${image:-docker:29.8.1-dind}"
+  printf '%s\n' "${image:-docker:29.10.2-dind}"
 }
 
 # @function warn_missing_router_hosts

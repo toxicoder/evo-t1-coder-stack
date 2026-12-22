@@ -265,9 +265,9 @@ assert_no_router_vhost() {
 }
 
 @test "bootstrap: dind_image_ref reads the terraform pin and falls back" {
-  printf '  dind_image = "docker:29.8.1-dind"\n' > main.tf
-  [ "$(dind_image_ref main.tf)" = "docker:29.8.1-dind" ]
-  [ "$(dind_image_ref missing.tf)" = "docker:29.8.1-dind" ]
+  printf '  dind_image = "docker:29.10.2-dind"\n' > main.tf
+  [ "$(dind_image_ref main.tf)" = "docker:29.10.2-dind" ]
+  [ "$(dind_image_ref missing.tf)" = "docker:29.10.2-dind" ]
 }
 
 @test "bootstrap: warn_missing_router_hosts is silent for a served name" {

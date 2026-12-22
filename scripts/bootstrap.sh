@@ -672,7 +672,7 @@ fi
 # `data "docker_image"` in templates/workspace/main.tf and templates/devcontainer/main.tf, which never pull — that is the
 # behaviour that keeps a LAN box with no internet from hanging mid-apply, so the
 # pull has to happen here instead. Without it, enabling the toggle on a fresh box
-# fails the plan with "did not find docker image 'docker:29.8.1-dind'". Advisory
+# fails the plan with "did not find docker image 'docker:29.10.2-dind'". Advisory
 # on failure: DinD is opt-in, so an offline box still gets a working stack.
 DIND_IMAGE="$(dind_image_ref templates/workspace/main.tf)"
 if docker image inspect "${DIND_IMAGE}" >/dev/null 2>&1; then
@@ -735,7 +735,7 @@ fi
 # top of `least-busy`, so they have to agree on everything that changes an answer:
 # same model id, same PARALLEL stream count, same context window, same KV dtype.
 # A box that differs keeps receiving traffic and answers with a
-# degraded or wrong completion, and because LiteLLM v1.102.1 builds its Router with
+# degraded or wrong completion, and because LiteLLM v1.114.2 builds its Router with
 # ignore_invalid_deployments forced to True, a box serving a model id that is spelled
 # even one character differently is dropped from the model group at boot — after which
 # it answers curl perfectly well while the proxy reports "No deployments available".
