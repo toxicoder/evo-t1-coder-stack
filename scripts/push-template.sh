@@ -207,7 +207,7 @@ env_get_forwardable() {
 # @function github_auth_provider_id
 # Print the Coder External Auth provider id the templates should declare.
 # coder.env's CODER_EXTERNAL_AUTH_0_ID wins when set (a custom GitHub OAuth
-# app suppresses Coder's injected default); otherwise Coder v2.36 injects a
+# app suppresses Coder's injected default); otherwise Coder v2.39 injects a
 # GitHub App whose id is "github", which is what a default deploy has.
 # Globals:
 #   die
@@ -425,7 +425,7 @@ dev_image="${dev_image:-evo-t1-dev:latest}"
 #
 # Scope has to be coder:all: a token narrowed to the template scopes still fails the
 # CLI's opening organization lookups ("get organizations: You are signed out"), so a
-# least-privilege push is not available on v2.36. The compensating controls are the
+# least-privilege push is not available on v2.39. The compensating controls are the
 # minutes-long lifetime and the delete in the trap.
 command -v openssl >/dev/null 2>&1 ||
   skip "skipped: openssl is not on PATH, so no push token can be generated"
@@ -611,7 +611,7 @@ if [ -n "${grok_profile_mode}" ]; then
 fi
 
 # github_auth_id is the External Auth provider the templates declare. It is an
-# id, not a credential. Coder CE v2.36 injects a GitHub App whose id is
+# id, not a credential. Coder CE v2.39 injects a GitHub App whose id is
 # "github" when coder.env is absent; a custom OAuth app in coder.env names its
 # own CODER_EXTERNAL_AUTH_0_ID (commonly primary-github) and that value is
 # forwarded so existing account links keep working. Always passed so the
@@ -911,7 +911,7 @@ fi
 # template, and because a token per template would have to be minted and dropped
 # inside the loop, where a failure between the two leaves it alive.
 
-# Coder v2.36 stores workspace_apps.icon as varchar(256). Both templates inline
+# Coder v2.39 stores workspace_apps.icon as varchar(256). Both templates inline
 # templates/common/vscode-alt.svg as a data:image/svg+xml;base64 URL into
 # coder_app.code_server (and the matching coder_script). Terraform's filebase64()
 # emits unwrapped standard base64, whose length is 4*ceil(n/3); the prefix is 26

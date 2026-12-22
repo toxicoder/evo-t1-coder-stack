@@ -25,7 +25,7 @@
 # WHAT EVERY BOX HAS TO ANSWER, and why the spelling of the first one is a check:
 #   1. GET http://<host>:8888/v1/models must answer with EXACTLY the id
 #      "qwen4-35b-a3b-nvfp4" - case and hyphens matter. LiteLLM sends the `model` field
-#      to the backend verbatim, and LiteLLM v1.102.1 builds its Router with
+#      to the backend verbatim, and LiteLLM v1.114.2 builds its Router with
 #      ignore_invalid_deployments forced to True (it is not settable from
 #      litellm/config.yaml), so a box whose id is spelled even one character differently
 #      is dropped from the `agent` model group at boot and then answers curl perfectly
