@@ -3489,8 +3489,12 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
   [ "${status}" -eq 0 ]
   assert_match "the width is the number, not the digits" \
     'warning: max_concurrent = 4 is below the fleet width 15' "${output}"
+  # run_check points HOME at this test's own temporary directory, and the CLI names
+  # that directory in its session-store note, so a bare /04/ scan also reads the
+  # directory's name. Fold the path out and judge the numbers the CLI reports.
+  local reported="${output//${BATS_TEST_TMPDIR}/<home>}"
   assert_not_match "and it is not also reported as healthy by an octal misread" \
-    '04' "${output}"
+    '04' "${reported}"
 
   # 08 is the case a numeric test dies on when the digits are not canonicalised.
   write_profile "${cfg}" 08 15 agent-swarm 1 2
