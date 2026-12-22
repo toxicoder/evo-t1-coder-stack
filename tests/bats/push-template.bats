@@ -394,7 +394,7 @@ logs_absent() {
 }
 
 @test "push-template: a too-large vscode-alt.svg fails before templates push" {
-  # Coder v2.36 stores workspace_apps.icon as varchar(256). A 5 KB SVG used
+  # Coder v2.39 stores workspace_apps.icon as varchar(256). A 5 KB SVG used
   # to survive every local check and die inside the provisioner with
   # pq: value too long. The guard has to fire before the CLI runs.
   root="$(fake_root push-template.sh)"

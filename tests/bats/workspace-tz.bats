@@ -308,7 +308,7 @@ CASE_TAIL
 
 @test "twins: the clock is its own run_on_start body, so the zone lands before ready" {
   # What used to be proved by line order inside one body is now proved by the wiring:
-  # Coder v2.36 starts every run_on_start script in one concurrent errgroup and sets
+  # Coder v2.39 starts every run_on_start script in one concurrent errgroup and sets
   # the workspace ready only once all of them have returned (the same fact
   # docs/coder-templates.md#the-one-argument-ceiling leans on), so a body that is
   # run_on_start applies the host's zone before the editor or any terminal of the
@@ -428,7 +428,7 @@ CASE_TAIL
 # mounted file that container reads. Until now nothing in the gate opened those lines,
 # so a compose edit that quietly reintroduced an empty TZ, or a bind that regrew a
 # missing host file as a directory, stayed green. Both were measured against compose
-# v5.5.1 on docker 29.8.1 before the form below was picked:
+# v5.8.1 on docker 29.10.2 before the form below was picked:
 #
 #   TZ: ${TZ:-}    -> the container gets TZ present and empty, and Go's initLocal reads
 #                     that as UTC without ever opening /etc/localtime;
