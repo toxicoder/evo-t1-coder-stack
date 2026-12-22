@@ -451,7 +451,7 @@ probe_loopback() {
 probe_in_network() {
   local service="$1" port="$2" path="$3" url answer="" rc=0 code=""
   url="http://${service}:${port}${path}"
-  answer="$(docker run --rm --network "${PROJECT_NAME}_default" curlimages/curl:8.10.1 \
+  answer="$(docker run --rm --network "${PROJECT_NAME}_default" curlimages/curl:8.24.0 \
     -s -o /dev/null -w '%{http_code}' "${url}" 2>&1)" || rc=$?
   if [ "${rc}" -ne 0 ]; then
     fail_item "${service} could not be probed on ${url}: $(first_line "${answer}") (docker exit ${rc})"
@@ -1039,7 +1039,7 @@ check_endpoints() {
       note "${service} ${path} skipped (--no-docker): it publishes no host port, so only the project network can answer for it"
       continue
     fi
-    phase "docker run --rm --network ${PROJECT_NAME}_default curlimages/curl:8.10.1 http://${service}:${port}${path}"
+    phase "docker run --rm --network ${PROJECT_NAME}_default curlimages/curl:8.24.0 http://${service}:${port}${path}"
     probe_in_network "${service}" "${port}" "${path}"
   done
 }

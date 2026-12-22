@@ -140,7 +140,7 @@ WORK_DIR=""
 # the request bodies and the response bodies all cross this one mount, so no credential
 # ever has to be an argument.
 GAT_MOUNT="/mnt/evo-t1-mint"
-CURL_IMAGE="curlimages/curl:8.10.1"
+CURL_IMAGE="curlimages/curl:8.24.0"
 GRAFANA_SERVICE="grafana"
 GRAFANA_CONTAINER_PORT="3000"
 
