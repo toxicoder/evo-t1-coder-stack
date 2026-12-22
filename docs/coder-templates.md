@@ -1831,7 +1831,8 @@ argument, which [one byte gate](#the-one-argument-ceiling) holds to 126976 bytes
 
 - Re-rendering carries over the tables the CLI owns instead of wiping them: `[cli]` holds
   `cli.installer`, which picks the CLI's update path; `[ui]` carries over the keys the
-  operator added; and `[marketplace]` is CLI settings the stack never owns.
+  operator added; `[marketplace]` is CLI settings the stack never owns; and `[privacy]`
+  carries the operator's telemetry opt-out across the re-renders.
 
   - The `[ui]` carry-over is filtered, not copied: the render owns `theme` and
   `permission_mode` in that table, so the startup drops those keys - the alternation
