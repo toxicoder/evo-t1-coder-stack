@@ -42,7 +42,7 @@ workspace's own DinD sidecar). Assume all of this until you prove otherwise:
   - `:1234` PAIR, a routing front door (off by default; `PAIR_ENABLED`, host networking)
   - `:3002` the Coder agent tunnel
   - `:8181` SearXNG
-  - `:9119` Hermes dashboard (LAN listener; the public name rides the router on `:8080`;
+  - `:9120` Hermes Webapp (LAN listener; the public name rides the router on `:8080`;
     the host assistant, not a workspace agent).
 
 ### Files and configuration you do not own

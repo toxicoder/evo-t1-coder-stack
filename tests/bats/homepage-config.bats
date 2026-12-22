@@ -339,6 +339,19 @@ PY
   assert_match "compose declares the link" 'HOMEPAGE_VAR_INFISICAL_URL: \$\{STACK_INFISICAL_URL' "${compose}"
 }
 
+# The hermes card is the same seam: the token compose fills from the public URL with a
+# LAN fallback, and the badge that has to stay on the container's own Webapp status
+# endpoint over compose DNS. /api/status answers unauthenticated, which is why the card
+# uses it as its badge (services.yaml says so beside the card).
+@test "the hermes card links by token and probes the Webapp over the compose network" {
+  local services compose
+  services="$(cat "${CONFIG_DIR}/services.yaml")"
+  compose="$(grep -E '^[[:space:]]+HOMEPAGE_VAR_HERMES_URL:' "${REPO_ROOT}/docker-compose.yml" || true)"
+  assert_match "browser link rides the token" 'href: "{{HOMEPAGE_VAR_HERMES_URL}}"' "${services}"
+  assert_match "badge is the Webapp status endpoint" "siteMonitor: http://hermes:9120/api/status" "${services}"
+  assert_match "compose declares the link" 'HOMEPAGE_VAR_HERMES_URL: \$\{STACK_HERMES_URL:-.*\$\{HERMES_WEBAPP_PORT:-9120\}\}' "${compose}"
+}
+
 # notes_diagram_cards - one `group|title|href|siteMonitor` line per card of the Notes
 # and Diagrams groups, read through YAML for the reason the observability helper above
 # gives: a card that drifted into another group must not answer for this lane's coverage.

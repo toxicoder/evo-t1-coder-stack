@@ -22,7 +22,7 @@ Every published surface, its default state, and what gates it.
 | Coder web (`:3001`) | on; host bind | LAN; TLS from the self-signed cert `bootstrap.sh` issues; the Coder login |
 | LiteLLM (`:4000`) | on; host bind | LAN; plain HTTP; `LITELLM_MASTER_KEY` on every request |
 | Homepage dashboard | on; the container publishes no port | `homepage-proxy` on `:80` / `:443`; the `HOMEPAGE_AUTH_PASSWORD` gate |
-| Hermes dashboard | on | LAN `:9119` / `:8080` with basic auth; a public name is supported |
+| Hermes Webapp | on | LAN `:9120` / `:8080` with basic auth; a public name is supported |
 | Kasm | on; privileged (DinD) | LAN; Kasm's own login, or Authelia if it covers the name |
 | Grafana | on | LAN on `GRAFANA_PORT` (3005); admin credentials; can take a public name |
 | NoteDiscovery (`:8183`) | on; host bind | LAN; the auth gate ships `change-me-*` placeholders - set random values in `.env` |
@@ -56,7 +56,7 @@ host; the `127.0.0.1` rows need a shell on the stack host.
 | `:3001` | Coder | host; TLS (self-signed) | on |
 | `:4000` | LiteLLM | host; plain HTTP | on |
 | `:8080` | `router` sidecar | host; plain HTTP | on |
-| `:9119` | Hermes | LAN listener; the router sends to `hermes:9119` | on |
+| `:9120` | Hermes | LAN listener; the router sends to `hermes:9120` | on |
 | `:3005` | Grafana | host (`GRAFANA_PORT`) | on |
 | `:2112` | Coder metrics | `127.0.0.1` only | on |
 | `:9090` | Prometheus UI | `127.0.0.1` (`PROMETHEUS_PORT`) | on |
@@ -112,24 +112,24 @@ Coder (`:3001`) and LiteLLM (`:4000`) bind to the host for LAN use.
 
 ## Per-service exposure
 
-### Hermes dashboard
+### Hermes Webapp
 
 **Hermes is root-equivalent, and a public name is supported.** The fifth name
 (`hermes-*`, which `STACK_PUBLIC_HOSTS=auto` composes as `hermes-<suffix>.<base>`,
 for example `hermes-mybox.example.com`) follows the same Cloudflare ->
 Traefik -> Authelia -> `:8080` path as the dashboard and Coder, and the router
-sends it to `hermes:9119`. See [docs/hermes.md](docs/hermes.md).
+sends it to `hermes:9120`. See [docs/hermes.md](docs/hermes.md).
 
 - Leave Authelia on this name: it is an interactive session, not an API bypass.
 - HTTP basic auth (`HERMES_DASHBOARD_USER` / `HERMES_DASHBOARD_PASSWORD`) stays.
-- Hermes refuses a `0.0.0.0` bind with no provider (measured at v0.22.5; the
-  release notes through v0.23.2 record no change to it).
+- Hermes refuses a `0.0.0.0` bind with no provider (measured at v0.22.5).
   `HERMES_DASHBOARD_INSECURE` is a deprecated no-op.
 - v0.23.0 added the Webapp: `webapp.enabled: true` makes the gateway serve the
   Desktop workspace on its own listener, single-user and acting as the signed-in
-  operator. It is off by default and this stack never sets it - a Webapp left on
-  would be a second door no basic auth covers.
-- On the LAN, `:9119` and `:8080` with a matching Host both skip Authelia, so
+  operator. The seed opens it on :9120 and the basic-auth triple guards it - the
+  Webapp is the stack's browser door, and the dashboard it replaced is
+  deprecated upstream.
+- On the LAN, `:9120` and `:8080` with a matching Host both skip Authelia, so
   that basic auth is load-bearing.
 
 ### Hermes host access and approvals

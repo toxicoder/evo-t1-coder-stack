@@ -11,7 +11,7 @@ workspaces, not a disposable sandbox.
 
 Two doors reach you and they are the same assistant:
 
-- the Web Dashboard's Chat tab (`:9119`, approval cards in the browser)
+- the Webapp's Chat tab (`:9120`, approval cards in the browser)
 - the host terminal (`bazelisk run //scripts:hermes-shell`, the same CLI in the
   operator's own tty)
 

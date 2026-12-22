@@ -14,7 +14,7 @@
 # beside the seed with matching frontmatter, SOUL.md teaches both doors,
 # compose interpolation defaults for dashboard
 # basic-auth stay non-empty (v0.22.5 refuses 0.0.0.0 with no provider),
-# HERMES_DASHBOARD_PUBLIC_URL comes from STACK_HERMES_URL, the seed trusts
+# HERMES_WEBAPP_PUBLIC_URL comes from STACK_HERMES_URL, the seed trusts
 # the router subnet, the web lane stays on the stack's own SearXNG with both
 # keyless switches off, and proxy/router.conf vhosts the public hermes name.
 # The anywhere door is pinned too: the gateway's API server ships disabled, keyed
@@ -376,7 +376,7 @@ git push -f*'
 
 @test "hermes SOUL: names both doors, the deploy workspace, and the manual gate" {
   assert_contains_file "terminal door" "${SOUL}" 'scripts:hermes-shell'
-  assert_contains_file "dashboard door" "${SOUL}" '9119'
+  assert_contains_file "webapp door" "${SOUL}" '9120'
   assert_contains_file "deploy workspace" "${SOUL}" 'STACK_DEPLOY_PATH'
   assert_contains_file "manual approvals stay" "${SOUL}" 'approvals\.mode. is .manual'
   assert_contains_file "one writer on /opt/data" "${SOUL}" 'second container'
@@ -434,7 +434,24 @@ git push -f*'
   local compose="${REPO_ROOT}/docker-compose.yml"
   assert_file_exists "compose file" "${compose}"
   assert_contains_file "public url env" "${compose}" \
-    'HERMES_DASHBOARD_PUBLIC_URL: \$\{STACK_HERMES_URL:-\}'
+    'HERMES_WEBAPP_PUBLIC_URL: \$\{STACK_HERMES_URL:-\}'
+}
+
+@test "hermes compose: the browser door publishes the Webapp port" {
+  # The dashboard toggle and its host and port keys are gone with the door: the
+  # browser reaches the gateway Webapp on the published 9120, and both hermes
+  # services ride the build that ships it.
+  local compose="${REPO_ROOT}/docker-compose.yml"
+  local sample="${REPO_ROOT}/.env.sample"
+  assert_file_exists "compose file" "${compose}"
+  assert_contains_file "published webapp port" "${compose}" \
+    '"\$\{HERMES_WEBAPP_PORT:-9120\}:9120"'
+  run grep -E 'HERMES_DASHBOARD(_HOST|_PORT)?:' "${compose}"
+  [ "${status}" -ne 0 ] || fail "a dashboard toggle, host, or port key still rides compose"
+  local images
+  images="$(grep -c 'image: nousresearch/hermes-agent:v1\.0\.8' "${compose}" || true)"
+  assert_eq "both hermes services pin the Webapp build" "2" "${images}"
+  assert_contains_file "sample default port" "${sample}" '^HERMES_WEBAPP_PORT=9120$'
 }
 
 @test "hermes compose: the working directory arrives resolved" {
@@ -497,18 +514,35 @@ git push -f*'
     '^STACK_HERMES_SEARCH_URL=$'
 }
 
-@test "hermes config: dashboard trusts the router subnet" {
+@test "hermes config: the dashboard block the Webapp shares trusts the router subnet" {
   assert_contains_file "trusted proxies" "${CONFIG}" \
     'trusted_proxies: \["172\.16\.0\.0/12"\]'
 }
 
-@test "hermes router: public vhost proxies the dashboard" {
+# webapp_block - the seed's webapp: block by position, from the top-level key to the
+# next column-0 key, so an `enabled: true` in another block cannot answer for the door.
+webapp_block() {
+  sed -n '/^webapp:/,/^[^[:space:]]/p' "${CONFIG}"
+}
+
+@test "hermes config: the webapp door ships open on the gateway port" {
+  local block
+  block="$(webapp_block)"
+  assert_match "the block ships" '^webapp:$' "${block}"
+  assert_match "the door is open" '^[[:space:]]*enabled: true$' "${block}"
+  assert_match "the bind is the published one" '^[[:space:]]*host: 0\.0\.0\.0$' "${block}"
+  assert_match "the port is the Webapp default" '^[[:space:]]*port: 9120$' "${block}"
+  assert_match "the public origin rides the compose carrier" \
+    '^[[:space:]]*public_url: \$\{HERMES_WEBAPP_PUBLIC_URL\}$' "${block}"
+}
+
+@test "hermes router: the public vhost proxies the Webapp" {
   local router="${REPO_ROOT}/proxy/router.conf"
   assert_file_exists "router conf" "${router}"
   assert_contains_file "hermes server name" "${router}" \
     'server_name hermes-mybox\.example\.com'
   assert_contains_file "hermes upstream" "${router}" \
-    'http://hermes:9119'
+    'http://hermes:9120'
   assert_contains_file "forwarded host" "${router}" \
     'proxy_set_header X-Forwarded-Host'
 }

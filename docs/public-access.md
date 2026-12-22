@@ -86,7 +86,7 @@ nginx `router` sidecar (this box: the conf STACK_ROUTER_CONF names, published on
   | picks one upstream from the Host header
   v
 the service container (homepage:3000 / coder:3000 / kasm:4443 / litellm:4000 /
-  hermes:9119 / grafana:3000)
+  hermes:9120 / grafana:3000)
 ```
 
 - TLS terminates at Traefik. The `router` sidecar holds no certificate.
@@ -98,10 +98,10 @@ the service container (homepage:3000 / coder:3000 / kasm:4443 / litellm:4000 /
   here, so it also arrives as `421`.
 - Kasm is the only hop that speaks TLS to its origin. `proxy_ssl_verify` is off there
   because the certificate is the one Kasm's installer generates and reissues. Hermes,
-  like Homepage, Coder and LiteLLM, is plain HTTP at the origin (`http://hermes:9119`).
+  like Homepage, Coder and LiteLLM, is plain HTTP at the origin (`http://hermes:9120`).
 - Nothing in this path replaces the LAN routes: `https://<lan-ip>/` still serves the
   dashboard on the self-signed cert, `https://<lan-ip>:3001` still serves Coder's
-  own TLS listener, and `http://<STACK_LAN_HOST>:9119` still serves Hermes.
+  own TLS listener, and `http://<STACK_LAN_HOST>:9120` still serves Hermes.
 - A workspace **app** link (the **VS Code Web** button is the only app this stack still
   proxies) rides the coder row of that table. `coder_app.code_server` sets
   `subdomain = false`, so its URL keeps the `/@<owner>/<ws>.<agent>/apps/<slug>` path
@@ -126,7 +126,7 @@ label under the zone.
 | `coder-dev-mybox.example.com` | `coder:3000` - the dev stack's own name |
 | `kasm-mybox.example.com` | `https://kasm:4443` (`proxy_ssl_verify off`) |
 | `litellm-mybox.example.com` | `litellm:4000` |
-| `hermes-mybox.example.com` | `hermes:9119` |
+| `hermes-mybox.example.com` | `hermes:9120` |
 | `grafana-mybox.example.com` | `grafana:3000` - the observability UI |
 | `infisical-mybox.example.com` | `infisical:8080` - the vault, up only with `INFISICAL_ENABLED` |
 | `notediscovery-mybox.example.com` | `notediscovery:8000` - the notes service |
@@ -145,9 +145,9 @@ too, and all ten need their own Traefik routers (see below).
 
 Hermes is the same additive hop as the other four. Traefik forwards
 `http://<this-box-lan-ip>:8080` with the original Host, and the router sends that
-Host to `http://hermes:9119`.
+Host to `http://hermes:9120`.
 
-The LAN URL `http://<STACK_LAN_HOST>:9119` stays. HTTP basic auth on the dashboard stays
+The LAN URL `http://<STACK_LAN_HOST>:9120` stays. HTTP basic auth on the Webapp stays
 too; Authelia is the extra public gate. See [hermes.md](hermes.md).
 
 ## Getting the naming right
@@ -234,8 +234,9 @@ rather than sent as an empty entry, and a missing zone keeps the whole stack LAN
   builds its redirects and Secure cookie from the public origin;
 - `STACK_CODER_URL` / `STACK_KASM_URL` / `STACK_LITELLM_URL` / `STACK_HERMES_URL` /
   `STACK_GRAFANA_URL`, the card `href`s. A `hermes-*` or `hermes.*` entry is what fills
-  `STACK_HERMES_URL`. Compose copies that value into `HERMES_DASHBOARD_PUBLIC_URL`, the
-  Host and Origin the Chat tab checks. The same prefix rule fills `STACK_GRAFANA_URL`
+  `STACK_HERMES_URL`. Compose copies that value into `HERMES_WEBAPP_PUBLIC_URL`, which
+  the Webapp reads through the seed's `public_url` ref - the Host and Origin the Chat
+  tab checks. The same prefix rule fills `STACK_GRAFANA_URL`
   from a `grafana-*` or `grafana.*` entry, and compose copies that into
   `HOMEPAGE_VAR_GRAFANA_URL`, the observability card's `href`;
 - `STACK_INFISICAL_URL`, from a `infisical-*` or `infisical.*` entry, the vault card's
@@ -369,7 +370,7 @@ http:
     evo-t1-router:
       loadBalancer:
         # One backend for all ten names: the nginx `router` sidecar on this box,
-        # which picks the upstream from the Host header. Never :9119, :3001 or
+        # which picks the upstream from the Host header. Never :9120, :3001 or
         # :4000 -- a router aimed at a container port skips this box's vhost
         # table and its Host header entirely.
         servers:
@@ -446,7 +447,7 @@ This repo cannot verify any of it; check it on the Traefik box.
 
 1. A router per name pointing at `http://<this-box-lan-ip>:8080`, including
    `hermes-mybox.example.com` and `grafana-mybox.example.com`. That backend
-   is `:8080` with the original Host, the same as the other names - not `:9119` and not
+   is `:8080` with the original Host, the same as the other names - not `:9120` and not
    `:3005`. A router aimed at a container port skips this
    box's vhost. The file in [Traefik configuration](#traefik-configuration) is that
    config; diff what the box runs against it.

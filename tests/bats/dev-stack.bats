@@ -517,7 +517,7 @@ ENV
   [ "${status}" -eq 0 ]
   assert_match "dashboard origin" '^dashboard: https://dashboard.example$' "${output}"
   assert_match "litellm origin" '^litellm: +http://litellm.example:14000$' "${output}"
-  assert_match "hermes origin" '^hermes: +http://box.example:9119$' "${output}"
+  assert_match "hermes origin" '^hermes: +http://box.example:9120$' "${output}"
   # The bundle's two published endpoints: Grafana rides the LAN host, Prometheus
   # is printed on 127.0.0.1 because that is the only address compose publishes
   # it on, and the label says so in the same line.
@@ -534,7 +534,7 @@ ENV
   run report_urls
   assert_match "fallback dashboard" '^dashboard: https://localhost:443$' "${output}"
   assert_match "fallback coder" '^coder: +https://localhost:3001$' "${output}"
-  assert_match "fallback hermes" '^hermes: +http://localhost:9119$' "${output}"
+  assert_match "fallback hermes" '^hermes: +http://localhost:9120$' "${output}"
   assert_match "fallback grafana" '^grafana: +http://localhost:3005$' "${output}"
   assert_match "fallback prometheus" '^prom: +http://127\.0\.0\.1:9090 \(loopback-only' "${output}"
 
@@ -567,7 +567,7 @@ ENV
   [ "${status}" -eq 0 ]
   assert_match "fallback dashboard" '^dashboard: https://localhost:443$' "${output}"
   assert_match "fallback coder" '^coder: +https://localhost:3001$' "${output}"
-  assert_match "fallback hermes" '^hermes: +http://localhost:9119$' "${output}"
+  assert_match "fallback hermes" '^hermes: +http://localhost:9120$' "${output}"
   assert_match "next command" '^next: +bazelisk run //scripts:dev-stack -- logs' "${output}"
 }
 

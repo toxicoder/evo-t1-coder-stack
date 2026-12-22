@@ -1,14 +1,14 @@
 ---
 title: Hermes host assistant
-description: "The on-host assistant with the Web Dashboard Chat tab as its primary entry point, the host terminal via hermes-shell as the second door, and the workspace-ops and host-ops CLIs as the doors it drives: how to reach it, what it may touch, and how approvals and the tiers gate a mutating command."
-tags: [hermes, dashboard, terminal, operate, safety]
+description: "The on-host assistant with the Webapp Chat tab as its primary entry point, the host terminal via hermes-shell as the second door, and the workspace-ops and host-ops CLIs as the doors it drives: how to reach it, what it may touch, and how approvals and the tiers gate a mutating command."
+tags: [hermes, webapp, terminal, operate, safety]
 ---
 
 # Hermes host assistant
 
 **What's on this page**
 
-- How to reach the dashboard, on the LAN and on the public name
+- How to reach the Webapp, on the LAN and on the public name
 - Opening the same assistant in your own terminal with `hermes-shell`
 - The lifecycle and stack doors: `workspace-ops` and `host-ops`, and the tiers that bind them
 - Sign-in: HTTP basic auth, with Authelia in front of the public name
@@ -32,9 +32,10 @@ Hermes is the Nous Research Hermes Agent running as the interactive assistant **
 stack host itself**: not inside a workspace, not in a streamed desktop, but with the
 checkout, the compose project and the docker socket in reach.
 
-It adds an official Web Dashboard with a Chat tab that carries approval prompts, so the
+It adds the official Webapp with a Chat tab that carries approval prompts, so the
 assistant can plan a change, show the plan, and wait for you to approve it before it
-touches anything.
+touches anything. The standalone dashboard (`HERMES_DASHBOARD=1`) is deprecated
+upstream, and this stack no longer starts it.
 
 That is the whole point of the service: stack ops by conversation.
 
@@ -70,7 +71,7 @@ Related:
 | List the stack's Coder workspaces | `bazelisk run //scripts:workspace-ops -- list` | T0, read-only: the lifecycle door in one line |
 | Can a stack-host run start? | `bazelisk run //scripts:host-ops -- check` | T0: proves the daemon, the golden image, and the checkout before any run |
 | Bring up the stable stack | `bazelisk run //scripts:prod-stack -- up` | `hermes` comes up with the rest |
-| Dev sandbox | `bazelisk run //scripts:dev-stack -- up` | the dashboard lands on 19119, and every published port shifts the same way |
+| Dev sandbox | `bazelisk run //scripts:dev-stack -- up` | the Webapp lands on 19120, and every published port shifts the same way |
 | Re-seed the volume deliberately | `bazelisk run //scripts:hermes-bootstrap -- --data <mount> --force` | `restart` keeps the old mounts |
 | Bootstrap options | `bazelisk run //scripts:hermes-bootstrap -- --help` | before `--data` and `--force` |
 
@@ -79,9 +80,9 @@ The full reference - every subcommand and flag, and what the stack runners take 
 
 ## Access
 
-- Dashboard on host port **9119**, from `HERMES_DASHBOARD_PORT`. The dev sandbox shifts
-  it to **19119** the same way it shifts every other published port.
-- **LAN:** `http://<STACK_LAN_HOST>:9119` - plain HTTP, exactly like LiteLLM on `:4000`.
+- Webapp on host port **9120**, from `HERMES_WEBAPP_PORT`. The dev sandbox shifts
+  it to **19120** the same way it shifts every other published port.
+- **LAN:** `http://<STACK_LAN_HOST>:9120` - plain HTTP, exactly like LiteLLM on `:4000`.
   There is no self-signed cert for this port and no redirect to HTTPS. This URL stays
   when the public name is on. Tailscale reaches it the same way, on that port.
 
@@ -98,9 +99,9 @@ The full reference - every subcommand and flag, and what the stack runners take 
   1. Cloudflare (orange cloud, WebSockets on by default)
   2. Traefik on the other LAN server (TLS `*.example.com`, Authelia)
   3. the `router` on this box `:8080`
-  4. `http://hermes:9119`, with the original Host preserved
+  4. `http://hermes:9120`, with the original Host preserved
 
-  Traefik's backend is `:8080`, not `:9119`. See [public-access.md](public-access.md).
+  Traefik's backend is `:8080`, not `:9120`. See [public-access.md](public-access.md).
 
 ### Signing in
 
@@ -109,13 +110,13 @@ The full reference - every subcommand and flag, and what the stack runners take 
   Homepage password, and `bazelisk run //scripts:dashboard-password` does not rotate it.
 
   That basic auth stays on every door. Hermes refuses to bind `0.0.0.0` with no
-  provider (measured at v0.22.5; the release notes through v0.23.2 record no change
+  provider (measured at v0.22.5; the release notes through v1.0.8 record no change
   to it). v0.23.0 added a second door - the Webapp, which serves the Desktop
-  workspace from the gateway on its own listener - and it stays shut here:
-  `webapp.enabled` is off by default and nothing in this stack sets it.
+  workspace from the gateway on its own listener - and this stack ships it open on
+  `:9120` behind the same basic auth: the seed sets `webapp.enabled` to `true`.
 
   On the public URL Authelia challenges first and basic auth challenges second; two
-  logins are expected. LAN `:9119`, and LAN `:8080` with this name's Host header, never
+  logins are expected. LAN `:9120`, and LAN `:8080` with this name's Host header, never
   see Authelia, so basic auth is the credential on those paths.
 
 ### The Chat tab
@@ -128,13 +129,15 @@ The full reference - every subcommand and flag, and what the stack runners take 
   - Hermes sends a keepalive every 20 seconds. Traefik and Authelia have to pass the
     `Upgrade` hop. A close code **4403** is the Host / Origin / peer guard.
 
-  - Compose sets `HERMES_DASHBOARD_PUBLIC_URL` from `STACK_HERMES_URL` (the seed file
-    does not carry `public_url`). The seeded `dashboard.trusted_proxies` is
-    `["172.16.0.0/12"]`, which is what makes Hermes honour `X-Forwarded-Proto` from the
-    router (the Secure cookie and `wss`).
+  - Compose sets `HERMES_WEBAPP_PUBLIC_URL` from `STACK_HERMES_URL`, and the seed
+    carries `public_url: ${HERMES_WEBAPP_PUBLIC_URL}`, which the gateway expands
+    against the container env at boot. The seeded `dashboard.trusted_proxies` is
+    shared with the Webapp: `["172.16.0.0/12"]`, which is what makes Hermes honour
+    `X-Forwarded-Proto` from the router (the Secure cookie and `wss`).
 
-  - `HERMES_DASHBOARD_PUBLIC_URL` is environment and applies when the container is
-    recreated.
+  - `HERMES_WEBAPP_PUBLIC_URL` is environment and applies when the container is
+    recreated: the ref expands at gateway boot from the container env compose
+    always sets, so the public origin lands on recreate, not on a reseed.
 
   - An existing `hermes-data` volume does not pick up `trusted_proxies` until a reseed or
     `hermes config set` - the volume seed is copy-once. The reseed command is below.
@@ -143,7 +146,7 @@ The full reference - every subcommand and flag, and what the stack runners take 
 
 - The Homepage card in the **Host** group links to `STACK_HERMES_URL` (the public
   origin when set, otherwise the LAN URL). Its `siteMonitor` is
-  `http://hermes:9119/api/status`, which resolves over compose DNS, so the card stays
+  `http://hermes:9120/api/status`, which resolves over compose DNS, so the card stays
   correct whatever the browser link is. See [dashboard.md](dashboard.md).
 
 ## From the host terminal
@@ -346,7 +349,7 @@ same memory store; which one is open is a decision in `.env`, not a rebuild.
 
 | door | what it is | shipped state | open it with |
 |---|---|---|---|
-| Dashboard | the Chat tab: browser chat + PTY, basic auth, LAN `:9119` or the public name - the primary entry point | on | `STACK_PUBLIC_HOSTS` for remote |
+| Webapp | the Chat tab: browser chat + PTY, basic auth, LAN `:9120` or the public name - the primary entry point | on | `STACK_PUBLIC_HOSTS` for remote |
 | Terminal | `hermes-shell` on the host: `ask`, `chat`, `shell`, `check` | always | nothing |
 | API server | `POST /v1/chat/completions`, `/v1/runs`, `/api/sessions/*` on `:8642` | **off** | `HERMES_API_SERVER_ENABLED=true` |
 | Push | ntfy notifications to a phone app | **off** | keys in `/opt/data/.env` |
@@ -427,13 +430,14 @@ What adopting it takes, in order:
 
 - **The Webapp listener.** The app talks to the gateway's Webapp listener - the
   second listener v0.23.0 added, which serves the Desktop workspace single-user,
-  acting as the signed-in operator. The seed ships `webapp.enabled: false` and
-  pins it as a fact in the file, the dashboard basic-auth triple guards the
-  dashboard door only, and the `webapp-door` doctor check refuses a `true` in the
-  seed, in the volume copy, or in the container env.
-- **Reach.** This stack publishes no port for that listener and puts no credential
-  in front of it, so a phone's reach is the operator's to provide: upstream's own
-  path is a tunnel or Tailscale in front of the listener, never the listener
+  acting as the signed-in operator. It is the shipped browser door on `:9120`,
+  guarded by the dashboard basic-auth triple, and the `webapp-door` doctor check
+  fails when the seed closes it, and warns when an operator edit closes the
+  volume copy or the container env.
+- **Reach.** This stack publishes the listener on LAN `:9120` behind the basic-auth
+  triple, and it rides the public name when one is set, so a phone's reach is the
+  LAN or the public origin with those credentials; upstream's own path for a
+  listener you keep off the LAN is a tunnel or Tailscale, never the listener
   published directly
   (https://hermesagent.com/docs/user-guide/mobile).
 - **The connector plugin.** The app pairs through the official
@@ -441,9 +445,9 @@ What adopting it takes, in order:
   (https://github.com/NousResearch/hermes-official-plugins), which this stack does
   not install: the seed carries no plugin configuration.
 
-Until an operator opens all three, the phone story is the Chat tab over the public
-name or LAN, the push channel above, and the coding-agent verbs - every one of
-them already wired.
+The first two are shipped; until an operator installs the connector plugin, the
+phone story is the Chat tab over the public name or LAN, the push channel above,
+and the coding-agent verbs - every one of them already wired.
 
 ### The questions you ask, and the verbs that answer them
 
@@ -508,7 +512,7 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 | `approvals` | manual, with cron and unattended both deny |
 | `terminal-cwd`, `write-root`, `web-lane`, `keyless-egress`, `mcp-servers`, `seed-drift`, `mount-identity`, `image-pin`, `model-key`, `dashboard`, `memories` | - |
 | `anywhere-door` | the API server's enabled/keyed/bound state, and whether the push channel can be answered by strangers |
-| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is off, and the dashboard basic-auth triple does not cover that door |
+| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is open on `:9120` behind basic auth, so the gateway's browser door is the Webapp. A seed that closes the door fails, and an operator edit that closes the volume copy or the container env warns |
 | `agent-verbs` | whether the assistant can still reach `scripts/coder-sessions.sh` and the socket those verbs read |
 | `workspace-ops` | whether `scripts/workspace-ops.sh` is on the checkout, parses, and its read-only `list` verb answers 0 |
 | `host-ops` | whether `scripts/host-ops.sh` is on the checkout, parses, and its read-only `check` verb answers 0 |
@@ -545,7 +549,7 @@ check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
 
 - Hermes since the June 2026 hardening refuses a non-loopback bind without a
   `DashboardAuthProvider`. Binding `0.0.0.0` with no provider is a boot error, not a
-  warning.
+  warning - and the Webapp door on `:9120` is exactly such a bind.
 - `HERMES_DASHBOARD_INSECURE` is a deprecated no-op. Setting it changes nothing and buys
   nothing, and it is not how the public name is opened.
 - Compose supplies the provider: `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`,
@@ -555,7 +559,7 @@ check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
 
   An empty interpolation default is a boot error on `0.0.0.0`: the plugin skips
   registration and the gateway refuses to bind.
-- The result fails closed: no credentials, no dashboard. There is no unauthenticated
+- The result fails closed: no credentials, no Webapp door. There is no unauthenticated
   read-only mode to fall back to.
 
 ## Models
@@ -972,7 +976,8 @@ bazelisk run //scripts:hermes-bootstrap -- --data <mount> --force
 names the working directory when the shell running it carries no `STACK_HOST_PATH`.
 
 Setting that key with `hermes config set` is the
-in-container alternative. `HERMES_DASHBOARD_PUBLIC_URL` is not in the volume;
+in-container alternative. `HERMES_WEBAPP_PUBLIC_URL` is not in the volume; the
+seed's `public_url` ref expands against the container env at gateway boot, so
 recreate the container and the env applies.
 
 ### Adding a skill
@@ -1019,7 +1024,7 @@ stance - inspect, explain, propose, then act on the yes.
   Treat its approvals the way you treat a root shell. That is the same standing as
   public Coder.
 - HTTP basic auth stays, including on the public URL. Authelia is the gate in front of
-  that name only. LAN `:9119` and a matching Host on `:8080` bypass Authelia, so the
+  that name only. LAN `:9120` and a matching Host on `:8080` bypass Authelia, so the
   basic-auth provider is load-bearing. It is a provider, not a toggle.
 - `HERMES_DASHBOARD_INSECURE` does not remove that requirement. Leave
   `approvals.mode` on `manual`.
@@ -1067,14 +1072,14 @@ live in the assistant's own `/opt/data/.env`.
 
 | Key | What it sets | Shipped default |
 |---|---|---|
-| `HERMES_DASHBOARD_PORT` | the dashboard's host port | `9119`; the dev sandbox shifts it to `19119` |
+| `HERMES_WEBAPP_PORT` | the Webapp's host port | `9120`; the dev sandbox shifts it to `19120` |
 | `HERMES_DASHBOARD_USER` | the basic-auth username (**Signing in**) | `admin` |
 | `HERMES_DASHBOARD_PASSWORD` | the basic-auth password; bootstrap generates it | - |
 | `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` | the provider compose supplies (**Auth**) | `admin` |
 | `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` | the provider compose supplies | `change-me-hermes` |
 | `HERMES_DASHBOARD_BASIC_AUTH_SECRET` | the provider compose supplies | `change-me-hermes-secret` |
 | `HERMES_DASHBOARD_INSECURE` | nothing: a deprecated no-op, and not how the public name is opened | - |
-| `HERMES_DASHBOARD_PUBLIC_URL` | the public origin, set by compose from `STACK_HERMES_URL`; applies when the container is recreated | - |
+| `HERMES_WEBAPP_PUBLIC_URL` | the public origin, set by compose from `STACK_HERMES_URL` and expanded by the gateway at boot; applies when the container is recreated | - |
 | `STACK_HERMES_URL` | what bootstrap writes, and what the Homepage card links to | - |
 | `STACK_PUBLIC_HOSTS` | `auto` composes `hermes-<suffix>.<base>`, or an explicit list names it | - |
 | `HERMES_API_SERVER_ENABLED` | the headless API door | off |
@@ -1134,7 +1139,7 @@ Bootstrap options, including `--data` and `--force`:
 bazelisk run //scripts:hermes-bootstrap -- --help
 ```
 
-Dev sandbox, which puts the dashboard on 19119:
+Dev sandbox, which puts the Webapp on 19120:
 
 ```sh
 bazelisk run //scripts:dev-stack -- up

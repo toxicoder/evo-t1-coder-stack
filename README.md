@@ -13,8 +13,8 @@ One `bazelisk run //scripts:prod-stack -- up` turns a GMKtec EVO-T1 (Intel Ultra
   profile ([The selectable front doors](#the-selectable-front-doors)).
 - **Kasm Workspaces** - streams desktops. **Homepage** - the dashboard that links them
   all and shows live status.
-- **Hermes** - on-device host assistant (official Web Dashboard on :9119, Chat tab
-  with approval prompts). LAN `:9119` stays; the public name is opt-in with the
+- **Hermes** - on-device host assistant (official Webapp on :9120, Chat tab
+  with approval prompts). LAN `:9120` stays; the public name is opt-in with the
   other public hosts.
 - **SearXNG** - the keyless metasearch lane.
 - **Infisical** - self-hosted secrets manager holding the stack's credentials, behind a
@@ -239,7 +239,7 @@ LAN clients (laptops, phones, the EVO-T1 itself)
   |                 |           box, the only tool-capable path. SPARKn_OPENAI_URL
   |                 |           overrides a whole URL
   |
-  +-- :9119 ----> Hermes Web Dashboard (host assistant; Chat tab + approvals;
+  +-- :9120 ----> Hermes Webapp (host assistant; Chat tab + approvals;
   |               basic auth). LAN port stays; the public name is opt-in and
   |               arrives through the :8080 router. Models via LiteLLM.
   |
@@ -326,10 +326,10 @@ LAN clients (laptops, phones, the EVO-T1 itself)
    `scripts/lib/domain.sh` composes the `grafana-*` name whatever the bundle's flag
    says, so a stack started with `OBSERVABILITY_ENABLED=false` still has the vhost and
    nothing behind it.
-7. **Hermes publishes `:9119` with HTTP basic auth.** The public `hermes-*` name is
+7. **Hermes publishes `:9120` with HTTP basic auth.** The public `hermes-*` name is
    the supported opt-in in that same list: Authelia in front, basic auth still on
-   (LAN `:9119` and a matching Host on `:8080` never see Authelia), and the docker
-   socket still root-equivalent. Traefik aims at `:8080`, not at `:9119`.
+   (LAN `:9120` and a matching Host on `:8080` never see Authelia), and the docker
+   socket still root-equivalent. Traefik aims at `:8080`, not at `:9120`.
 8. **The observability bundle is one profile, not ten switches.**
 
    - The flag it reads is `OBSERVABILITY_ENABLED`, and one helper -
@@ -365,7 +365,7 @@ port binds once, so two stacks on one box need two sets.
 | 4002 | 14002 | Switchyard API | `SWITCHYARD_API_PORT` | scores each chat request against the decision classifier and routes it to the winning alias; nothing listens until `SWITCHYARD_API_ENABLED=true` selects the `switchyard-api` profile |
 | 1234 | 11234 | PAIR | `PAIR_PORT` | the Personal AI Router broker; rides the host network, so its listen port is the host port; nothing listens until `PAIR_ENABLED=true` selects the `pair` profile |
 | -- | -- | Decision box | `DECISION_HOST` / `DECISION_PORT` (default `8889`) | the Nemotron 3.5 Decision classifier, off-stack, reached through the LiteLLM pass-through paths `/v1/decisions` and `/v1/systemone`, not a direct host port of this stack |
-| 9119 | 19119 | Hermes | `HERMES_DASHBOARD_PORT` | host-assistant Web Dashboard, Chat tab + approvals; LAN listener with HTTP basic auth; the public name is opt-in and reaches it through the router on 8080 |
+| 9120 | 19120 | Hermes | `HERMES_WEBAPP_PORT` | host-assistant Webapp, Chat tab + approvals; LAN listener with HTTP basic auth; the public name is opt-in and reaches it through the router on 8080 |
 | 8181 | 18181 | SearXNG | `STACK_SEARCH_PORT` | metasearch, published because a workspace reaches the host through its gateway; `push-template.sh` reads this key and pushes `--var searxng_url=http://host.docker.internal:<that port>`, so a remapped port reaches each new workspace's config |
 | 8182 | 18182 | Infisical | `INFISICAL_PORT` | secrets UI and API on one port; a whole Compose profile, so nothing listens until `INFISICAL_ENABLED=true`; published for the same host-gateway reason as 8181, and not a Prometheus target |
 | 8183 | 18183 | NoteDiscovery | `NOTEDISCOVERY_PORT` | markdown notes, no database - its files are the `notediscovery-data` volume on `/app/data`; auth is off upstream, so it ships with the `NOTEDISCOVERY_PASSWORD` / `NOTEDISCOVERY_SECRET_KEY` change-me placeholders; replace both before the name is public; always on |
@@ -642,7 +642,7 @@ and the LAN host, and move every published port by 10000:
 awk -F= '{ if ($1 ~ /^[A-Z0-9_]*PORT$/ && $2 ~ /^[0-9]+$/) print $1 "=" $2 + 10000; else print }' .env > dev-stack.env
 ```
 
-That maps 3001 to 13001, 443 to 10443, 80 to 10080, 2112 to 12112, 9119 to 19119, and
+That maps 3001 to 13001, 443 to 10443, 80 to 10080, 2112 to 12112, 9120 to 19120, and
 the two observability ports to 13005 and 19090.
 
 ### Rules that keep them apart
@@ -907,7 +907,7 @@ With `STACK_DOMAIN_BASE=example.com` and `STACK_SUBDOMAIN_SUFFIX=mybox`, `auto` 
 | `coder-dev-mybox.example.com` | `coder:3000` - the dev stack's own name |
 | `kasm-mybox.example.com` | `https://kasm:4443` (TLS verify off) |
 | `litellm-mybox.example.com` | `litellm:4000` |
-| `hermes-mybox.example.com` | `hermes:9119` |
+| `hermes-mybox.example.com` | `hermes:9120` |
 | `grafana-mybox.example.com` | `grafana:3000` - the observability bundle's only name |
 | `infisical-mybox.example.com` | `infisical:8080` - the secrets bundle's only name |
 
@@ -926,7 +926,7 @@ are on [docs/public-access.md](docs/public-access.md):
 - the `bootstrap` run that composes the names and rewrites the card URLs
 - the recreate that applies it
 - the plain-HTTP hop to the `router` sidecar on `:8080` (every name, including Hermes -
-  not `:9119`)
+  not `:9120`)
 - why the interactive names 302 to Authelia while workspace agents never reach it and
   LiteLLM stays an API bypass
 
@@ -1446,9 +1446,10 @@ Full detail (mounts, `custom.css`, widget URLs, the wallpaper trick):
 ## Hermes host assistant
 
 [Hermes Agent](https://github.com/nousresearch/hermes-agent) is the on-device assistant
-for this host, and its primary entry point is the official Web Dashboard's Chat tab on
-`:9119` (dev `:19119`), with approval prompts; this machine's own terminal opens the
-same agent.
+for this host, and its primary entry point is the official Webapp's Chat tab on
+`:9120` (dev `:19120`), with approval prompts; this machine's own terminal opens the
+same agent. The standalone dashboard (`HERMES_DASHBOARD=1`) is deprecated upstream
+and no longer started by this stack.
 
 Both doors reach one agent, one memory store, and one approval gate, with models going
 through LiteLLM. Through them the assistant drives two CLIs - `workspace-ops` (the
@@ -1473,7 +1474,7 @@ the docker socket (root-equivalent, same standing as Coder), so approvals stay `
 
 ### The dashboard URL and the public name
 
-- **URL:** `http://<STACK_LAN_HOST>:9119` - plain HTTP, basic auth
+- **URL:** `http://<STACK_LAN_HOST>:9120` - plain HTTP, basic auth
   (`HERMES_DASHBOARD_USER` / `HERMES_DASHBOARD_PASSWORD` in `.env`). The LAN
   port stays.
 
@@ -1499,7 +1500,7 @@ the docker socket (root-equivalent, same standing as Coder), so approvals stay `
   - the web lane
   - the write fence
   - the image pin
-  - the dashboard door
+  - the dashboard door (now the Webapp's)
   - the anywhere door (the gateway API server and the push channel)
   - the coding-agent verbs
   - the workspace-ops and host-ops doors (the lifecycle CLI and the allowlisted runner)

@@ -4538,8 +4538,7 @@ infisical: skipped a secret whose value spans more than one line; only single-li
 ### `Refusing to bind dashboard to 0.0.0.0` -> empty Hermes basic-auth env
 
 Cause: Hermes refuses a non-loopback bind when no `DashboardAuthProvider` is
-registered (measured at v0.22.5; the release notes through v0.23.2 record no
-change to it). The bundled basic-auth plugin skips
+registered (measured at v0.22.5). The bundled basic-auth plugin skips
 registration when the password is empty. Compose interpolation
 `${HERMES_DASHBOARD_PASSWORD:-}` (empty default) did that after a pull that
 added the Hermes keys: `.env` never gained them, so `prod-stack up` without
@@ -4553,10 +4552,10 @@ Fix: compose interpolation defaults now match `.env.sample`
 bazelisk run //scripts:prod-stack -- up
 ```
 
-The other door is the one v0.23.0 added: the Webapp (`webapp.enabled`), which
-serves the Desktop workspace from the gateway on its own listener and is not
-behind this triple. It ships off and nothing in this stack sets it, so an
-open one is an operator edit rather than a default, and the audit refuses it:
+The browser door is the Webapp (`webapp.enabled`), which the gateway serves on
+:9120 behind this triple: the refusal above is this door's bind. It ships on
+in the seed, so a closed one is an operator edit rather than a default, and
+the audit flags it:
 
 ```sh
 bazelisk run //scripts:hermes-doctor -- --check webapp-door
@@ -4608,7 +4607,7 @@ Under
 `STACK_PUBLIC_HOSTS=auto` a missing or mistyped part is what produces a name nothing
 answers.
 
-Traefik pointed at `:9119` never hits that file. A rewritten Host also
+Traefik pointed at `:9120` never hits that file. A rewritten Host also
 misses every block.
 
 #### Replay it from a workspace
@@ -4648,7 +4647,7 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
   it, and the browser aborts with `ERR_SSL_VERSION_OR_CIPHER_MISMATCH` before Traefik
   is ever reached, so no `421` is ever printed.
 - `STACK_PUBLIC_HOSTS` does not create the vhost. It is what bootstrap writes
-  into `STACK_HERMES_URL` / `HERMES_DASHBOARD_PUBLIC_URL` for the Chat tab.
+  into `STACK_HERMES_URL` / `HERMES_WEBAPP_PUBLIC_URL` for the Webapp.
   `bootstrap` now also warns when a name in that list is missing from the
   conf it mounts.
 - The paste-ready Traefik file (one backend at `:8080`, `passHostHeader: true`,
@@ -4660,21 +4659,22 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
 Cause: the Chat tab is a WebSocket on `/api/pty` and `/api/ws`. Hermes sends a
 keepalive every 20 seconds. Close code `4403` is the Host / Origin / peer guard.
 
-- `HERMES_DASHBOARD_PUBLIC_URL` has to be the public origin. Bootstrap writes
+- `HERMES_WEBAPP_PUBLIC_URL` has to be the public origin. Bootstrap writes
   `STACK_HERMES_URL` from a `hermes-*` or `hermes.*` entry, and compose copies
-  that into `HERMES_DASHBOARD_PUBLIC_URL`. The variable is environment: recreate
-  the container after bootstrap.
-- The seed sets `dashboard.trusted_proxies` to `["172.16.0.0/12"]` so Hermes
-  honours `X-Forwarded-Proto` (Secure cookie and `wss`). A `hermes-data` volume
-  from before that seed keeps the old file until you reseed. `<mount>` is the
-  host directory of that volume:
+  that into `HERMES_WEBAPP_PUBLIC_URL`; compose always sets it, empty on LAN.
+  The seed's `${HERMES_WEBAPP_PUBLIC_URL}` ref expands against the container
+  env at gateway boot, so recreate the container after bootstrap to apply it.
+- The seed sets `dashboard.trusted_proxies` to `["172.16.0.0/12"]`, shared with
+  the Webapp, so Hermes honours `X-Forwarded-Proto` (Secure cookie and `wss`).
+  A `hermes-data` volume from before that seed keeps the old file until you
+  reseed. `<mount>` is the host directory of that volume:
 
 ```sh
 bazelisk run //scripts:hermes-bootstrap -- --data <mount> --force
 ```
 
   `hermes config set` on `dashboard.trusted_proxies` is the in-container
-  alternative. `HERMES_DASHBOARD_PUBLIC_URL` does not need that reseed.
+  alternative. `HERMES_WEBAPP_PUBLIC_URL` does not need that reseed.
 - Traefik and Authelia have to pass `Upgrade`. Cloudflare's orange-cloud proxy
   has WebSockets on by default. A page that loads and a Chat tab that dies is
   this hop, not the basic-auth provider.

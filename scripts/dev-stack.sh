@@ -482,7 +482,7 @@ report_urls() {
   litellm_port="$(env_get "${env_src}" LITELLM_PORT)"
   kasm_port="$(env_get "${env_src}" KASM_UI_PORT)"
   dash_port="$(env_get "${env_src}" HOMEPAGE_HTTPS_PORT)"
-  hermes_port="$(env_get "${env_src}" HERMES_DASHBOARD_PORT)"
+  hermes_port="$(env_get "${env_src}" HERMES_WEBAPP_PORT)"
   grafana_port="$(env_get "${env_src}" GRAFANA_PORT)"
   prom_port="$(env_get "${env_src}" PROMETHEUS_PORT)"
   infisical_port="$(env_get "${env_src}" INFISICAL_PORT)"
@@ -506,7 +506,7 @@ report_urls() {
   printf 'coder:     %s\n' "${coder_url:-https://${host}:${coder_port:-3001}}"
   printf 'litellm:   %s\n' "${litellm_url:-http://${host}:${litellm_port:-4000}}"
   printf 'kasm:      %s\n' "${kasm_url:-https://${host}:${kasm_port:-4443}}"
-  printf 'hermes:    %s\n' "${hermes_url:-http://${host}:${hermes_port:-9119}}"
+  printf 'hermes:    %s\n' "${hermes_url:-http://${host}:${hermes_port:-9120}}"
   # The two observability endpoints print on the same column. Prometheus is
   # published on 127.0.0.1 only (SECURITY.md keeps metrics off the LAN), so the
   # line names the loopback host instead of ${host}, which would send an

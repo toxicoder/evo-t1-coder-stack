@@ -15,7 +15,7 @@
 #                   main Traefik terminates TLS and forwards plain HTTP here
 #                   (host STACK_PROXY_HTTP_PORT, default 8080)
 #   hermes-init     one-shot seed of the hermes-data volume (config.yaml, SOUL.md)
-#   hermes          Hermes Agent + Web Dashboard (host 9119 stays published;
+#   hermes          Hermes Agent + Webapp (gateway-served) (host 9120 stays published;
 #                   public access is additive via the router)
 #   notediscovery   NoteDiscovery markdown notes (host port 8183)
 #   anchor          Anchor notes and sync (host port 8184)
@@ -883,7 +883,7 @@ services:
       HOMEPAGE_VAR_CODER_URL: ${STACK_CODER_URL:-https://${STACK_LAN_HOST:-localhost}:${CODER_HTTP_PORT:-3001}}
       HOMEPAGE_VAR_LITELLM_URL: ${STACK_LITELLM_URL:-http://${STACK_LAN_HOST:-localhost}:${LITELLM_PORT:-4000}}
       HOMEPAGE_VAR_KASM_URL: ${STACK_KASM_URL:-https://${STACK_LAN_HOST:-localhost}:${KASM_UI_PORT:-4443}}
-      HOMEPAGE_VAR_HERMES_URL: ${STACK_HERMES_URL:-http://${STACK_LAN_HOST:-localhost}:${HERMES_DASHBOARD_PORT:-9119}}
+      HOMEPAGE_VAR_HERMES_URL: ${STACK_HERMES_URL:-http://${STACK_LAN_HOST:-localhost}:${HERMES_WEBAPP_PORT:-9120}}
       # Browser URL for the Search card and the header search box. The router
       # has no search vhost (scripts/lib/domain.sh composes names for dashboard,
       # coder, kasm, litellm and hermes only), so unlike the four above this one
@@ -1046,7 +1046,7 @@ services:
   # gateway's s6 drops to that uid. The gateway service itself has no user:
   # key — s6 needs root to drop.
   hermes-init:
-    image: nousresearch/hermes-agent:v0.23.2
+    image: nousresearch/hermes-agent:v1.0.8
     # Named log stream: Alloy ships this container to Loki under `container=hermes-init`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1074,17 +1074,17 @@ services:
         /scripts/hermes-bootstrap.sh --in-container
         chown -R ${HERMES_UID:-1000}:${HERMES_GID:-1000} /opt/data
 
-  # On-device host assistant: official Hermes Agent + Web Dashboard (Chat tab
-  # is a PTY over WebSocket with approval prompts). LAN :9119 stays published;
-  # public access is additive via the router when STACK_PUBLIC_HOSTS names a
-  # hermes-* host. docker.sock is mounted (root-equivalent, same standing as
-  # coder); the seeded config.yaml keeps approvals.mode: manual and that must
-  # stay. The checkout is bind-mounted at the identical host path
-  # (STACK_HOST_PATH) so `docker compose` through the socket resolves bind
-  # sources on the daemon; empty STACK_HOST_PATH (CI `compose config`) falls
-  # back to .:/opt/stack.
+  # On-device host assistant: official Hermes Agent + Webapp (gateway-served;
+  # Chat tab is a PTY over WebSocket with approval prompts). LAN :9120 stays
+  # published; public access is additive via the router when STACK_PUBLIC_HOSTS
+  # names a hermes-* host. docker.sock is mounted (root-equivalent, same
+  # standing as coder); the seeded config.yaml keeps approvals.mode: manual
+  # and that must stay. The checkout is bind-mounted at the identical host
+  # path (STACK_HOST_PATH) so `docker compose` through the socket resolves
+  # bind sources on the daemon; empty STACK_HOST_PATH (CI `compose config`)
+  # falls back to .:/opt/stack.
   hermes:
-    image: nousresearch/hermes-agent:v0.23.2
+    image: nousresearch/hermes-agent:v1.0.8
     # Named log stream: Alloy ships this container to Loki under `container=hermes`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1096,18 +1096,16 @@ services:
     restart: unless-stopped
     command: ["gateway", "run"]
     environment:
-      HERMES_DASHBOARD: "1"
-      HERMES_DASHBOARD_HOST: "0.0.0.0"
-      HERMES_DASHBOARD_PORT: "9119"
-      # Empty on LAN-only. bootstrap writes STACK_HERMES_URL from a public
-      # hermes-* name; the seed config does not carry public_url.
-      HERMES_DASHBOARD_PUBLIC_URL: ${STACK_HERMES_URL:-}
-      # Fail-closed: a 0.0.0.0 bind with no DashboardAuthProvider is a boot
-      # error (measured at v0.22.5; the release notes through v0.23.2 record no
-      # change to it). The bundled basic-auth plugin skips registration when
-      # username or password is empty, so these interpolation defaults must
-      # stay non-empty (same shape as LITELLM_MASTER_KEY). They match
-      # .env.sample; bootstrap replaces the change-me-* placeholders in .env.
+      # Webapp (gateway-served) public origin. Upstream ignores
+      # HERMES_DASHBOARD_PUBLIC_URL; the seed expands this ref against the
+      # container env at gateway boot. Compose always sets it; LAN is empty.
+      HERMES_WEBAPP_PUBLIC_URL: ${STACK_HERMES_URL:-}
+      # Fail-closed: the Webapp's 0.0.0.0 bind with no DashboardAuthProvider
+      # is a boot error (measured at v0.22.5). The bundled basic-auth plugin
+      # skips registration when username or password is empty, so these
+      # interpolation defaults must stay non-empty (same shape as
+      # LITELLM_MASTER_KEY). They match .env.sample; bootstrap replaces the
+      # change-me-* placeholders in .env.
       HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_DASHBOARD_USER:-admin}
       HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_DASHBOARD_PASSWORD:-change-me-hermes}
       HERMES_DASHBOARD_BASIC_AUTH_SECRET: ${HERMES_DASHBOARD_SECRET:-change-me-hermes-secret}
@@ -1158,7 +1156,7 @@ services:
       API_SERVER_KEY: ${HERMES_API_SERVER_KEY:-}
       API_SERVER_MODEL_NAME: ${HERMES_API_SERVER_MODEL_NAME:-hermes}
     ports:
-      - "${HERMES_DASHBOARD_PORT:-9119}:9119"
+      - "${HERMES_WEBAPP_PORT:-9120}:9120"
       # Loopback by default: with API_SERVER_ENABLED=false nothing listens here at
       # all, and an operator who turns the door on still has to name the interface
       # it is reachable from (HERMES_API_BIND) before a phone on the LAN can use

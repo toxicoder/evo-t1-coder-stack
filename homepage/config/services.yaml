@@ -385,9 +385,9 @@
     - Hermes:
         icon: mdi-console
         href: "{{HOMEPAGE_VAR_HERMES_URL}}"
-        description: On-device host assistant - Chat tab is the interactive
+        description: On-device host assistant - the Webapp is the interactive
           terminal with approval prompts (public name when configured, otherwise LAN)
-        siteMonitor: http://hermes:9119/api/status
+        siteMonitor: http://hermes:9120/api/status
 
     # The stack's own meta-search: the lane the workspace agents and Hermes dial
     # (SEARXNG_URL, default http://host.docker.internal:8181). It was the one
