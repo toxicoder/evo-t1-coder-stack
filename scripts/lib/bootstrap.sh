@@ -3,8 +3,9 @@
 # ## bootstrap.sh — pure helpers for scripts/bootstrap.sh (sourced; never executed)
 #
 # The entry script owns the first-boot sequence. These helpers own secret
-# generation, in-place .env edits, and the agent-endpoint probe so those pieces
-# can be tested without running the rest of bootstrap.
+# generation, in-place .env edits, the agent-endpoint probe, and the DinD
+# sidecar image arming so those pieces can be tested without running the rest
+# of bootstrap.
 #
 # Usage (after set -euo pipefail and the repo-root cd):
 #   # shellcheck source=lib/bootstrap.sh disable=SC1091
@@ -246,6 +247,24 @@ dind_image_ref() {
     image="$(sed -nE 's/^[[:space:]]*dind_image[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$1" | head -n 1)"
   fi
   printf '%s\n' "${image:-docker:29.10.2-dind}"
+}
+
+# @function ensure_dind_image
+# Put one image reference in the host store, pulling it only when it is not
+# already present, and print nothing on any path.
+# Globals:
+#   None
+# Arguments:
+#   $1 - image reference to ensure
+# Outputs:
+#   None
+# Returns:
+#   0 when the image was already present or the pull succeeded, docker pull's
+#   status otherwise
+ensure_dind_image() {
+  local ref="$1"
+  docker image inspect "${ref}" >/dev/null 2>&1 && return 0
+  docker pull "${ref}" >/dev/null 2>&1
 }
 
 # @function warn_missing_router_hosts

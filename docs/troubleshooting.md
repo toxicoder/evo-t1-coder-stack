@@ -3414,10 +3414,34 @@ docker pull docker:29.10.2-dind
 ### `did not find docker image 'docker:29.10.2-dind'` -> plan-time failure, not runtime
 
 - Cause: that image is not in the host's local image store, and Terraform never pulls
-  it. The `docker_image` data source only inspects the store.
+  it. The `docker_image` data source only inspects the store, and the devcontainer
+  template reads it ungated (`templates/devcontainer/main.tf:1755-1757`); the
+  workspace template gates the same lookup on `count = local.dind_enabled ? 1 : 0`
+  (`templates/workspace/main.tf:1641-1644`), with the toggle defaulting to off
+  (`templates/workspace/coder.tf:151-155`).
 - So the workspace build fails at **plan** time, before anything is created, and it
   prints in the workspace's build log rather than anywhere inside the workspace.
-- Fix with the `docker pull` above, or turn DinD off for that workspace.
+- A dind tag bump is the usual trigger. It leaves the host store one tag behind, and
+  the routine update path had no way to close that: `update-stack` never runs
+  `scripts/bootstrap.sh` - its host step is `setup-host.sh --repair`
+  (`scripts/update-stack.sh:887`) and its template step is `push-template.sh`
+  (`scripts/update-stack.sh:909`) - and bootstrap was the only other place that
+  pulled.
+- Fix (automatic): re-run the push. `push-template` resolves the refs the templates it
+  is about to push pin, and pulls each one the host store lacks in its `Preflight`
+  section, so a bump recovers on its own:
+
+```sh
+bazelisk run //scripts:update-stack
+```
+
+  The pull is not fatal. When it fails the push warns, naming every selected
+  template whose `main.tf` pins that ref and the `docker pull` to retry, and carries
+  on to the plan that then fails with the error above.
+- Fix (manual): the `docker pull` above, then re-run the push.
+- Fix (avoid it): turn DinD off for that workspace. That clears only the workspace
+  template, whose lookup is gated on the toggle; `devcontainer` has no such toggle
+  and reads the image either way.
 
 ## Terraform and the host `coder` CLI
 

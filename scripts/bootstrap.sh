@@ -675,12 +675,15 @@ fi
 # fails the plan with "did not find docker image 'docker:29.10.2-dind'". Advisory
 # on failure: DinD is opt-in, so an offline box still gets a working stack.
 DIND_IMAGE="$(dind_image_ref templates/workspace/main.tf)"
+# The inspect here is for the wording only: the helper stays silent so a test can
+# drive it with a fake docker, and this branch is what tells "was already there"
+# from "was just pulled".
 if docker image inspect "${DIND_IMAGE}" >/dev/null 2>&1; then
   log "docker-in-docker image ${DIND_IMAGE} is present"
 else
   log "pulling docker-in-docker image ${DIND_IMAGE} ..."
   phase "pull ${DIND_IMAGE}"
-  if docker pull "${DIND_IMAGE}" >/dev/null 2>&1; then
+  if ensure_dind_image "${DIND_IMAGE}"; then
     log "pulled ${DIND_IMAGE}"
   else
     warn "${DIND_IMAGE} did not pull — workspaces with docker-in-docker enabled will fail to build until it is in the local image store (retry: docker pull ${DIND_IMAGE})."

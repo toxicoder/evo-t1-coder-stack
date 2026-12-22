@@ -270,6 +270,9 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
     ],
     "push-template": [
+        # The DinD arming helpers the Preflight phase reads the pins through:
+        # dind_image_ref and ensure_dind_image. Helpers only, so sourcing runs nothing.
+        "lib/bootstrap.sh",
         "lib/coder_api.sh",
         "lib/common.sh",
         "lib/preset_desc.awk",
