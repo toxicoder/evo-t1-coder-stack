@@ -622,7 +622,7 @@ infisical_cli_bin() {
 # string is handed to curl, so a value with a slash or a dot-dot in it is refused
 # rather than interpolated.
 # Globals:
-#   INFISICAL_CLI_VERSION (a released version with no leading v; default 0.45.8)
+#   INFISICAL_CLI_VERSION (a released version with no leading v; default 0.46.4)
 # Arguments:
 #   None
 # Outputs:
@@ -632,7 +632,7 @@ infisical_cli_bin() {
 infisical_cli_url() {
   local version="" asset=""
   version="$(infisical_env_value INFISICAL_CLI_VERSION)"
-  [ -n "${version}" ] || version="0.45.8"
+  [ -n "${version}" ] || version="0.46.4"
   if [[ ! ${version} =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
     err "INFISICAL_CLI_VERSION='${version}' is not a release version (no leading v, no path)"
     return 5
