@@ -378,7 +378,7 @@ STUB
   run "${BASH_BIN}" "${SCRIPT}" --token-file "${MINT_TARGET}" --repair
   [ "${status}" -eq 0 ]
   grep -q -- '--network evotest_default' "${STUB_LOG}"
-  grep -q -- 'curlimages/curl:8.10.1' "${STUB_LOG}"
+  grep -q -- 'curlimages/curl:8.24.0' "${STUB_LOG}"
   grep -q -- '--config /mnt/evo-t1-mint/curlrc' "${STUB_LOG}"
   ! grep -q -- '-H ' "${STUB_LOG}"
   ! grep -q -- '-u ' "${STUB_LOG}"

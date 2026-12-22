@@ -741,7 +741,7 @@ assert_summary_is_last_line() {
   assert_match "the password key is still reported" \
     'ok: GRAFANA_ADMIN_PASSWORD is set \(value not printed\)' "${output}"
   assert_match "the probes joined the project network" \
-    "--network proj_default curlimages/curl:8.10.1" "$(stub_log docker)"
+    "--network proj_default curlimages/curl:8.24.0" "$(stub_log docker)"
 }
 
 @test "one container that is not running names its service and fails the run" {

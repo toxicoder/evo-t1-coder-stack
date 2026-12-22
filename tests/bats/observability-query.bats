@@ -634,7 +634,7 @@ plan_for() {
   assert_out 'summary: 1 ok, 0 warnings, 0 failed'
   assert_out '"alertname":"DiskFull"'
   stub_said '--network stackproj_default' docker.log
-  stub_said 'curlimages/curl:8.10.1' docker.log
+  stub_said 'curlimages/curl:8.24.0' docker.log
   stub_said 'http://alertmanager:9093/api/v2/alerts' docker.log
   # Alertmanager needs no credential, so none may travel with the request.
   [ ! -f "${STUB_LOG}/curl.log" ]
