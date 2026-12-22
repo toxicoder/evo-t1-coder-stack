@@ -132,13 +132,13 @@ locals {
     # never starts a session on either.
     {
       value       = "agent-turbo"
-      name        = "Agent (Turbo vLLM box)"
-      description = "Turbo box agent lane; emits reasoning and native tool_calls"
+      name        = "Agent (Turbo vLLM box, fast compaction)"
+      description = "Turbo box agent lane; xhigh baked, summary call served by compaction-turbo"
     },
     {
       value       = "deep-chat"
-      name        = "Deep chat (turbo vLLM)"
-      description = "Turbo box chat lane; emits reasoning and native tool_calls"
+      name        = "Deep chat (turbo vLLM, fast compaction)"
+      description = "Turbo box chat lane; medium baked, summary call served by compaction-turbo"
     },
     {
       value       = "bench"

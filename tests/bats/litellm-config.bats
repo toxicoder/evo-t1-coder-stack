@@ -1663,6 +1663,25 @@ fallback_chain_acyclic() {
   done
 }
 
+@test "tier: the three turbo entries name the served id the box validates" {
+  # Load-bearing, not cosmetic: this backend validates the requested id and answers 200
+  # only to the served id verbatim, leading slash included, so one drifted `model:` line
+  # is every request to the default session lane, the dense conversational alias and the
+  # turbo summary target failing -- three groups off one vLLM process. The id is the box
+  # launcher's own (github.com/toxicoder/proxmox-lxc-qwen-rtx5090), and no other
+  # assertion here reads the string, so a revert of the config would ship green.
+  # Counted through entries_for rather than over the whole file so the three lines have
+  # to come from these three groups: a count met elsewhere would pass over a group that
+  # lost its own line.
+  local served
+  served="$( { entries_for agent-turbo; entries_for deep-chat; entries_for compaction-turbo; } |
+    grep -Ec '^[[:space:]]+model: openai//models/Qwen4-35B-A3B-NVFP4$' || true)"
+  [[ "${served}" -eq 3 ]] || {
+    echo "3 turbo deployments owed the served id, got ${served} model lines" >&2
+    return 1
+  }
+}
+
 @test "tier: each new group carries its own six-field retry policy" {
   # A group inherits no policy from its siblings, so an alias with no entry in the map
   # gets num_retries alone -- for bench that is one attempt at a box that is routinely

@@ -758,10 +758,17 @@ The seventeen at a glance:
   `xhigh`), `xhigh` the default for the former and `medium` for the latter. `deep-chat`
   is the dense conversational alias for interactive surfaces: the same Turbo vLLM box
   and the same served id as `agent-turbo`, under its own alias, the level a new session
-  starts on being `medium` rather than `xhigh`. The picker is offering a choice that does
-  not change the answer: that box runs at the same speed at every level and emits its
-  `reasoning` field whatever the request asks (measured 2026-12-06), so the level there
-  is not a throughput switch.
+  starts on being `medium` rather than `xhigh`. The picker is offering a choice, and the
+  evidence behind it is not what the line reads like. The box's launcher wires no
+  per-request thinking control: it passes `--reasoning-parser qwen4` at launch, and its
+  scripts carry no `enable_thinking`, no `chat_template_kwargs` and no `reasoning_effort`
+  (`github.com/toxicoder/proxmox-lxc-qwen-rtx5090`). That is an absence in the launcher,
+  not proof the endpoint rejects the field, and the same weight family answers `high` per
+  request on the Spark boxes, which `tests/bats/litellm-config.bats:16` records. So the
+  true statement is that what a baked `reasoning_effort` does here is unmeasured, and that
+  on the previous weights it changed neither length nor speed: `Qwen3.8-27B-NVFP4` ran at
+  the same speed at every level and emitted its `reasoning` field whatever the request
+  asked (measured 2026-12-06).
   The figures sit in
   [litellm-routing.md](litellm-routing.md#the-turbo-tier-and-the-bench-tier).
 - The three bench entries set `supports_reasoning_effort = false`, and those three

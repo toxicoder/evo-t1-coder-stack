@@ -294,9 +294,9 @@ MODEL_AGENT_SWARM_DISPLAY="agent-swarm (Spark, spread across all boxes)"
 # picker row for it would be a chat nobody asks for. The bench rows name no
 # model: a llama.cpp box answers with whatever GGUF is loaded, so a
 # family-named row could advertise a model that is not there today.
-MODEL_AGENT_TURBO_DISPLAY="Coder Agents - tool-calling (Turbo vLLM Qwen3.8-27B-NVFP4)"
+MODEL_AGENT_TURBO_DISPLAY="Coder Agents - tool-calling (Turbo vLLM Qwen4-35B-A3B-NVFP4)"
 # deep-chat is the same Turbo vLLM box the row above names, under its own alias.
-MODEL_DEEP_CHAT_DISPLAY="Coder Agents - tool-calling (Turbo vLLM deep chat, Qwen3.8-27B-NVFP4)"
+MODEL_DEEP_CHAT_DISPLAY="Coder Agents - tool-calling (Turbo vLLM deep chat, Qwen4-35B-A3B-NVFP4)"
 MODEL_BENCH_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp pool, model varies)"
 MODEL_BENCH_1_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp, bench box 1)"
 MODEL_BENCH_2_DISPLAY="Coder Agents - tool-calling (EVO-X2 llama.cpp, bench box 2)"

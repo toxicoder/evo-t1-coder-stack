@@ -678,7 +678,9 @@ model_list:
   # bazelisk run //scripts:subagent-check counts the Spark fleet alone. Measured
   # 2026-12-06 against the live boxes: turbo 59.8 tok/s on one stream, bench box 1
   # 24.5 tok/s, bench box 2 15.6 tok/s, every one of them answering /health with
-  # 200 and returning a real tool_calls array.
+  # 200 and returning a real tool_calls array. The turbo figure is a measurement of
+  # the previous weights, Qwen3.8-27B-NVFP4; upstream publishes no throughput for
+  # the Qwen4-35B-A3B-NVFP4 this box serves now, so no figure below is one.
   #
   # The fast vLLM box - one endpoint on :8000, 262144-token window. The box has to be
   # started with --max-model-len >= 262144 for the three declarations below to be true:
@@ -693,14 +695,17 @@ model_list:
   #
   # The leading slash in `model:` is not a typo and must not be "cleaned up": this
   # backend validates the requested id, and only the served id verbatim answers 200.
-  # Measured against the live box, Qwen3.8-27B-NVFP4 and qwen3.8-27b-nvfp4 both
-  # answer 404 while /models/Qwen3.8-27B-NVFP4 answers 200, so the string sent is
-  # that served id -- leading slash included -- after the openai/ provider prefix.
+  # The box serves Qwen4-35B-A3B-NVFP4, so the string sent is
+  # /models/Qwen4-35B-A3B-NVFP4 -- leading slash included -- after the openai/
+  # provider prefix, and that id comes from the box's own launcher,
+  # github.com/toxicoder/proxmox-lxc-qwen-rtx5090. The 404 measurement behind the
+  # rule was taken against the previous weights, Qwen3.8-27B-NVFP4, and is history
+  # only.
   # `api_base` already carries /v1, so the box sees /v1/models/<name>, which is the
   # only form it serves; /models without /v1 is 404 on this box.
   - model_name: agent-turbo
     litellm_params:
-      model: openai//models/Qwen3.8-27B-NVFP4
+      model: openai//models/Qwen4-35B-A3B-NVFP4
       api_base: os.environ/TURBO_OPENAI_URL
       # Must be non-empty for the same reason the Spark keys must be: v1.114.2
       # refuses the request inside the proxy before it reaches the box when it is
@@ -710,8 +715,9 @@ model_list:
       # Baked, not requested -- and here the bake is a label, not a dial. The box
       # always emits a `reasoning` field, and asking it harder changes neither
       # length nor speed: measured 59.8 / 59.8 / 59.6 tok/s at low / medium /
-      # xhigh on the same prompt. It matches what `agent` bakes so the two lanes
-      # are interchangeable to a caller that asked for xhigh.
+      # xhigh on the same prompt, on the previous weights Qwen3.8-27B-NVFP4.
+      # It matches what `agent` bakes so the two lanes are interchangeable to a
+      # caller that asked for xhigh.
       reasoning_effort: xhigh
       max_tokens: 73728
     model_info:
@@ -719,9 +725,11 @@ model_list:
       # health marks, cooldowns and the least-busy counters all attribute by this
       # id, and a second deployment here would otherwise blend into the aggregate.
       id: agent-turbo-1
-      # Measured: this box returns a real tool_calls array, so the flags are
-      # declaration, not hope. They are what capability lookups and
-      # /v1/model/info report for an id absent from LiteLLM's cost map.
+      # Measured on the previous weights, Qwen3.8-27B-NVFP4: this box returned a real
+      # tool_calls array, so the flags are declaration, not hope. They are what
+      # capability lookups and /v1/model/info report for an id absent from LiteLLM's
+      # cost map. The checkpoint this box serves now is unmeasured here; the flags stay
+      # because dropping them would take tool calling off the default session lane.
       supports_function_calling: true
       supports_tool_choice: true
       # The box's window. Inert for routing while enable_pre_call_checks stays off
@@ -738,9 +746,9 @@ model_list:
   # `agent-turbo` above, and a different conversation. `agent-turbo` is the pinned
   # lane that bakes xhigh; this one bakes medium. On this box the bake is a label,
   # not a dial -- measured 59.8 / 59.8 / 59.6 tok/s at low / medium / xhigh on the
-  # same prompt, under `agent-turbo` -- so what the level fixes is the answer's
-  # shape for a caller that never asked for one, and medium is the shape this
-  # alias stands for.
+  # same prompt, under `agent-turbo` on the previous weights -- so what the level
+  # fixes is the answer's shape for a caller that never asked for one, and medium
+  # is the shape this alias stands for.
   #
   # The leading-slash served id is the same deliberate string as `agent-turbo`'s,
   # for the reason measured under that group: this backend validates the requested
@@ -755,7 +763,7 @@ model_list:
   # already shares.
   - model_name: deep-chat
     litellm_params:
-      model: openai//models/Qwen3.8-27B-NVFP4
+      model: openai//models/Qwen4-35B-A3B-NVFP4
       api_base: os.environ/TURBO_OPENAI_URL
       api_key: os.environ/TURBO_API_KEY
       reasoning_effort: medium
@@ -782,15 +790,16 @@ model_list:
   # 163840 tokens of this 262144 window free for the summary reply.
   #
   # Separate routing state is not a separate box. This group and `agent-turbo`
-  # answer from one vLLM process, and the box caps at 4 concurrent streams on a
-  # host-side knob. The lanes that hop here are `agent-turbo` and `deep-chat`,
-  # both served by this same box, so the queueing caveat is theirs directly: what
-  # to watch for is a conversation already running when a summary arrives, because
-  # then the two queue behind each other on one of those streams and the summary
-  # is slow rather than cheap. The two `*-fast` lanes run on Spark and hop to
-  # `compaction-spark` instead. When the turbo box is routinely busy, name
-  # `compaction-fast` in EVO_T1_FAST_COMPACTION_TARGET and the Arc answers
-  # summaries instead.
+  # answer from one vLLM process, and the box caps at 2 concurrent streams -- the
+  # `--max-num-seqs` default its upstream launcher passes,
+  # github.com/toxicoder/proxmox-lxc-qwen-rtx5090. The lanes that hop here are
+  # `agent-turbo` and `deep-chat`, both served by this same box, so the queueing
+  # caveat is theirs directly: what to watch for is a conversation already running
+  # when a summary arrives, because then the two queue behind each other on one of
+  # those streams and the summary is slow rather than cheap. The two `*-fast` lanes
+  # run on Spark and hop to `compaction-spark` instead. When the turbo box is
+  # routinely busy, name `compaction-fast` in EVO_T1_FAST_COMPACTION_TARGET and the
+  # Arc answers summaries instead.
   #
   # No `reasoning_effort` line, for the reason `compaction-fast` gives above: a
   # thinking level on a summarizer is the exact cost this lane exists to stop
@@ -798,7 +807,7 @@ model_list:
   # `tool_choice` from the call it moves and a summary wants the plain text.
   - model_name: compaction-turbo
     litellm_params:
-      model: openai//models/Qwen3.8-27B-NVFP4
+      model: openai//models/Qwen4-35B-A3B-NVFP4
       api_base: os.environ/TURBO_OPENAI_URL
       api_key: os.environ/TURBO_API_KEY
       max_tokens: 73728

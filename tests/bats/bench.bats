@@ -92,7 +92,7 @@ bench_config() {
 model_list:
   - model_name: agent-turbo
     litellm_params:
-      model: openai//models/Qwen3.8-27B-NVFP4
+      model: openai//models/Qwen4-35B-A3B-NVFP4
       api_base: os.environ/TURBO_OPENAI_URL
       api_key: os.environ/TURBO_API_KEY
       reasoning_effort: xhigh
