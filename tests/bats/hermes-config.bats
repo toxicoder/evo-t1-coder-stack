@@ -437,6 +437,23 @@ git push -f*'
     'HERMES_WEBAPP_PUBLIC_URL: \$\{STACK_HERMES_URL:-\}'
 }
 
+@test "hermes compose: the browser door publishes the Webapp port" {
+  # The dashboard toggle and its host and port keys are gone with the door: the
+  # browser reaches the gateway Webapp on the published 9120, and both hermes
+  # services ride the build that ships it.
+  local compose="${REPO_ROOT}/docker-compose.yml"
+  local sample="${REPO_ROOT}/.env.sample"
+  assert_file_exists "compose file" "${compose}"
+  assert_contains_file "published webapp port" "${compose}" \
+    '"\$\{HERMES_WEBAPP_PORT:-9120\}:9120"'
+  run grep -E 'HERMES_DASHBOARD(_HOST|_PORT)?:' "${compose}"
+  [ "${status}" -ne 0 ] || fail "a dashboard toggle, host, or port key still rides compose"
+  local images
+  images="$(grep -c 'image: nousresearch/hermes-agent:v1\.0\.8' "${compose}" || true)"
+  assert_eq "both hermes services pin the Webapp build" "2" "${images}"
+  assert_contains_file "sample default port" "${sample}" '^HERMES_WEBAPP_PORT=9120$'
+}
+
 @test "hermes compose: the working directory arrives resolved" {
   # Hermes validates terminal.cwd with expanduser() alone, so neither copy of
   # the path may still be a token by the time the gateway reads it. Compose
@@ -497,12 +514,29 @@ git push -f*'
     '^STACK_HERMES_SEARCH_URL=$'
 }
 
-@test "hermes config: dashboard trusts the router subnet" {
+@test "hermes config: the dashboard block the Webapp shares trusts the router subnet" {
   assert_contains_file "trusted proxies" "${CONFIG}" \
     'trusted_proxies: \["172\.16\.0\.0/12"\]'
 }
 
-@test "hermes router: public vhost proxies the dashboard" {
+# webapp_block - the seed's webapp: block by position, from the top-level key to the
+# next column-0 key, so an `enabled: true` in another block cannot answer for the door.
+webapp_block() {
+  sed -n '/^webapp:/,/^[^[:space:]]/p' "${CONFIG}"
+}
+
+@test "hermes config: the webapp door ships open on the gateway port" {
+  local block
+  block="$(webapp_block)"
+  assert_match "the block ships" '^webapp:$' "${block}"
+  assert_match "the door is open" '^[[:space:]]*enabled: true$' "${block}"
+  assert_match "the bind is the published one" '^[[:space:]]*host: 0\.0\.0\.0$' "${block}"
+  assert_match "the port is the Webapp default" '^[[:space:]]*port: 9120$' "${block}"
+  assert_match "the public origin rides the compose carrier" \
+    '^[[:space:]]*public_url: \$\{HERMES_WEBAPP_PUBLIC_URL\}$' "${block}"
+}
+
+@test "hermes router: the public vhost proxies the Webapp" {
   local router="${REPO_ROOT}/proxy/router.conf"
   assert_file_exists "router conf" "${router}"
   assert_contains_file "hermes server name" "${router}" \

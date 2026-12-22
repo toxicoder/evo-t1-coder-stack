@@ -144,6 +144,11 @@ web:
 dashboard:
   enabled: true
   host: 0.0.0.0
+webapp:
+  enabled: true
+  host: 0.0.0.0
+  port: 9120
+  public_url: ${HERMES_WEBAPP_PUBLIC_URL}
 memories:
   enabled: true
 YAML
