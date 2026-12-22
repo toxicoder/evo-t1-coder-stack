@@ -42,7 +42,7 @@
 
 services:
   coder:
-    image: ghcr.io/coder/coder:v2.36.6
+    image: ghcr.io/coder/coder:v2.39.7
     # Named log stream: Alloy ships this container to Loki under `container=coder`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -231,7 +231,7 @@ services:
       # Long syntax on purpose, for the create_host_path: false that ends each one.
       # The short KEY:TARGET:ro form auto-creates a source the host does not have,
       # as a root-owned DIRECTORY rather than the file, on both ends: measured with
-      # compose v5.5.1 against docker 29.8.1, binding a host path that did not exist
+      # compose v5.8.1 against docker 29.10.2, binding a host path that did not exist
       # left /etc/timezone inside the container a directory owned by root, and left
       # the whole source path created root-owned on the host, still there after
       # `compose down`. That is the bad half of the trade: a directory sitting at
@@ -285,7 +285,7 @@ services:
       - "8.8.8.8"
 
   db:
-    image: postgres:17
+    image: postgres:17.12
     # Named log stream: Alloy ships this container to Loki under `container=db`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -327,7 +327,7 @@ services:
       retries: 20
 
   litellm:
-    image: ghcr.io/berriai/litellm:v1.102.1
+    image: ghcr.io/berriai/litellm:v1.114.2
     # Named log stream: Alloy ships this container to Loki under `container=litellm`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -670,7 +670,7 @@ services:
   # No container_name is pinned: a pinned name is global to the Docker daemon,
   # so dev and stable could never both run one; hostname is per-project.
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.12.20-7338ddb46
     # Named log stream: Alloy ships this container to Loki under `container=searxng`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -799,7 +799,7 @@ services:
   # unpublished, and there is no auth upstream: the public face sits behind the
   # router edge.
   drawio:
-    image: jgraph/drawio:33.0.3
+    image: jgraph/drawio:33.0.7
     # Named log stream: Alloy ships this container to Loki under `container=drawio`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -818,7 +818,7 @@ services:
       DRAWIO_SERVER_URL: ${STACK_DRAWIO_URL:-http://${STACK_LAN_HOST:-localhost}:${DRAWIO_PORT:-8185}}/
 
   kasm:
-    image: lscr.io/linuxserver/kasm:latest
+    image: lscr.io/linuxserver/kasm:1.19.0
     # Named log stream: Alloy ships this container to Loki under `container=kasm`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -848,7 +848,7 @@ services:
   # credential, and the service cards get their status from each service's own
   # API instead.
   homepage:
-    image: ghcr.io/gethomepage/homepage:v2.4.0
+    image: ghcr.io/gethomepage/homepage:v2.10.0
     # Named log stream: Alloy ships this container to Loki under `container=homepage`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -982,7 +982,7 @@ services:
       - ./homepage/assets/icons:/app/public/icons:ro
 
   homepage-proxy:
-    image: nginx:1.29-alpine
+    image: nginx:1.30.9-alpine
     # Named log stream: Alloy ships this container to Loki under `container=homepage-proxy`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1010,7 +1010,7 @@ services:
   # STACK_ROUTER_CONF, defaulting to the checked-in proxy/router.conf), so it
   # publishes one plain-HTTP port and holds no certificate.
   router:
-    image: nginx:1.29-alpine
+    image: nginx:1.30.9-alpine
     # Named log stream: Alloy ships this container to Loki under `container=router`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1210,7 +1210,7 @@ services:
   # ---------------------------------------------------------------------------
 
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     # Named log stream: Alloy ships this container to Loki under `container=prometheus`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1292,7 +1292,7 @@ services:
         condition: service_started
 
   mimir:
-    image: grafana/mimir:3.2.5
+    image: grafana/mimir:3.2.7
     # Named log stream: Alloy ships this container to Loki under `container=mimir`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1321,7 +1321,7 @@ services:
       - mimir-data:/data/mimir
 
   loki:
-    image: grafana/loki:3.7.10
+    image: grafana/loki:3.7.11
     # Named log stream: Alloy ships this container to Loki under `container=loki`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1347,7 +1347,7 @@ services:
       - loki-data:/loki
 
   tempo:
-    image: grafana/tempo:3.1.1
+    image: grafana/tempo:3.1.2
     # Named log stream: Alloy ships this container to Loki under `container=tempo`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1372,7 +1372,7 @@ services:
       - tempo-data:/var/tempo
 
   grafana:
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.4.0
     # Named log stream: Alloy ships this container to Loki under `container=grafana`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1469,7 +1469,7 @@ services:
         condition: service_started
 
   alloy:
-    image: grafana/alloy:v1.22.0
+    image: grafana/alloy:v1.23.0
     # Named log stream: Alloy ships this container to Loki under `container=alloy`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1524,7 +1524,7 @@ services:
   # ---------------------------------------------------------------------------
 
   node_exporter:
-    image: quay.io/prometheus/node-exporter:v1.12.1
+    image: quay.io/prometheus/node-exporter:v1.13.1
     logging:
       driver: json-file
       options: { tag: node_exporter, max-size: "5m", max-file: "2" }
@@ -1600,7 +1600,7 @@ services:
     # the image, not a proof: the first real `docker compose up` on the host is what
     # proves sh and awk are here, and a probe whose sources are unreadable says so
     # with its own warning: lines rather than inventing a zero.
-    image: curlimages/curl:8.10.1
+    image: curlimages/curl:8.24.0
     # Named log stream, so Loki's `container` label carries this service's own name
     # (observability/alloy/config.alloy:29-71 reads the tag out of each json-file
     # line). It ships this container's sample failures, which are the only evidence
@@ -1707,7 +1707,7 @@ services:
       - /var/tmp/evo-t1-host-gpu:/var/tmp/evo-t1-host-gpu
 
   cadvisor:
-    image: ghcr.io/google/cadvisor:v0.61.0
+    image: ghcr.io/google/cadvisor:v0.61.1
     logging:
       driver: json-file
       options: { tag: cadvisor, max-size: "5m", max-file: "2" }
@@ -1742,7 +1742,7 @@ services:
       - "127.0.0.1:${OBS_CADVISOR_PORT:-9290}:8080"
 
   blackbox_exporter:
-    image: prom/blackbox-exporter:v0.29.1
+    image: prom/blackbox-exporter:v0.30.0
     logging:
       driver: json-file
       options: { tag: blackbox_exporter, max-size: "5m", max-file: "2" }
@@ -1761,7 +1761,7 @@ services:
       - "127.0.0.1:${OBS_BLACKBOX_PORT:-9115}:9115"
 
   alertmanager:
-    image: prom/alertmanager:v0.35.0
+    image: prom/alertmanager:v0.35.1
     logging:
       driver: json-file
       options: { tag: alertmanager, max-size: "5m", max-file: "2" }
@@ -1813,7 +1813,7 @@ services:
   # ---------------------------------------------------------------------------
 
   infisical:
-    image: infisical/infisical:v0.167.10
+    image: infisical/infisical:v0.167.29
     # Named log stream: Alloy ships this container to Loki under `container=infisical`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
@@ -1903,7 +1903,7 @@ services:
     # would decide nothing and could only hold the bundle in "starting".
 
   infisical-redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     # Named log stream: Alloy ships this container to Loki under `container=infisical-redis`
     # (observability/alloy/config.alloy reads the tag out of each json-file line),
     # which is how a Loki query says `coder` without anyone mounting the daemon
