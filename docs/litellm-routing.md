@@ -1118,8 +1118,8 @@ stopped passing would hold the host assistant down with the proxy.
 
 Two machines the Spark fleet and the Arc do not cover, landed as their own model groups
 rather than as extra deployments of a group that already exists: a vLLM box that answers
-fast and holds roughly one stream at a time, and two EVO-X2 boxes running llama.cpp on
-whatever GGUF each was handed.
+fast and admits two concurrent streams by default, and two EVO-X2 boxes running llama.cpp
+on whatever GGUF each was handed.
 
 ### The turbo tier: `agent-turbo`, `deep-chat` and `compaction-turbo`
 
@@ -1149,9 +1149,9 @@ whatever GGUF each was handed.
   deep conversation at a time, so the fan-out lives beside it on the Spark lanes and
   never on it.
 - Measured 2026-12-06 against the box's own `/v1`, on the previous weights: 59.8 tok/s,
-  a real `tool_calls` array, `/health` 200, and roughly one stream of concurrency. That
+  a real `tool_calls` array, `/health` 200, and a concurrency of about one stream. That
   stream count is what that box measured under those weights, not a cap this config sets;
-  the cap is the launcher's `--max-num-seqs 2`.
+  the cap is the launcher's `--max-num-seqs 2`, and the box admits two by default today.
 - The baked level is for parity, not for choice: `reasoning_effort` reaches that box and
   changes nothing about the answer - 59.8 / 59.8 / 59.6 tok/s at `low` / `medium` /
   `xhigh`, measured on the same previous weights, with a `reasoning` field emitted

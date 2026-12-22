@@ -41,7 +41,7 @@ behind that one base URL — never bypass it.
 | `coder-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | cheap and quick, same limit |
 | `chat` | Arc, `qwen2.5:7b` | real `tool_calls` | agent work while the Sparks are down |
 | `compaction-fast` | Arc, `qwen2.5-coder:14b` | **plain text** | not this session: the cross-family override -- naming it in `EVO_T1_FAST_COMPACTION_TARGET` sends every hopping lane to the Arc |
-| `agent-turbo` | turbo box, vLLM `/v1` (1 deployment), effort baked to `xhigh` | real `tool_calls` | one conversation that wants the fast box: roughly 60 tok/s, roughly one stream |
+| `agent-turbo` | turbo box, vLLM `/v1` (1 deployment), effort baked to `xhigh` | real `tool_calls` | one conversation that wants the fast box: 2 concurrent streams, no published throughput -- the roughly 60 tok/s reading is the previous weights' |
 | `deep-chat` | same turbo box, own group, effort baked to `medium` | real `tool_calls` | the same fast box at a medium shape: a conversation, not a fan-out, and it compacts on `compaction-turbo` |
 | `compaction-turbo` | same turbo box, own group, no baked effort | **plain text** | not this session: the turbo family's compaction group, where `agent-turbo` and `deep-chat` compact by default |
 | `bench` | the two bench boxes, llama.cpp `/v1` (2 deployments) | real `tool_calls` | trying a GGUF: whichever model each box has loaded right now |
@@ -184,9 +184,12 @@ Notes that matter:
   A fan-out still goes to `agent-swarm`: a third request to this box queues behind the
   first two rather than spreading. And the level it bakes is a shape rather than a dial --
   the previous weights measured 59.8 / 59.8 / 59.6 tok/s at `low` / `medium` / `xhigh`,
-  and the checkpoint served now takes no per-request thinking level at all, `--reasoning-
-  parser qwen4` being a launch flag -- so `agent-turbo` is the row that bakes `xhigh` and
-  `deep-chat` the one that bakes `medium`.
+  and what a baked level does on the checkpoint served now is unmeasured: the launcher
+  wires no per-request thinking control, `--reasoning-parser qwen4` being a launch flag
+  and its scripts carrying no `enable_thinking`, no `chat_template_kwargs` and no
+  `reasoning_effort` -- an absence in the launcher, not proof the endpoint rejects the
+  field, and the same weight family answers `high` per request on the Spark boxes -- so
+  `agent-turbo` is the row that bakes `xhigh` and `deep-chat` the one that bakes `medium`.
 - `deep-chat` is that same box, that same served id and that same window as `agent-turbo`,
   with `medium` baked: the dense conversational row, for a conversation that wants the
   fast box without asking for the xhigh shape. It is one of the four lanes that compact,
@@ -199,8 +202,8 @@ Notes that matter:
   `EVO_T1_FAST_COMPACTION_INPUT_LIMIT=98304`. The shipped default of that guard stays
   `24000`. The two lanes that hop here by default run their conversation on this box
   already, so the ordinary cost is one short call; what to watch for is a conversation
-  already on `agent-turbo` when a summary arrives, because the box holds roughly one
-  stream and the two then queue behind each other, making the summary slow rather than
+  already on `agent-turbo` when a summary arrives, because the box holds 2 concurrent
+  streams and the two then sit on that box together, making the summary slow rather than
   cheap. The rule is the guard's: the router forks at the smaller of that key and the
   declared window of whichever group the fork names, so what a limit has to leave is room
   for the summary reply - `98304` of the turbo's 262144 leaves 163840 for it, and `24000`

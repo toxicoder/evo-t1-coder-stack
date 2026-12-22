@@ -745,10 +745,12 @@ all. The shipped default is empty / `24000`; the two lines above are the opt-in,
 default stays. Roll back by blanking `_TARGET` and returning the guard to `24000`.
 
 One thing does move, and it is worth knowing before you set it: `compaction-turbo` and
-`agent-turbo` are the same vLLM process, which holds roughly one concurrent stream. The
-two lanes that hop here by default run their conversation on that box already, so what you
-can get is a summary arriving while a conversation already occupies `agent-turbo`, and then
-the two queue behind each other on that single stream and the summary comes back slow
+`agent-turbo` are the same vLLM process, and that box admits two concurrent streams by
+default (`--max-num-seqs 2` at `scripts/launch-vllm.sh:67` of
+`github.com/toxicoder/proxmox-lxc-qwen-rtx5090`). The two lanes that hop here by default
+run their conversation on that box already, so what you can get is a summary arriving while
+a conversation already occupies `agent-turbo`: the pair is the box's whole default capacity,
+and the summary competes for it instead of landing on an idle box, so it comes back slow
 rather than cheap. Leave the family map in place, or aim this hop at a Spark group, on a
 box you keep busy.
 
@@ -817,14 +819,16 @@ The two tiers differ in one way an operator has to know before selecting an alia
 it is a property of the backend rather than of this config:
 
 - The turbo box **validates** the served model id. Only the exact
-  `/models/Qwen4-35B-A3B-NVFP4` answers 200 - the bare `Qwen4-35B-A3B-NVFP4` and the
-  lower-cased form both answer 404 - so that string is spelled out in
-  `litellm/config.yaml` and a rename on the box is a config edit, not a restart. The id
-  is the box's own rather than this config's: it is the model the launcher of
-  `github.com/toxicoder/proxmox-lxc-qwen-rtx5090` serves, leading `/models/` included,
-  and the 404 measurement behind the rule was taken against the weights that box served
-  then, `Qwen3.8-27B-NVFP4`. It always emits a `reasoning` field, and takes roughly one
-  stream at a time.
+  `/models/Qwen4-35B-A3B-NVFP4` is the id the box serves, so that string is spelled out
+  in `litellm/config.yaml` and a rename on the box is a config edit, not a restart. The
+  id is the box's own rather than this config's: it is the model the launcher of
+  `github.com/toxicoder/proxmox-lxc-qwen-rtx5090` serves, leading `/models/` included.
+  Measured 2026-12-06 on the weights that box served then, `Qwen3.8-27B-NVFP4`, that id
+  without its `/models/` path and a lower-cased copy of it both answered 404 while the
+  served id verbatim answered 200. On those same weights the box emitted a `reasoning`
+  field on every answer and took about one stream at a time; the concurrency it runs at
+  now is two streams by default (`--max-num-seqs 2` at `scripts/launch-vllm.sh:67`), and
+  no throughput figure exists for the checkpoint it serves today.
 - Both bench boxes **ignore** the requested model id: `model: "any-name-works"`
   returns 200 from whichever GGUF is loaded, and the reply's `model` field carries the
   real id.
