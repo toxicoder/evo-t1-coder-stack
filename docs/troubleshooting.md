@@ -3424,9 +3424,9 @@ docker pull docker:29.10.2-dind
 
 - Cause: that image is not in the host's local image store, and Terraform never pulls
   it. The `docker_image` data source only inspects the store, and the devcontainer
-  template reads it ungated (`templates/devcontainer/main.tf:1755-1757`); the
+  template reads it ungated (`templates/devcontainer/main.tf:1789-1791`); the
   workspace template gates the same lookup on `count = local.dind_enabled ? 1 : 0`
-  (`templates/workspace/main.tf:1641-1644`), with the toggle defaulting to off
+  (`templates/workspace/main.tf:1684-1687`), with the toggle defaulting to off
   (`templates/workspace/coder.tf:151-155`).
 - So the workspace build fails at **plan** time, before anything is created, and it
   prints in the workspace's build log rather than anywhere inside the workspace.

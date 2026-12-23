@@ -382,9 +382,9 @@ Every `.tftpl` body in that directory, the `coder_script` resource that execs it
   `${coder_github_app_install_url}` interpolate.
 - `infisical-secrets.sh.tftpl` is the `coder_script "infisical_secrets"` body that fetches
   that workspace's own copy of the stack's credentials from the self-hosted vault on start
-  (`templates/workspace/main.tf:922-937`).
+  (`templates/workspace/main.tf:965-980`).
 
-  Its map is a single key, **`boot_log_lib`** (`templates/workspace/main.tf:934-936`): it
+  Its map is a single key, **`boot_log_lib`** (`templates/workspace/main.tf:977-979`): it
   declares no Terraform variable of its own, so the rendered text is identical for every
   workspace and carries no secret, because Coder stores a rendered `coder_script.script`
   as text on the server, and the one value it does take is the same library text
@@ -915,7 +915,7 @@ What a create form shows, in `workspace` order.
    The alias that workspace's Grok sessions start on, rendered as `[models] default` in
    that workspace's `~/.grok/config.toml`. What the dropdown offers is
    `local.model_choices` in each twin (`templates/workspace/main.tf:79`,
-   `templates/devcontainer/main.tf:362`), and each entry's `description` there is the one
+   `templates/devcontainer/main.tf:396`), and each entry's `description` there is the one
    that alias's `[model.*]` block in the config twin carries, so the form says about a
    model what the rendered file says.
 7. **Grok config extras** (`grok_config_extra`, textarea, mutable, default empty).
@@ -970,10 +970,37 @@ What a create form shows, in `workspace` order.
     (`templates/workspace/main.tf:385-412`, `templates/devcontainer/main.tf:193-220`);
     `order = 11`, so it sorts after the approval mode.
 
+### The memory cap and the reservation
+
+12. **Memory cap** (`workspace_memory_gib`, number input, mutable, default `32`). The hard
+    ceiling on this workspace's RAM in gibibytes, and it is a cap and not a reservation: it
+    lands as the container's cgroup `memory.max` limit, so a workspace below it shares the
+    rest of the box with every other workspace and with the host's own services, and one
+    that crosses it is OOM-killed. `32` is the default because this box carries 96 GiB and
+    also runs the inference stack; lower it to keep a busy neighbour alive, raise it for a
+    workspace that needs more than the default ceiling. Validated `1..256` GiB
+    (`templates/workspace/coder.tf:376-384`), in both twins
+    (`templates/workspace/main.tf:518-533`, `templates/devcontainer/main.tf:311-326`), and
+    `order = 12` sorts it after the model front door. A ceiling is not a hold in the other
+    direction either: three workspaces at the 32 GiB default can overcommit a 96 GiB box,
+    because nothing reserves what the cap allows.
+13. **Memory reservation** (`workspace_memory_reservation_gib`, number input, mutable,
+    default `0`). How much of that workspace's RAM the kernel protects first, in gibibytes,
+    and `0` - the default - dedicates nothing. Above `0` it lands as the container's cgroup
+    `memory.low` limit: under memory pressure the kernel reclaims the unreserved containers
+    first, so an idle workspace holding a reservation still keeps its share while the others
+    give theirs up. That is best-effort protection and not a guarantee - Docker cannot reach
+    the cgroup `memory.min` limit, so no value here promises dedicated RAM - and a reader
+    who reads it as one will size the box wrong. Keep it under the cap, because a value at
+    or above the cap is clamped to one gibibyte below it by the `min()` on the container
+    attribute (`templates/workspace/main.tf:1913`); validated `0..256` GiB
+    (`templates/workspace/coder.tf:386-394`), and `order = 13` sorts it after the cap.
+
 ### The `devcontainer` form's two questions
 
 `devcontainer` asks two questions instead: **Git repository** and **Build repo's dev
-container** (`use_devcontainer`, Yes/No, immutable), plus the same Grok and theme fields.
+container** (`use_devcontainer`, Yes/No, immutable), plus the same Grok, theme and memory
+fields.
 
 ## Template variables
 
@@ -1007,6 +1034,8 @@ alias (`templates/workspace/coder.tf:37-40`).
 | `docker_socket` | `""` | Optional Docker socket URI; empty means the provider default. |
 | `coder_agent_url` | `http://host.docker.internal:3002` | The URL the agent dials. Kept on the local plain listener so a public `CODER_ACCESS_URL` does not hairpin agent traffic through the reverse proxy. Empty keeps the provider-rendered access URL. |
 | `dind` | `false` | Turns on the per-workspace privileged daemon described below. Does not exist in `devcontainer`. |
+| `workspace_memory_gib` | `32` | The **Memory cap** field's default, in gibibytes, validated `1..256`. Lands as the container's cgroup `memory.max`: a ceiling, not a reservation, so a workspace below it shares the box and one that crosses it is OOM-killed, and three workspaces at 32 can overcommit a 96 GiB box. Both template twins carry it. |
+| `workspace_memory_reservation_gib` | `0` | The **Memory reservation** field's default, in gibibytes, validated `0..256`, and `0` dedicates nothing. Lands as the container's cgroup `memory.low`: best-effort protection under reclaim pressure rather than a guarantee - Docker cannot reach `memory.min` - and a value at or above the cap is clamped to one gibibyte below it. |
 | `repo_url` | `""` in `workspace`, `https://github.com/coder/coder` in `devcontainer` (Terraform); `.env.sample` `REPO_URL` overrides both to this stack's GitHub URL | Prefills the **Git repository** field. Both templates clone that URL on the first start; a later start leaves a folder that already holds a `.git` alone. `REPO_URL` in `.env` overrides the default. The sample value is this stack's own repo so **VS Code Web** opens `~/workspace/evo-t1-coder-stack`. |
 | `additional_repos` | `""` | The **Git repositories (additional)** textarea under the repository field. Extra URLs cloned into their own folder beside `repo_url`. |
 | `tz` | `""` | Optional IANA zone name pinned for every workspace started from this template, e.g. `America/New_York`. Empty follows the host, because the coder server mounts the host's `/etc/timezone` read-only and the provisioner reads that file. `scripts/push-template.sh` forwards it from `TZ` in the stack's `.env` at push time, so changing it means re-pushing the templates; that same `.env` key is also what compose hands the coder server for its own clock. |
@@ -1015,7 +1044,7 @@ alias (`templates/workspace/coder.tf:37-40`).
 | `context7_mcp` | `true` | Wires the cached `context7` MCP stdio server into Grok's rendered `config.toml`. The key is optional, so it ships without one. Set `CONTEXT7_MCP=false` and re-push to drop the block. |
 | `context7_api_key` | `""`, `sensitive` | Handed to the workspace as `CONTEXT7_API_KEY`. The rendered file names the variable. |
 | `grok_config_extra` | `""` | The **Grok config extras** textarea: free-form TOML appended verbatim, under a comment header, to that workspace's rendered `~/.grok/config.toml`. |
-| `infisical_enabled` | `false` | The vault's switch, and the first of two gates. Off means the workspace cannot tell Infisical exists: no `INFISICAL_*` key in the agent env, no `coder_script.infisical_secrets` at all (`templates/workspace/main.tf:922-923`), no boot log line. Forwarded only as `--var infisical_enabled=true` for a truthy `.env` `INFISICAL_ENABLED` (`scripts/push-template.sh:802-804`), which is the deliberate inverse of `OBSERVABILITY_ENABLED` - that bundle ships on, so here an absent key is off (`scripts/push-template.sh:789-796`). All eight `infisical_*` variables exist in both twins (`templates/workspace/coder.tf:291-358`, `templates/devcontainer/coder.tf:273-340`). |
+| `infisical_enabled` | `false` | The vault's switch, and the first of two gates. Off means the workspace cannot tell Infisical exists: no `INFISICAL_*` key in the agent env, no `coder_script.infisical_secrets` at all (`templates/workspace/main.tf:965-966`), no boot log line. Forwarded only as `--var infisical_enabled=true` for a truthy `.env` `INFISICAL_ENABLED` (`scripts/push-template.sh:802-804`), which is the deliberate inverse of `OBSERVABILITY_ENABLED` - that bundle ships on, so here an absent key is off (`scripts/push-template.sh:789-796`). All eight `infisical_*` variables exist in both twins (`templates/workspace/coder.tf:291-358`, `templates/devcontainer/coder.tf:273-340`). |
 | `infisical_url` | `""` | Handed to the boot fetch as `INFISICAL_DOMAIN`: the base URL of the self-hosted instance, e.g. `http://host.docker.internal:8182`. The CLI dials Infisical Cloud when handed no domain, so an empty value disables the fetch rather than guessing one, and a self-hosted vault nobody names is a wrong-server bug (`templates/workspace/coder.tf:299-303`). `//scripts:push-template` composes the value as `http://host.docker.internal:<INFISICAL_PORT>` rather than forwarding `.env`'s `INFISICAL_URL`, because that key is the address the stack host dials and a workspace has to reach the host gateway instead (`scripts/push-template.sh:806-827`). |
 | `infisical_project_id` | `""` | -> `INFISICAL_PROJECT_ID`. The project the export reads. Not a credential, but no read works without it, so an empty value disables the fetch the way an empty URL does (`templates/workspace/coder.tf:307-311`). |
 | `infisical_machine_identity_id` | `""` | -> `INFISICAL_MACHINE_IDENTITY_ID`. The machine identity the boot authenticates as - the id, never the token. It has no slot in any CLI argv, since the client id/secret are the credential, so it gates the fetch and records which identity the stack means (`templates/common/infisical-secrets.sh.tftpl:28-31`). |
@@ -2206,7 +2235,7 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
   command. The unbraced form (`$name`) needs no escape.
 
   - `infisical-secrets.sh.tftpl` is the sparsest body: its map is the single `boot_log_lib`
-  key (`templates/workspace/main.tf:934-936`), so apart from the one line that takes it every
+  key (`templates/workspace/main.tf:977-979`), so apart from the one line that takes it every
   braced expansion in it is shell text, none of it interpolates, and the rendered bytes are
   the same for every workspace.
 
