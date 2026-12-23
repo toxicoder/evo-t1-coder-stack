@@ -206,7 +206,7 @@ variable "grok_theme" {
 # values, per workspace.
 variable "grok_permission_mode" {
   type        = string
-  description = "Grok Build permission mode, rendered as [ui] permission_mode in this workspace's ~/.grok/config.toml. One of 'default', 'ask', 'auto' or 'always-approve': the first three prompt to some degree, 'default' leaving the policy to the CLI, 'ask' prompting before a tool runs and 'auto' prompting less; 'always-approve' is the product name for bypassPermissions and skips ordinary prompts. The stack defaults to always-approve so an unattended agent keeps working through a tool call that would otherwise wait on a question, and the [permission] lists the template ships still hold in every mode: the deny list refuses the secrets and destructive forms, and the ask list waits for the operator on the sensitive shell commands."
+  description = "Grok Build permission mode, rendered as [ui] permission_mode in this workspace's ~/.grok/config.toml. One of 'default', 'ask', 'auto' or 'always-approve': the first three prompt to some degree, 'default' leaving the policy to the CLI, 'ask' prompting before a tool runs and 'auto' prompting less; 'always-approve' is the product name for bypassPermissions and skips ordinary prompts. The stack defaults to always-approve so an unattended agent keeps working through a tool call that would otherwise wait on a question, and the [permission] lists the template ships still hold in every mode: the allow list approves ordinary work by rule so a mode switch does not bring the prompts back, the deny list refuses the secrets and destructive forms, and the ask list waits for the operator on the sensitive shell commands."
   default     = "always-approve"
 }
 

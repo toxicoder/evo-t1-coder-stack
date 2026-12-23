@@ -961,6 +961,13 @@ ask = [
   "Bash(docker system prune*)",
 ]
 allow = [
+  # Ordinary work is approved by rule, in every mode: allow rules run before a mode's
+  # prompt policy, so this keeps builds, tests, git verbs, and cd/echo chains from
+  # prompting in Normal-mode and subagent sessions, and it is what an unattended run
+  # (`grok -p`) needs. The dangerous set is not here - the deny list, the ask list, and
+  # the hook guards still outrank this line (deny > ask > allow). See
+  # docs/coder-templates.md, "The ask seam and the deny/ask/allow precedence".
+  "Bash(*)",
   "Read(**/.env.example)",
   "Edit(**/.env.example)",
   "Read(**/.env.sample)",
@@ -992,10 +999,12 @@ allow = [
   # back "headless run cannot ask for approval" and the child would finish a
   # whole task with its work uncommitted - the failure the seed text now argues
   # against. Every rule here is local to this checkout and undone by another git
-  # command: a branch, the index, a commit. `git push` is absent on purpose, so
-  # the one step that leaves the machine keeps asking for a human, and so does
-  # anything that can lose work (`git branch -D`, `git restore`,
-  # `git reset --hard`).
+  # command: a branch, the index, a commit. `git push` is no longer held out of this
+  # list by absence - `Bash(*)` approves a feature-branch push in every mode - so the
+  # gates that remain are the lists: the trunk push, `--delete`, and the force forms
+  # stay in ask and deny, as do `git branch -D` and `git reset --hard`. A single-file
+  # `git restore` is no longer prompt-gated; the hook guard still refuses the
+  # whole-tree form.
   "Bash(git switch *)",
   "Bash(git checkout -b *)",
   "Bash(git checkout -B *)",
