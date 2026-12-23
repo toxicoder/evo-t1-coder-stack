@@ -1034,15 +1034,17 @@ EOF
 @test "every router template name token sits on a server_name line" {
   # The staleness probe normalizes every server_name value out before comparing,
   # which is sound only while the render's env-dependent bytes are all names: a
-  # token on any other directive would survive the normalization, and a probe
-  # whose env file lost a naming key would read its fallback as proof of drift
-  # and heal a healthy conf. This test is the gate behind that claim, against
-  # the shipped template; the prose glob in the header is not a concrete token,
-  # so the [A-Z] class skips it.
+  # token on any other directive - or trailing a server_name line's semicolon -
+  # would survive the normalization, and a probe whose env file lost a naming
+  # key would read its fallback as proof of drift and heal a healthy conf. This
+  # test is the gate behind that claim: it runs the probe's own normalization
+  # regex over the shipped template and fails when a concrete token survives
+  # it; the prose glob in the header is not a concrete token, so the [A-Z]
+  # class skips it.
   local stray
-  stray="$(grep -n '__EVO_HOST_[A-Z]' "${REPO_ROOT}/proxy/router.conf.template" |
-    grep -v 'server_name' || true)"
-  assert_eq "no name token sits outside a server_name line" "" "${stray}"
+  stray="$(sed -E 's/^([[:space:]]*server_name[[:space:]]+)[^;]+;/\1<name>;/' \
+    "${REPO_ROOT}/proxy/router.conf.template" | grep -n '__EVO_HOST_[A-Z]' || true)"
+  assert_eq "no name token survives the probe's normalization" "" "${stray}"
 }
 
 @test "a stale mounted conf re-renders and recreates even when the pull moved no proxy path" {
