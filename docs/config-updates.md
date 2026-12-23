@@ -590,10 +590,10 @@ reseeds `~/.grok/config.toml` for exactly that reason.
   changed a `proxy/` path or when the conf on disk has drifted in structure from what
   `proxy/router.conf.template` renders now - the re-check weighs structure with public
   names aside, so a naming change alone leaves a healthy conf alone - and then
-  force-recreates the services those paths feed - `router` for the conf it mounts. Compose mounts that conf as ONE
-  read-only file, and the renderer replaces it with `mv -f`, so the replaced file is
-  invisible to the running container until it is recreated; a plain restart never
-  picks it up.
+  force-recreates the services those paths feed - `router` for the conf it mounts.
+  Compose mounts that conf as ONE read-only file, and the renderer replaces it with
+  `mv -f`, so the replaced file is invisible to the running container until it is
+  recreated; a plain restart never picks it up.
 
   - That box needs one file, and the paste-ready version of it - one `loadBalancer`
     at `:8080`, a router per name, Authelia on every name except LiteLLM, and the
