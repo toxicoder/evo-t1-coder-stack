@@ -416,3 +416,186 @@ setup() {
   run cmp "${REPO_ROOT}/proxy/router.conf" "${BATS_TEST_TMPDIR}/router.conf"
   [ "${status}" -eq 0 ]
 }
+
+# ---------------------------------------------------------- export_public_names
+
+# The renderer above reads the environment and nothing else, so these cases pin the one
+# function that carries an operator's naming keys from a file into it. Three helpers sit
+# in front of the cases because two of the function's properties are invisible to the
+# usual `run` idiom: a forked export dies with the fork, and a function that returns 0
+# while printing a warning is exactly the failure a `run` captures and hides.
+
+# load_names_lib - export_public_names reads its file through env_get, which ships in
+# scripts/lib/common.sh, and domain.sh sources nothing. common.sh defines a skip() of
+# its own, so it is sourced here rather than in setup(): the guards at the top of setup
+# call the runtime's skip and must keep calling it.
+load_names_lib() {
+  command -v env_get >/dev/null 2>&1 && return 0
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/scripts/lib/common.sh"
+}
+
+# names_env <line>... - write a fixture key=value file under this test's own tmpdir and
+# print its path. It is never sourced, the way the real env files are not.
+names_env() {
+  local file="${BATS_TEST_TMPDIR}/naming-keys.txt" line
+  : >"${file}"
+  for line in "$@"; do
+    printf '%s\n' "${line}" >>"${file}"
+  done
+  printf '%s' "${file}"
+}
+
+# call_names [file] - call the function directly, in this shell, with both streams
+# captured. The exports have to land here to be asserted on, so `run` is not an option;
+# NAMES_RC and NAMES_OUT carry the status and the output back out instead.
+call_names() {
+  NAMES_RC=0
+  NAMES_OUT="${BATS_TEST_TMPDIR}/names.out"
+  export_public_names "$@" >"${NAMES_OUT}" 2>&1 || NAMES_RC=$?
+}
+
+# The thirteen pinned keys, spelled once so a case that enumerates them cannot drift
+# from the loop inside the function.
+PINNED_KEYS=(
+  STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL STACK_DASHBOARD_NAME
+  STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME STACK_HERMES_NAME
+  STACK_GRAFANA_NAME STACK_INFISICAL_NAME STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME
+  STACK_DRAWIO_NAME
+)
+
+@test "export_public_names: a key the file carries and the environment does not is exported" {
+  load_names_lib
+  local fixture
+  fixture="$(names_env 'STACK_CODER_NAME=coderbox' 'STACK_HERMES_NAME=hermesbox')"
+  unset STACK_CODER_NAME STACK_HERMES_NAME
+  call_names "${fixture}"
+  [ "${NAMES_RC}" -eq 0 ]
+  [ "${STACK_CODER_NAME}" = "coderbox" ]
+  [ "${STACK_HERMES_NAME}" = "hermesbox" ]
+  # Exported, not merely assigned: the functions this feeds compose from the
+  # environment, and a child process is the proof of the difference.
+  run bash -c 'printf "%s" "${STACK_CODER_NAME-<unset>}"'
+  [ "${output}" = "coderbox" ]
+}
+
+@test "export_public_names: a key the environment already sets keeps the environment's value" {
+  # The precedence prod-stack.sh states, per key and not globally: the exported value
+  # wins, and the keys beside it in the same file still travel.
+  load_names_lib
+  local fixture
+  fixture="$(names_env 'STACK_CODER_NAME=coderbox' 'STACK_KASM_NAME=kasmbox')"
+  export STACK_CODER_NAME=from-env
+  call_names "${fixture}"
+  [ "${NAMES_RC}" -eq 0 ]
+  [ "${STACK_CODER_NAME}" = "from-env" ]
+  [ "${STACK_KASM_NAME}" = "kasmbox" ]
+  unset STACK_CODER_NAME
+}
+
+@test "export_public_names: a key in neither the file nor the environment stays unset" {
+  # Staying unset is what lets a caller's own default answer, where an empty string
+  # would answer instead and compose nothing.
+  load_names_lib
+  local fixture
+  fixture="$(names_env 'STACK_CODER_NAME=coderbox')"
+  unset STACK_ANCHOR_NAME
+  call_names "${fixture}"
+  [ "${NAMES_RC}" -eq 0 ]
+  [ -z "${STACK_ANCHOR_NAME+set}" ]
+}
+
+@test "export_public_names: a key the file carries with an empty value is not exported" {
+  # An operator who blanked a key meant "no value here", not "export an empty string":
+  # the composition functions read an unset key and fall back to their shipped prefix.
+  load_names_lib
+  local fixture
+  fixture="$(names_env 'STACK_KASM_NAME=' 'STACK_CODER_NAME=coderbox')"
+  unset STACK_KASM_NAME
+  call_names "${fixture}"
+  [ "${NAMES_RC}" -eq 0 ]
+  [ -z "${STACK_KASM_NAME+set}" ]
+  [ "${STACK_CODER_NAME}" = "coderbox" ]
+}
+
+@test "export_public_names: no argument, an empty argument and a missing file are all silent zeros" {
+  # A caller reaches this before a renderer whose contract is silence, so every one of
+  # these paths exports nothing, prints nothing on either stream, and returns 0.
+  load_names_lib
+  local fixture
+  fixture="$(names_env 'STACK_CODER_NAME=coderbox' 'STACK_DRAWIO_NAME=drawiobox')"
+  unset STACK_CODER_NAME STACK_DRAWIO_NAME
+  call_names
+  [ "${NAMES_RC}" -eq 0 ]
+  [ -z "${STACK_CODER_NAME+set}" ]
+  [ ! -s "${NAMES_OUT}" ]
+  call_names ""
+  [ "${NAMES_RC}" -eq 0 ]
+  [ -z "${STACK_CODER_NAME+set}" ]
+  [ ! -s "${NAMES_OUT}" ]
+  call_names "${BATS_TEST_TMPDIR}/absent.txt"
+  [ "${NAMES_RC}" -eq 0 ]
+  [ -z "${STACK_CODER_NAME+set}" ]
+  [ ! -s "${NAMES_OUT}" ]
+}
+
+@test "export_public_names: the thirteen pinned keys are the ones it reads" {
+  # The list is the contract: a key outside it is not this function's to export, even
+  # when it sits in the same file, so a port or a conf path cannot ride along.
+  load_names_lib
+  local fixture key
+  fixture="$(names_env \
+    'STACK_DOMAIN_BASE=pinned.example' \
+    'STACK_SUBDOMAIN_SUFFIX=pinbox' \
+    'STACK_ENV_LABEL=pin' \
+    'STACK_DASHBOARD_NAME=dashbox' \
+    'STACK_CODER_NAME=coderbox' \
+    'STACK_KASM_NAME=kasmbox' \
+    'STACK_LITELLM_NAME=litellmbox' \
+    'STACK_HERMES_NAME=hermesbox' \
+    'STACK_GRAFANA_NAME=grafanabox' \
+    'STACK_INFISICAL_NAME=infisicalbox' \
+    'STACK_NOTEDISCOVERY_NAME=notediscoverybox' \
+    'STACK_ANCHOR_NAME=anchorbox' \
+    'STACK_DRAWIO_NAME=drawiobox' \
+    'HERMES_WEBAPP_PORT=9121' \
+    'STACK_ROUTER_CONF=proxy/router.gen.conf' \
+    'STACK_PROMETHEUS_NAME=prombox')"
+  for key in "${PINNED_KEYS[@]}"; do
+    unset "${key}"
+  done
+  unset HERMES_WEBAPP_PORT STACK_ROUTER_CONF STACK_PROMETHEUS_NAME
+  call_names "${fixture}"
+  [ "${NAMES_RC}" -eq 0 ]
+  for key in "${PINNED_KEYS[@]}"; do
+    [ -n "${!key}" ] || fail "export_public_names left ${key} unset"
+  done
+  [ -z "${HERMES_WEBAPP_PORT+set}" ]
+  [ -z "${STACK_ROUTER_CONF+set}" ]
+  [ -z "${STACK_PROMETHEUS_NAME+set}" ]
+}
+
+@test "export_public_names: quotes around a value are stripped and the value keeps its spaces" {
+  # The file is read through the same reader the rest of the stack uses, so a quoted
+  # value arrives unquoted and a value with a space arrives whole.
+  load_names_lib
+  local fixture
+  fixture="$(names_env 'STACK_HERMES_NAME="hermes box"' 'STACK_ANCHOR_NAME=anchor-box')"
+  unset STACK_HERMES_NAME STACK_ANCHOR_NAME
+  call_names "${fixture}"
+  [ "${NAMES_RC}" -eq 0 ]
+  [ "${STACK_HERMES_NAME}" = "hermes box" ]
+  [ "${STACK_ANCHOR_NAME}" = "anchor-box" ]
+}
+
+@test "export_public_names: a key written twice in the file answers with its last line" {
+  # The reader takes the last match, so a file that sets a key twice - an appended
+  # override over an original - exports the override rather than the first word.
+  load_names_lib
+  local fixture
+  fixture="$(names_env 'STACK_GRAFANA_NAME=grafana-old' 'STACK_GRAFANA_NAME=grafana-new')"
+  unset STACK_GRAFANA_NAME
+  call_names "${fixture}"
+  [ "${NAMES_RC}" -eq 0 ]
+  [ "${STACK_GRAFANA_NAME}" = "grafana-new" ]
+}

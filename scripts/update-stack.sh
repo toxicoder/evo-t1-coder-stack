@@ -20,7 +20,9 @@
 #   5. converge the compose project         (vault refresh, then compose up,
 #                                            after a down when compose or the
 #                                            env file changed)
-#   6. restart what a bind mount changed    (compose restart <services>)
+#   6. restart what a bind mount changed    (compose restart <services>; a
+#                                            proxy/ change recreates the
+#                                            services that mount it)
 #   7. push the Coder templates             (push-template.sh)
 #   8. reseed the running workspaces        (refresh-configs.sh)
 #   9. print the stack status               (<flavour>-stack.sh status)
@@ -92,6 +94,8 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SELF_DIR}/lib/common.sh"
 # shellcheck source=lib/infisical.sh disable=SC1091
 source "${SELF_DIR}/lib/infisical.sh"
+# shellcheck source=lib/domain.sh disable=SC1091
+source "${SELF_DIR}/lib/domain.sh"
 # This CLI has no --json mode: a leftover JSON_MODE would route every report
 # line to stderr and leave stdout empty.
 unset JSON_MODE
@@ -506,7 +510,9 @@ services_for_path() {
 }
 
 # @function services_to_restart
-# Print the de-duplicated services a set of changed paths affects.
+# Print the de-duplicated services a set of changed paths affects, minus the
+# proxy/ paths: refresh_router_conf force-recreates those services itself,
+# because a restart cannot make a replaced single-file mount land.
 # Globals:
 #   CHANGED_PATHS
 # Arguments:
@@ -519,6 +525,9 @@ services_to_restart() {
   local path svc out=""
   while IFS= read -r path; do
     [ -n "${path}" ] || continue
+    case "${path}" in
+      proxy/*) continue ;;
+    esac
     # shellcheck disable=SC2046 # the service list is deliberately word-split
     for svc in $(services_for_path "${path}"); do
       case " ${out} " in
@@ -704,11 +713,126 @@ converge_stack() {
   return 0
 }
 
+# @function refresh_router_conf
+# Re-render the router conf compose mounts and recreate the services that read
+# it, when the pull changed a proxy/ path.
+# docker-compose.yml mounts the conf as ONE read-only file
+# (./proxy/${STACK_ROUTER_CONF:-router.conf}), and the renderer replaces the
+# file with mv -f, which swaps the inode: a single-file bind mount pins the
+# old inode, so a replaced conf stays invisible to the running container until
+# it is recreated. That is why this step's verb is up -d --force-recreate and
+# not the restart every other payload path uses.
+# Globals:
+#   CHANGED_PATHS, RESTART_MODE, DRY_RUN, ROOT_DIR, STACK_FLAVOUR
+# Arguments:
+#   None
+# Outputs:
+#   The section, the phase lines, the renderer's forwarded warning lines, and
+#   compose's own output
+# Returns:
+#   0 when no proxy/ path changed or every step worked, 1 otherwise
+refresh_router_conf() {
+  if [ "${RESTART_MODE}" = "never" ]; then
+    return 0
+  fi
+  if ! changed_paths_match 'proxy/*'; then
+    return 0
+  fi
+  section "Router conf"
+
+  local env_file="" router_conf="" services="" render_out="" render_rc=0 failed=0
+  local path="" svc="" service=""
+  env_file="$(stack_env_file)"
+  env_file="${env_file:-${ROOT_DIR}/.env}"
+
+  # Compose interpolates ${STACK_ROUTER_CONF:-router.conf} at parse time, and it
+  # reads the shell environment before the env file, so read them in that order
+  # too: a value the caller exported has to win, or this re-renders one conf and
+  # recreates the mount of the other. An unset value means the checked-in conf,
+  # which git already updated in the working tree: nothing to re-render.
+  router_conf="${STACK_ROUTER_CONF:-}"
+  [ -n "${router_conf}" ] || router_conf="$(env_get "${env_file}" STACK_ROUTER_CONF)"
+  case "${router_conf}" in
+    "")
+      note "STACK_ROUTER_CONF is unset: the mounted conf is the checked-in proxy/router.conf, which git already updated; nothing to re-render"
+      ;;
+    router.gen.conf)
+      phase "re-render proxy/router.gen.conf"
+      if [ ! -f "${ROOT_DIR}/proxy/router.conf.template" ]; then
+        # A missing template is the same end state as a renderer refusal - the
+        # conf on disk is not the template's - so it carries the same severity.
+        # The recreate still runs: it is what makes the conf on disk visible.
+        fail_item "proxy/router.conf.template is missing from ${ROOT_DIR}; the mounted conf cannot be re-rendered, so the services below come up on the conf already on disk, which may be stale"
+        failed=1
+      elif [ "${DRY_RUN}" = "1" ]; then
+        note "dry run: would run render_public_router_conf proxy/router.conf.template proxy/router.gen.conf"
+      else
+        export_public_names "${env_file}"
+        render_out="$(render_public_router_conf "${ROOT_DIR}/proxy/router.conf.template" "${ROOT_DIR}/proxy/router.gen.conf")" || render_rc=$?
+        # The renderer's warning: lines go to its stdout directly, not through
+        # this script's warn helper, so they are captured and forwarded.
+        if [ -n "${render_out}" ]; then
+          printf '%s\n' "${render_out}"
+        fi
+        if [ "${render_rc}" -ne 0 ]; then
+          fail_item "rendering proxy/router.gen.conf from proxy/router.conf.template did not complete (exit ${render_rc})"
+          failed=1
+        else
+          ok "re-rendered proxy/router.gen.conf"
+        fi
+      fi
+      ;;
+    *)
+      note "STACK_ROUTER_CONF=${router_conf} is not the rendered conf; nothing to re-render"
+      ;;
+  esac
+
+  # The services that mount the changed confs, from the same mapping the
+  # restarts use, de-duplicated the way services_to_restart does it.
+  while IFS= read -r path; do
+    [ -n "${path}" ] || continue
+    case "${path}" in
+      proxy/*)
+        # shellcheck disable=SC2046 # the service list is deliberately word-split
+        for svc in $(services_for_path "${path}"); do
+          case " ${services} " in
+            *" ${svc} "*) ;;
+            *) services="${services}${svc} " ;;
+          esac
+        done
+        ;;
+    esac
+  done <<<"${CHANGED_PATHS}"
+
+  if [ "${DRY_RUN}" = "1" ]; then
+    note "dry run: would run compose up -d --force-recreate ${services% }"
+  else
+    for service in ${services}; do
+      phase "recreate ${service}"
+      # shellcheck disable=SC2086 # the loop word-splits one space-separated line
+      if ! stack_compose up -d --force-recreate "${service}"; then
+        fail_item "recreating ${service} did not complete - check with: bazelisk run //scripts:${STACK_FLAVOUR}-stack -- logs --tail 50 ${service}"
+        failed=1
+      else
+        ok "recreated ${service}"
+      fi
+    done
+  fi
+  if [ "${failed}" = "1" ]; then
+    return 1
+  fi
+  return 0
+}
+
 # @function restart_changed_services
 # Restart the services whose bind-mounted payload the pull changed.
 # A payload edit leaves the mount spec alone, so `up -d` sees no config delta
-# and keeps the old process; restart is what makes the file land. A service
-# that is not running is left to the compose error, which the summary reports.
+# and keeps the old process; restart is what makes the file land for a
+# directory mount. A proxy/ conf is the exception: compose mounts it as one
+# file, the renderer replaces that file with mv -f, and the mount stays on
+# the old inode, so refresh_router_conf force-recreates those services
+# instead, and services_to_restart skips them. A service that is not running
+# is left to the compose error, which the summary reports.
 # Globals:
 #   CHANGED_PATHS, RESTART_MODE, DRY_RUN
 # Arguments:
@@ -725,7 +849,7 @@ restart_changed_services() {
   services="$(services_to_restart)"
   if [ -z "${services}" ]; then
     section "Restarts"
-    note "no bind-mounted payload changed; nothing to restart"
+    note "nothing to restart: no bind-mounted payload outside proxy/ changed"
     return 0
   fi
   section "Restarts"
@@ -898,6 +1022,8 @@ main() {
     summary "bazelisk run //scripts:${STACK_FLAVOUR}-stack -- logs --tail 100"
     return 1
   fi
+
+  refresh_router_conf || failed=1
 
   restart_changed_services || failed=1
 
