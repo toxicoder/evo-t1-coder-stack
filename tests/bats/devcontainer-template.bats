@@ -672,26 +672,29 @@ setup() {
   [ "${status}" -eq 0 ]
 }
 
-@test "git policy: both twins pre-allow the local commit verbs and keep the push gated" {
-  # The seed tells an agent to cut a branch before the first edit and commit each
-  # unit as it lands. A grant it cannot get turns that into a task that ends with
-  # the work uncommitted: an unattended run (`grok -p`, how the delegation skill
-  # launches its children) answers "headless run cannot ask for approval" and
-  # drops the call outright. So the verbs that policy needs are pre-allowed, and
-  # only those: each is local to the checkout and undone by another git command.
-  # The push stays a human step, and so does anything that can lose work.
-  local tpl allow deny allow_block="" deny_block="" first=1
+@test "git policy: both twins pre-allow ordinary work with Bash(*) and keep the push gated" {
+  # `Bash(*)` is the ordinary-work grant: allow rules run before a mode's prompt
+  # policy, so builds, tests, git verbs, and cd/echo chains stop prompting in
+  # Normal-mode and subagent sessions, and an unattended run (`grok -p`, how the
+  # delegation skill launches its children) has nobody to ask and so finishes its
+  # work committed. What that line must not swallow is the dangerous set, which
+  # outranks it in every mode (deny > ask > allow): the lists carrying it are
+  # pinned here, the trunk push and `--delete` in ask, the force forms in deny.
+  local tpl allow ask deny allow_block="" deny_block="" first=1
   local verbs=(
     '"Bash(git switch *)"'
     '"Bash(git checkout -b *)"'
     '"Bash(git checkout -B *)"'
     '"Bash(git add *)"'
     '"Bash(git commit *)"')
-  local gated=(
-    '"Bash(git push '
-    '"Bash(git restore '
-    '"Bash(git reset --hard '
-    '"Bash(git branch -D ')
+  local asked=(
+    '"Bash(git push --delete*)"'
+    '"Bash(git push *main)"'
+    '"Bash(git push *master)"')
+  local denied=(
+    '"Bash(git push -f*)"'
+    '"Bash(git push --force*)"'
+    '"Bash(git push --force-with-lease*)"')
   local escapes=(
     '"Bash(git commit --no-verify *)"'
     '"Bash(git commit -n *)"'
@@ -707,15 +710,25 @@ setup() {
     run sed -n '/^deny = \[/,/^\]/p' "${tpl}"
     [ "${status}" -eq 0 ]
     deny="${output}"
+    run sed -n '/^ask = \[/,/^\]/p' "${tpl}"
+    [ "${status}" -eq 0 ]
+    ask="${output}"
     for item in "${verbs[@]}"; do
       [[ "${allow}" == *"${item}"* ]] || {
         echo "${tpl} never pre-allows ${item}" >&2
         return 1
       }
     done
-    for item in "${gated[@]}"; do
-      [[ "${allow}" != *"${item}"* ]] || {
-        echo "${tpl} pre-allows ${item}, which the policy keeps gated" >&2
+    # The grant every other check in this test depends on: without it the
+    # prompts come back, and a headless run has nobody to ask.
+    [[ "${allow}" == *'"Bash(*)"'* ]] || {
+      echo "${tpl} never pre-allows Bash(*)" >&2
+      return 1
+    }
+    # The dangerous set the allow line must not swallow: first the ask list.
+    for item in "${asked[@]}"; do
+      [[ "${ask}" == *"${item}"* ]] || {
+        echo "${tpl} never asks for ${item}" >&2
         return 1
       }
     done
@@ -724,6 +737,13 @@ setup() {
     for item in "${escapes[@]}"; do
       [[ "${deny}" == *"${item}"* ]] || {
         echo "${tpl} does not deny ${item}" >&2
+        return 1
+      }
+    done
+    # Then the deny list's force forms, which no later command on the remote undoes.
+    for item in "${denied[@]}"; do
+      [[ "${deny}" == *"${item}"* ]] || {
+        echo "${tpl} deny block never carries ${item}" >&2
         return 1
       }
     done
