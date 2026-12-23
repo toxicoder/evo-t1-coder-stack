@@ -715,30 +715,37 @@ converge_stack() {
 
 # @function router_conf_stale
 # Report whether the rendered router conf compose mounts has drifted from what the
-# tokenized template renders now. The template carries __EVO_HOST_*__ tokens, so it
-# is never byte-identical to the rendered conf: the only ground truth is to render
-# the template to a scratch file with the naming parts the env file holds, then
-# compare those bytes to the conf on disk. A box whose conf went stale before this
-# step could re-render it - and no later proxy-touching pull is guaranteed to
-# regenerate it - is stale exactly when those bytes differ.
+# tokenized template renders now. The template carries __EVO_HOST_*__ tokens, so
+# render it to a scratch file with the naming parts the env file holds and compare
+# that render to the conf on disk with every server_name value normalized out.
+# Names are the render's only env-dependent part - each __EVO_HOST_*__ token sits
+# on a server_name line and nowhere else - and a probe whose env file lost a
+# naming key would render fallback names that differ from a healthy conf, so a
+# byte comparison would read that as proof of drift and heal the conf with
+# defaults. Structure is what a template change moves, so structure is what the
+# comparison weighs. A box whose conf went stale before this step could re-render
+# it - and no later proxy-touching pull is guaranteed to regenerate it - is stale
+# exactly when the two structures differ.
 # Globals:
 #   ROOT_DIR
 # Arguments:
 #   $1 - path to the env file holding the naming parts
 # Outputs:
-#   Nothing
+#   Nothing on stdout; export_public_names leaves the env file's naming keys
+#   exported in the caller's shell
 # Returns:
-#   0 when the mounted conf differs from the template's render (stale), 1 when
-#   they match or nothing can be proved from (a missing template or conf, or a
-#   render the naming parts cannot complete)
+#   0 when the mounted conf's structure differs from the template's render
+#   (stale), 1 when they match or nothing can be proved from (a missing template
+#   or conf, or a render the naming parts cannot complete)
 router_conf_stale() {
   local env_file="${1:-}" template="${ROOT_DIR}/proxy/router.conf.template"
   local mounted="${ROOT_DIR}/proxy/router.gen.conf" tmp="" ret=1
+  local names_re='s/^([[:space:]]*server_name[[:space:]]+)[^;]+;/\1<name>;/'
   [ -f "${template}" ] && [ -f "${mounted}" ] || return 1
   tmp="$(mktemp "${TMPDIR:-/tmp}/router-conf-stale.XXXXXX")" || return 1
   if export_public_names "${env_file}" &&
     render_public_router_conf "${template}" "${tmp}" >/dev/null 2>&1; then
-    if ! cmp -s "${tmp}" "${mounted}"; then
+    if ! cmp -s <(sed -E "${names_re}" "${tmp}") <(sed -E "${names_re}" "${mounted}"); then
       ret=0
     fi
   fi

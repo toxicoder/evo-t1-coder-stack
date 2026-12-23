@@ -954,11 +954,11 @@ EOF
   assert_not_match "and the stale upstream is gone" '9119' "${conf}"
 }
 
-@test "router_conf_stale proves drift by rendering the template and comparing bytes" {
+@test "router_conf_stale proves drift by rendering the template and comparing structures" {
   # The helper composes public names through domain.sh and renders the template to
   # a scratch file, so source that library and load the helper, then point it at a
   # fixture conf and template. The probe prints nothing and returns 0 only when the
-  # mounted conf differs from what the template renders now.
+  # mounted conf's structure differs from what the template renders now.
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/lib/domain.sh"
   load_fn scripts/update-stack.sh router_conf_stale
@@ -997,6 +997,38 @@ EOF
   rm -f "${ROOT_DIR}/proxy/router.gen.conf"
   run router_conf_stale "${ROOT_DIR}/.env"
   [ "${status}" -eq 1 ]
+}
+
+@test "a naming key the env file lost reads as no proof, not drift" {
+  # The false heal: the mounted conf was rendered while STACK_CODER_NAME was set,
+  # and the probe's env file has since lost it, so the render now composes the
+  # fallback coder name. A byte comparison would read the differing name as proof
+  # of drift and overwrite a healthy conf with defaults; the normalized comparison
+  # weighs structure, which a naming change does not move, and stays silent.
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/domain.sh"
+  load_fn scripts/update-stack.sh router_conf_stale
+  ROOT_DIR="${BATS_TEST_TMPDIR?}"
+  mkdir -p "${ROOT_DIR}/proxy"
+  cat >"${ROOT_DIR}/.env" <<'EOF'
+STACK_DOMAIN_BASE=example.com
+STACK_SUBDOMAIN_SUFFIX=evo
+STACK_ENV_LABEL=prod
+STACK_HERMES_NAME=hermes
+STACK_ROUTER_CONF=router.gen.conf
+EOF
+  printf 'server_name __EVO_HOST_CODER__;\nserver_name __EVO_HOST_HERMES__;\n' >"${ROOT_DIR}/proxy/router.conf.template"
+  # The healthy conf, rendered while STACK_CODER_NAME=coderbox was set.
+  printf 'server_name coderbox-prod-evo.example.com;\nserver_name hermes-prod-evo.example.com;\n' >"${ROOT_DIR}/proxy/router.gen.conf"
+  run router_conf_stale "${ROOT_DIR}/.env"
+  [ "${status}" -eq 1 ]
+  assert_eq "the probe prints nothing" "" "${output}"
+
+  # The same comparison still proves a template change: a directive the mounted
+  # conf does not carry is structure the render now has, so the probe reads it.
+  printf 'server_name __EVO_HOST_CODER__;\nserver_name __EVO_HOST_HERMES__;\nproxy_read_timeout 9s;\n' >"${ROOT_DIR}/proxy/router.conf.template"
+  run router_conf_stale "${ROOT_DIR}/.env"
+  [ "${status}" -eq 0 ]
 }
 
 @test "a stale mounted conf re-renders and recreates even when the pull moved no proxy path" {
