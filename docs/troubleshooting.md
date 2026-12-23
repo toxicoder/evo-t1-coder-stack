@@ -4678,8 +4678,8 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
   `proxy/router.gen.conf` instead only survives until the next re-render from
   the parts: the next `bazelisk run //scripts:bootstrap`, or a `bazelisk run
   //scripts:update-stack` whose pull changed a `proxy/` path or whose drift re-check
-  finds the mounted conf differing from the template's render
-  (`refresh_router_conf`, `scripts/update-stack.sh:775`).
+  finds the mounted conf differing from the template's render in structure, with
+  public names compared aside (`refresh_router_conf`, `scripts/update-stack.sh:775`).
 - A part carrying an extra dot is the other failure this table cannot catch: the
   composed name sits more than one label under the zone, the wildcard does not cover
   it, and the browser aborts with `ERR_SSL_VERSION_OR_CIPHER_MISMATCH` before Traefik
@@ -4746,9 +4746,9 @@ still mounted. `STACK_ROUTER_CONF` in `.env` names it, as the `421` entry reads.
 
 - `bazelisk run //scripts:update-stack` closes both in one run: it re-renders the
   mounted conf when the pull changed a `proxy/` path or when the conf on disk has
-  drifted from what `proxy/router.conf.template` renders now - the drift re-check
-  (`router_conf_stale`) is what heals a conf that went stale before any later pull
-  would touch `proxy/` again (`refresh_router_conf`,
+  drifted in structure from what `proxy/router.conf.template` renders now - the drift
+  re-check (`router_conf_stale`) weighs structure with public names aside and is what
+  heals a conf that went stale before any later pull would touch `proxy/` again (`refresh_router_conf`,
   `scripts/update-stack.sh:775`) - and a `proxy/` path comes up with
   `up -d --force-recreate` (`scripts/update-stack.sh:879`) where every other
   payload path still gets a `restart` (`scripts/update-stack.sh:925`).
