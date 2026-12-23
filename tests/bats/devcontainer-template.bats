@@ -680,7 +680,7 @@ setup() {
   # work committed. What that line must not swallow is the dangerous set, which
   # outranks it in every mode (deny > ask > allow): the lists carrying it are
   # pinned here, the trunk push and `--delete` in ask, the force forms in deny.
-  local tpl allow ask deny allow_block="" deny_block="" first=1
+  local tpl allow ask deny allow_block="" deny_block="" ask_block="" first=1
   local verbs=(
     '"Bash(git switch *)"'
     '"Bash(git checkout -b *)"'
@@ -758,9 +758,14 @@ setup() {
         echo "the two twins no longer ship one deny list" >&2
         return 1
       }
+      [ "${ask}" = "${ask_block}" ] || {
+        echo "the two twins no longer ship one ask list" >&2
+        return 1
+      }
     fi
     allow_block="${allow}"
     deny_block="${deny}"
+    ask_block="${ask}"
   done
 }
 
