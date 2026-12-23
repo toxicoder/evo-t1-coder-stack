@@ -235,15 +235,17 @@ strip_container_memory() {
   done
 }
 
-@test "twins: the two twins carry the same two arguments, and the sidecar carries neither" {
+@test "twins: the two twins carry the same two arguments and the same wording, and the sidecar carries neither" {
   # The twins are independent payload copies, so a fix that lands in one of them alone has
   # to go red. The sidecar is the guard on the range itself: a cap parked on the dind
   # container would fight the workspace one, and a suite that read the wrong block would
   # stay green.
-  local twin blk cap reservation
-  local -a caps reservations
+  local twin blk cap reservation field
+  local -a caps reservations labels descriptions
   caps=()
   reservations=()
+  labels=()
+  descriptions=()
   for twin in workspace devcontainer; do
     blk="$(container_block "${twin}" workspace)"
     [[ -n ${blk} ]] ||
@@ -261,6 +263,16 @@ strip_container_memory() {
       fail "templates/${twin}: docker_container \"dind\" carries a memory argument; the cap belongs to the workspace container, and a second one on the sidecar would bound the box instead of the workspace"
     [ "$(attr_count "${blk}" memory_reservation)" -eq 0 ] ||
       fail "templates/${twin}: docker_container \"dind\" carries a memory_reservation argument beside the workspace container's own"
+    # The wording is the part of the seam nothing else reads. The two blocks are independent
+    # payload copies, so a description or display_name edited in one twin alone leaves every
+    # other assertion green while the two forms ask the operator different questions.
+    for field in workspace_memory_gib workspace_memory_reservation_gib; do
+      blk="$(block "^data \"coder_parameter\" \"${field}\"" "$(twin_file "${twin}" main.tf)")"
+      [[ -n ${blk} ]] ||
+        fail "templates/${twin}/main.tf: no coder_parameter block for ${field} to compare its wording against the other twin"
+      labels+=("$(squeezed "$(attr "${blk}" display_name)")")
+      descriptions+=("$(squeezed "$(attr "${blk}" description)")")
+    done
   done
   [ "${#caps[@]}" -eq 2 ] ||
     fail "the loop read ${#caps[@]} of the two twins, so there is nothing to compare against"
@@ -268,6 +280,16 @@ strip_container_memory() {
     fail "the two twins disagree on the cap argument: memory = ${caps[0]} in one and ${caps[1]} in the other"
   [ "${reservations[0]}" = "${reservations[1]}" ] ||
     fail "the two twins disagree on the reservation argument: memory_reservation = ${reservations[0]} in one and ${reservations[1]} in the other"
+  [ "${#labels[@]}" -eq 4 ] ||
+    fail "the loop read ${#labels[@]} of the four display names, two per twin, so there is nothing to compare against"
+  [ "${labels[0]}" = "${labels[2]}" ] ||
+    fail "the two twins disagree on the display_name of the cap: ${labels[0]} in one and ${labels[2]} in the other"
+  [ "${labels[1]}" = "${labels[3]}" ] ||
+    fail "the two twins disagree on the display_name of the reservation: ${labels[1]} in one and ${labels[3]} in the other"
+  [ "${descriptions[0]}" = "${descriptions[2]}" ] ||
+    fail "the two twins disagree on the description of the cap, so the two forms explain the same field differently"
+  [ "${descriptions[1]}" = "${descriptions[3]}" ] ||
+    fail "the two twins disagree on the description of the reservation, so the two forms explain the same field differently"
 }
 
 @test "extractor: a container block stripped of the arguments still answers a file-wide grep for the fields" {
