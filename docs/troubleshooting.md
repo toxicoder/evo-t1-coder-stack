@@ -3433,10 +3433,10 @@ docker pull docker:29.10.2-dind
 - A dind tag bump is the usual trigger. It leaves the host store one tag behind, and
   the routine update path had no way to close that: `update-stack` never runs
   `scripts/bootstrap.sh` - it refreshes the router conf itself now
-  (`refresh_router_conf`, `scripts/update-stack.sh:734`), but a conf refresh is
+  (`refresh_router_conf`, `scripts/update-stack.sh:768`), but a conf refresh is
   not a bootstrap run - its host step is `setup-host.sh --repair`
-  (`scripts/update-stack.sh:1010`) and its template step is `push-template.sh`
-  (`scripts/update-stack.sh:1034`) - and bootstrap was the only other place that
+  (`scripts/update-stack.sh:1069`) and its template step is `push-template.sh`
+  (`scripts/update-stack.sh:1093`) - and bootstrap was the only other place that
   pulled.
 - Fix (automatic): re-run the push. `push-template` resolves the refs the templates it
   is about to push pin, and pulls each one the host store lacks in its `Preflight`
@@ -4677,8 +4677,9 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
   - Editing the rendered
   `proxy/router.gen.conf` instead only survives until the next re-render from
   the parts: the next `bazelisk run //scripts:bootstrap`, or a `bazelisk run
-  //scripts:update-stack` whose pull changed a `proxy/` path
-  (`refresh_router_conf`, `scripts/update-stack.sh:734`).
+  //scripts:update-stack` whose pull changed a `proxy/` path or whose drift re-check
+  finds the mounted conf differing from the template's render
+  (`refresh_router_conf`, `scripts/update-stack.sh:768`).
 - A part carrying an extra dot is the other failure this table cannot catch: the
   composed name sits more than one label under the zone, the wildcard does not cover
   it, and the browser aborts with `ERR_SSL_VERSION_OR_CIPHER_MISMATCH` before Traefik
@@ -4743,11 +4744,14 @@ still mounted. `STACK_ROUTER_CONF` in `.env` names it, as the `421` entry reads.
 
 #### Remedy
 
-- `bazelisk run //scripts:update-stack` now closes both in one run: it re-renders
-  the mounted conf when the pull changed a `proxy/` path (`refresh_router_conf`,
-  `scripts/update-stack.sh:734`), and a `proxy/` path comes up with
-  `up -d --force-recreate` (`scripts/update-stack.sh:813`) where every other
-  payload path still gets a `restart` (`scripts/update-stack.sh:859`).
+- `bazelisk run //scripts:update-stack` closes both in one run: it re-renders the
+  mounted conf when the pull changed a `proxy/` path or when the conf on disk has
+  drifted from what `proxy/router.conf.template` renders now - the drift re-check
+  (`router_conf_stale`) is what heals a conf that went stale before any later pull
+  would touch `proxy/` again (`refresh_router_conf`,
+  `scripts/update-stack.sh:768`) - and a `proxy/` path comes up with
+  `up -d --force-recreate` (`scripts/update-stack.sh:872`) where every other
+  payload path still gets a `restart` (`scripts/update-stack.sh:918`).
 - On a box that must be fixed by hand: `bazelisk run //scripts:bootstrap`
   re-renders from the parts, then recreate `router` so the mount resolves the
   new file - the same recreate the `421` entry above names.
@@ -4866,7 +4870,7 @@ curl -sS --noproxy '*' -o /dev/null -D - \
   gitignored `router.gen.conf` -- the render from the template has to be applied
   first: `bazelisk run //scripts:bootstrap` does it by hand, and `bazelisk run
   //scripts:update-stack` now does it in the same run that recreates the sidecar
-  (`refresh_router_conf`, `scripts/update-stack.sh:734`). That probe bypasses Traefik
+  (`refresh_router_conf`, `scripts/update-stack.sh:768`). That probe bypasses Traefik
   and Authelia, so a reply there
   that differs from the browser's `https://` URL puts the fault on the cloud hops rather
   than here. The Traefik and Authelia files are not in this repo, so read

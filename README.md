@@ -803,7 +803,9 @@ compose mounts `./proxy/${STACK_ROUTER_CONF:-router.conf}` as one read-only file
 the renderer replaces it with `mv -f`, which swaps the inode, so the running container
 stays on the old conf until its service is recreated. That is why a `proxy/` path
 recreates instead of restarting, and why the run re-renders `proxy/router.gen.conf`
-from `proxy/router.conf.template` first when `STACK_ROUTER_CONF` names `router.gen.conf`.
+from `proxy/router.conf.template` first when `STACK_ROUTER_CONF` names
+`router.gen.conf` - on a `proxy/` path or when the mounted conf has drifted from the
+template, so a conf that went stale heals on the next deploy.
 
 ### Useful flags
 
