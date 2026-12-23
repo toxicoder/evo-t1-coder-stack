@@ -1831,6 +1831,22 @@ workspace restart.
   `chown`, an `rm` that is not the denied `-rf` form
   (`templates/workspace/grok-config.toml.tftpl:879`) - so the lists are
   the whole of the gate that remains.
+- The lists gate the spelling they carry, and the spellings they do not
+  carry now ride `Bash(*)` in the prompting modes: a trailing flag after
+  the branch name (`git push origin main --tags`), a prefix the anchored
+  globs and the hook EREs miss (`git -C <repo> push --force`;
+  `templates/common/hooks.deny-patterns.txt:94-95` require `git push`
+  adjacency and a whitespace-or-end terminator), `git push --all` or
+  `git push origin HEAD`, shell egress (`curl`, `wget`, `ssh`, `scp`, `nc`
+  carry no entry or hook), and a write that edits the agent's own
+  permission config (`sed -i` on `~/.grok/config.toml` is named by no
+  list, and the CLI's always-prompt rule for permission-file writes
+  (`~/.grok/docs/user-guide/22-permissions-and-safety.md:106`) sits behind
+  the rule match in the pipeline). Under the shipped always-approve
+  default these already ran unprompted, so the delta is the three
+  prompting modes. Trunk and force pushes stay forbidden by the rulebook
+  (`docs/branching.md`) and the hook guards; the permission layer gates
+  the spelled dangerous set, not every spelling of it.
 - The relaxation is a rule rather than a mode change because of what the
   waits turned out to be: every real permission wait across the 30 newest
   sessions in this workspace's store was routine work - `cd <repo> && git
