@@ -4700,7 +4700,7 @@ with an upstream port nothing listens on:
 bazelisk run //scripts:prod-stack -- logs router
 ```
 
-```
+```text
 connect() failed (111: Connection refused) while connecting to upstream,
 upstream: "http://172.18.0.23:9119/", host: "hermes-<box>.<zone>"
 ```
