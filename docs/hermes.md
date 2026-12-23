@@ -512,7 +512,7 @@ bazelisk run //scripts:hermes-doctor -- --dry-run # print the compose line, insp
 | `approvals` | manual, with cron and unattended both deny |
 | `terminal-cwd`, `write-root`, `web-lane`, `keyless-egress`, `mcp-servers`, `seed-drift`, `mount-identity`, `image-pin`, `model-key`, `dashboard`, `memories` | - |
 | `anywhere-door` | the API server's enabled/keyed/bound state, and whether the push channel can be answered by strangers |
-| `webapp-door` | whether the v0.23.0 Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is open on `:9120` behind basic auth, so the gateway's browser door is the Webapp. A seed that closes the door fails, and an operator edit that closes the volume copy or the container env warns |
+| `webapp-door` | whether the Webapp listener is switched on in the seed, in the volume copy, or in the container env; it is open on `:9120` behind basic auth, so the gateway's browser door is the Webapp. A seed that closes the door, or a seed holding no `webapp:` block, fails. A volume copy that closes the door, or one holding no block because it was seeded before that block existed, warns and names the `--force` reseed: an absent block is reported as absent, never read as an open door |
 | `agent-verbs` | whether the assistant can still reach `scripts/coder-sessions.sh` and the socket those verbs read |
 | `workspace-ops` | whether `scripts/workspace-ops.sh` is on the checkout, parses, and its read-only `list` verb answers 0 |
 | `host-ops` | whether `scripts/host-ops.sh` is on the checkout, parses, and its read-only `check` verb answers 0 |
@@ -979,6 +979,13 @@ Setting that key with `hermes config set` is the
 in-container alternative. `HERMES_WEBAPP_PUBLIC_URL` is not in the volume; the
 seed's `public_url` ref expands against the container env at gateway boot, so
 recreate the container and the env applies.
+
+The rule bites on a pull: a change to the seed cannot reach an existing volume,
+because `config.yaml` is written only where there is none. One that changed
+`hermes/config.yaml` - the `webapp:` block that moved the browser door onto
+`:9120` - needs the `--force` reseed above and a recreate, and a box that missed
+it binds nothing on `:9120` and its public name answers `502`
+([troubleshooting.md](troubleshooting.md)).
 
 ### Adding a skill
 

@@ -746,7 +746,54 @@ assert_report_lacks() {
   run_doctor --check webapp-door
   assert_status 0 "the volume copy the container loads"
   assert_report_has "names the file it read" \
-    'webapp is disabled in an operator edit .*volume.*/config.yaml'
+    'warning: webapp is closed in the volume copy \(.*volume.*/config.yaml\): the gateway loads it'
+  assert_report_has "says the two copies disagree and names the reseed" \
+    'the seed and the volume disagree, and hermes-bootstrap --data <mount> --force is what carries the seed into an existing volume'
+  assert_report_lacks "never reads a volume copy as an operator edit" \
+    'webapp is disabled in an operator edit \(.*volume.*/config.yaml\)'
+}
+
+@test "doctor: a volume seeded before the Webapp block is absent, never an open door" {
+  mkdir -p "${VOL}"
+  printf 'config_version: 51\nmodel:\n  default: stack/coder\n' >"${VOL}/config.yaml"
+  run_doctor --check webapp-door
+  assert_status 0 "a volume the gateway loads that holds no webapp: block"
+  assert_report_has "names the file it read and what the block would have bound" \
+    'warning: webapp is absent from .*volume.*/config.yaml: the file holds no webapp: block, so the gateway binds no listener on 9120 and a public name answers 502'
+  assert_report_has "names the reseed that carries the seed into an existing volume" \
+    'a volume seeded before the Webapp block keeps its own copy, and hermes-bootstrap --data <mount> --force is what carries the seed into it'
+  assert_report_lacks "never reports an open door from an absent block" \
+    'ok: webapp door: open on 9120'
+}
+
+@test "doctor: a seed with no webapp block at all is a failure" {
+  printf 'model:\n  default: stack/coder\n' >"${CHECKOUT}/hermes/config.yaml"
+  run_doctor --check webapp-door
+  assert_status 1 "a seed that holds no webapp: block"
+  assert_report_has "names the seed and where a fresh volume comes from" \
+    'error: the seed hermes/config.yaml holds no webapp: block: the shipped posture serves the browser from the gateway Webapp on :9120, and a fresh volume seeds from this file'
+}
+
+@test "doctor: a stale volume does not mask the seed fault beside it" {
+  seed_volume
+  printf 'model:\n  default: stack/coder\n' >"${CHECKOUT}/hermes/config.yaml"
+  printf 'config_version: 51\nmodel:\n  default: stack/coder\n' >"${VOL}/config.yaml"
+  run_doctor --check webapp-door
+  assert_status 1 "a seed holding no webapp: block on a box whose volume holds none either"
+  assert_report_has "the seed keeps the verdict" \
+    'error: the seed hermes/config.yaml holds no webapp: block'
+  assert_report_lacks "the volume's own absence does not downgrade it to a warning" \
+    'warning: webapp is absent from'
+}
+
+@test "doctor: a run with no readable config says the door is unproven" {
+  rm -f "${CHECKOUT}/hermes/config.yaml"
+  run_doctor_bare --check webapp-door
+  assert_status 0 "a run with neither a seed nor a volume to read"
+  assert_report_has "says the door is unproven and names the flag" \
+    'note: webapp door: no readable config to judge, so the door is unproven - --data DIR names the volume'
+  assert_report_lacks "never reports an open door it never read" \
+    'ok: webapp door: open on 9120'
 }
 
 @test "doctor: a Webapp the container was created with is the shipped state" {

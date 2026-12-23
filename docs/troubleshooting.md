@@ -110,7 +110,7 @@ One row per entry, in page order; the **Entry** column jumps to the heading that
 | `infisical: skipped a secret whose value spans more than one line` | the vault holds a multi-line secret | [the entry](#infisical-skipped-a-secret-whose-value-spans-more-than-one-line---the-vault-holds-a-multi-line-secret) |
 | `Refusing to bind dashboard to 0.0.0.0` | empty Hermes basic-auth env | [the entry](#refusing-to-bind-dashboard-to-0000---empty-hermes-basic-auth-env) |
 | Public `hermes-mybox` answers `421` | no vhost, a rewritten Host, or Traefik aimed past the router | [the entry](#public-hermes-mybox-answers-421---no-vhost-a-rewritten-host-or-traefik-aimed-past-the-router) |
-| Public `hermes-mybox` answers `502` with `Connection refused` | a stale rendered conf, or a sidecar that never saw the new file | [the entry](#public-hermes-mybox-answers-502-with-connection-refused---a-stale-rendered-conf-or-a-sidecar-that-never-saw-the-new-file) |
+| Public `hermes-mybox` answers `502` with `Connection refused` | a stale rendered conf, a sidecar that never saw the new file, or a volume copy with no `webapp:` block | [the entry](#public-hermes-mybox-answers-502-with-connection-refused---a-stale-rendered-conf-a-sidecar-that-never-saw-the-new-file-or-a-volume-copy-with-no-webapp-block) |
 | Chat tab never connects, or the socket closes `4403` | public URL, trusted proxies, or a dropped Upgrade | [the entry](#chat-tab-never-connects-or-the-socket-closes-4403---public-url-trusted-proxies-or-a-dropped-upgrade) |
 | Kasm wizard gone after install | expected | [the entry](#kasm-wizard-gone-after-install---expected) |
 | Kasm login says `invalid username or password` with the right password | Authelia answered the XHR | [the entry](#kasm-login-says-invalid-username-or-password-with-the-right-password---authelia-answered-the-xhr) |
@@ -4692,7 +4692,7 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
   Authelia on the four interactive names, LiteLLM without Authelia) is in
   [public-access.md#traefik-configuration](public-access.md#traefik-configuration).
 
-### Public `hermes-mybox` answers `502` with `Connection refused` -> a stale rendered conf, or a sidecar that never saw the new file
+### Public `hermes-mybox` answers `502` with `Connection refused` -> a stale rendered conf, a sidecar that never saw the new file, or a volume copy with no `webapp:` block
 
 Symptom: the public name answers `502`, and the router log carries a refused dial
 with an upstream port nothing listens on:
@@ -4706,12 +4706,22 @@ connect() failed (111: Connection refused) while connecting to upstream,
 upstream: "http://172.18.0.23:9119/", host: "hermes-<box>.<zone>"
 ```
 
-Read the upstream port. That one is the deprecated standalone dashboard's
-(`HERMES_DASHBOARD`), which is no longer started (`hermes/config.yaml:243`); the
-browser door is the Webapp's, on `:9120` (`hermes/config.yaml:248`, and
-`proxy/router.conf.template:214`, which sets `$hermes_upstream` to
-`http://hermes:9120`). A router still dialling the old port is that migration not
-applied to the conf compose mounted - not a dead Hermes container.
+Read the upstream port; it is what tells the two causes apart. `:9119` is the
+deprecated standalone dashboard's (`HERMES_DASHBOARD`), which is no longer started
+(`hermes/config.yaml:243`); the browser door is the Webapp's, on `:9120`
+(`hermes/config.yaml:248`, and `proxy/router.conf.template:214`, which sets
+`$hermes_upstream` to `http://hermes:9120`). A router still dialling the old port
+is that migration not applied to the conf compose mounted - not a dead Hermes
+container.
+
+`:9120` on that same line means the router is dialling the right door and nothing
+is listening behind it. The gateway reads the `config.yaml` in the volume, not the
+one in the checkout, and `hermes-init` copies that file into the volume only when
+it is missing (`scripts/hermes-bootstrap.sh:13`). A box that ran the stack before
+the `webapp:` block shipped keeps a volume copy with no such block: the pull
+starts the new image on the old file, the gateway logs `Messaging platforms + cron
+scheduler`, binds nothing on `:9120`, and the browser door is a refused dial out
+of a container that is otherwise healthy.
 
 #### Prove it from a workspace
 
@@ -4741,6 +4751,17 @@ still mounted. `STACK_ROUTER_CONF` in `.env` names it, as the `421` entry reads.
 - A single-file bind mount pins the inode, and the renderer replaces the file
   with `mv -f` (`scripts/lib/domain.sh:296`), so even a fresh render stays
   invisible to the running router until the sidecar is recreated.
+- The volume holds a `config.yaml` that predates the `webapp:` block, which is
+  the `:9120` case above. The seeder is copy-once: `hermes-init` runs
+  `scripts/hermes-bootstrap.sh --in-container` and writes `config.yaml` and
+  `SOUL.md` only where they are missing, so a pull that changed
+  `hermes/config.yaml` (`webapp.enabled` to `true`, `host: 0.0.0.0`, `port: 9120`,
+  `hermes/config.yaml:239-249`) reaches a fresh volume and no existing one.
+- A stale container IP is not a cause either: the vhost carries
+  `resolver 127.0.0.11 valid=10s ipv6=off` beside the variable `proxy_pass`
+  (`proxy/router.conf.template:213` and `:215`), so nginx re-resolves `hermes`
+  every ten seconds and a recreated container's new address cannot hold the
+  `502` open.
 
 #### Remedy
 
@@ -4755,6 +4776,27 @@ still mounted. `STACK_ROUTER_CONF` in `.env` names it, as the `421` entry reads.
 - On a box that must be fixed by hand: `bazelisk run //scripts:bootstrap`
   re-renders from the parts, then recreate `router` so the mount resolves the
   new file - the same recreate the `421` entry above names.
+- On the `:9120` case the conf is right and the volume is not, so the repair is a
+  reseed and then a recreate:
+
+```sh
+bazelisk run //scripts:hermes-bootstrap -- --data <mount> --force --cwd /absolute/path/to/checkout
+```
+
+  `<mount>` is the host directory of the `hermes-data` volume, which
+  `bazelisk run //scripts:hermes-shell -- check` prints as `data volume: <mount>
+  (seeded)` (`scripts/hermes-shell.sh:490`), and `--cwd` names the checkout when
+  the shell running the reseed carries no `STACK_HOST_PATH`. `--force` re-seeds
+  both files the seeder owns, `config.yaml` and `SOUL.md`
+  (`scripts/hermes-bootstrap.sh:91`), so a persona edit that lives only in the
+  volume is overwritten by the checkout's copy; keep it somewhere else first.
+  Recreate `hermes`
+  after it: the seeder writes files and starts nothing, so the gateway has to come
+  up on the new file before it binds `:9120`.
+  `bazelisk run //scripts:hermes-doctor -- --check webapp-door` names the absent
+  block on the way in and the open door on the way out, and
+  `bazelisk run //scripts:hermes-doctor -- --check seed-drift` reads the same gap
+  as one line of byte difference between the volume copy and the seed.
 
 Every public name rides the same mounted conf; the Grafana `421` entry below
 carries the same staleness check for its name.

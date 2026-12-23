@@ -999,11 +999,19 @@ check_dashboard() {
 # The Webapp serves the browser UI from the gateway on :9120, single-user and
 # acting as the signed-in operator, and the dashboard basic-auth triple in
 # docker-compose.yml guards it. The shipped seed pins enabled: true, so a seed
-# that says false is a failure - the door this stack ships is open - while a
-# volume copy or an env override that says false is an operator edit that
-# closed the door: a warning, because the terminal door still works. That is
-# why the config is read in the volume as well as in the seed, and why the env
-# form is tested under either name it may arrive with.
+# that says false is a failure - the door this stack ships is open.
+#
+# The volume copy is what the gateway loads, and the seeder never overwrites
+# one: hermes-bootstrap writes config.yaml when it is missing and leaves an
+# existing copy alone. A volume seeded before the webapp block existed keeps
+# its own copy, holding no webapp: block at all, so the gateway binds no
+# listener on 9120 while a public name answers 502. Absence of the block is
+# therefore reported as absence and never as an open door, and a volume copy
+# that disagrees with the seed names the reseed that carries the seed into an
+# existing volume. The first file that holds none keeps the verdict, so a seed
+# that lost the block stays a failure on a box whose volume was seeded from it.
+# An env override that says false stays an operator choice, and a warning,
+# because the terminal door still works.
 # Globals:
 #   ROOT, ENV_FILE, COMPOSE_FILE, DRY_RUN
 # Arguments:
@@ -1014,7 +1022,7 @@ check_dashboard() {
 #   0 always; a failure is recorded with fail_item
 check_webapp_door() {
   local seed="${ROOT}/hermes/config.yaml" envf="" volume="" file="" block=""
-  local name="" value="" where=""
+  local name="" value="" where="" kind="" missing="" read_any=""
   [ "${DRY_RUN}" -eq 1 ] && {
     note "webapp door: not probed under --dry-run"
     return 0
@@ -1023,12 +1031,24 @@ check_webapp_door() {
   volume="$(doctor_volume_dir || true)"
   for file in "${seed}" "${volume}/config.yaml"; do
     [ -f "${file}" ] || continue
+    read_any="${file}"
     block="$(sed -n '/^[[:space:]]*webapp:/,/^[^[:space:]]/p' "${file}")"
     if printf '%s\n' "${block}" |
       grep -qE '^[[:space:]]*enabled:[[:space:]]*(false|False|FALSE|no|No|NO|off|Off|OFF|0)[[:space:]]*$'; then
       where="${file}"
+      if [ "${file}" = "${seed}" ]; then
+        kind="seed"
+      else
+        kind="volume"
+      fi
       break
     fi
+    # An empty block is not an open door: the gateway loads this file and binds
+    # nothing on 9120, so the verdict has to say what is missing rather than
+    # read the absence as the shipped state. The first file that holds none
+    # keeps the verdict, so a seed fault is not masked by the volume seeded
+    # from it: a box whose seed lost the block is a repo failure either way.
+    [ -n "${block}" ] || missing="${missing:-${file}}"
   done
   if [ -z "${where}" ]; then
     for name in HERMES_WEBAPP_ENABLED WEBAPP_ENABLED; do
@@ -1037,18 +1057,34 @@ check_webapp_door() {
       case "${value}" in
         0 | false | False | FALSE | no | No | NO | off | Off | OFF)
           where="the environment it was created with"
+          kind="env"
           break
           ;;
       esac
     done
   fi
-  if [ "${where}" = "${seed}" ]; then
-    fail_item "webapp is disabled (${where}): the shipped posture serves the browser from the gateway Webapp on :9120 - set webapp.enabled to true"
-  elif [ -n "${where}" ]; then
-    warn "webapp is disabled in an operator edit (${where}): the browser door is closed; the terminal door still works"
-  else
-    ok "webapp door: open on 9120 behind basic auth, so the gateway's browser door is the Webapp"
-  fi
+  case "${kind}" in
+    seed)
+      fail_item "webapp is disabled (${where}): the shipped posture serves the browser from the gateway Webapp on :9120 - set webapp.enabled to true"
+      ;;
+    volume)
+      warn "webapp is closed in the volume copy (${where}): the gateway loads it and binds no listener on 9120, so a public name answers 502 - the seed and the volume disagree, and hermes-bootstrap --data <mount> --force is what carries the seed into an existing volume"
+      ;;
+    env)
+      warn "webapp is disabled in an operator edit (${where}): the browser door is closed; the terminal door still works"
+      ;;
+    *)
+      if [ "${missing}" = "${seed}" ]; then
+        fail_item "the seed hermes/config.yaml holds no webapp: block: the shipped posture serves the browser from the gateway Webapp on :9120, and a fresh volume seeds from this file"
+      elif [ -n "${missing}" ]; then
+        warn "webapp is absent from ${missing}: the file holds no webapp: block, so the gateway binds no listener on 9120 and a public name answers 502 - a volume seeded before the Webapp block keeps its own copy, and hermes-bootstrap --data <mount> --force is what carries the seed into it"
+      elif [ -n "${read_any}" ]; then
+        ok "webapp door: open on 9120 behind basic auth, so the gateway's browser door is the Webapp"
+      else
+        note "webapp door: no readable config to judge, so the door is unproven - --data DIR names the volume"
+      fi
+      ;;
+  esac
 }
 
 # @function check_memories
