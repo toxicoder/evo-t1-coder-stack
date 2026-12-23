@@ -845,6 +845,7 @@ vault_prepare() {
 
 @test "refresh_router_conf is silent when no proxy path changed" {
   load_fn scripts/update-stack.sh changed_paths_match
+  load_fn scripts/update-stack.sh stack_env_file
   load_fn scripts/update-stack.sh refresh_router_conf
   RESTART_MODE=auto
   DRY_RUN=0
@@ -951,6 +952,172 @@ EOF
   assert_eq "the mounted conf carries the template's current line" \
     'server hermes:9120;' "${conf}"
   assert_not_match "and the stale upstream is gone" '9119' "${conf}"
+}
+
+@test "router_conf_stale proves drift by rendering the template and comparing structures" {
+  # The helper composes public names through domain.sh and renders the template to
+  # a scratch file, so source that library and load the helper, then point it at a
+  # fixture conf and template. The probe prints nothing and returns 0 only when the
+  # mounted conf's structure differs from what the template renders now.
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/domain.sh"
+  load_fn scripts/update-stack.sh router_conf_stale
+  ROOT_DIR="${BATS_TEST_TMPDIR?}"
+  mkdir -p "${ROOT_DIR}/proxy"
+  cat >"${ROOT_DIR}/.env" <<'EOF'
+STACK_DOMAIN_BASE=example.com
+STACK_SUBDOMAIN_SUFFIX=evo
+STACK_ENV_LABEL=prod
+STACK_DASHBOARD_NAME=home
+STACK_CODER_NAME=coder
+STACK_KASM_NAME=kasm
+STACK_LITELLM_NAME=litellm
+STACK_HERMES_NAME=hermes
+STACK_GRAFANA_NAME=grafana
+STACK_INFISICAL_NAME=infisical
+STACK_NOTEDISCOVERY_NAME=notediscovery
+STACK_ANCHOR_NAME=anchor
+STACK_DRAWIO_NAME=drawio
+EOF
+  printf 'server hermes:9120;\n' >"${ROOT_DIR}/proxy/router.conf.template"
+
+  # Stale: the mounted conf still carries the pre-migration upstream.
+  printf 'server hermes:9119;\n' >"${ROOT_DIR}/proxy/router.gen.conf"
+  run router_conf_stale "${ROOT_DIR}/.env"
+  [ "${status}" -eq 0 ]
+  assert_eq "the probe prints nothing" "" "${output}"
+
+  # Healthy: the conf now carries exactly what the template renders, so the bytes
+  # match and there is nothing stale to heal.
+  printf 'server hermes:9120;\n' >"${ROOT_DIR}/proxy/router.gen.conf"
+  run router_conf_stale "${ROOT_DIR}/.env"
+  [ "${status}" -eq 1 ]
+
+  # Nothing to compare: a conf that is not there is not proof of drift.
+  rm -f "${ROOT_DIR}/proxy/router.gen.conf"
+  run router_conf_stale "${ROOT_DIR}/.env"
+  [ "${status}" -eq 1 ]
+}
+
+@test "a naming key the env file lost reads as no proof, not drift" {
+  # The false heal: the mounted conf was rendered while STACK_CODER_NAME was set,
+  # and the probe's env file has since lost it, so the render now composes the
+  # fallback coder name. A byte comparison would read the differing name as proof
+  # of drift and overwrite a healthy conf with defaults; the normalized comparison
+  # weighs structure, which a naming change does not move, and stays silent.
+  # shellcheck disable=SC1091
+  source "${REPO_ROOT}/scripts/lib/domain.sh"
+  load_fn scripts/update-stack.sh router_conf_stale
+  ROOT_DIR="${BATS_TEST_TMPDIR?}"
+  mkdir -p "${ROOT_DIR}/proxy"
+  cat >"${ROOT_DIR}/.env" <<'EOF'
+STACK_DOMAIN_BASE=example.com
+STACK_SUBDOMAIN_SUFFIX=evo
+STACK_ENV_LABEL=prod
+STACK_HERMES_NAME=hermes
+STACK_ROUTER_CONF=router.gen.conf
+EOF
+  printf 'server_name __EVO_HOST_CODER__;\nserver_name __EVO_HOST_HERMES__;\n' >"${ROOT_DIR}/proxy/router.conf.template"
+  # The healthy conf, rendered while STACK_CODER_NAME=coderbox was set.
+  printf 'server_name coderbox-prod-evo.example.com;\nserver_name hermes-prod-evo.example.com;\n' >"${ROOT_DIR}/proxy/router.gen.conf"
+  run router_conf_stale "${ROOT_DIR}/.env"
+  [ "${status}" -eq 1 ]
+  assert_eq "the probe prints nothing" "" "${output}"
+
+  # The same comparison still proves a template change: a directive the mounted
+  # conf does not carry is structure the render now has, so the probe reads it.
+  printf 'server_name __EVO_HOST_CODER__;\nserver_name __EVO_HOST_HERMES__;\nproxy_read_timeout 9s;\n' >"${ROOT_DIR}/proxy/router.conf.template"
+  run router_conf_stale "${ROOT_DIR}/.env"
+  [ "${status}" -eq 0 ]
+}
+
+@test "every router template name token sits on a server_name line" {
+  # The staleness probe normalizes every server_name value out before comparing,
+  # which is sound only while the render's env-dependent bytes are all names: a
+  # token on any other directive - or trailing a server_name line's semicolon -
+  # would survive the normalization, and a probe whose env file lost a naming
+  # key would read its fallback as proof of drift and heal a healthy conf. This
+  # test is the gate behind that claim: it runs the probe's own normalization
+  # regex over the shipped template and fails when a concrete token survives
+  # it; the prose glob in the header is not a concrete token, so the [A-Z]
+  # class skips it.
+  local stray
+  stray="$(sed -E 's/^([[:space:]]*server_name[[:space:]]+)[^;]+;/\1<name>;/' \
+    "${REPO_ROOT}/proxy/router.conf.template" | grep -n '__EVO_HOST_[A-Z]' || true)"
+  assert_eq "no name token survives the probe's normalization" "" "${stray}"
+}
+
+@test "a stale mounted conf re-renders and recreates even when the pull moved no proxy path" {
+  # The 502 case: the conf went stale on a pull this step did not re-render, and no
+  # later pull is guaranteed to touch proxy/ again. A docs-only diff leaves
+  # CHANGED_PATHS with no proxy path, so the pull gate is silent; the staleness
+  # re-check is what re-renders and recreates the mount.
+  prepare STUB_DIFF_OUT='README.md'
+  mkdir -p "${ROOT_FAKE}/proxy"
+  # The stale render: the upstream the 502 bug left the box dialling.
+  printf 'server hermes:9119;\n' >"${ROOT_FAKE}/proxy/router.gen.conf"
+  # A fixture template whose upstream differs, so a re-render is provable.
+  printf 'server hermes:9120;\n' >"${ROOT_FAKE}/proxy/router.conf.template"
+  cat >>"${ROOT_FAKE}/.env" <<'EOF'
+STACK_DOMAIN_BASE=example.com
+STACK_SUBDOMAIN_SUFFIX=evo
+STACK_ENV_LABEL=prod
+STACK_DASHBOARD_NAME=home
+STACK_CODER_NAME=coder
+STACK_KASM_NAME=kasm
+STACK_LITELLM_NAME=litellm
+STACK_HERMES_NAME=hermes
+STACK_GRAFANA_NAME=grafana
+STACK_INFISICAL_NAME=infisical
+STACK_NOTEDISCOVERY_NAME=notediscovery
+STACK_ANCHOR_NAME=anchor
+STACK_DRAWIO_NAME=drawio
+STACK_ROUTER_CONF=router.gen.conf
+EOF
+  run_cli
+  [ "${status}" -eq 0 ]
+  assert_match "says it re-rendered" 're-rendered proxy/router.gen.conf' "${output}"
+  local conf
+  conf="$(cat "${ROOT_FAKE}/proxy/router.gen.conf")"
+  assert_eq "the mounted conf carries the template's current line" \
+    'server hermes:9120;' "${conf}"
+  assert_not_match "and the stale upstream is gone" '9119' "${conf}"
+  local log
+  log="$(stub_log docker)"
+  assert_match "router recreated" 'up -d --force-recreate router' "${log}"
+  assert_match "homepage proxy recreated" 'up -d --force-recreate homepage-proxy' "${log}"
+}
+
+@test "a healthy mounted conf is left alone when the pull moved no proxy path" {
+  # The fix must not re-render on every refresh: when the mounted conf already
+  # matches what the template renders, a docs-only pull recreates nothing.
+  prepare STUB_DIFF_OUT='README.md'
+  mkdir -p "${ROOT_FAKE}/proxy"
+  # Both files carry the current line, so the staleness re-check finds no drift.
+  printf 'server hermes:9120;\n' >"${ROOT_FAKE}/proxy/router.gen.conf"
+  printf 'server hermes:9120;\n' >"${ROOT_FAKE}/proxy/router.conf.template"
+  cat >>"${ROOT_FAKE}/.env" <<'EOF'
+STACK_DOMAIN_BASE=example.com
+STACK_SUBDOMAIN_SUFFIX=evo
+STACK_ENV_LABEL=prod
+STACK_DASHBOARD_NAME=home
+STACK_CODER_NAME=coder
+STACK_KASM_NAME=kasm
+STACK_LITELLM_NAME=litellm
+STACK_HERMES_NAME=hermes
+STACK_GRAFANA_NAME=grafana
+STACK_INFISICAL_NAME=infisical
+STACK_NOTEDISCOVERY_NAME=notediscovery
+STACK_ANCHOR_NAME=anchor
+STACK_DRAWIO_NAME=drawio
+STACK_ROUTER_CONF=router.gen.conf
+EOF
+  run_cli
+  [ "${status}" -eq 0 ]
+  assert_not_match "no re-render of a healthy conf" 're-rendered proxy/router.gen.conf' "${output}"
+  local log
+  log="$(stub_log docker)"
+  assert_not_match "and no recreate" 'force-recreate' "${log}"
 }
 
 @test "a render that cannot complete is recorded, not passed silently" {

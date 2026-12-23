@@ -713,9 +713,50 @@ converge_stack() {
   return 0
 }
 
+# @function router_conf_stale
+# Report whether the rendered router conf compose mounts has drifted from what the
+# tokenized template renders now. The template carries __EVO_HOST_*__ tokens, so
+# render it to a scratch file with the naming parts the env file holds and compare
+# that render to the conf on disk with every server_name value normalized out.
+# Names are the render's only env-dependent part - each __EVO_HOST_*__ token sits
+# on a server_name line and nowhere else - and a probe whose env file lost a
+# naming key would render fallback names that differ from a healthy conf, so a
+# byte comparison would read that as proof of drift and heal the conf with
+# defaults. Structure is what a template change moves, so structure is what the
+# comparison weighs. A box whose conf went stale before this step could re-render
+# it - and no later proxy-touching pull is guaranteed to regenerate it - is stale
+# exactly when the two structures differ.
+# Globals:
+#   ROOT_DIR
+# Arguments:
+#   $1 - path to the env file holding the naming parts
+# Outputs:
+#   Nothing on stdout; export_public_names leaves the env file's naming keys
+#   exported in the caller's shell
+# Returns:
+#   0 when the mounted conf's structure differs from the template's render
+#   (stale), 1 when they match or nothing can be proved from (a missing template
+#   or conf, or a render the naming parts cannot complete)
+router_conf_stale() {
+  local env_file="${1:-}" template="${ROOT_DIR}/proxy/router.conf.template"
+  local mounted="${ROOT_DIR}/proxy/router.gen.conf" tmp="" ret=1
+  local names_re='s/^([[:space:]]*server_name[[:space:]]+)[^;]+;/\1<name>;/'
+  [ -f "${template}" ] && [ -f "${mounted}" ] || return 1
+  tmp="$(mktemp "${TMPDIR:-/tmp}/router-conf-stale.XXXXXX")" || return 1
+  if export_public_names "${env_file}" &&
+    render_public_router_conf "${template}" "${tmp}" >/dev/null 2>&1; then
+    if ! cmp -s <(sed -E "${names_re}" "${tmp}") <(sed -E "${names_re}" "${mounted}"); then
+      ret=0
+    fi
+  fi
+  rm -f "${tmp}"
+  return "${ret}"
+}
+
 # @function refresh_router_conf
 # Re-render the router conf compose mounts and recreate the services that read
-# it, when the pull changed a proxy/ path.
+# it, when the pull changed a proxy/ path, or when the mounted conf has drifted
+# from what the template renders now.
 # docker-compose.yml mounts the conf as ONE read-only file
 # (./proxy/${STACK_ROUTER_CONF:-router.conf}), and the renderer replaces the
 # file with mv -f, which swaps the inode: a single-file bind mount pins the
@@ -730,18 +771,13 @@ converge_stack() {
 #   The section, the phase lines, the renderer's forwarded warning lines, and
 #   compose's own output
 # Returns:
-#   0 when no proxy/ path changed or every step worked, 1 otherwise
+#   0 when there was nothing stale to re-render or every step worked, 1 otherwise
 refresh_router_conf() {
   if [ "${RESTART_MODE}" = "never" ]; then
     return 0
   fi
-  if ! changed_paths_match 'proxy/*'; then
-    return 0
-  fi
-  section "Router conf"
 
-  local env_file="" router_conf="" services="" render_out="" render_rc=0 failed=0
-  local path="" svc="" service=""
+  local env_file="" router_conf="" pull_moved_proxy=0
   env_file="$(stack_env_file)"
   env_file="${env_file:-${ROOT_DIR}/.env}"
 
@@ -752,6 +788,24 @@ refresh_router_conf() {
   # which git already updated in the working tree: nothing to re-render.
   router_conf="${STACK_ROUTER_CONF:-}"
   [ -n "${router_conf}" ] || router_conf="$(env_get "${env_file}" STACK_ROUTER_CONF)"
+
+  # A pull that moved a proxy/ path always re-renders. It is not the only road
+  # in: the conf went stale on a box that pulled the template change before this
+  # step could re-render it, and no later pull is guaranteed to touch proxy/
+  # again, so gating on the pull alone leaves that conf stale forever. When the
+  # pull moved nothing under proxy/, re-render only if the mounted conf has
+  # drifted from what the template renders now.
+  changed_paths_match 'proxy/*' && pull_moved_proxy=1
+  if [ "${pull_moved_proxy}" != "1" ]; then
+    if [ "${router_conf}" != "router.gen.conf" ] || ! router_conf_stale "${env_file}"; then
+      return 0
+    fi
+  fi
+
+  section "Router conf"
+
+  local services="" render_out="" render_rc=0 failed=0
+  local path="" svc="" service=""
   case "${router_conf}" in
     "")
       note "STACK_ROUTER_CONF is unset: the mounted conf is the checked-in proxy/router.conf, which git already updated; nothing to re-render"
@@ -788,7 +842,10 @@ refresh_router_conf() {
   esac
 
   # The services that mount the changed confs, from the same mapping the
-  # restarts use, de-duplicated the way services_to_restart does it.
+  # restarts use, de-duplicated the way services_to_restart does it. A pull that
+  # moved a proxy/ path contributes its mapped services; the staleness case -
+  # the pull moved no proxy/ path, so CHANGED_PATHS holds none - contributes the
+  # rendered conf's own services, which is the conf this run just replaced.
   while IFS= read -r path; do
     [ -n "${path}" ] || continue
     case "${path}" in
@@ -803,6 +860,15 @@ refresh_router_conf() {
         ;;
     esac
   done <<<"${CHANGED_PATHS}"
+  if [ "${pull_moved_proxy}" != "1" ]; then
+    # shellcheck disable=SC2046 # the service list is deliberately word-split
+    for svc in $(services_for_path "proxy/router.gen.conf"); do
+      case " ${services} " in
+        *" ${svc} "*) ;;
+        *) services="${services}${svc} " ;;
+      esac
+    done
+  fi
 
   if [ "${DRY_RUN}" = "1" ]; then
     note "dry run: would run compose up -d --force-recreate ${services% }"

@@ -587,10 +587,13 @@ reseeds `~/.grok/config.toml` for exactly that reason.
 
   The rendered conf is not a bootstrap-only artifact either:
   `bazelisk run //scripts:update-stack` re-renders `proxy/router.gen.conf` when a pull
-  changed a `proxy/` path, and then force-recreates the services those paths feed -
-  `router` for the conf it mounts. Compose mounts that conf as ONE read-only file, and
-  the renderer replaces it with `mv -f`, so the replaced file is invisible to the
-  running container until it is recreated; a plain restart never picks it up.
+  changed a `proxy/` path or when the conf on disk has drifted in structure from what
+  `proxy/router.conf.template` renders now - the re-check weighs structure with public
+  names aside, so a naming change alone leaves a healthy conf alone - and then
+  force-recreates the services those paths feed - `router` for the conf it mounts.
+  Compose mounts that conf as ONE read-only file, and the renderer replaces it with
+  `mv -f`, so the replaced file is invisible to the running container until it is
+  recreated; a plain restart never picks it up.
 
   - That box needs one file, and the paste-ready version of it - one `loadBalancer`
     at `:8080`, a router per name, Authelia on every name except LiteLLM, and the
@@ -609,11 +612,15 @@ across `proxy/router.conf`, `scripts/bootstrap.sh` and `docker-compose.yml`.
 
 The re-render is also on the deploy path. A pull that touched
 `proxy/router.conf.template` is applied by `bazelisk run //scripts:update-stack`: it
-re-renders the conf compose mounts and recreates `router`. A pull that touched the
-checked-in `proxy/router.conf` while `STACK_ROUTER_CONF` is empty needs no re-render,
-because git already moved those bytes, and `update-stack` still recreates `router` so
-the new names reach the running container from the pull instead of waiting for a
-bootstrap. The derived URLs are still bootstrap's - `update-stack` does not run
+re-renders the conf compose mounts and recreates `router`. So is a pull that touched
+nothing under `proxy/` but left the mounted conf's structure drifted from the template -
+the drift re-check re-renders and recreates on its own, weighing structure with public
+names aside, which is what heals a conf that went stale before a later pull would have
+touched `proxy/` again. A pull that touched
+the checked-in `proxy/router.conf` while `STACK_ROUTER_CONF` is empty needs no
+re-render, because git already moved those bytes, and `update-stack` still recreates
+`router` so the new names reach the running container from the pull instead of waiting
+for a bootstrap. The derived URLs are still bootstrap's - `update-stack` does not run
 `scripts/bootstrap.sh`.
 
 A `hermes-*` or `hermes.*` entry is part of that list:
