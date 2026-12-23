@@ -10,11 +10,15 @@
 #     read their wiring out of the live .env), the env reconcile lands before the
 #     containers are recreated (compose interpolates ${VAR} at parse time), and
 #     the workspace reseed lands last, from the tree now deployed;
-#   - the restart decision. A payload edit under litellm/, homepage/, searxng/,
-#     proxy/ or hermes/ restarts exactly the services that mount it, because
+#   - the restart decision. A payload edit under litellm/, homepage/, searxng/
+#     or hermes/ restarts exactly the services that mount it, because
 #     `compose up -d` sees no config delta and would keep the old process; a
-#     change to docker-compose.yml or an env file stops the project first, since
-#     `up -d` never removes an orphan; a docs-only pull restarts nothing;
+#     proxy/ edit instead recreates the router's services (`up -d
+#     --force-recreate`), because the mounted conf is one file the renderer
+#     replaces with mv -f, and a restart would leave the container on the old
+#     inode; a change to docker-compose.yml or an env file stops the project
+#     first, since `up -d` never removes an orphan; a docs-only pull restarts
+#     nothing;
 #   - the refusals. A dirty tree, a detached HEAD, and an unknown --stack value
 #     stop the run before anything touches the network or a container.
 #
@@ -197,10 +201,23 @@ load_fn() {
   load_fn scripts/update-stack.sh services_to_restart
   CHANGED_PATHS=$'litellm/config.yaml\nlitellm/models.yml\nREADME.md'
   assert_eq "one service twice is one service" "litellm" "$(services_to_restart)"
-  CHANGED_PATHS=$'proxy/router.conf\nhomepage/config/settings.yaml\nproxy/homepage.conf'
-  assert_eq "first order wins" "router homepage-proxy homepage" "$(services_to_restart)"
+  CHANGED_PATHS=$'homepage/config/settings.yaml\nREADME.md'
+  assert_eq "first order wins" "homepage" "$(services_to_restart)"
   CHANGED_PATHS=""
   assert_eq "nothing changed" "" "$(services_to_restart)"
+}
+
+@test "services_to_restart skips the services a proxy/ path maps to" {
+  # refresh_router_conf force-recreates the router's services itself, so a
+  # restart of them would be a second, weaker verb on the same containers.
+  load_fn scripts/update-stack.sh services_for_path
+  load_fn scripts/update-stack.sh services_to_restart
+  CHANGED_PATHS=$'proxy/router.conf\nproxy/homepage.conf'
+  assert_eq "proxy paths map to nothing" "" "$(services_to_restart)"
+  CHANGED_PATHS=$'proxy/certs/coder.crt\nlitellm/config.yaml'
+  assert_eq "a cert path adds nothing to the rest" "litellm" "$(services_to_restart)"
+  CHANGED_PATHS=$'proxy/router.conf\nhomepage/config/settings.yaml'
+  assert_eq "only the non-proxy service survives" "homepage" "$(services_to_restart)"
 }
 
 @test "changed_paths_match reports what the pull actually touched" {
@@ -754,15 +771,20 @@ vault_prepare() {
   assert_eq "no down" "" "$(grep 'prod-stack | down' "${SIBLING_LOG}" || true)"
 }
 
-@test "a proxy cert change reaches the router, the homepage proxy, and coder" {
+@test "a proxy cert change recreates the router, the homepage proxy, and coder" {
   prepare STUB_DIFF_OUT='proxy/certs/coder.crt'
   run_cli
   [ "${status}" -eq 0 ]
   local log
   log="$(stub_log docker)"
-  assert_match "router" 'restart router' "${log}"
-  assert_match "homepage proxy" 'restart homepage-proxy' "${log}"
-  assert_match "coder" 'restart coder' "${log}"
+  assert_match "router" 'up -d --force-recreate router' "${log}"
+  assert_match "homepage proxy" 'up -d --force-recreate homepage-proxy' "${log}"
+  assert_match "coder" 'up -d --force-recreate coder' "${log}"
+  # A restart of the same services would be the old, weaker verb: the mounted
+  # conf is one file the renderer replaces with mv -f, which pins the inode.
+  assert_not_match "and none was restarted" 'restart router' "${log}"
+  assert_not_match "nor the homepage proxy" 'restart homepage-proxy' "${log}"
+  assert_not_match "nor coder" 'restart coder' "${log}"
 }
 
 @test "a docs-only pull restarts nothing" {
@@ -818,6 +840,214 @@ vault_prepare() {
 }
 
 # ── The pull ─────────────────────────────────────────────────────────────────
+
+# ── The router conf refresh ──────────────────────────────────────────────────
+
+@test "refresh_router_conf is silent when no proxy path changed" {
+  load_fn scripts/update-stack.sh changed_paths_match
+  load_fn scripts/update-stack.sh refresh_router_conf
+  RESTART_MODE=auto
+  DRY_RUN=0
+  CHANGED_PATHS=$'litellm/config.yaml\ndocs/index.md'
+  run refresh_router_conf
+  [ "${status}" -eq 0 ]
+  assert_eq "nothing printed" "" "${output}"
+
+  # --no-restart skips the whole step even when a proxy path changed, the way
+  # restart_changed_services does.
+  CHANGED_PATHS='proxy/router.conf.template'
+  RESTART_MODE=never
+  run refresh_router_conf
+  [ "${status}" -eq 0 ]
+  assert_eq "and stays silent in never mode" "" "${output}"
+}
+
+@test "refresh_router_conf says why it re-renders nothing for the checked-in conf" {
+  load_fn scripts/update-stack.sh changed_paths_match
+  load_fn scripts/update-stack.sh services_for_path
+  load_fn scripts/update-stack.sh stack_env_file
+  load_fn scripts/update-stack.sh refresh_router_conf
+  ROOT_DIR="${BATS_TEST_TMPDIR?}"
+  STACK_FLAVOUR=prod
+  RESTART_MODE=auto
+  DRY_RUN=1
+  CHANGED_PATHS='proxy/router.conf.template'
+  : >"${ROOT_DIR}/.env"
+
+  run refresh_router_conf
+  [ "${status}" -eq 0 ]
+  assert_match "the unset case names the checked-in conf git already updated" \
+    'STACK_ROUTER_CONF is unset: the mounted conf is the checked-in proxy/router.conf, which git already updated; nothing to re-render' \
+    "${output}"
+  assert_not_match "and plans no render" 'render_public_router_conf' "${output}"
+  assert_match "the recreate half is still planned" \
+    'would run compose up -d --force-recreate router homepage-proxy' "${output}"
+
+  # An explicit checked-in name is the same story with a different note.
+  printf 'STACK_ROUTER_CONF=router.conf\n' >"${ROOT_DIR}/.env"
+  run refresh_router_conf
+  [ "${status}" -eq 0 ]
+  assert_match "the named checked-in conf says so" \
+    'STACK_ROUTER_CONF=router.conf is not the rendered conf; nothing to re-render' \
+    "${output}"
+}
+
+@test "an exported STACK_ROUTER_CONF wins over the env file" {
+  # Compose interpolates the key from the shell environment before the env file,
+  # so the step reads them in that order too: the exported value decides which
+  # conf gets re-rendered, and the file's value must not override it.
+  load_fn scripts/update-stack.sh changed_paths_match
+  load_fn scripts/update-stack.sh services_for_path
+  load_fn scripts/update-stack.sh stack_env_file
+  load_fn scripts/update-stack.sh refresh_router_conf
+  ROOT_DIR="${BATS_TEST_TMPDIR?}"
+  STACK_FLAVOUR=prod
+  RESTART_MODE=auto
+  DRY_RUN=1
+  CHANGED_PATHS='proxy/router.conf.template'
+  printf 'STACK_ROUTER_CONF=router.gen.conf\n' >"${ROOT_DIR}/.env"
+
+  STACK_ROUTER_CONF=router.conf
+  run refresh_router_conf
+  [ "${status}" -eq 0 ]
+  assert_match "the exported value decides" \
+    'STACK_ROUTER_CONF=router.conf is not the rendered conf; nothing to re-render' \
+    "${output}"
+  assert_not_match "and the file's value does not plan a render" \
+    'render_public_router_conf' "${output}"
+  unset STACK_ROUTER_CONF
+}
+
+@test "a pull that changed the template re-renders the mounted conf with the template's bytes" {
+  prepare STUB_DIFF_OUT='proxy/router.conf.template'
+  mkdir -p "${ROOT_FAKE}/proxy"
+  # The stale render: the upstream the 502 bug left the box dialling.
+  printf 'server hermes:9119;\n' >"${ROOT_FAKE}/proxy/router.gen.conf"
+  # A fixture template whose upstream differs from the stale render, so the
+  # assertion below proves the re-render happened and not a copy. The naming
+  # keys are what the renderer composes the ten vhost names from.
+  printf 'server hermes:9120;\n' >"${ROOT_FAKE}/proxy/router.conf.template"
+  cat >>"${ROOT_FAKE}/.env" <<'EOF'
+STACK_DOMAIN_BASE=example.com
+STACK_SUBDOMAIN_SUFFIX=evo
+STACK_ENV_LABEL=prod
+STACK_DASHBOARD_NAME=home
+STACK_CODER_NAME=coder
+STACK_KASM_NAME=kasm
+STACK_LITELLM_NAME=litellm
+STACK_HERMES_NAME=hermes
+STACK_GRAFANA_NAME=grafana
+STACK_INFISICAL_NAME=infisical
+STACK_NOTEDISCOVERY_NAME=notediscovery
+STACK_ANCHOR_NAME=anchor
+STACK_DRAWIO_NAME=drawio
+STACK_ROUTER_CONF=router.gen.conf
+EOF
+  run_cli
+  [ "${status}" -eq 0 ]
+  assert_match "says it re-rendered" 're-rendered proxy/router.gen.conf' "${output}"
+  local conf
+  conf="$(cat "${ROOT_FAKE}/proxy/router.gen.conf")"
+  assert_eq "the mounted conf carries the template's current line" \
+    'server hermes:9120;' "${conf}"
+  assert_not_match "and the stale upstream is gone" '9119' "${conf}"
+}
+
+@test "a render that cannot complete is recorded, not passed silently" {
+  # Missing template: the step names the path it cannot re-render from, and it
+  # is a fail_item the summary counts, because the end state is the same as a
+  # renderer refusal - the conf on disk is not the template's. The services are
+  # still recreated, on the conf already on disk.
+  prepare STUB_DIFF_OUT='proxy/router.conf.template'
+  printf 'STACK_ROUTER_CONF=router.gen.conf\n' >"${ROOT_FAKE}/.env"
+  run_cli
+  [ "${status}" -eq 1 ]
+  local out
+  out="$(printf '%s\n%s' "${output}" "${stderr}")"
+  assert_match "names the missing template" 'proxy/router.conf.template is missing from' "${out}"
+  assert_not_match "and never claims a render" 're-rendered proxy/router.gen.conf' "${out}"
+
+  # A surviving __EVO_HOST_*__ token: the renderer refuses, its warning is
+  # forwarded, and the step is a fail_item the summary counts.
+  prepare STUB_DIFF_OUT='proxy/router.conf.template'
+  mkdir -p "${ROOT_FAKE}/proxy"
+  printf 'server_name __EVO_HOST_GHOST__;\n' >"${ROOT_FAKE}/proxy/router.conf.template"
+  cat >>"${ROOT_FAKE}/.env" <<'EOF'
+STACK_DOMAIN_BASE=example.com
+STACK_SUBDOMAIN_SUFFIX=evo
+STACK_ENV_LABEL=prod
+STACK_DASHBOARD_NAME=home
+STACK_CODER_NAME=coder
+STACK_KASM_NAME=kasm
+STACK_LITELLM_NAME=litellm
+STACK_HERMES_NAME=hermes
+STACK_GRAFANA_NAME=grafana
+STACK_INFISICAL_NAME=infisical
+STACK_NOTEDISCOVERY_NAME=notediscovery
+STACK_ANCHOR_NAME=anchor
+STACK_DRAWIO_NAME=drawio
+STACK_ROUTER_CONF=router.gen.conf
+EOF
+  # The git shim's HEAD counter persists across the two runs in this test: drop
+  # it so the second pull moves HEAD again and carries CHANGED_PATHS, the way
+  # the vault cases above already do.
+  rm -f "${BATS_TEST_TMPDIR?}/head.count"
+  run_cli
+  [ "${status}" -eq 1 ]
+  out="$(printf '%s\n%s' "${output}" "${stderr}")"
+  assert_match "the renderer's refusal is forwarded" \
+    'still holds an unsubstituted __EVO_HOST_\*__ token' "${out}"
+  assert_match "the step is a counted failure" \
+    'rendering proxy/router.gen.conf from proxy/router.conf.template did not complete [(]exit 1[)]' \
+    "${out}"
+  assert_match "the summary counts it" 'summary: .*1 failed' "${output}"
+}
+
+@test "a proxy path recreates its services one call each while a payload path still restarts" {
+  prepare STUB_DIFF_OUT=$'proxy/homepage.conf\nlitellm/config.yaml'
+  run_cli
+  [ "${status}" -eq 0 ]
+  local log
+  log="$(stub_log docker)"
+  # The proxy half: one up -d --force-recreate per mapped service, never one
+  # multi-service call, because a restart cannot make a replaced single-file
+  # mount land.
+  assert_match "router recreated" 'up -d --force-recreate router' "${log}"
+  assert_match "homepage proxy recreated" 'up -d --force-recreate homepage-proxy' "${log}"
+  assert_eq "two recreate calls, one service each" "2" \
+    "$(grep -c -e 'up -d --force-recreate' <<<"${log}")"
+  assert_not_match "and no multi-service recreate" 'force-recreate router homepage-proxy' "${log}"
+  # The payload half keeps the restart verb.
+  assert_match "litellm still restarts" 'restart litellm' "${log}"
+  assert_not_match "the proxy services were not restarted" 'restart router' "${log}"
+  assert_not_match "nor the homepage proxy" 'restart homepage-proxy' "${log}"
+}
+
+@test "DRY_RUN=1 plans both halves of the router conf step and mutates nothing" {
+  load_fn scripts/update-stack.sh changed_paths_match
+  load_fn scripts/update-stack.sh services_for_path
+  load_fn scripts/update-stack.sh stack_env_file
+  load_fn scripts/update-stack.sh refresh_router_conf
+  ROOT_DIR="${BATS_TEST_TMPDIR?}"
+  mkdir -p "${ROOT_DIR}/proxy"
+  STACK_FLAVOUR=prod
+  RESTART_MODE=auto
+  DRY_RUN=1
+  CHANGED_PATHS='proxy/router.conf.template'
+  printf 'STACK_ROUTER_CONF=router.gen.conf\n' >"${ROOT_DIR}/.env"
+  printf 'server hermes:9119;\n' >"${ROOT_DIR}/proxy/router.gen.conf"
+  printf 'server hermes:9120;\n' >"${ROOT_DIR}/proxy/router.conf.template"
+
+  run refresh_router_conf
+  [ "${status}" -eq 0 ]
+  assert_match "plans the render" \
+    'would run render_public_router_conf proxy/router.conf.template proxy/router.gen.conf' \
+    "${output}"
+  assert_match "plans the recreate" \
+    'would run compose up -d --force-recreate router homepage-proxy' "${output}"
+  assert_eq "the mounted conf is untouched" 'server hermes:9119;' \
+    "$(cat "${ROOT_DIR}/proxy/router.gen.conf")"
+}
 
 @test "a pull that moved HEAD re-enters the updated checkout exactly once" {
   prepare STUB_DIFF_OUT=$'litellm/config.yaml\nREADME.md'

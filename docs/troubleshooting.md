@@ -110,6 +110,7 @@ One row per entry, in page order; the **Entry** column jumps to the heading that
 | `infisical: skipped a secret whose value spans more than one line` | the vault holds a multi-line secret | [the entry](#infisical-skipped-a-secret-whose-value-spans-more-than-one-line---the-vault-holds-a-multi-line-secret) |
 | `Refusing to bind dashboard to 0.0.0.0` | empty Hermes basic-auth env | [the entry](#refusing-to-bind-dashboard-to-0000---empty-hermes-basic-auth-env) |
 | Public `hermes-mybox` answers `421` | no vhost, a rewritten Host, or Traefik aimed past the router | [the entry](#public-hermes-mybox-answers-421---no-vhost-a-rewritten-host-or-traefik-aimed-past-the-router) |
+| Public `hermes-mybox` answers `502` with `Connection refused` | a stale rendered conf, or a sidecar that never saw the new file | [the entry](#public-hermes-mybox-answers-502-with-connection-refused---a-stale-rendered-conf-or-a-sidecar-that-never-saw-the-new-file) |
 | Chat tab never connects, or the socket closes `4403` | public URL, trusted proxies, or a dropped Upgrade | [the entry](#chat-tab-never-connects-or-the-socket-closes-4403---public-url-trusted-proxies-or-a-dropped-upgrade) |
 | Kasm wizard gone after install | expected | [the entry](#kasm-wizard-gone-after-install---expected) |
 | Kasm login says `invalid username or password` with the right password | Authelia answered the XHR | [the entry](#kasm-login-says-invalid-username-or-password-with-the-right-password---authelia-answered-the-xhr) |
@@ -3431,9 +3432,11 @@ docker pull docker:29.10.2-dind
   prints in the workspace's build log rather than anywhere inside the workspace.
 - A dind tag bump is the usual trigger. It leaves the host store one tag behind, and
   the routine update path had no way to close that: `update-stack` never runs
-  `scripts/bootstrap.sh` - its host step is `setup-host.sh --repair`
-  (`scripts/update-stack.sh:887`) and its template step is `push-template.sh`
-  (`scripts/update-stack.sh:909`) - and bootstrap was the only other place that
+  `scripts/bootstrap.sh` - it refreshes the router conf itself now
+  (`refresh_router_conf`, `scripts/update-stack.sh:734`), but a conf refresh is
+  not a bootstrap run - its host step is `setup-host.sh --repair`
+  (`scripts/update-stack.sh:1010`) and its template step is `push-template.sh`
+  (`scripts/update-stack.sh:1034`) - and bootstrap was the only other place that
   pulled.
 - Fix (automatic): re-run the push. `push-template` resolves the refs the templates it
   is about to push pin, and pulls each one the host store lacks in its `Preflight`
@@ -4672,8 +4675,10 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
   - Read the composed list back from `STACK_PUBLIC_HOSTS` in `.env`, fix the part, and
   re-run `bazelisk run //scripts:bootstrap`, then recreate.
   - Editing the rendered
-  `proxy/router.gen.conf` instead only survives until the next bootstrap, which
-  re-renders it from the parts.
+  `proxy/router.gen.conf` instead only survives until the next re-render from
+  the parts: the next `bazelisk run //scripts:bootstrap`, or a `bazelisk run
+  //scripts:update-stack` whose pull changed a `proxy/` path
+  (`refresh_router_conf`, `scripts/update-stack.sh:734`).
 - A part carrying an extra dot is the other failure this table cannot catch: the
   composed name sits more than one label under the zone, the wildcard does not cover
   it, and the browser aborts with `ERR_SSL_VERSION_OR_CIPHER_MISMATCH` before Traefik
@@ -4685,6 +4690,70 @@ curl -sS --noproxy '*' -o /dev/null -D - -H 'Host: hermes-mybox.example.com' \
 - The paste-ready Traefik file (one backend at `:8080`, `passHostHeader: true`,
   Authelia on the four interactive names, LiteLLM without Authelia) is in
   [public-access.md#traefik-configuration](public-access.md#traefik-configuration).
+
+### Public `hermes-mybox` answers `502` with `Connection refused` -> a stale rendered conf, or a sidecar that never saw the new file
+
+Symptom: the public name answers `502`, and the router log carries a refused dial
+with an upstream port nothing listens on:
+
+```sh
+bazelisk run //scripts:prod-stack -- logs router
+```
+
+```text
+connect() failed (111: Connection refused) while connecting to upstream,
+upstream: "http://172.18.0.23:9119/", host: "hermes-<box>.<zone>"
+```
+
+Read the upstream port. That one is the deprecated standalone dashboard's
+(`HERMES_DASHBOARD`), which is no longer started (`hermes/config.yaml:243`); the
+browser door is the Webapp's, on `:9120` (`hermes/config.yaml:248`, and
+`proxy/router.conf.template:214`, which sets `$hermes_upstream` to
+`http://hermes:9120`). A router still dialling the old port is that migration not
+applied to the conf compose mounted - not a dead Hermes container.
+
+#### Prove it from a workspace
+
+Replay the path on the published `:8080` (or your `STACK_PROXY_HTTP_PORT`), the
+replay the `Bad Gateway` triage and the Kasm entry both use to split this box's
+router from the hops in front of it:
+
+```sh
+curl -sS --noproxy '*' -o /dev/null -D - \
+  -H 'Host: hermes-mybox.example.com' http://host.docker.internal:8080/
+```
+
+`X-Evo-Proxy: hermes` names the vhost that matched
+(`proxy/router.conf.template:224`), so the router found the block and this is not
+the `421` entry above, which is a missing vhost. A `401` is the healthy answer -
+Hermes basic auth challenges until you send credentials - so a `502` carrying the
+header is the upstream dial failing, and the port in the log says which conf is
+still mounted. `STACK_ROUTER_CONF` in `.env` names it, as the `421` entry reads.
+
+#### Cause
+
+- compose mounts `./proxy/${STACK_ROUTER_CONF:-router.conf}` as one file
+  read-only (`docker-compose.yml:1032`). On a public-auto box that name is the
+  gitignored `proxy/router.gen.conf`, the render `render_public_router_conf`
+  (`scripts/lib/domain.sh:264`) writes from `proxy/router.conf.template`; a pull
+  that changed the template leaves the mounted conf on the pre-pull bytes.
+- A single-file bind mount pins the inode, and the renderer replaces the file
+  with `mv -f` (`scripts/lib/domain.sh:296`), so even a fresh render stays
+  invisible to the running router until the sidecar is recreated.
+
+#### Remedy
+
+- `bazelisk run //scripts:update-stack` now closes both in one run: it re-renders
+  the mounted conf when the pull changed a `proxy/` path (`refresh_router_conf`,
+  `scripts/update-stack.sh:734`), and a `proxy/` path comes up with
+  `up -d --force-recreate` (`scripts/update-stack.sh:813`) where every other
+  payload path still gets a `restart` (`scripts/update-stack.sh:859`).
+- On a box that must be fixed by hand: `bazelisk run //scripts:bootstrap`
+  re-renders from the parts, then recreate `router` so the mount resolves the
+  new file - the same recreate the `421` entry above names.
+
+Every public name rides the same mounted conf; the Grafana `421` entry below
+carries the same staleness check for its name.
 
 ### Chat tab never connects, or the socket closes `4403` -> public URL, trusted proxies, or a dropped Upgrade
 
@@ -4794,8 +4863,11 @@ curl -sS --noproxy '*' -o /dev/null -D - \
   `no-store` above once the `router` sidecar runs this conf: compose mounts
   `./proxy/${STACK_ROUTER_CONF:-router.conf}` read-only, so the sidecar has to be
   recreated to pick the file up, and on a public-auto box -- where that name is the
-  gitignored `router.gen.conf` -- `bazelisk run //scripts:bootstrap` has to re-render it
-  from the template first. That probe bypasses Traefik and Authelia, so a reply there
+  gitignored `router.gen.conf` -- the render from the template has to be applied
+  first: `bazelisk run //scripts:bootstrap` does it by hand, and `bazelisk run
+  //scripts:update-stack` now does it in the same run that recreates the sidecar
+  (`refresh_router_conf`, `scripts/update-stack.sh:734`). That probe bypasses Traefik
+  and Authelia, so a reply there
   that differs from the browser's `https://` URL puts the fault on the cloud hops rather
   than here. The Traefik and Authelia files are not in this repo, so read
   [public-access.md](public-access.md#traefik-configuration) for them.

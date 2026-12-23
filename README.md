@@ -787,7 +787,8 @@ It runs the whole sequence in the order that makes each step land:
 3. runs the host repair
 4. reconciles the env files
 5. converges the compose project
-6. restarts the services whose bind-mounted payload actually changed
+6. applies the changed bind-mounted payloads: recreates the services whose
+   `proxy/` conf changed, restarts every other changed payload's services
 7. pushes the Coder templates
 8. reseeds the running workspaces
 9. prints the stack status
@@ -795,9 +796,14 @@ It runs the whole sequence in the order that makes each step land:
 It stops the project first when the pull touched `docker-compose.yml` or an env file,
 because `up -d` leaves a service deleted from the compose file running.
 
-The payload restart is the part no other tool here does: editing `litellm/config.yaml`
+The payload step is the part no other tool here does: editing `litellm/config.yaml`
 or `homepage/config/services.yaml` changes the file behind an unchanged bind mount, so
-`up -d` reports success and keeps the old process.
+`up -d` reports success and keeps the old process. A `proxy/` conf is a harder case:
+compose mounts `./proxy/${STACK_ROUTER_CONF:-router.conf}` as one read-only file, and
+the renderer replaces it with `mv -f`, which swaps the inode, so the running container
+stays on the old conf until its service is recreated. That is why a `proxy/` path
+recreates instead of restarting, and why the run re-renders `proxy/router.gen.conf`
+from `proxy/router.conf.template` first when `STACK_ROUTER_CONF` names `router.gen.conf`.
 
 ### Useful flags
 

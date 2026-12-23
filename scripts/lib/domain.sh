@@ -27,9 +27,10 @@
 # a certificate SAN or an nginx server_name: the composition prints nothing and the
 # caller keeps its LAN default. Only an empty part is dropped from the join.
 #
-# Nothing here reads .env: callers resolve the keys they want and hand the values over
-# through the environment, which is what lets a dev deploy carry a label the stable
-# file does not have.
+# The composition reads the process environment and nothing else: callers resolve the
+# keys they want and hand the values over through the environment, which is what lets a
+# dev deploy carry a label the stable file does not have. `export_public_names` is the
+# one function that reads an env file, and it exists to fill that environment first.
 #
 # Usage (after set -euo pipefail and the repo-root cd):
 #   # shellcheck source=lib/domain.sh disable=SC1091
@@ -293,4 +294,41 @@ render_public_router_conf() {
     return 1
   fi
   mv -f "${tmp}" "${output}"
+}
+
+# @function export_public_names
+# Export the thirteen naming keys from an env file into the process environment, so the
+# composition above has parts to read: every function here reads the environment and
+# nothing else, so the naming parts the operator put in the file have to travel there
+# first. A key the process environment already sets is left untouched, which is the
+# precedence prod-stack.sh states -- an operator's exported value wins over the file.
+# Prints nothing and returns 0 whatever the file holds, because a caller reaches this
+# before a renderer whose contract is silence.
+# Globals:
+#   STACK_DOMAIN_BASE, STACK_SUBDOMAIN_SUFFIX, STACK_ENV_LABEL, STACK_DASHBOARD_NAME,
+#   STACK_CODER_NAME, STACK_KASM_NAME, STACK_LITELLM_NAME, STACK_HERMES_NAME,
+#   STACK_GRAFANA_NAME, STACK_INFISICAL_NAME, STACK_NOTEDISCOVERY_NAME,
+#   STACK_ANCHOR_NAME, STACK_DRAWIO_NAME -- set here, from $1 only where the process
+#   environment does not already hold them
+# Arguments:
+#   $1 - path to the env file to read the keys from
+# Outputs:
+#   Nothing
+# Returns:
+#   0 always
+export_public_names() {
+  local env_src="${1:-}" key value
+  [ -n "${env_src}" ] || return 0
+  for key in STACK_DOMAIN_BASE STACK_SUBDOMAIN_SUFFIX STACK_ENV_LABEL \
+    STACK_DASHBOARD_NAME STACK_CODER_NAME STACK_KASM_NAME STACK_LITELLM_NAME \
+    STACK_HERMES_NAME STACK_GRAFANA_NAME STACK_INFISICAL_NAME \
+    STACK_NOTEDISCOVERY_NAME STACK_ANCHOR_NAME STACK_DRAWIO_NAME; do
+    if [[ -z ${!key+set} ]]; then
+      value="$(env_get "${env_src}" "${key}")"
+      if [[ -n ${value} ]]; then
+        export "${key}=${value}"
+      fi
+    fi
+  done
+  return 0
 }
