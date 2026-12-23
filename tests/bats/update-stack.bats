@@ -1031,6 +1031,20 @@ EOF
   [ "${status}" -eq 0 ]
 }
 
+@test "every router template name token sits on a server_name line" {
+  # The staleness probe normalizes every server_name value out before comparing,
+  # which is sound only while the render's env-dependent bytes are all names: a
+  # token on any other directive would survive the normalization, and a probe
+  # whose env file lost a naming key would read its fallback as proof of drift
+  # and heal a healthy conf. This test is the gate behind that claim, against
+  # the shipped template; the prose glob in the header is not a concrete token,
+  # so the [A-Z] class skips it.
+  local stray
+  stray="$(grep -n '__EVO_HOST_[A-Z]' "${REPO_ROOT}/proxy/router.conf.template" |
+    grep -v 'server_name' || true)"
+  assert_eq "no name token sits outside a server_name line" "" "${stray}"
+}
+
 @test "a stale mounted conf re-renders and recreates even when the pull moved no proxy path" {
   # The 502 case: the conf went stale on a pull this step did not re-render, and no
   # later pull is guaranteed to touch proxy/ again. A docs-only diff leaves
