@@ -852,6 +852,12 @@ _SUITE_PAYLOAD = {
     "vscode-settings.bats": [
         "//:templates_payload",
     ],
+    # The suite opens main.tf and coder.tf of both twins and nothing else, so it owes the
+    # two per-twin groups rather than the whole template tree.
+    "workspace-memory.bats": [
+        "//templates/devcontainer:payload",
+        "//templates/workspace:payload",
+    ],
     "workspace-notes.bats": [
         "//:templates_payload",
     ],
