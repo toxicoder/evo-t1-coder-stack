@@ -308,6 +308,40 @@ data "coder_parameter" "vscode_color_theme" {
   order        = 8
 }
 
+data "coder_parameter" "workspace_memory_gib" {
+  name         = "workspace_memory_gib"
+  display_name = "Memory cap (GiB)"
+  description  = "The hard ceiling on this workspace's RAM, in gibibytes. It is a cap and not a reservation: the container may use anything below it and shares the rest of the box with every other workspace and the host's services, and it is OOM-killed when it crosses. 32 GiB is the default because this box carries 96 GiB and also runs the inference stack; lower it to keep a busy neighbour alive, raise it for a workspace that needs more than the default ceiling."
+  type         = "number"
+  form_type    = "input"
+  default      = tostring(var.workspace_memory_gib)
+  mutable      = true
+  order        = 12
+
+  validation {
+    min   = 1
+    max   = 256
+    error = "The memory cap must be between 1 and 256 GiB."
+  }
+}
+
+data "coder_parameter" "workspace_memory_reservation_gib" {
+  name         = "workspace_memory_reservation_gib"
+  display_name = "Memory reservation (GiB)"
+  description  = "How much of this workspace's RAM the kernel protects first under memory pressure, in gibibytes. 0, the default, dedicates nothing. Above 0 the container's pages are the last reclaimed, so an idle workspace with a reservation still keeps its share while the unreserved ones give theirs up. It is best-effort protection and not a guarantee: Docker cannot reach the cgroup memory.min limit, so no value here promises dedicated RAM. Keep it below the cap; a value at or above it is clamped to one gibibyte under."
+  type         = "number"
+  form_type    = "input"
+  default      = tostring(var.workspace_memory_reservation_gib)
+  mutable      = true
+  order        = 13
+
+  validation {
+    min   = 0
+    max   = 256
+    error = "The memory reservation must be between 0 and 256 GiB."
+  }
+}
+
 # One preset per answer to the second question, so the default repository never
 # has to be typed and the no-devcontainer path is one click too. Keys are
 # parameter *names* (display_name is UI-only and would be ignored); an unset key
@@ -1978,6 +2012,13 @@ resource "docker_container" "workspace" {
   # operator stopped stays stopped - coder's own stop reaches count = 0 and destroys the
   # container, which no restart policy can resurrect.
   restart = "unless-stopped"
+
+  # Memory cap and reservation, both GiB converted to MiB by hand: the docker
+  # provider multiplies by 1024 * 1024 on its way to the Docker API, so * 1024
+  # is the whole conversion. min() keeps the reservation a GiB under the cap,
+  # because memory.low at or above memory.max is contradictory.
+  memory             = tonumber(data.coder_parameter.workspace_memory_gib.value) * 1024
+  memory_reservation = min(tonumber(data.coder_parameter.workspace_memory_reservation_gib.value), tonumber(data.coder_parameter.workspace_memory_gib.value) - 1) * 1024
 
   # Two rewrites, both load-bearing, on the provider-rendered init script:
   # the inner one points a loopback access URL at the Docker host gateway, and

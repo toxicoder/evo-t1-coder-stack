@@ -368,3 +368,27 @@ variable "infisical_pull_on_start" {
   description = "When true, the workspace boot fetch pulls the managed keys on its own start, in no promised order with the startup script. Default false keeps the coder_script present but idle: it logs that the gate is off and exits 0, so a workspace never waits on Infisical being up. Has no effect while infisical_enabled is false."
   default     = false
 }
+
+# The two memory fields of the create form. These variables only seed the
+# coder_parameter defaults in main.tf; the container reads the parameter
+# values, so the form is where a workspace actually picks its cap and its
+# reservation.
+variable "workspace_memory_gib" {
+  type        = number
+  description = "Default for the workspace memory cap field, in gibibytes. The cap is a ceiling on the container, not a reservation: it lands as the container's cgroup memory.max limit, so a workspace below it shares RAM freely with every other workspace and with the host's own services, and one that crosses it is OOM-killed. 32 GiB on this 96 GiB box leaves room for the inference stack beside it; raise it for a workspace that legitimately needs more."
+  default     = 32
+  validation {
+    condition     = var.workspace_memory_gib >= 1 && var.workspace_memory_gib <= 256
+    error_message = "workspace_memory_gib must be between 1 and 256."
+  }
+}
+
+variable "workspace_memory_reservation_gib" {
+  type        = number
+  description = "Default for the workspace memory reservation field, in gibibytes, and 0 dedicates nothing. It lands as the container's cgroup memory.low limit: under memory pressure the kernel reclaims the unreserved containers first, so a reserved workspace keeps its pages while the others give theirs up. It is best-effort protection, not a guarantee - Docker cannot reach memory.min - and a value at or above the cap is clamped to one gibibyte below it."
+  default     = 0
+  validation {
+    condition     = var.workspace_memory_reservation_gib >= 0 && var.workspace_memory_reservation_gib <= 256
+    error_message = "workspace_memory_reservation_gib must be between 0 and 256."
+  }
+}

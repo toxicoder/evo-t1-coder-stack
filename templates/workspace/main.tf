@@ -510,6 +510,49 @@ data "coder_parameter" "vscode_color_theme" {
   order        = 9
 }
 
+# "input" is the form_type a number parameter takes. coder_parameter has no
+# condition validation and cannot cross-reference another parameter, so the
+# range lives in the nested min/max/error block below - the only range check
+# the provider runs for a form field. The cap itself lands on the container's
+# memory attribute, beside restart in docker_container.workspace.
+data "coder_parameter" "workspace_memory_gib" {
+  name         = "workspace_memory_gib"
+  display_name = "Memory cap (GiB)"
+  description  = "The hard ceiling on this workspace's RAM, in gibibytes. It is a cap and not a reservation: the container may use anything below it and shares the rest of the box with every other workspace and the host's services, and it is OOM-killed when it crosses. 32 GiB is the default because this box carries 96 GiB and also runs the inference stack; lower it to keep a busy neighbour alive, raise it for a workspace that needs more than the default ceiling."
+  type         = "number"
+  form_type    = "input"
+  default      = tostring(var.workspace_memory_gib)
+  mutable      = true
+  order        = 12
+
+  validation {
+    min   = 1
+    max   = 256
+    error = "The memory cap must be between 1 and 256 GiB."
+  }
+}
+
+# The clamp is deliberately not in this block: coder_parameter cannot
+# cross-reference another parameter, so a reservation at or above the cap is
+# clamped to one gibibyte below it on the container attribute, by the min()
+# beside memory_reservation.
+data "coder_parameter" "workspace_memory_reservation_gib" {
+  name         = "workspace_memory_reservation_gib"
+  display_name = "Memory reservation (GiB)"
+  description  = "How much of this workspace's RAM the kernel protects first under memory pressure, in gibibytes. 0, the default, dedicates nothing. Above 0 the container's pages are the last reclaimed, so an idle workspace with a reservation still keeps its share while the unreserved ones give theirs up. It is best-effort protection and not a guarantee: Docker cannot reach the cgroup memory.min limit, so no value here promises dedicated RAM. Keep it below the cap; a value at or above it is clamped to one gibibyte under."
+  type         = "number"
+  form_type    = "input"
+  default      = tostring(var.workspace_memory_reservation_gib)
+  mutable      = true
+  order        = 13
+
+  validation {
+    min   = 0
+    max   = 256
+    error = "The memory reservation must be between 0 and 256 GiB."
+  }
+}
+
 # Presets collapse the create form to one click. Keys here are parameter *names*
 # (display_name is UI-only and would be ignored).
 data "coder_workspace_preset" "ai_workspace" {
@@ -1852,6 +1895,22 @@ resource "docker_container" "workspace" {
   # operator stopped stays stopped - coder's own stop reaches count = 0 and destroys the
   # container, which no restart policy can resurrect.
   restart = "unless-stopped"
+
+  # The provider takes MiB here and multiplies by 1024 * 1024 on its way to the
+  # Docker API, so GiB to MiB is * 1024: the default 32 lands as
+  # HostConfig.Memory = 34359738368 (32 GiB), the container's cgroup v2
+  # memory.max. The cap is a ceiling, not a reservation: a workspace below it
+  # shares RAM freely with every other workspace and the host's services, and
+  # one that crosses it is OOM-killed.
+  #
+  # The reservation lands the same way as cgroup v2 memory.low: 8 would land as
+  # HostConfig.MemoryReservation = 8589934592 (8 GiB). Under reclaim pressure
+  # the unreserved containers give their pages up first, so this is
+  # best-effort protection, not a guarantee - Docker cannot reach memory.min.
+  # The min() keeps the reservation strictly under the cap, because memory.low
+  # at or above memory.max is contradictory; 0, the default, dedicates nothing.
+  memory             = tonumber(data.coder_parameter.workspace_memory_gib.value) * 1024
+  memory_reservation = min(tonumber(data.coder_parameter.workspace_memory_reservation_gib.value), tonumber(data.coder_parameter.workspace_memory_gib.value) - 1) * 1024
 
   # Two rewrites, both load-bearing, on the provider-rendered init script:
   # the inner one points a loopback access URL at the Docker host gateway, and
