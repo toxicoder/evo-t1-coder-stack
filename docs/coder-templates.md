@@ -946,7 +946,11 @@ What a create form shows, in `workspace` order.
     relaxes is ordinary prompting only - the `[permission]` deny list the render ships
     still refuses the dotenv reads, the `Bash(rm -rf *)` form and the commit guards in
     every mode, and the `ask` list still waits for the operator on the sensitive shell
-    commands it names.
+    commands it names. The allow list carries `"Bash(*)"` as its first entry, so
+    ordinary shell work is approved by rule in every mode and a mode switch does not
+    bring those prompts back: the four values decide what the mode prompts for, and the
+    three lists decide what runs at all
+    ([the ask seam and the deny/ask/allow precedence](#the-ask-seam-and-the-denyaskallow-precedence)).
 
     - `order = 10`, so it sorts after the editor theme rather than beside the two
     themes.
@@ -1792,13 +1796,63 @@ workspace restart.
 
 #### The ask seam and the deny/ask/allow precedence
 
+- The allow half of the policy is one line: `"Bash(*)"` is the first entry
+  of the `allow` list in both twins
+  (`templates/workspace/grok-config.toml.tftpl:968`, the devcontainer
+  twin's copy at `:970`), so ordinary shell work - builds, tests, the git
+  verbs, `cd` and `echo` chains - is approved by rule rather than by a
+  mode. Permission rules are step 2 of the CLI's authorization pipeline and
+  the permission mode is step 5
+  (`~/.grok/docs/user-guide/22-permissions-and-safety.md:130-143`), so an
+  allow match answers the call before any mode gets to prompt: the grant
+  holds in every mode, in a subagent session, and in a headless run
+  (`grok -p`), which has nobody to ask. Switching the approval mode back
+  does not bring those prompts back with it.
 - An ask rule on a shell command prompts even under always-approve - that
   is the human-in-the-loop seam: routine commands run, and the sensitive
   ones - trunk pushes, hard resets, branch and remote-ref deletion,
   merges, sudo, volume destruction - wait for the operator on both
   routes, an unattended session declined without ending its turn.
   Other, non-shell ask rules do not prompt under always-approve.
-  deny outranks ask, and ask outranks allow, in every mode.
+  deny outranks ask, and ask outranks allow, in every mode, so the new line
+  answers nothing the three lists have already decided. The dangerous set
+  is not in the allow list: it stayed in the deny list, the ask list, and
+  the hook guards, and none of the three moved with the relaxation.
+- `git push` is the case the allow line changes most. It is on the CLI's
+  built-in dangerous list, which prompts even when a remembered prefix
+  covers it, and an explicit `allow` rule in configuration does approve it
+  (`~/.grok/docs/user-guide/22-permissions-and-safety.md:408`), so a
+  feature-branch push is approved by the rule in every mode. What the lists
+  still gate is unchanged: the trunk push forms and `git push --delete` sit
+  in ask (`templates/workspace/grok-config.toml.tftpl:951-953`), the five
+  force forms in deny (`:941-945`), and `git reset --hard` and
+  `git branch -D` in ask (`:948`, `:950`). The same line is what approves
+  the other built-in dangerous verbs where no list names them - `chmod`,
+  `chown`, an `rm` that is not the denied `-rf` form
+  (`templates/workspace/grok-config.toml.tftpl:879`) - so the lists are
+  the whole of the gate that remains.
+- The lists gate the spelling they carry, and the spellings they do not
+  carry now ride `Bash(*)` in the prompting modes: a trailing flag after
+  the branch name (`git push origin main --tags`), a prefix the anchored
+  globs and the hook EREs miss (`git -C <repo> push --force`;
+  `templates/common/hooks.deny-patterns.txt:94-95` require `git push`
+  adjacency and a whitespace-or-end terminator), `git push --all` or
+  `git push origin HEAD`, shell egress (`curl`, `wget`, `ssh`, `scp`, `nc`
+  carry no entry or hook), and a write that edits the agent's own
+  permission config (`sed -i` on `~/.grok/config.toml` is named by no
+  list, and the CLI's always-prompt rule for permission-file writes
+  (`~/.grok/docs/user-guide/22-permissions-and-safety.md:106`) sits behind
+  the rule match in the pipeline). Under the shipped always-approve
+  default these already ran unprompted, so the delta is the three
+  prompting modes. Trunk and force pushes stay forbidden by the rulebook
+  (`docs/branching.md`) and the hook guards; the permission layer gates
+  the spelled dangerous set, not every spelling of it.
+- The relaxation is a rule rather than a mode change because of what the
+  waits turned out to be: every real permission wait across the 30 newest
+  sessions in this workspace's store was routine work - `cd <repo> && git
+  rev-parse`, `bazelisk test`, `grep`, `echo` - and none of them matched
+  the ask list, so mode-based prompting was the whole of the wait and the
+  lists were never the reason for it.
 - Both `grok-config.toml.tftpl` twins carry the rule as data and one comment
   line above `[permission]` that points here, so the reasoning stays out of
   the argument [the one byte gate](#the-one-argument-ceiling) weighs.

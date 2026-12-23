@@ -187,7 +187,7 @@ variable "grok_theme" {
 
 variable "grok_permission_mode" {
   type        = string
-  description = "Grok Build approval mode for this workspace, rendered as [ui] permission_mode in this workspace's ~/.grok/config.toml. One of 'default', 'ask', 'auto' or 'always-approve' - the last is the product name for bypassPermissions, and it is the shipped default because a workspace here runs unattended. What it relaxes is ordinary prompting only: the deny rules still outrank every other list and the ask rules on shell commands still hold, so the dotenv reads and the rm -rf deny keep refusing and the sensitive commands wait for the operator. The create form offers exactly these four, so a --var here has to pick one of them too."
+  description = "Grok Build approval mode for this workspace, rendered as [ui] permission_mode in this workspace's ~/.grok/config.toml. One of 'default', 'ask', 'auto' or 'always-approve' - the last is the product name for bypassPermissions, and it is the shipped default because a workspace here runs unattended. What it relaxes is ordinary prompting only: the allow list approves ordinary shell work by rule in every mode, the deny rules still outrank every other list and the ask rules on shell commands still hold, so the dotenv reads and the rm -rf deny keep refusing and the sensitive commands wait for the operator. The create form offers exactly these four, so a --var here has to pick one of them too."
   default     = "always-approve"
 }
 

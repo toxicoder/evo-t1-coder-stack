@@ -1008,7 +1008,11 @@ The four pins at a glance:
   `deny` rule still outranks every other list under always-approve, so the dotenv reads
   and the `rm -rf` deny still refuse, and the `ask` rules on shell commands still hold
   the sensitive ones - trunk pushes, hard resets, branch and remote-ref deletion,
-  merges, sudo, volume destruction - for the operator.
+  merges, sudo, volume destruction - for the operator. The other half of the relaxation
+  is not in this key and does not move with it: `Bash(*)` opens the rendered allow list
+  (`templates/workspace/grok-config.toml.tftpl:968`), so ordinary shell work is approved
+  by rule in whichever mode the form names, and switching modes does not bring the
+  ordinary prompts back.
 
 #### The notification protocol is a stack decision
 
@@ -1041,6 +1045,20 @@ The four pins at a glance:
 
 #### The dotenv deny and the template allow list
 
+- The allow list opens with `Bash(*)` (`templates/workspace/grok-config.toml.tftpl:968`,
+  and the devcontainer twin at `templates/devcontainer/grok-config.toml.tftpl:970`), so
+  ordinary shell work is approved by rule in every permission mode. Rules are evaluated by
+  severity rather than by order, and an `allow` match approves before the request reaches a
+  mode's prompt policy at all
+  (`~/.grok/docs/user-guide/22-permissions-and-safety.md:465`), which is what makes the
+  grant hold where a mode's own prompting would not: a Normal-mode session, a subagent
+  session, and an unattended `grok -p` run that has nobody to ask. The dangerous set did
+  not move and still outranks the new line in every mode - deny over ask over allow - so
+  the destructive forms and the self-teardown family stay in `deny` (workspace twin
+  `:879-945`) and the trunk push, `--delete`, hard reset, branch deletion, merges, sudo
+  and volume destruction stay in `ask` (`:948-959`). The hook guards carry the same
+  dangerous shapes a second time, in `templates/common/hooks.deny-patterns.txt`.
+
 - `Bash(rm -rf *)` blocks the destructive
   form, and the dotenv family is split by what a file actually holds:
   - the live `.env` and the populated suffixed shapes (`.env.local`, `.env.*.local`,
@@ -1071,11 +1089,17 @@ The four pins at a glance:
   would finish a whole task with its work uncommitted. Everything on that list is
   local to the checkout and undone by another git command.
 
-  `git push` is absent on purpose - the one step that leaves the machine keeps a human in
-  it - and so is
-  anything that can lose work (`git branch -D`, `git restore`,
-  `git reset --hard`). The deny side closes the two ways a commit could land with
-  no gate having seen it:
+  `git push` is no longer held out of the list by absence - `Bash(*)` approves a
+  feature-branch push in every mode, and the CLI's built-in prompt list names `git push`
+  but answers to an explicit allow rule
+  (`~/.grok/docs/user-guide/22-permissions-and-safety.md:408`) - so the gates that remain
+  are the lists themselves: in the workspace twin the force forms stay in `deny`
+  (`:941-945`), the trunk push and `--delete` stay in `ask` (`:951-953`), and so do
+  `git branch -D` and `git reset --hard` (`:950`, `:948`), the last of them refused
+  outright by the hook guard (`templates/common/hooks.deny-patterns.txt:96`). A
+  single-file `git restore` is no longer prompt-gated; the hook guard still refuses the
+  whole-tree form (`:103`). The deny side closes the two ways a commit could land with no
+  gate having seen it:
 
   - `Bash(git commit --no-verify *)` / `-n`, past the hermetic pre-commit hook
   - `Bash(git add -f *)` / `--force`, past `.gitignore`
@@ -1142,7 +1166,9 @@ Both are prefix globs, so they narrow that door rather than seal it, and the
   carried over rather than wiped. The `[ui]` copy comes across minus the keys the render owns,
   and `permission_mode` is one of them now: the startup strips it from the operator's copy so
   the render's own line cannot land beside it, which would hand one `[ui]` table two identical
-  keys and the CLI an invalid TOML file.
+  keys and the CLI an invalid TOML file. What that line decides is prompting only: `Bash(*)`
+  in the rendered allow list approves ordinary shell work under whichever mode lands, and
+  the deny and ask lists still outrank it in every mode.
 
   - The strip says what it took - when it drops a mode the start prints one `warning:` line
   naming the value it dropped (`templates/workspace/startup.sh.tftpl:242`), so an approval
