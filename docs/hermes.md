@@ -1001,6 +1001,7 @@ What ships, and which question each one answers:
 | `coder-workspace` | workspaces and their GitHub auth - the lifecycle is `workspace-ops`, each verb in its tier, with `auth-check` before `create` |
 | `coding-agents` | what the coding agents in those workspaces are doing right now, and how to answer, start, or stop one - the `//scripts:coder-sessions` verbs, each in its tier |
 | `model-routing` | which LiteLLM alias, and how to switch it |
+| `noca-ops` | monitor and drive NVIDIA NOCA - gateway and router health, sandbox, VM, and task reads, and the read-only wiring to the stack LiteLLM |
 | `host-linux-ops` | the right Linux command, what each flag does, and the blast radius before it runs |
 | `host-diagnostics` | read-only triage for a slow, hot, full or failing box |
 | `web-research` | what is worth looking up, how to read an empty answer from the lane above, and what that lane refuses to do |
