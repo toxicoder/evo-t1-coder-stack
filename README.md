@@ -175,6 +175,7 @@ reading it lets you do:
 - [grok-build-and-agents.md](docs/grok-build-and-agents.md)
 - [litellm-routing.md](docs/litellm-routing.md)
 - [luks-unlock.md](docs/luks-unlock.md)
+- [noca.md](docs/noca.md)
 - [operate/secrets.md](docs/operate/secrets.md)
 - [public-access.md](docs/public-access.md)
 - [config-updates.md](docs/config-updates.md)
@@ -1518,13 +1519,14 @@ the docker socket (root-equivalent, same standing as Coder), so approvals stay `
 
 ### Skills, approvals and the web lane
 
-- **Skills:** eight tracked under `hermes/skills/` - stack ops (mutations ride the
+- **Skills:** nine tracked under `hermes/skills/` - stack ops (mutations ride the
   `host-ops` allowlist, `check` before `run`, `--dry-run` first), Coder workspaces
   (the lifecycle is `workspace-ops`, each verb in its tier), the coding-agent door
   (`coding-agents`: watch, answer, launch, and stop the Grok Build sessions inside
-  a running workspace, over `//scripts:coder-sessions`), model routing, the web lane
-  (`web-research`: what to look up and what the lane refuses), plus the host-side
-  trio:
+  a running workspace, over `//scripts:coder-sessions`), model routing, the NOCA lane
+  (`noca-ops`: monitor and drive the NOCA gateway, router, sandboxes, and tasks),
+  the web lane (`web-research`: what to look up and what the lane refuses), plus
+  the host-side trio:
 
   - `host-linux-ops` (the right command, and what each flag does)
   - `host-diagnostics` (read-only triage playbooks)

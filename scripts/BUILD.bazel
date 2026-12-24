@@ -247,6 +247,13 @@ _SCRIPT_LIBS = {
         "lib/common.sh",
         "lib/workspace.sh",
     ],
+    # Every verdict is one read-only noca verb or one unauthenticated GET against
+    # the loopback stack; the probe and wiring rules live in the lib, and the CLI
+    # needs only the report vocabulary and resolve_checkout beside them.
+    "noca-check": [
+        "lib/common.sh",
+        "lib/noca.sh",
+    ],
     "observability-check": [
         "lib/common.sh",
     ],
@@ -501,6 +508,11 @@ _SCRIPT_PAYLOAD = {
         "//:env_example",
     ],
     "new-workspace": [
+        "//:compose_file",
+    ],
+    # The marker resolve_repo_root probes; every probe is a read-only noca verb or
+    # one unauthenticated GET, so no other payload file is opened by path.
+    "noca-check": [
         "//:compose_file",
     ],
     # The prober reads no payload of its own: it asks the daemon and the loopback.

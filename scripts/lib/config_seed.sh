@@ -178,6 +178,8 @@ seed_seed_targets() {
     '~/.agents/skills/ez-micro-plan/scripts/plan_check.py	file:templates/common/ez-micro-plan.plan_check.py' \
     '~/.coder/skills/trunk-refactor/SKILL.md	file:templates/common/trunk-refactor.SKILL.md' \
     '~/.agents/skills/trunk-refactor/SKILL.md	file:templates/common/trunk-refactor.SKILL.md' \
+    '~/.coder/skills/noca-ops/SKILL.md	file:templates/common/noca-ops.SKILL.md' \
+    '~/.agents/skills/noca-ops/SKILL.md	file:templates/common/noca-ops.SKILL.md' \
     '~/.grok/agents/explorer.md	file:templates/common/explorer.AGENT.md' \
     '~/.grok/agents/architect.md	file:templates/common/architect.AGENT.md' \
     '~/.grok/agents/implementer.md	file:templates/common/implementer.AGENT.md' \
