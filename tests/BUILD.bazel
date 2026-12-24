@@ -554,6 +554,11 @@ _SUITE_PAYLOAD = {
         "//tests:all_bats",
         ":fixtures",
     ],
+    # The CLI and its probe lib are both shell under scripts/, which _BATS_COMMON
+    # already carries (//scripts:doc_sources plus //:compose_file for the repo-root
+    # marker), and the noca/timeout/curl stubs ride the tool-stub glob. Every fixture
+    # the suite feeds the stubs is written into the test's own tmpdir.
+    "noca-check.bats": [],
     # It opens the two pair/ payload files by path and parses the entrypoint with
     # bash -n; both ride the directory group. The bare Dockerfile stem the scan sees
     # in the pair/Dockerfile path is exempted below with its reason.
