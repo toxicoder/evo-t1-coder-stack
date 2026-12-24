@@ -104,7 +104,7 @@ scratch_home() {
   source "${LIB}"
   local lines target
   lines="$(seed_seed_targets)"
-  # Ninety reseed targets: the five non-skill targets, then grok-build-delegation,
+  # Ninety-two reseed targets: the five non-skill targets, then grok-build-delegation,
   # ez-learn, ez-skillify and ez-create-skill as one SKILL.md per home (8), then the two
   # reflection runbooks as one SKILL.md per home (4) with the session sweeper under
   # scripts/ and each evidence checklist under references/ (6), then
@@ -112,6 +112,7 @@ scratch_home() {
   # then ez-trunk-based-repo as one SKILL.md per home (2) with no helper of its
   # own, then ez-micro-plan as a SKILL.md per home plus one helper per home (4),
   # then trunk-refactor as one SKILL.md per home (2), which carries none of its own,
+  # then noca-ops as one SKILL.md per home (2), which carries none of its own,
   # then the seeded fleet: six agent definitions and three persona overlays into the
   # workspace's own ~/.grok profile (9), and the four fleet skills as one SKILL.md per
   # home (8). The fleet family carries no helper of its own, so nothing nests under it.
@@ -134,7 +135,7 @@ scratch_home() {
   # profile that execs a 644 launcher exits 127 on every tab.
   # The count is a claim about the manifest, so a target that quietly
   # disappears from config_seed.sh fails here before anything else notices.
-  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 90 ]
+  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 92 ]
   # ~/.grok is per workspace now, so config.toml (the model list, the
   # session-affinity key, the Grok theme) is rendered by the workspace itself and
   # has no row here: a shared reseed of it is precisely what the per-workspace
@@ -588,14 +589,14 @@ coder-ws2-dind-sidecar'
 import json, sys
 d = json.load(sys.stdin)
 assert d["dry_run"] is False and d["force"] is False, d
-# The ninety reseed targets, plus the seven stale stack-owned copies this
+# The ninety-two reseed targets, plus the seven stale stack-owned copies this
 # home was planted with and the reseed retired: the /learn copy (its ~/.agents
 # twin is user-owned, so it earns no entry) and the six global ez-bazel-first
 # files the earlier boot left behind. Every target earns exactly one entry, the
 # user-owned tmux.conf included, so this count is the size of the manifest read
 # back through the JSON channel: a target dropped from config_seed.sh drops an
 # entry and fails here, and so does a retire list row that stops reporting.
-assert len(d["entries"]) == 97, [e["target"] for e in d["entries"]]
+assert len(d["entries"]) == 99, [e["target"] for e in d["entries"]]
 # A seeded entry names its target home-relative but already stripped the tilde
 # (the seeder prints the path it rooted at the home), while a retired entry
 # keeps the ~/ spelling it is listed under. Check the nested helpers and the
@@ -622,6 +623,8 @@ for want in [".coder/skills/ez-strong-types/scripts/type_baseline.py",
              ".coder/skills/reflect-and-evolve-repo/references/checklist.md",
              ".coder/skills/trunk-refactor/SKILL.md",
              ".agents/skills/trunk-refactor/SKILL.md",
+             ".coder/skills/noca-ops/SKILL.md",
+             ".agents/skills/noca-ops/SKILL.md",
              ".coder/skills/builder-verifier/SKILL.md",
              ".agents/skills/builder-verifier/SKILL.md",
              ".coder/skills/parallel-lanes/SKILL.md",

@@ -217,6 +217,7 @@ template_push_one() {
     reflect-and-evolve-repo.SKILL.md \
     reflect-and-evolve-repo.checklist.md \
     trunk-refactor.SKILL.md \
+    noca-ops.SKILL.md \
     explorer.AGENT.md \
     architect.AGENT.md \
     implementer.AGENT.md \
@@ -264,6 +265,7 @@ template_push_one() {
     ez-micro-plan-seed.sh.tftpl \
     ez-micro-plan-check-seed.sh.tftpl \
     trunk-refactor-seed.sh.tftpl \
+    noca-ops-seed.sh.tftpl \
     stack-advisors.sh.tftpl \
     stack-patterns.sh.tftpl \
     stack-hooks.sh.tftpl \
