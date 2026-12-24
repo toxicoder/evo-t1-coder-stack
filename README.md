@@ -175,6 +175,7 @@ reading it lets you do:
 - [grok-build-and-agents.md](docs/grok-build-and-agents.md)
 - [litellm-routing.md](docs/litellm-routing.md)
 - [luks-unlock.md](docs/luks-unlock.md)
+- [noca.md](docs/noca.md)
 - [operate/secrets.md](docs/operate/secrets.md)
 - [public-access.md](docs/public-access.md)
 - [config-updates.md](docs/config-updates.md)

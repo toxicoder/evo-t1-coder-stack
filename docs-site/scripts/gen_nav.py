@@ -119,6 +119,7 @@ NAV: list[tuple[str, list[DeclaredNode]]] = [
                 [
                     ("Grok Build and the agents file", "grok-build-and-agents.md"),
                     ("Hermes host assistant", "hermes.md"),
+                    ("NOCA computer-use lane", "noca.md"),
                 ],
             ),
             (
