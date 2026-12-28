@@ -290,10 +290,70 @@ resolve_llm_args() {
   esac
 }
 
+# @function mask_url_credentials
+# Replace a credential riding inside a URL with ***, keeping the host readable.
+#
+# The bearer flag is not the only place a credential can sit. An operator who
+# pastes VOICE_LITELLM_URL or VOICE_HERMES_URL as `scheme://user:pass@host/v1`
+# has put the key in the argv too, and that argv is the container's log line,
+# which the compose logging tag ships to Loki. Masking only the flag left that
+# shape printing in clear (measured), so the userinfo goes as well.
+#
+# The boundary is the authority section -- the part between `://` and the next
+# `/` -- because userinfo is the only thing that lives there, which keeps a
+# `@` anywhere later in the URL from being mistaken for a separator. A credential
+# in a query string is masked by the same rule's second half.
+# Globals:
+#   none
+# Arguments:
+#   $1 - the value to mask
+# Outputs:
+#   the masked value on stdout
+# Returns:
+#   0
+mask_url_credentials() {
+  local value="$1" scheme rest authority pair
+  if [[ ${value} != *"://"* ]]; then
+    printf '%s' "${value}"
+    return 0
+  fi
+  scheme="${value%%://*}"
+  rest="${value#*://}"
+  authority="${rest%%/*}"
+  if [[ ${authority} == *"@"* ]]; then
+    value="${scheme}://***@${rest#*@}"
+  fi
+  # A query pair whose name says credential carries a value that says it too.
+  if [[ ${value} == *"?"* ]]; then
+    local base="${value%%\?*}" query="${value#*\?}"
+    local -a pairs=()
+    local IFS='&'
+    read -r -a pairs <<<"${query}"
+    local -a masked_pairs=()
+    for pair in "${pairs[@]}"; do
+      if [[ ${pair} == *=* ]]; then
+        local name="${pair%%=*}"
+        case "${name,,}" in
+          *key* | *token* | *secret* | *password*)
+            pair="${name}=***"
+            ;;
+        esac
+      fi
+      masked_pairs+=("${pair}")
+    done
+    value="${base}?$(
+      local IFS='&'
+      printf '%s' "${masked_pairs[*]}"
+    )"
+  fi
+  printf '%s' "${value}"
+}
+
 # @function log_argv
-# Print the resolved argv to stderr as one line, replacing the bearer-key
-# value after API_KEY_FLAG with ***, so an operator can read the container's
-# decision from docker compose logs and the key never reaches the log.
+# Print the resolved argv to stderr as one line, replacing every credential with
+# ***, so an operator can read the container's decision from docker compose logs
+# and no key reaches the log. Two shapes are masked: the bearer value after
+# API_KEY_FLAG, and a credential inside any URL argument.
 # Globals:
 #   API_KEY_FLAG
 # Arguments:
@@ -310,6 +370,9 @@ log_argv() {
     if [[ ${argv[i]} == "${API_KEY_FLAG}" ]]; then
       masked+=("${argv[i]}" "***")
       i=$((i + 2))
+    elif [[ ${argv[i]} == *"://"* ]]; then
+      masked+=("$(mask_url_credentials "${argv[i]}")")
+      i=$((i + 1))
     else
       masked+=("${argv[i]}")
       i=$((i + 1))

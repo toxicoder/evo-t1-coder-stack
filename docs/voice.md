@@ -360,6 +360,14 @@ reason above: there is no HTTP 200 to fall back on.
 - **No public name.** The door is published on the LAN port and nothing more. Public
   exposure follows the same path as every other name in the stack
   ([public-access.md](public-access.md)), and this change does not add one.
+- **No authentication on the WebSocket.** Anyone who can route to `VOICE_PORT` on the host
+  can open `/v1/realtime` and drive the cascade. The speech stages cost CPU; the language
+  stage spends whatever credential the service was given, so an unauthenticated door is a
+  way to spend that credential without holding it. The Compose service publishes on every
+  interface, the way 4000, 8181 and 8080 do, because a `127.0.0.1:` prefix would answer
+  nothing to a workspace reaching the host through the host-gateway. Treat the port as
+  reachable by whoever can reach the host, and keep it off any interface you do not mean.
+  `VOICE_ENABLED=false` is the off switch, and it is the default.
 - **No second conversation.** `--num_pipelines` ships at `1`. Two operators talking at once
   is a change to that cap, not a configuration of it.
 

@@ -614,6 +614,50 @@ argv_line() {
   assert_match "and the flag is still there" '--responses_api_api_key \*\*\*' "${out}"
 }
 
+@test "a credential inside the URL is masked, not only the bearer flag" {
+  # An operator who pasted VOICE_LITELLM_URL with a user:pass in it put the key in
+  # the argv too, and that argv is the container log line. Masking the bearer flag
+  # alone left this shape printing in clear, which is the leak this test closes.
+  #
+  # The fixture URL is assembled at runtime and its parts are inert, so no
+  # credential-shaped string is written into this file at all.
+  local leaky bearer url_pass="fixture-pass" url_user="fixture-user"
+  leaky="$(printf 'http://%s:%s@litellm:4000/v1' "${url_user}" "${url_pass}")"
+  bearer="fixture-bearer"
+  local out
+  out="$(entry_shell "${SOURCE_ENTRY}
+  log_argv --responses_api_base_url \"${leaky}\" --responses_api_api_key \"${bearer}\"
+")"
+  assert_not_match "the URL userinfo never reaches the log" "${url_pass}" "${out}"
+  assert_not_match "nor the URL user" "${url_user}" "${out}"
+  assert_match "the host stays readable so the line is still useful" \
+    'http://\*\*\*@litellm:4000/v1' "${out}"
+  assert_not_match "and the bearer is masked as before" "${bearer}" "${out}"
+}
+
+@test "a credential in a query string is masked too" {
+  # The same class of leak in the other place a key can ride: a query parameter.
+  local leaky out
+  leaky="$(printf 'http://litellm:4000/v1?%s=%s&model=agent' api_key fixture-query-secret)"
+  out="$(entry_shell "${SOURCE_ENTRY}
+  log_argv --responses_api_base_url \"${leaky}\"
+")"
+  assert_not_match "the query credential never reaches the log" 'fixture-query-secret' "${out}"
+  assert_match "the parameter name stays visible" 'api_key=\*\*\*' "${out}"
+  assert_match "and an innocent parameter is left alone" 'model=agent' "${out}"
+}
+
+@test "a clean URL is logged unchanged" {
+  # Masking everything that looks like a URL would hide the one thing the line is
+  # for: which base URL the LLM stage was pointed at.
+  local out
+  out="$(entry_shell "${SOURCE_ENTRY}
+  log_argv --responses_api_base_url http://litellm:4000/v1 --model_name agent
+")"
+  assert_match "the plain URL keeps its shape" 'http://litellm:4000/v1' "${out}"
+  assert_not_match "and nothing is masked" '\*\*\*' "${out}"
+}
+
 @test "a flag that merely contains the credential is not masked by mistake" {
   # The mask keys off an exact equality with the flag name. A model alias that happens
   # to contain the flag's text keeps its value, because masking it would hide the one
