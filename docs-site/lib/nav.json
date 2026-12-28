@@ -83,6 +83,10 @@
             "path": "observability.md"
           },
           {
+            "title": "Live voice",
+            "path": "voice.md"
+          },
+          {
             "title": "Config updates",
             "path": "config-updates.md"
           },

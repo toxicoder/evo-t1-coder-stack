@@ -143,6 +143,7 @@ NAV: list[tuple[str, list[DeclaredNode]]] = [
                 [
                     ("Dashboard", "dashboard.md"),
                     ("Observability bundle", "observability.md"),
+                    ("Live voice", "voice.md"),
                     ("Config updates", "config-updates.md"),
                     ("New projects from the template", "new-repo.md"),
                 ],
