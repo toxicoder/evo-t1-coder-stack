@@ -61,9 +61,17 @@ RUN apt-get update && \
 # loads silero through ONNX when torch.jit.load is unavailable; no release carries that
 # commit yet, so a version bump resolves nothing today. When one does, DELETE the bound
 # and its comment together -- the bound then pins an older torch for no reason.
+# The spaCy model rides the same pass, from the spaCy models release rather than
+# PyPI: the TTS stage builds its grapheme-to-phoneme table through misaki, which
+# asks spaCy for en_core_web_sm by name, and that model is published nowhere pip
+# can resolve (measured: "No matching distribution found"). Without it the server
+# loads VAD and STT, reaches Kokoro, and dies with OSError E050 -- so the failure
+# looks like a TTS problem and is a missing data package. The version tracks the
+# spaCy 3.8.x line the main install brings in.
 RUN pip install --no-cache-dir \
     "speech-to-speech[kokoro]==${SPEECH_TO_SPEECH_VERSION}" \
-    "torch<2.16"
+    "torch<2.16" \
+    "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
 
 # The entrypoint renders the `serve` argv from env alone and execs it, so signals
 # reach the server; the build context is ./voice, hence the bare source path.
@@ -84,6 +92,16 @@ RUN groupadd --gid 10001 s2s && \
 # keeps the old owner -- `docker volume rm <project>_voice-model-cache` is the
 # fix for one of those.
 RUN mkdir -p /home/s2s/.cache/huggingface && chown -R s2s:s2s /home/s2s/.cache
+
+# Upstream's own inductor cache directory, created and chowned for the same reason.
+# speech_to_speech/s2s_pipeline.py sets TORCHINDUCTOR_CACHE_DIR to
+# <site-packages>/speech_to_speech/tmp at import time, unconditionally, so an
+# environment override cannot win and torch's first compile dies with
+# "Permission denied" on a root-owned path (measured). Creating the directory here
+# is the only lever this image has, and it has to run before USER s2s because the
+# site-packages tree belongs to root.
+RUN mkdir -p /usr/local/lib/python3.11/site-packages/speech_to_speech/tmp && \
+    chown -R s2s:s2s /usr/local/lib/python3.11/site-packages/speech_to_speech/tmp
 
 # The base sets no HOME of its own and a non-root uid resolves HOME to /
 # (measured), which is not writable, so the model cache would land outside the

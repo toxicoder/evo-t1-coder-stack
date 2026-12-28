@@ -314,6 +314,28 @@ Dockerfile therefore installs `torch<2.16` in the same resolver pass as the pack
 rebuilt image from this tree does not hit it. Upstream carries the fix on `main` and no
 release yet, so when one ships, the bound comes out with its comment.
 
+**The log ends in `PermissionError: [Errno 13]` on a path under `site-packages`.** The
+image was built before the inductor-cache fix landed. Upstream points
+`TORCHINDUCTOR_CACHE_DIR` at `<site-packages>/speech_to_speech/tmp` when its module is
+imported, which is a root-owned directory in this image, so torch's first compile is
+refused by the non-root service user. The Dockerfile creates that directory and hands it
+to `s2s`. Rebuild; an environment override cannot win, because upstream assigns the
+variable itself at import time.
+
+**The log ends in `OSError: [E050] Can't find model 'en_core_web_sm'`.** The TTS stage was
+built without the spaCy data package. Kokoro turns text to phonemes through misaki, which
+asks spaCy for that model by name, and the model is published on the spaCy models release
+rather than PyPI, so the extra alone does not bring it. The Dockerfile installs the wheel in
+the same resolver pass as the package. This one fails after VAD and STT load cleanly, which
+is what makes it look like a Kokoro fault.
+
+**A second client is refused with `session_limit_reached`.** The server holds a pool of
+pipelines and one session at a time is the default, so a second connection is closed with
+`All session slots are in use` rather than queued. That is upstream's
+`--num_pipelines`, which this service's argv does not render; raising it is a change to the
+serve argv in `voice/entrypoint.sh`, not an env key. For one operator at a time, which is
+what this profile is for, the default is the right answer.
+
 **The reply never comes, or comes as an error.** That is the LLM half, not the speech half.
 `VOICE_LLM_BACKEND=litellm` needs `VOICE_LLM_MODEL` to name an alias the router actually
 serves, and `VOICE_LITELLM_URL` to be reachable on the compose network.
