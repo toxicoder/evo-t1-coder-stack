@@ -467,3 +467,40 @@ render_to() {
   assert_match "off: the argv is otherwise intact" \
     " -p evo-t1-voice-run .*-f ${COMPOSE} ps --services$" "$(stub_log docker)"
 }
+
+@test "voice-profile: prod-stack puts the voice word on the command line it hands docker" {
+  # The dev-stack case above pins dev-stack. prod-stack builds its own argv in its
+  # own run_compose, so the same word can be missing here while dev-stack passes:
+  # deleting prod-stack's wiring leaves both suites green, which is the gap this
+  # test closes.
+  source_common
+  load_fn scripts/prod-stack.sh compose_cli
+  load_fn scripts/prod-stack.sh run_compose
+  load_fn scripts/lib/common.sh compose_observability_args
+  load_fn scripts/lib/infisical.sh compose_infisical_args
+  PROJECT="evo-t1-voice-prod"
+  COMPOSE_FILE="${COMPOSE}"
+  ENV_FILE=""
+  # Both default bundles put their own profile word in the argv, and an extra word
+  # would make "no voice word" unreadable in the off case.
+  OBSERVABILITY_ENABLED=false
+  INFISICAL_ENABLED=false
+  unset JSON_MODE VOICE_ENABLED SWITCHYARD_ENABLED SWITCHYARD_API_ENABLED PAIR_ENABLED
+
+  printf 'VOICE_ENABLED=true\n' >"${BATS_TEST_TMPDIR}/on.env"
+  ENV_FILE="${BATS_TEST_TMPDIR}/on.env"
+  : >"${STUB_LOG}/docker.log"
+  run run_compose ps --services
+  [ "${status}" -eq 0 ]
+  assert_match "the voice word reached docker" \
+    " -p evo-t1-voice-prod .*--profile voice -f ${COMPOSE} ps --services$" "$(stub_log docker)"
+
+  printf 'VOICE_ENABLED=false\n' >"${BATS_TEST_TMPDIR}/off.env"
+  ENV_FILE="${BATS_TEST_TMPDIR}/off.env"
+  : >"${STUB_LOG}/docker.log"
+  run run_compose ps --services
+  [ "${status}" -eq 0 ]
+  assert_not_match "off: docker got no profile word" '\-\-profile' "$(stub_log docker)"
+  assert_match "off: the argv is otherwise intact" \
+    " -p evo-t1-voice-prod .*-f ${COMPOSE} ps --services$" "$(stub_log docker)"
+}
