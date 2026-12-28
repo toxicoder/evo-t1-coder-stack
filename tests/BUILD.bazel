@@ -849,6 +849,9 @@ _SUITE_PAYLOAD = {
         "//observability:payload",
         "//searxng:settings",
     ],
+    # The suite copies the CLI into a scratch checkout of its own, so it owes no
+    # group of its own: the CLI and //:compose_file both arrive with _BATS_COMMON.
+    "voice-check.bats": [],
     "vscode-settings.bats": [
         "//:templates_payload",
     ],
