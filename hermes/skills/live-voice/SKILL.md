@@ -42,8 +42,9 @@ API server's loopback publish bind stays as it is.
 
 Start and stop are host-shell acts, the same as every other compose mutation:
 `bazelisk run //scripts:prod-stack -- up` (or `dev-stack`) with the flag on, or
-the compose line with `--profile voice` on it. From this container `ps` and
-`logs` are the reads you may run; the mutation is the operator's:
+the compose line with `--profile voice` on it. This image has no bazelisk, so
+both lines are the operator's: print them and hand them over. From this
+container `ps` and `logs` are the reads you may run; the mutation is theirs:
 
 ```sh
 ROOT="${STACK_HOST_PATH:-/opt/stack}"
