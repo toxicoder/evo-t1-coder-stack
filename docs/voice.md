@@ -101,8 +101,11 @@ stable stack, `dev-stack.env` for the dev one. A profile decides which services 
 *selects*; it does not delete what is already running, so after flipping the key off either
 take the project down or delete the container by name.
 
-The Homepage dashboard carries a card for it once the profile is up, through the
-`HOMEPAGE_VAR_VOICE_URL` token the compose `homepage` service declares.
+The Homepage dashboard carries a Voice card always, through the `HOMEPAGE_VAR_VOICE_URL`
+token the compose `homepage` service declares. It is unconditional: the card is part of the
+dashboard payload, not of the profile, so it links to the port whether or not the voice
+service is running. It carries no status badge, because the server has no HTTP health path
+for one to read.
 
 ## The keys
 
@@ -164,12 +167,18 @@ The last three belong to the connecting client, not to the server: upstream carr
 never passes them to `serve`; a server that ignores them is the correct behaviour. Echo
 cancellation and block-mic-during-playback also cannot be combined: pick one.
 
-The server's own barge-in timing comes from its own flags - `--thresh` for the VAD
-threshold, `--min_speech_ms` (default 384) for how long speech must run before it counts,
-`--barge_in_ms` for how much overlap interrupts, and `--min_interruption_words` (default 0)
-for how much has to be said before an interruption is treated as one. The entrypoint passes
-`--thresh` from `VOICE_VAD_THRESHOLD` and no other of the four, so the last three stay at
-their upstream defaults.
+The server's own barge-in timing comes from `--thresh`, which the entrypoint passes from
+`VOICE_VAD_THRESHOLD`. Upstream 1.1.0 has no `--barge_in_ms` and no
+`--min_interruption_words`: neither name appears anywhere in the package, so there is no
+server flag for overlap or for how much has to be said before an interruption counts.
+
+What actually cancels an in-flight response is the client. When the VAD reports speech over
+an active response, the server finishes that response with `status=cancelled` and
+`reason=turn_detected`, provided the session's `turn_detection.interrupt_response` is on -
+which defaults to on. That is a genuine cancel of the generation, not a mute of the audio,
+and it is the client's `--local_audio_interrupt_response` that decides whether the client
+asks for it. The remaining VAD shaping (`--min_speech_ms`, default 384) is real and stays
+at its upstream default, because the contract pins no env key for it.
 
 ## Connecting
 
@@ -289,8 +298,7 @@ Reach for the client-side knobs first: `VOICE_ECHO_CANCELLATION=true` is the rea
 headphones are the cheaper one. `VOICE_BLOCK_MIC_DURING_PLAYBACK=true` is the blunt
 alternative and cannot be combined with echo cancellation. If the door is still cutting
 itself off mid-sentence, raise `VOICE_VAD_THRESHOLD` so room noise stops counting as
-speech, or raise the server's `--min_interruption_words` so a stray word is not an
-interruption. `VOICE_INTERRUPT_RESPONSE=false` turns the client's interrupt off entirely,
+speech. `VOICE_INTERRUPT_RESPONSE=false` turns the client's interrupt off entirely,
 which is a way to prove which side is doing the cutting.
 
 **The reply never comes, or comes as an error.** That is the LLM half, not the speech half.
