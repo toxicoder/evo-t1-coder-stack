@@ -20,11 +20,18 @@
 # 1.1.0 the latest release. Kokoro is the CPU-viable TTS stage and ships as the
 # `[kokoro]` extra, not in the bare package, so the extra is what gets installed.
 
-# python:3.11-slim-bookworm: 3.11 is the version upstream recommends and stays
+# python:3.11-slim-trixie: 3.11 is the version upstream recommends and stays
 # inside the supported 3.11-3.14 range. The suite is named rather than left to
 # float, matching switchyard/Dockerfile:14, so the two audio packages below keep
 # resolving under the same names.
-FROM python:3.11-slim-bookworm
+#
+# Debian 13, not 12, and that is load-bearing rather than a preference.
+# speech-to-speech hard-depends on faster-qwen3-tts[ggml] on Linux (its
+# requires_dist row carries no extra marker), which pulls qwentts-cpp-python,
+# and that project ships no sdist and only manylinux_2_39 wheels. Bookworm's
+# glibc is 2.36, so pip finds no compatible file and the install fails; trixie
+# carries 2.41 and the same pinned install resolves. Measured both ways.
+FROM python:3.11-slim-trixie
 
 ARG SPEECH_TO_SPEECH_VERSION=1.1.0
 
@@ -43,10 +50,18 @@ RUN chmod 0755 /opt/voice/entrypoint.sh
 
 # uid/gid 10001, the service uid switchyard's image uses. The names are s2s, not
 # voice: this base already carries a `voice` group at GID 22, so groupadd and a
-# bare useradd --user-group both fail on the collision (measured in
-# python:3.11-slim-bookworm).
+# bare useradd --user-group both fail on the collision (measured).
 RUN groupadd --gid 10001 s2s && \
     useradd --uid 10001 --gid s2s --create-home --home-dir /home/s2s s2s
+
+# The model cache path, created and chowned here rather than in the container.
+# A fresh named volume takes the owner of the image directory it mounts over, so
+# this is what makes the Compose `voice-model-cache` volume writable by s2s;
+# without it the volume arrives root:root and every download fails with
+# "Permission denied" (measured). Only a volume created before this line existed
+# keeps the old owner -- `docker volume rm <project>_voice-model-cache` is the
+# fix for one of those.
+RUN mkdir -p /home/s2s/.cache/huggingface && chown -R s2s:s2s /home/s2s/.cache
 
 # The base sets no HOME of its own and a non-root uid resolves HOME to /
 # (measured), which is not writable, so the model cache would land outside the
