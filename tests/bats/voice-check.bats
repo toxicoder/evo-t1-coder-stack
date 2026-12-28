@@ -150,8 +150,8 @@ env_twin() {
       'VOICE_PORT=8899' \
       'VOICE_IMAGE=evo-t1-voice' \
       'VOICE_DEVICE=cpu' \
-      'VOICE_STT_MODEL=parakeet-tdt-0.6b-v3' \
-      'VOICE_TTS_MODEL=kokoro-82m' \
+      'VOICE_STT_MODEL=nvidia/parakeet-tdt-0.6b-v3' \
+      'VOICE_TTS_MODEL=hexgrad/Kokoro-82M' \
       'VOICE_LLM_BACKEND=litellm' \
       'VOICE_LLM_MODEL=agent' \
       'VOICE_LITELLM_URL=http://litellm:4000/v1' \
@@ -426,7 +426,7 @@ run_voice() {
   [ "${output}" = "VOICE_TTS_MODEL" ]
   # A leading indent and an `export` are the same setting written two ways.
   {
-    printf '  export VOICE_TTS_MODEL=kokoro-82m\n'
+    printf '  export VOICE_TTS_MODEL=hexgrad/Kokoro-82M\n'
     grep -v '^VOICE_TTS_MODEL=' "${dir}/full"
   } >"${dir}/exported"
   run env_missing_keys "${dir}/exported"

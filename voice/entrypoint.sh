@@ -114,6 +114,11 @@ stage_from_model() {
   local model="$1"
   local -a segments
   local segment stage=""
+  # The org prefix is not part of the stage: the contract pins Hugging Face repo ids,
+  # and nvidia/parakeet-tdt-0.6b-v3 carries nvidia/ ahead of the name. Splitting on the
+  # hyphen alone would derive "nvidia/parakeet-tdt", which is no backend id, so the
+  # prefix comes off first and the rule below sees the model name alone.
+  model="${model##*/}"
   IFS='-' read -r -a segments <<<"${model}"
   for segment in "${segments[@]}"; do
     if [[ ${segment} == [0-9]* ]]; then
@@ -124,7 +129,12 @@ stage_from_model() {
   if [[ -z ${stage} ]]; then
     stage="${segments[0]}"
   fi
-  printf '%s' "${stage}"
+  # Lowercased because the maps are keyed on upstream's backend ids and every id they
+  # carry is lowercase, while a repo id keeps its own casing: hexgrad/Kokoro-82M names
+  # the kokoro stage, and Kokoro with a capital matches no key. Upstream does carry two
+  # mixed-case ids (chatTTS, facebookMMS) and this service maps neither, so a future
+  # map entry for one of those has to stop lowercasing here.
+  printf '%s' "${stage,,}"
 }
 
 # @function validate_client_knobs
@@ -252,8 +262,10 @@ log_argv() {
 #   never returns; exec replaces the shell
 main() {
   local device="${VOICE_DEVICE:-cpu}"
-  local stt_model="${VOICE_STT_MODEL:-parakeet-tdt-0.6b-v3}"
-  local tts_model="${VOICE_TTS_MODEL:-kokoro-82m}"
+  # Full Hugging Face repo ids, org included: the bare names 401 on download, because
+  # the repos are nvidia/parakeet-tdt-0.6b-v3 and hexgrad/Kokoro-82M.
+  local stt_model="${VOICE_STT_MODEL:-nvidia/parakeet-tdt-0.6b-v3}"
+  local tts_model="${VOICE_TTS_MODEL:-hexgrad/Kokoro-82M}"
   local vad_threshold="${VOICE_VAD_THRESHOLD:-0.5}"
   local interrupt_response="${VOICE_INTERRUPT_RESPONSE:-true}"
   local echo_cancellation="${VOICE_ECHO_CANCELLATION:-false}"

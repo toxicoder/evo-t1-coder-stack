@@ -679,8 +679,11 @@ services:
       # The twelve keys voice/entrypoint.sh reads, each default the pinned one,
       # so an empty .env still boots the shipped cascade.
       VOICE_DEVICE: ${VOICE_DEVICE:-cpu}
-      VOICE_STT_MODEL: ${VOICE_STT_MODEL:-parakeet-tdt-0.6b-v3}
-      VOICE_TTS_MODEL: ${VOICE_TTS_MODEL:-kokoro-82m}
+      # Full Hugging Face repo ids, org included. The bare names 401 on download:
+      # the repos are nvidia/parakeet-tdt-0.6b-v3 and hexgrad/Kokoro-82M, and an
+      # unprefixed path is not either of them.
+      VOICE_STT_MODEL: ${VOICE_STT_MODEL:-nvidia/parakeet-tdt-0.6b-v3}
+      VOICE_TTS_MODEL: ${VOICE_TTS_MODEL:-hexgrad/Kokoro-82M}
       VOICE_VAD_THRESHOLD: ${VOICE_VAD_THRESHOLD:-0.5}
       # The three the entrypoint validates and reports but the serve argv does
       # not carry: upstream makes them settings of the `talk` and `local`
