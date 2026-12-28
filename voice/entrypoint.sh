@@ -137,6 +137,81 @@ stage_from_model() {
   printf '%s' "${stage,,}"
 }
 
+# The stage ids the two maps above can answer for. Upstream has more, but this service
+# ships none of the others and a map entry nothing can reach is a promise the argv
+# cannot keep.
+STT_STAGES=(parakeet-tdt parakeet-unified faster-whisper whisper)
+TTS_STAGES=(kokoro kitten pocket qwen3)
+
+# @function known_stage
+# Report whether a stage id is one the maps can answer for.
+# Globals:
+#   STT_STAGES, TTS_STAGES
+# Arguments:
+#   $1 - the kind, stt or tts
+#   $2 - the candidate stage id
+# Outputs:
+#   nothing
+# Returns:
+#   0 when the maps know the stage, 1 when they do not
+known_stage() {
+  local kind="$1" candidate="$2" known
+  local -a stages
+  case "${kind}" in
+    stt) stages=("${STT_STAGES[@]}") ;;
+    tts) stages=("${TTS_STAGES[@]}") ;;
+    *) return 1 ;;
+  esac
+  for known in "${stages[@]}"; do
+    [[ ${known} == "${candidate}" ]] && return 0
+  done
+  return 1
+}
+
+# @function resolve_stage
+# Print the stage id for a model name, falling back to shorter prefixes.
+#
+# The rule above is a shape guess and upstream's ids are not one shape. parakeet's
+# names fit it and kokoro's do, but `whisper-large-v3` derives whisper-large and
+# `faster-whisper-large-v3` derives faster-whisper-large, and neither is an id upstream
+# accepts. So the derived value is tried first and, when no map covers it, the
+# progressively shorter prefixes of the model name are: whisper-large-v3 -> whisper.
+# A name nothing covers yields nothing, and the caller turns that into the one error
+# line that names the env key, which is the honest answer for a model this service has
+# never mapped.
+# Globals:
+#   STT_STAGES, TTS_STAGES
+# Arguments:
+#   $1 - the kind, stt or tts
+#   $2 - the model name
+# Outputs:
+#   the stage id on stdout; nothing when no prefix is mapped
+# Returns:
+#   0, always: an empty result is the signal, so the caller reports it once
+resolve_stage() {
+  local kind="$1" model="$2" candidate prefix
+  candidate="$(stage_from_model "${model}")"
+  if known_stage "${kind}" "${candidate}"; then
+    printf '%s' "${candidate}"
+    return 0
+  fi
+  local -a segments
+  IFS='-' read -r -a segments <<<"${model}"
+  local -i i
+  for ((i = ${#segments[@]} - 1; i >= 1; i--)); do
+    prefix="${segments[0]}"
+    for ((j = 1; j < i; j++)); do
+      prefix+="-${segments[j]}"
+    done
+    if known_stage "${kind}" "${prefix}"; then
+      printf '%s' "${prefix}"
+      return 0
+    fi
+  done
+  printf ''
+  return 0
+}
+
 # @function validate_client_knobs
 # Check the three local-audio env values and report that they belong to the
 # talk/local clients, not the server: the serve argv never carries them.
@@ -276,25 +351,35 @@ main() {
   local hermes_model="${VOICE_HERMES_MODEL:-hermes}"
   local backend="${VOICE_LLM_BACKEND:-litellm}"
   local stt_stage tts_stage stt_flag tts_flag
-  stt_stage="$(stage_from_model "${stt_model}")"
-  tts_stage="$(stage_from_model "${tts_model}")"
+  stt_stage="$(resolve_stage stt "${stt_model}")"
+  tts_stage="$(resolve_stage tts "${tts_model}")"
   # An unmapped stage stops here rather than sending a flag the server rejects:
   # VOICE_STT_MODEL and VOICE_TTS_MODEL decide the stage, so an operator who
   # names a model outside these two maps gets one line naming the key instead of
   # a ValueError from inside the image.
   stt_flag="$(stt_model_flag "${stt_stage}")"
   tts_flag="$(tts_model_flag "${tts_stage}")"
+  # The model name is the whole message when the stage came back empty: an unmapped
+  # model has no stage to name, and "stage " with a blank where it should be reads as a
+  # bug in the script rather than as the answer to a question the operator asked.
   if [[ -z ${stt_flag} ]]; then
-    printf 'voice: error: no model-name flag for STT stage %s (from VOICE_STT_MODEL=%s)\n' "${stt_stage}" "${stt_model}" >&2
+    printf 'voice: error: no STT model-name flag for VOICE_STT_MODEL=%s; expected a parakeet, faster-whisper or whisper model\n' \
+      "${stt_model}" >&2
     return 1
   fi
   if [[ -z ${tts_flag} ]]; then
-    printf 'voice: error: no model-name flag for TTS stage %s (from VOICE_TTS_MODEL=%s)\n' "${tts_stage}" "${tts_model}" >&2
+    printf 'voice: error: no TTS model-name flag for VOICE_TTS_MODEL=%s; expected a kokoro, kitten, pocket or qwen3 model\n' \
+      "${tts_model}" >&2
     return 1
   fi
 
   validate_client_knobs "${interrupt_response}" "${echo_cancellation}" "${block_mic_during_playback}"
-  resolve_llm_args "${backend}" "${litellm_url}" "${litellm_model}" "${hermes_url}" "${hermes_model}"
+  # The status is checked because resolve_llm_args answers 1 for an unsupported
+  # backend, and main runs under `set -e` in the container but not in a shell that
+  # sourced it: without this the argv goes out missing --responses_api_base_url and
+  # --model_name, and the server fails somewhere far from the env key that caused it.
+  resolve_llm_args "${backend}" "${litellm_url}" "${litellm_model}" "${hermes_url}" "${hermes_model}" ||
+    return 1
 
   # --host 0.0.0.0: the server defaults to 127.0.0.1, and the container must
   # listen on every interface for the compose network. --port 8765 is the
