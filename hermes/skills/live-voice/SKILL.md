@@ -65,8 +65,9 @@ start is the download, not a failure.
 ## How an operator connects
 
 The door speaks OpenAI-Realtime over a WebSocket on the published port
-(`VOICE_PORT`, default `8765`). The documented client is the browser demo that
-ships with the service; `docs/voice.md` carries the connection detail.
+(`VOICE_PORT`, default `8765`). The client is whatever the operator points at it: the
+packaged `speech-to-speech talk` client, or the upstream project's separate browser demo,
+which this service does not ship. `docs/voice.md` carries the connection detail.
 
 ## Approvals still apply to a voice turn
 
