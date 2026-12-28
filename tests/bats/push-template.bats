@@ -70,6 +70,7 @@ COMMON_PAYLOADS=(
   reflect-and-evolve-repo.SKILL.md
   reflect-and-evolve-repo.checklist.md
   trunk-refactor.SKILL.md
+  noca-ops.SKILL.md
   explorer.AGENT.md
   architect.AGENT.md
   implementer.AGENT.md
@@ -117,6 +118,7 @@ COMMON_PAYLOADS=(
   ez-micro-plan-seed.sh.tftpl
   ez-micro-plan-check-seed.sh.tftpl
   trunk-refactor-seed.sh.tftpl
+  noca-ops-seed.sh.tftpl
   stack-advisors.sh.tftpl
   stack-patterns.sh.tftpl
   stack-hooks.sh.tftpl
@@ -158,6 +160,7 @@ write_common_payloads() {
   printf '%s\n' '# skill' >"${dest}/reflect-and-evolve-repo.SKILL.md"
   printf '%s\n' '# checklist' >"${dest}/reflect-and-evolve-repo.checklist.md"
   printf '%s\n' '# skill' >"${dest}/trunk-refactor.SKILL.md"
+  printf '%s\n' '# skill' >"${dest}/noca-ops.SKILL.md"
   printf '%s\n' '# agent' >"${dest}/explorer.AGENT.md"
   printf '%s\n' '# agent' >"${dest}/architect.AGENT.md"
   printf '%s\n' '# agent' >"${dest}/implementer.AGENT.md"
@@ -205,6 +208,7 @@ write_common_payloads() {
   printf '%s\n' '#!/bin/bash' >"${dest}/ez-micro-plan-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/ez-micro-plan-check-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/trunk-refactor-seed.sh.tftpl"
+  printf '%s\n' '#!/bin/bash' >"${dest}/noca-ops-seed.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-advisors.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-patterns.sh.tftpl"
   printf '%s\n' '#!/bin/bash' >"${dest}/stack-hooks.sh.tftpl"

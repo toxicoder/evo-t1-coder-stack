@@ -249,6 +249,7 @@ Prefer Bazelisk. Make is a shim.
 | new workspace: | `bazelisk run //scripts:new-workspace -- --dry-run <git-url>` |
 | new repository from the scaffold (host shell; `--dry-run` to render locally only): | `bazelisk run //scripts:new-repo -- --dry-run <name> [--lane <lane>]` (the scaffold offers the lane ids; the run prints what is available) |
 | MCP lanes: | `bazelisk run //scripts:mcp-check` (declared lanes, `command=` binaries, lane credentials, and each server's handshake; runs inside a workspace or on the host) |
+| NOCA computer-use lane: | `bazelisk run //scripts:noca-check` (read-only sweep of install, gateway, router, LiteLLM wiring, MCP, and VM targets; skips cleanly when `noca` is absent; `--print-wiring` emits the LiteLLM wiring without `noca` on PATH) |
 
 ### Cleanup, config, and the container
 

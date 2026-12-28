@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# ## noca - deterministic noca CLI stub (test fixture; never ships)
+#
+# Purpose: stand in for the NVIDIA NOCA `noca` CLI so scripts/noca-check.sh is
+# tested hermetically: no Go binary, no OpenShell gateway, no router on :8090,
+# and no network. Every verb is answered from a file or literal the suite names
+# in the environment; nothing real is executed and no socket is opened.
+#
+# The answer for one invocation is read from the environment variable named by
+# the argv uppercased with every non-alphanumeric byte turned into an
+# underscore, so `noca router route list` reads STUB_NOCA_ROUTER_ROUTE_LIST.
+# A value naming an existing file is read from it, any other value is printed
+# as-is, and an unset one answers with no output at all - the shape an empty
+# registry holds on a fresh install. STUB_NOCA_<KEY>_RC and the whole-run
+# STUB_NOCA_RC (default 0) set the exit code.
+#
+# Usage (in a .bats file):
+#   use_stubs noca timeout curl
+#   STUB_NOCA_VERSION='noca 0.1.4' STUB_NOCA_ROUTER_ROUTE_LIST='...' \
+#     run bash ./scripts/noca-check.sh
+# Safety: stub only - it authenticates nothing, lists nothing real, and never
+# prints a credential value the calling suite did not put in the environment.
+set -u
+
+if [ -n "${STUB_LOG:-}" ]; then printf '%s\n' "noca $*" >>"${STUB_LOG}/noca.log"; fi
+
+argv="$*"
+key="${argv//[!A-Za-z0-9]/_}"
+key="$(printf '%s' "${key}" | tr '[:lower:]' '[:upper:]')"
+
+out_name="STUB_NOCA_${key}"
+rc_name="STUB_NOCA_${key}_RC"
+out="${!out_name:-}"
+rc="${!rc_name:-}"
+if [ -z "${rc}" ]; then
+  rc="${STUB_NOCA_RC:-0}"
+fi
+
+if [ -n "${out}" ]; then
+  if [ -f "${out}" ]; then
+    cat "${out}"
+  else
+    printf '%s\n' "${out}"
+  fi
+fi
+exit "${rc}"

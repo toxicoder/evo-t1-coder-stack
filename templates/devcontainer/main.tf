@@ -1248,6 +1248,25 @@ resource "coder_script" "trunk_refactor_command" {
   })
 }
 
+# /noca-ops seeds in a body of its own for the same reason /trunk-refactor does: the agent
+# execs every coder_script body as one argument under the single-argument ceiling, and a
+# second resource is what buys a second ceiling. Same ownership rule - seed when absent,
+# refresh on marker drift, spare a marker-free copy - and the same two homes.
+resource "coder_script" "noca_ops_command" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "Seed the NOCA operations command"
+  icon         = "/icon/code.svg"
+  run_on_start = true
+
+  # Inlined here, not through a local: the size readers credit a body by the
+  # path.module names inside its own block.
+  script = templatefile("${path.module}/noca-ops-seed.sh.tftpl", {
+    boot_log_lib   = chomp(file("${path.module}/boot-log.lib.sh"))
+    noca_ops_skill = chomp(file("${path.module}/noca-ops.SKILL.md"))
+  })
+}
+
 # The fleet suite: the six agent definitions, the three persona overlays and the four
 # parent-side skills, in a body of their own for the same reason every other family has one
 # -- each coder_script.script is a separate execve with its own single-argument ceiling.

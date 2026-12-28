@@ -179,7 +179,7 @@ describe("buildPageTree", () => {
     );
     const operate = folderAt(source, 2);
     expect(operate.index).toEqual(operate.children[0]);
-    expect(pageUrl(operate.children[0])).toBe("/page-10");
+    expect(pageUrl(operate.children[0])).toBe("/page-11");
   });
 
   it("names the section and the missing page when a declared path has no page behind it", () => {
@@ -218,9 +218,10 @@ describe("navTabsSchema", () => {
 describe("NAVIGATED_PATHS", () => {
   it("lists every declared page in menu order, folders traversed in place", () => {
     expect(NAVIGATED_PATHS.slice(0, 3)).toEqual(["index.mdx", "getting-started.mdx", "learn/index.md"]);
-    // Conventions holds three pages (conventions, branching, the trunk refactor workflow),
-    // so the Operate run starts at 10 rather than 9.
-    expect(NAVIGATED_PATHS.slice(10, 16)).toEqual([
+    // Conventions holds three pages (conventions, branching, the trunk refactor workflow), and
+    // Learn's agent-and-host folder holds noca.md, so the Operate run starts at 11; the voice
+    // page inside Everyday loop then widens that run by one.
+    expect(NAVIGATED_PATHS.slice(11, 17)).toEqual([
       "operate/index.md",
       "dashboard.md",
       "observability.md",
@@ -281,11 +282,11 @@ describe("neighborsOf", () => {
   it("finds a page given without its extension", () => {
     expect(neighborsOf(completeSource(), "dashboard").next).toEqual({
       name: "Observability bundle",
-      url: "/page-12"
+      url: "/page-13"
     });
     expect(neighborsOf(completeSource(), "observability").next).toEqual({
       name: "Live voice",
-      url: "/page-13"
+      url: "/page-14"
     });
   });
 

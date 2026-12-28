@@ -23,7 +23,9 @@ tags: [troubleshooting, operate, errors]
 
 Deep, symptom-first list. The operational `dev-stack`/`prod-stack`, `search-check` and
 `spark-verify` targets are described in [README.md](https://github.com/toxicoder/evo-t1-coder-stack/blob/main/README.md) and
-[project-conventions.md](project-conventions.md).
+[project-conventions.md](project-conventions.md). The NOCA computer-use lane has its own
+surface: `bazelisk run //scripts:noca-check` is its read-only health sweep, and
+[noca.md](noca.md) owns the install, wiring, and gateway steps this list does not repeat.
 
 Each fence below is one copy-paste action. A heading quotes the error string where there
 is one, so start with `grep -n` on the text you saw.

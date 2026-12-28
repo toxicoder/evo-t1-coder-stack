@@ -42,6 +42,10 @@
           {
             "title": "Hermes host assistant",
             "path": "hermes.md"
+          },
+          {
+            "title": "NOCA computer-use lane",
+            "path": "noca.md"
           }
         ]
       },
