@@ -700,6 +700,11 @@ services:
       VOICE_HERMES_URL: ${VOICE_HERMES_URL:-http://hermes:8642/v1}
       VOICE_HERMES_MODEL: ${VOICE_HERMES_MODEL:-hermes}
       HERMES_API_SERVER_KEY: ${HERMES_API_SERVER_KEY:-}
+      # The LiteLLM proxy sets a master_key, so every consumer of that front
+      # door carries this: litellm, switchyard and the two others above do the
+      # same with the same interpolation. Without it the voice LLM stage is
+      # refused on every turn while the speech half still looks healthy.
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-change-me-litellm}
     ports:
       # Host-side knob only: the entrypoint passes --port 8765 unconditionally,
       # so the container end never moves with VOICE_PORT.
