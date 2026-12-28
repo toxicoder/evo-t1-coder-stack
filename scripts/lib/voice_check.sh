@@ -37,9 +37,14 @@ declare -ga VOICE_KEYS=(
 COMPOSE_FILE="docker-compose.yml"
 ENV_SAMPLE=".env.sample"
 ENV_EXAMPLE=".env.example"
+# The host env file, which is what compose itself reads and therefore what the
+# probe's default port has to come from. Empty means no host file, and the sample
+# stands in.
+ENV_FILE=".env"
 
-# What --probe was told to reach. PROBE_PORT stays 0 until either the flag or
-# .env.sample supplies one, so "not given" and "given 0" never collapse.
+# What --probe was told to reach. PROBE_PORT stays 0 until either the flag, the
+# host .env, or .env.sample supplies one, so "not given" and "given 0" never
+# collapse.
 PROBE_HOST=""
 PROBE_PORT=0
 PROBE_TIMEOUT=5
@@ -326,11 +331,14 @@ audit_env_twins() {
 
 # @function resolve_probe_endpoint
 # Print the host:port --probe should reach.
-# The port defaults to VOICE_PORT from the env sample rather than to a literal, so
-# an operator who moves the published port does not have to repeat it on the flag;
-# an unreadable or non-numeric value falls back to the upstream default of 8765.
+# The port defaults to the operator's own VOICE_PORT rather than to a literal, so
+# moving the published port does not require repeating it on the flag. Compose
+# reads the host .env, not the sample, so .env is consulted first and the sample
+# only stands in when there is no host file -- reading the sample alone would aim
+# the probe at the shipped default for an operator who moved the port. An
+# unreadable or non-numeric value falls back to the upstream default of 8765.
 # Globals:
-#   PROBE_HOST, PROBE_PORT, ENV_SAMPLE
+#   PROBE_HOST, PROBE_PORT, ENV_FILE, ENV_SAMPLE
 # Arguments:
 #   None
 # Outputs:
@@ -338,13 +346,17 @@ audit_env_twins() {
 # Returns:
 #   0
 resolve_probe_endpoint() {
-  local host="${PROBE_HOST}" port="${PROBE_PORT}"
+  local host="${PROBE_HOST}" port="${PROBE_PORT}" twin
   if [ -z "${host}" ]; then
     host="127.0.0.1"
   fi
   if [ "${port}" -eq 0 ]; then
-    port="$(sed -n 's/^[[:space:]]*VOICE_PORT=//p' "${ENV_SAMPLE}" 2>/dev/null |
-      head -n 1)"
+    for twin in "${ENV_FILE:-}" "${ENV_SAMPLE}"; do
+      [ -n "${twin}" ] && [ -f "${twin}" ] || continue
+      port="$(sed -n 's/^[[:space:]]*VOICE_PORT=//p' "${twin}" 2>/dev/null |
+        head -n 1)"
+      [ -n "${port}" ] && break
+    done
   fi
   if ! [[ ${port} =~ ^[0-9]+$ ]] || [ "${port}" -eq 0 ]; then
     port="8765"
