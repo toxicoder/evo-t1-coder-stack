@@ -41,7 +41,29 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends libportaudio2 libsndfile1 && \
     rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir "speech-to-speech[kokoro]==${SPEECH_TO_SPEECH_VERSION}"
+# torch is bounded below 2.16 in the SAME resolver pass, and that bound is what keeps
+# the server from dying seconds after it starts.
+#
+# The VAD stage is the one that breaks: upstream loads silero through torch.hub, and
+# silero-vad's master hubconf calls torch.jit.load on its bundled script. torch 2.16
+# removed that call, so an unpinned install lands on 2.16 and the server raises
+# AttributeError inside the VAD constructor -- after the CLI parsed its arguments and
+# the speech plumbing looked correct, which is what makes it an expensive failure to
+# read.
+#
+# One install rather than a second one: a later pip pass can undo an earlier pin, and
+# a bound in the same resolution cannot. Verified in this image, torch 2.15.0 with
+# torchaudio 2.11.1 imports the kaldi extension, imports the package, and loads the
+# VAD; torch 2.16 loads none of them.
+#
+# This is upstream's own workaround for huggingface/speech-to-speech issue 1012, the
+# same traceback. Upstream fixed it on main in commit f9d0bbe43 (2026-12-20), which
+# loads silero through ONNX when torch.jit.load is unavailable; no release carries that
+# commit yet, so a version bump resolves nothing today. When one does, DELETE the bound
+# and its comment together -- the bound then pins an older torch for no reason.
+RUN pip install --no-cache-dir \
+    "speech-to-speech[kokoro]==${SPEECH_TO_SPEECH_VERSION}" \
+    "torch<2.16"
 
 # The entrypoint renders the `serve` argv from env alone and execs it, so signals
 # reach the server; the build context is ./voice, hence the bare source path.
