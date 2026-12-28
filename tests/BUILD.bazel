@@ -849,6 +849,11 @@ _SUITE_PAYLOAD = {
         "//observability:payload",
         "//searxng:settings",
     ],
+    # The suite sources voice/entrypoint.sh and drives the argv it builds, so it owes
+    # the voice group: the file under test is not in _BATS_COMMON.
+    "voice-entrypoint.bats": [
+        "//voice:payload",
+    ],
     # The suite copies the CLI into a scratch checkout of its own, so it owes no
     # group of its own: the CLI and //:compose_file both arrive with _BATS_COMMON.
     "voice-check.bats": [],
