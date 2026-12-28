@@ -342,16 +342,17 @@ operator act on the host.
 The point of the assistant is that the operator leaves the desk and the box keeps
 working for them. The Chat tab is the primary door - the browser session where the
 plan, the approval cards, and the lifecycle and stack verbs above all meet - and
-four doors reach the same agent, the same seeded config, the same skills and the
+five doors reach the same agent, the same seeded config, the same skills and the
 same memory store; which one is open is a decision in `.env`, not a rebuild.
 
-### The four doors
+### The five doors
 
 | door | what it is | shipped state | open it with |
 |---|---|---|---|
 | Webapp | the Chat tab: browser chat + PTY, basic auth, LAN `:9120` or the public name - the primary entry point | on | `STACK_PUBLIC_HOSTS` for remote |
 | Terminal | `hermes-shell` on the host: `ask`, `chat`, `shell`, `check` | always | nothing |
 | API server | `POST /v1/chat/completions`, `/v1/runs`, `/api/sessions/*` on `:8642` | **off** | `HERMES_API_SERVER_ENABLED=true` |
+| Live voice | a `speech-to-speech` cascade on a Realtime WebSocket, `:8765` | **off** | `VOICE_ENABLED=true` |
 | Push | ntfy notifications to a phone app | **off** | keys in `/opt/data/.env` |
 
 ### The API server door
@@ -382,6 +383,29 @@ whenever the server is on; upstream fails closed rather than serving unauthentic
 
 `API_SERVER_CORS_ORIGINS` stays unset: a browser calls the dashboard, not this port,
 and an origin allowlist is only for a client you named on purpose.
+
+### The live voice door
+
+**Live voice** is the door you use with your mouth. The `speech-to-speech` service runs a
+cascade - Silero VAD, Parakeet STT, an LLM, then TTS - and serves the result as an
+OpenAI-Realtime WebSocket on `VOICE_PORT`, default `8765`. It ships off and rides its own
+Compose profile: `VOICE_ENABLED` is the gate, `voice` is the profile word, and
+`compose_voice_args()` in `scripts/lib/common.sh` is the one place that reads the key.
+
+With `VOICE_LLM_BACKEND=hermes` the turn is a Hermes turn - the same agent, the same
+skills, the same memory - and that is what makes it a voice door on the assistant rather
+than a microphone pointed at the router. That path needs the API server door above open:
+`HERMES_API_SERVER_ENABLED=true` and a real `HERMES_API_SERVER_KEY`. The voice path reuses
+that key and carries no key of its own, so opening the door adds no secret.
+
+Two things about the port surprise people. There is no HTTP health endpoint on it - the
+documented smoke check is a WebSocket connect that waits for a `session.created` event -
+and this stack ships no browser client: the packaged `speech-to-speech talk` client is the
+one to reach for, and the browser demo is a separate upstream project with its own server.
+`bazelisk run //scripts:voice-check` proves the wiring offline.
+
+[voice.md](voice.md) carries the env keys, the barge-in knobs, the latency trade, and the
+connect steps.
 
 ### The push door
 

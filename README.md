@@ -142,6 +142,7 @@ it came from carries the flags and the rules.
 | Fix GitHub auth in a workspace | `bazelisk run //scripts:github-auth -- check <repo-url>` | on any push or `gh` auth error; its last line is the verdict |
 | Audit the branch topology | `bazelisk run //scripts:branch-hygiene` | before deleting a branch; it reports and never deletes |
 | Check the MCP lanes | `bazelisk run //scripts:mcp-check` | after a config change; binaries, credentials and handshake |
+| Check the voice door | `bazelisk run //scripts:voice-check` | after a `VOICE_ENABLED` change; the profile line and the two env twins, `--probe` opens a socket |
 
 ## Read me first
 
@@ -182,6 +183,7 @@ reading it lets you do:
 - [operate/monitoring.md](docs/operate/monitoring.md)
 - [spark-monitoring.md](docs/spark-monitoring.md)
 - [troubleshooting.md](docs/troubleshooting.md)
+- [voice.md](docs/voice.md)
 
 That address only serves once the repository's **Settings -> Pages -> Source** is set to
 `gh-pages` (root `/`) - a one-time flip, since the first successful *Deploy
