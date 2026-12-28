@@ -228,7 +228,8 @@ compose_cli() {
 # Globals:
 #   PROJECT, COMPOSE_FILE, ENV_FILE, OBSERVABILITY_ENABLED (via
 #   compose_observability_args, which also reads ENV_FILE/COMPOSE_FILE itself),
-#   INFISICAL_ENABLED (via compose_infisical_args, same resolution)
+#   INFISICAL_ENABLED (via compose_infisical_args, same resolution),
+#   VOICE_ENABLED (via compose_voice_args, same resolution)
 # Arguments:
 #   None
 # Outputs:
@@ -252,6 +253,11 @@ compose_prefix() {
   # the six observability ones are, and off is the shipped default.
   read -r -a sec <<<"$(compose_infisical_args)"
   argv+=("${sec[@]}")
+  # The voice profile is the one opt-in word here, off by default on
+  # VOICE_ENABLED. It rides in the prefix `status` prints, so the reported
+  # command names the profile `up` starts with.
+  read -r -a voice <<<"$(compose_voice_args)"
+  argv+=("${voice[@]}")
   argv+=("-f" "${COMPOSE_FILE}")
   printf '%s\n' "${argv[*]}"
 }
@@ -488,7 +494,8 @@ report_urls() {
 # Run one compose command against the resolved project, printing it first.
 # Globals:
 #   PROJECT, COMPOSE_FILE, ENV_FILE, OBSERVABILITY_ENABLED (via
-#   compose_observability_args), INFISICAL_ENABLED (via compose_infisical_args)
+#   compose_observability_args), INFISICAL_ENABLED (via compose_infisical_args),
+#   VOICE_ENABLED (via compose_voice_args)
 # Arguments:
 #   $1... - the compose subcommand and its arguments
 # Outputs:
@@ -519,6 +526,10 @@ run_compose() {
   argv+=("${prof[@]}")
   read -r -a sec <<<"$(compose_infisical_args)"
   argv+=("${sec[@]}")
+  # The same word compose_prefix prints, so the reported command and the argv
+  # this one runs agree on the profile.
+  read -r -a voice <<<"$(compose_voice_args)"
+  argv+=("${voice[@]}")
   argv+=("-f" "${COMPOSE_FILE}")
   argv+=("$@")
   if [ "${JSON_MODE:-}" = "1" ]; then
