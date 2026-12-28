@@ -115,8 +115,8 @@ for one to read.
 | `VOICE_PORT` | `8765` | published port; container listens on 8765 |
 | `VOICE_IMAGE` | `evo-t1-voice` | the locally built image name |
 | `VOICE_DEVICE` | `cpu` | STT/TTS device: `cpu` or `cuda` |
-| `VOICE_STT_MODEL` | `parakeet-tdt-0.6b-v3` | the STT stage model id |
-| `VOICE_TTS_MODEL` | `kokoro-82m` | the TTS stage model id, CPU-viable |
+| `VOICE_STT_MODEL` | `nvidia/parakeet-tdt-0.6b-v3` | the STT stage model id, a full repo id |
+| `VOICE_TTS_MODEL` | `hexgrad/Kokoro-82M` | the TTS stage model id, CPU-viable |
 | `VOICE_LLM_BACKEND` | `litellm` | `litellm` or `hermes` |
 | `VOICE_LLM_MODEL` | `agent` | the LiteLLM alias used when backend is `litellm` |
 | `VOICE_LITELLM_URL` | `http://litellm:4000/v1` | the LiteLLM base URL |
@@ -225,7 +225,7 @@ What can be said without measuring:
   first `up` after a clean checkout is a download rather than a conversation, and a rebuild
   does not re-pull gigabytes
 - A smaller stage model is the direct trade. `VOICE_STT_MODEL` and `VOICE_TTS_MODEL` pick
-  the two speech stages; `kokoro-82m` is the CPU-viable TTS default for that reason
+  the two speech stages; `hexgrad/Kokoro-82M` is the CPU-viable TTS default for that reason
 - `VOICE_DEVICE=cuda` moves both stages off the CPU, but only on a box with a CUDA device
   the container can see - `cpu` is the default because this is not that box
 - `VOICE_LLM_MODEL` and `VOICE_LLM_BACKEND` pick the stage that usually dominates the wait,
@@ -300,6 +300,19 @@ alternative and cannot be combined with echo cancellation. If the door is still 
 itself off mid-sentence, raise `VOICE_VAD_THRESHOLD` so room noise stops counting as
 speech. `VOICE_INTERRUPT_RESPONSE=false` turns the client's interrupt off entirely,
 which is a way to prove which side is doing the cutting.
+
+**The log names `Repository Not Found` or a 401 while the STT stage loads.** The model id
+lost its org prefix. Both defaults are full Hugging Face repo ids
+(`nvidia/parakeet-tdt-0.6b-v3`, `hexgrad/Kokoro-82M`) and the unprefixed name is a different
+path that does not exist, so `VOICE_STT_MODEL=parakeet-tdt-0.6b-v3` fails on the first
+download with an auth error that reads like a credentials problem and is not one.
+
+**The log ends in `module 'torch.jit' has no attribute 'load'`.** The image was built before
+the torch bound landed, or the bound was removed. The VAD stage loads silero through
+`torch.hub`, and silero's own loader calls `torch.jit.load`, which torch 2.16 removed; the
+Dockerfile therefore installs `torch<2.16` in the same resolver pass as the package. A
+rebuilt image from this tree does not hit it. Upstream carries the fix on `main` and no
+release yet, so when one ships, the bound comes out with its comment.
 
 **The reply never comes, or comes as an error.** That is the LLM half, not the speech half.
 `VOICE_LLM_BACKEND=litellm` needs `VOICE_LLM_MODEL` to name an alias the router actually

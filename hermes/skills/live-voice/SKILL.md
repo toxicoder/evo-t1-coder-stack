@@ -53,8 +53,10 @@ docker compose -p evo-t1-prod -f "$ROOT/docker-compose.yml" logs --tail 100 voic
 ```
 
 The first start downloads the STT and TTS weights (`VOICE_STT_MODEL`, default
-`parakeet-tdt-0.6b-v3`; `VOICE_TTS_MODEL`, default `kokoro-82m`): a slow first
-start is the download, not a failure.
+`nvidia/parakeet-tdt-0.6b-v3`; `VOICE_TTS_MODEL`, default `hexgrad/Kokoro-82M`): a
+slow first start is the download, not a failure. Both are full Hugging Face repo
+ids and the org prefix is part of the name: the bare names 401, so a value with
+the prefix stripped fails on the first download with `Repository Not Found`.
 
 ## Checking it is up
 
