@@ -22,16 +22,74 @@
 # VOICE_INTERRUPT_RESPONSE, VOICE_ECHO_CANCELLATION and
 # VOICE_BLOCK_MIC_DURING_PLAYBACK are client-side (talk/local) knobs, not
 # server flags: they are validated and reported, never passed to serve. The
-# server-side barge-in knobs are --thresh (from VOICE_VAD_THRESHOLD),
-# --barge_in_ms and --min_interruption_words; the contract pins no env keys
-# for the latter two, so their upstream defaults stand.
+# server's one barge-in knob here is --thresh, from VOICE_VAD_THRESHOLD.
+#
+# Upstream has no --barge_in_ms and no --min_interruption_words in 1.1.0: grep
+# over the whole package finds neither name. What actually cancels an in-flight
+# response is the client's own interrupt request -- the server's
+# on_speech_started handler finishes the active response with status=cancelled
+# and reason=turn_detected when the session's turn_detection.interrupt_response
+# is on, which defaults to on. So barge-in works, and its tuning lives on the
+# connecting client plus --thresh, not in two server flags this script could
+# pass.
 
 set -euo pipefail
 
-# Unconfirmed flag seam: the STT model flag --stt_model_name is confirmed, but
-# no TTS model-name flag was confirmed in this session. It lives here so one
-# edit fixes the argv once upstream settles the name.
-FLAG_TTS_MODEL_NAME="--tts_model_name"
+# The model-name flag is per-backend, not generic: upstream gives every handler
+# its own field (`kokoro_model_name`, `parakeet_tdt_model_name`, ...), and there
+# is no `tts_model_name` or `stt_model_name` on the classes this service selects.
+# A flag that matches no field is not ignored -- upstream's parser collects the
+# unrecognised args, retries them against the inactive backends, and raises
+# ValueError when they match nothing, so a wrong name stops the server. Hence
+# the map: one entry per stage this service can select, and an unknown stage is
+# an error rather than a guess. The lookup is a case rather than an associative
+# array because the gate's shfmt pass rewrites an unquoted subscript with
+# hyphens into arithmetic spacing, which turns the key into something else.
+#
+# @function stt_model_flag
+# Print the STT model-name flag for a stage id, or nothing for a stage this
+# service has no mapping for.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the STT stage id, as --stt takes it
+# Outputs:
+#   the flag on stdout; nothing when the stage is unmapped
+# Returns:
+#   0, always: the caller turns "nothing" into the error, so an unmapped stage
+#   is reported once rather than by two callers each inventing a message
+stt_model_flag() {
+  case "$1" in
+    parakeet-tdt) printf '%s\n' "--parakeet_tdt_model_name" ;;
+    parakeet-unified) printf '%s\n' "--parakeet_unified_model_name" ;;
+    faster-whisper) printf '%s\n' "--faster_whisper_stt_model_name" ;;
+    whisper) printf '%s\n' "--stt_model_name" ;;
+    *) printf '%s\n' "" ;;
+  esac
+  return 0
+}
+
+# @function tts_model_flag
+# Print the TTS model-name flag for a stage id, or nothing for a stage this
+# service has no mapping for.
+# Globals:
+#   None
+# Arguments:
+#   $1 - the TTS stage id, as --tts takes it
+# Outputs:
+#   the flag on stdout; nothing when the stage is unmapped
+# Returns:
+#   0, always: as stt_model_flag
+tts_model_flag() {
+  case "$1" in
+    kokoro) printf '%s\n' "--kokoro_model_name" ;;
+    kitten) printf '%s\n' "--kitten_model_name" ;;
+    pocket) printf '%s\n' "--pocket_tts_model_name" ;;
+    qwen3) printf '%s\n' "--qwen3_tts_model_name" ;;
+    *) printf '%s\n' "" ;;
+  esac
+  return 0
+}
 
 # The bearer-key flag, named once so the argv build and the log mask cannot
 # drift apart (a drifted mask would log the key in the clear). Confirmed.
@@ -102,16 +160,18 @@ validate_client_knobs() {
 
 # @function resolve_llm_args
 # Map VOICE_LLM_BACKEND to the LLM flags. Both backends are OpenAI-compatible
-# chat-completions endpoints: litellm gets VOICE_LITELLM_URL and VOICE_LLM_MODEL,
-# hermes gets VOICE_HERMES_URL, VOICE_HERMES_MODEL and the existing
-# HERMES_API_SERVER_KEY as the bearer key. Fills the global LLM_ARGS array.
+# chat-completions endpoints: litellm gets VOICE_LITELLM_URL and VOICE_LLM_MODEL
+# plus LITELLM_MASTER_KEY as the bearer, hermes gets VOICE_HERMES_URL,
+# VOICE_HERMES_MODEL and the existing HERMES_API_SERVER_KEY as the bearer key.
+# Both keys already exist in the repo's env twins; the voice path introduces no
+# secret of its own. Fills the global LLM_ARGS array.
 # Globals:
-#   LLM_ARGS, HERMES_API_SERVER_KEY, API_KEY_FLAG
+#   LLM_ARGS, HERMES_API_SERVER_KEY, LITELLM_MASTER_KEY, API_KEY_FLAG
 # Arguments:
 #   $1 backend, $2 LiteLLM base URL, $3 LiteLLM model, $4 Hermes URL,
 #   $5 Hermes model
 # Outputs:
-#   fills LLM_ARGS; a warning on stderr when the hermes key is unset
+#   fills LLM_ARGS; a warning on stderr when that backend's key is unset
 # Returns:
 #   0 on a supported backend, 1 on an unsupported one
 resolve_llm_args() {
@@ -120,6 +180,15 @@ resolve_llm_args() {
   case "${backend}" in
     litellm)
       LLM_ARGS+=(--responses_api_base_url "${litellm_url}" --model_name "${litellm_model}")
+      # LiteLLM sets a master_key, so every other consumer of that front door
+      # carries the credential and an unauthenticated call is refused. Without
+      # this the LLM stage answers 401 on every turn while the speech half looks
+      # healthy.
+      if [[ -n ${LITELLM_MASTER_KEY:-} ]]; then
+        LLM_ARGS+=("${API_KEY_FLAG}" "${LITELLM_MASTER_KEY}")
+      else
+        printf 'voice: warning: LITELLM_MASTER_KEY is unset; no bearer key passed to LiteLLM\n' >&2
+      fi
       ;;
     hermes)
       LLM_ARGS+=(--responses_api_base_url "${hermes_url}" --model_name "${hermes_model}")
@@ -174,8 +243,7 @@ log_argv() {
 # resolved argv to stderr with the bearer key masked, and exec the server so
 # compose signals reach it directly.
 # Globals:
-#   LLM_ARGS, API_KEY_FLAG, FLAG_TTS_MODEL_NAME, HERMES_API_SERVER_KEY,
-#   the VOICE_* env keys
+#   LLM_ARGS, API_KEY_FLAG, HERMES_API_SERVER_KEY, the VOICE_* env keys
 # Arguments:
 #   None
 # Outputs:
@@ -195,9 +263,23 @@ main() {
   local hermes_url="${VOICE_HERMES_URL:-http://hermes:8642/v1}"
   local hermes_model="${VOICE_HERMES_MODEL:-hermes}"
   local backend="${VOICE_LLM_BACKEND:-litellm}"
-  local stt_stage tts_stage
+  local stt_stage tts_stage stt_flag tts_flag
   stt_stage="$(stage_from_model "${stt_model}")"
   tts_stage="$(stage_from_model "${tts_model}")"
+  # An unmapped stage stops here rather than sending a flag the server rejects:
+  # VOICE_STT_MODEL and VOICE_TTS_MODEL decide the stage, so an operator who
+  # names a model outside these two maps gets one line naming the key instead of
+  # a ValueError from inside the image.
+  stt_flag="$(stt_model_flag "${stt_stage}")"
+  tts_flag="$(tts_model_flag "${tts_stage}")"
+  if [[ -z ${stt_flag} ]]; then
+    printf 'voice: error: no model-name flag for STT stage %s (from VOICE_STT_MODEL=%s)\n' "${stt_stage}" "${stt_model}" >&2
+    return 1
+  fi
+  if [[ -z ${tts_flag} ]]; then
+    printf 'voice: error: no model-name flag for TTS stage %s (from VOICE_TTS_MODEL=%s)\n' "${tts_stage}" "${tts_model}" >&2
+    return 1
+  fi
 
   validate_client_knobs "${interrupt_response}" "${echo_cancellation}" "${block_mic_during_playback}"
   resolve_llm_args "${backend}" "${litellm_url}" "${litellm_model}" "${hermes_url}" "${hermes_model}"
@@ -212,9 +294,9 @@ main() {
     --port 8765
     --device "${device}"
     --stt "${stt_stage}"
-    --stt_model_name "${stt_model}"
+    "${stt_flag}" "${stt_model}"
     --tts "${tts_stage}"
-    "${FLAG_TTS_MODEL_NAME}" "${tts_model}"
+    "${tts_flag}" "${tts_model}"
     --thresh "${vad_threshold}"
   )
   argv+=("${LLM_ARGS[@]}")
