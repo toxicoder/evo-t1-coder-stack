@@ -73,13 +73,18 @@ of them is off or defaulted until an operator says otherwise.
 | Is the profile selected | `bazelisk run //scripts:prod-stack -- status` | One `voice` row when `VOICE_ENABLED` is on, none when it is off |
 | Bring it up | `bazelisk run //scripts:prod-stack -- up` | Also `dev-stack`, for the dev project |
 | Watch the first start | `bazelisk run //scripts:prod-stack -- logs --tail 200 voice` | The stage models download here before the door listens |
-| Connect | `ws://<host>:8765/v1/realtime` | The browser demo that ships with the service |
+| Connect | `ws://<host>:8765/v1/realtime` | Any Realtime client. The packaged one is `speech-to-speech talk`; the upstream browser demo is not in this image |
 | Turn it off | set `VOICE_ENABLED=false`, then `bazelisk run //scripts:prod-stack -- up` | The container stays up until you stop it |
 
 ## Enabling it
 
 One key decides whether the service exists: `VOICE_ENABLED`, default `false`, in
 `.env.example` and `.env.sample`.
+
+The stack CLIs take no `--profile` flag, so `prod-stack -- up --profile voice` is not a
+command this repo answers; the env key is the switch, and `prod-stack -- up` after setting
+it is the whole procedure. The flag below is compose's own, which `compose_voice_args()`
+adds for you.
 
 The service carries `profiles: ["voice"]`, and `compose_voice_args()` in
 `scripts/lib/common.sh` is the single place that reads the key - it prints

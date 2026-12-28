@@ -1541,6 +1541,32 @@ the docker socket (root-equivalent, same standing as Coder), so approvals stay `
 
 Full detail (mounts, skills, bootstrap, security): [docs/hermes.md](docs/hermes.md).
 
+## Voice in and out
+
+A self-hosted speech-to-speech door, so an operator can talk to the stack instead of
+typing into it. It ships off: `VOICE_ENABLED=false` is the default, the service carries
+`profiles: ["voice"]`, and nothing about it applies until that key is truthy.
+
+The shape is a cascade rather than one native model, which is what makes barge-in real:
+Silero VAD listens, Parakeet turns speech into text, an OpenAI-compatible LLM answers
+through LiteLLM on an existing alias, and Kokoro speaks the reply back. The server exposes
+the OpenAI-Realtime WebSocket on `VOICE_PORT` (default `8765`), and an interrupt cancels
+the in-flight generation and the TTS synthesis rather than only muting playback.
+
+```
+VOICE_ENABLED=true bazelisk run //scripts:prod-stack -- up   # the CLIs take no --profile flag
+bazelisk run //scripts:voice-check -- --probe                # opens the Realtime socket
+```
+
+The language stage defaults to the LiteLLM `agent` alias. `VOICE_LLM_BACKEND=hermes` dials
+the assistant this box already runs, so a voice turn is a Hermes turn with its approvals;
+that path needs `HERMES_API_SERVER_ENABLED=true` and a real key, which is why it is not the
+default. VAD and barge-in timing are tunable through `VOICE_VAD_THRESHOLD`,
+`VOICE_INTERRUPT_RESPONSE`, `VOICE_ECHO_CANCELLATION` and `VOICE_BLOCK_MIC_DURING_PLAYBACK`.
+
+The first start downloads the stage weights, so it is slow before the door listens. Full
+detail (setup, how barge-in works, latency, troubleshooting): [docs/voice.md](docs/voice.md).
+
 ## Memory budget
 
 96 GB DDR5, CPU + iGPU unified. Only models you actually load are resident; Ollama
