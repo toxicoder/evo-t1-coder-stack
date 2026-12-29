@@ -1069,7 +1069,7 @@ alias (`templates/workspace/coder.tf:37-40`).
   below. The new tier's five selectable entries - `agent-turbo`, `deep-chat`, `bench`,
   `bench-1`, `bench-2`, the turbo pair at the 262144 and the bench trio at the 131072
   those boxes answer with - are in the catalog
-  (`templates/workspace/grok-config.toml.tftpl:394`, `:437`, `:474`, `:491`, `:508`).
+  (`templates/workspace/grok-config.toml.tftpl:422`, `:465`, `:502`, `:519`, `:536`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
   `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`,
   `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`, `switchyard`. That list is a
@@ -1800,8 +1800,8 @@ workspace restart.
 
 - The allow half of the policy is one line: `"Bash(*)"` is the first entry
   of the `allow` list in both twins
-  (`templates/workspace/grok-config.toml.tftpl:968`, the devcontainer
-  twin's copy at `:970`), so ordinary shell work - builds, tests, the git
+  (`templates/workspace/grok-config.toml.tftpl:981`, the devcontainer
+  twin's copy at `:983`), so ordinary shell work - builds, tests, the git
   verbs, `cd` and `echo` chains - is approved by rule rather than by a
   mode. Permission rules are step 2 of the CLI's authorization pipeline and
   the permission mode is step 5
@@ -1826,12 +1826,12 @@ workspace restart.
   (`~/.grok/docs/user-guide/22-permissions-and-safety.md:408`), so a
   feature-branch push is approved by the rule in every mode. What the lists
   still gate is unchanged: the trunk push forms and `git push --delete` sit
-  in ask (`templates/workspace/grok-config.toml.tftpl:951-953`), the five
-  force forms in deny (`:941-945`), and `git reset --hard` and
-  `git branch -D` in ask (`:948`, `:950`). The same line is what approves
+  in ask (`templates/workspace/grok-config.toml.tftpl:964-966`), the five
+  force forms in deny (`:954-958`), and `git reset --hard` and
+  `git branch -D` in ask (`:961`, `:963`). The same line is what approves
   the other built-in dangerous verbs where no list names them - `chmod`,
   `chown`, an `rm` that is not the denied `-rf` form
-  (`templates/workspace/grok-config.toml.tftpl:879`) - so the lists are
+  (`templates/workspace/grok-config.toml.tftpl:892`) - so the lists are
   the whole of the gate that remains.
 - The lists gate the spelling they carry, and the spellings they do not
   carry now ride `Bash(*)` in the prompting modes: a trailing flag after

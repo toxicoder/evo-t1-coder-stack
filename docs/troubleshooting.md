@@ -760,7 +760,7 @@ Then separate a sick proxy from a sick box, because each has its own fix.
 The `litellm` service carries a compose `healthcheck:` that dials the proxy's own
 unprotected `/health/liveliness` with the image's interpreter -- the image ships no
 `curl` and no `wget` -- every 30 s, with `retries: 3` and a `start_period: 60s` that
-covers the config import and the 41 deployments built before uvicorn binds:
+covers the config import and the 47 deployments built before uvicorn binds:
 
 ```sh
 bazelisk run //scripts:prod-stack -- status

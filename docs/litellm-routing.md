@@ -930,7 +930,7 @@ Every one of them errs toward the larger number, and the larger number means the
 #### Where the guard sits against the client
 
 Where the guard sits against the client: the shipped `[session]` block sets
-`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:623`),
+`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:651`),
 and all four default lanes share one window. The two Spark ones declare a
 `context_window` of 262144 (`:361` and `:378` for `agent-xhigh-fast` and
 `agent-swarm-fast`) and reach their auto-compaction at about 183,500 tokens; the two
@@ -1104,7 +1104,7 @@ Its `test:` is the JSON-array form invoking the image's own `/app/.venv/bin/pyth
 the image ships no `curl` and no `wget` - at a one-line `urllib` request to
 `http://127.0.0.1:4000/health/liveliness` with `timeout=5`, exiting 0 only on a 200,
 with `interval: 30s`, `timeout: 10s`, `retries: 3`, and `start_period: 60s` to cover the
-boot that imports the config and builds 41 deployments before uvicorn binds.
+boot that imports the config and builds 47 deployments before uvicorn binds.
 
 `/health/liveliness` is the endpoint because it is unprotected and answers `I'm alive!`,
 while `/health` sits behind `user_api_key_auth`
@@ -1242,7 +1242,7 @@ on whatever GGUF each was handed.
   `compaction-turbo`, `bench-1` and `bench-2` therefore carry `model_info.disable_background_health_check:
   true`, the mark the four Arc singletons already carry (`litellm/config.yaml:70`,
   `:79`, `:88`, `:672`).
-- Nine opt-outs out of 41 deployments is also what keeps the sweep off nine real
+- Nine opt-outs out of 47 deployments is also what keeps the sweep off nine real
   generations per cycle on boxes with no headroom to spare; the same reasoning as the
   Arc's `health_check_concurrency: 2`.
 
@@ -1672,7 +1672,7 @@ firing on a clock.
 A sweep is the 38 deployments that did not opt out pushed through
 the `health_check_concurrency: 2` gate - the sweep drops every deployment carrying
 `model_info.disable_background_health_check` (`proxy_server.py:4116-4118`), which is
-nine of the 41 - so the wait before a box is re-probed is one full sweep plus 120 s.
+nine of the 47 - so the wait before a box is re-probed is one full sweep plus 120 s.
 
 Recovery needs no operator and no restart.
 

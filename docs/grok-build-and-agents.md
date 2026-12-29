@@ -748,7 +748,7 @@ The nineteen at a glance:
 - Five more `[model.*]` blocks join the twelve above, for the two machines outside the
   Spark fleet: `agent-turbo` and `deep-chat` on the vLLM turbo box, and `bench`,
   `bench-1`, `bench-2` on the pair of EVO-X2 boxes running llama.cpp
-  (`templates/workspace/grok-config.toml.tftpl:394`, `:437`, `:474`, `:491`, `:508`).
+  (`templates/workspace/grok-config.toml.tftpl:422`, `:465`, `:502`, `:519`, `:536`).
   Each is a selectable session model like any other key - nameable with `-m` and
   `/model`. `agent-turbo` and `deep-chat` carry `context_window = 262144`, the window
   the box must run with, and `max_completion_tokens = 73728`, the output budget the
@@ -1012,7 +1012,7 @@ The four pins at a glance:
   the sensitive ones - trunk pushes, hard resets, branch and remote-ref deletion,
   merges, sudo, volume destruction - for the operator. The other half of the relaxation
   is not in this key and does not move with it: `Bash(*)` opens the rendered allow list
-  (`templates/workspace/grok-config.toml.tftpl:968`), so ordinary shell work is approved
+  (`templates/workspace/grok-config.toml.tftpl:981`), so ordinary shell work is approved
   by rule in whichever mode the form names, and switching modes does not bring the
   ordinary prompts back.
 
@@ -1047,8 +1047,8 @@ The four pins at a glance:
 
 #### The dotenv deny and the template allow list
 
-- The allow list opens with `Bash(*)` (`templates/workspace/grok-config.toml.tftpl:968`,
-  and the devcontainer twin at `templates/devcontainer/grok-config.toml.tftpl:970`), so
+- The allow list opens with `Bash(*)` (`templates/workspace/grok-config.toml.tftpl:981`,
+  and the devcontainer twin at `templates/devcontainer/grok-config.toml.tftpl:983`), so
   ordinary shell work is approved by rule in every permission mode. Rules are evaluated by
   severity rather than by order, and an `allow` match approves before the request reaches a
   mode's prompt policy at all
@@ -1057,8 +1057,8 @@ The four pins at a glance:
   session, and an unattended `grok -p` run that has nobody to ask. The dangerous set did
   not move and still outranks the new line in every mode - deny over ask over allow - so
   the destructive forms and the self-teardown family stay in `deny` (workspace twin
-  `:879-945`) and the trunk push, `--delete`, hard reset, branch deletion, merges, sudo
-  and volume destruction stay in `ask` (`:948-959`). The hook guards carry the same
+  `:892-958`) and the trunk push, `--delete`, hard reset, branch deletion, merges, sudo
+  and volume destruction stay in `ask` (`:961-972`). The hook guards carry the same
   dangerous shapes a second time, in `templates/common/hooks.deny-patterns.txt`.
 
 - `Bash(rm -rf *)` blocks the destructive
@@ -1096,8 +1096,8 @@ The four pins at a glance:
   but answers to an explicit allow rule
   (`~/.grok/docs/user-guide/22-permissions-and-safety.md:408`) - so the gates that remain
   are the lists themselves: in the workspace twin the force forms stay in `deny`
-  (`:941-945`), the trunk push and `--delete` stay in `ask` (`:951-953`), and so do
-  `git branch -D` and `git reset --hard` (`:950`, `:948`), the last of them refused
+  (`:954-958`), the trunk push and `--delete` stay in `ask` (`:964-966`), and so do
+  `git branch -D` and `git reset --hard` (`:963`, `:961`), the last of them refused
   outright by the hook guard (`templates/common/hooks.deny-patterns.txt:96`). A
   single-file `git restore` is no longer prompt-gated; the hook guard still refuses the
   whole-tree form (`:103`). The deny side closes the two ways a commit could land with no
