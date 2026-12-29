@@ -152,6 +152,8 @@ FAMILY_COMPACTION_TARGETS: Final = {
     "agent-explore": SPARK_COMPACTION_TARGET,
     "agent-review": SPARK_COMPACTION_TARGET,
     "agent-swarm-fast": SPARK_COMPACTION_TARGET,
+    "agent-swarm-high": SPARK_COMPACTION_TARGET,
+    "agent-swarm-low": SPARK_COMPACTION_TARGET,
     # The turbo vLLM box and the dense conversational alias served from it.
     "agent-turbo": TURBO_COMPACTION_TARGET,
     "deep-chat": TURBO_COMPACTION_TARGET,
