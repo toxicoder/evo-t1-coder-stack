@@ -425,10 +425,12 @@ source_libs() {
   # others leaves the CLI calling it pin-lifted while the boot calls it session-pinned,
   # and nothing goes red. Both sides are read here as data, so no alias is retyped and
   # the two copies cannot drift apart unnoticed. Comparing each twin against the CLI in
-  # both directions also proves the twins match each other.
+  # both directions also proves the twins match each other. All three sources are
+  # mandatory, so an absent one fails instead of skipping: bats reports a skip as `ok`,
+  # so a skip here would leave this guard green while it checked nothing.
   local cli tpl cli_lanes lifted twin a drift
   cli="${REPO_ROOT}/scripts/subagent-check.sh"
-  [[ -f ${cli} ]] || skip "scripts/subagent-check.sh is absent"
+  [[ -f ${cli} ]] || { printf 'scripts/subagent-check.sh is absent\n' >&2; return 1; }
   cli_lanes="$(sed -n 's/^UNPINNED_LANES="\([^"]*\)"$/\1/p' "${cli}")"
   if [ -z "${cli_lanes}" ]; then
     printf 'no UNPINNED_LANES="..." assignment in %s\n' "${cli}" >&2
@@ -443,7 +445,7 @@ source_libs() {
   drift=""
   for twin in workspace devcontainer; do
     tpl="${REPO_ROOT}/templates/${twin}/startup.sh.tftpl"
-    [[ -f ${tpl} ]] || skip "templates/${twin}/startup.sh.tftpl is absent"
+    [[ -f ${tpl} ]] || { printf 'templates/%s/startup.sh.tftpl is absent\n' "${twin}" >&2; return 1; }
     lifted="$(sed -n 's/.*BEGIN{lifted="\([^"]*\)".*/\1/p' "${tpl}")"
     if [ -z "${lifted}" ]; then
       printf 'no BEGIN{lifted=" ... "} list in the boot advisory at %s\n' "${tpl}" >&2

@@ -103,7 +103,7 @@ setup() {
 }
 
 # The four families of subagent type [subagents.models] routes, in the order both
-# twins render them (templates/workspace/grok-config.toml.tftpl:474-483 and its
+# twins render them (templates/workspace/grok-config.toml.tftpl:697-706 and its
 # devcontainer twin): the writers on var.grok_subagents_lane, the mappers on
 # var.grok_explore_lane, the planners on var.grok_plan_lane, the skeptics on
 # var.grok_review_lane. Together these ten are every type the stack routes, so the
@@ -2592,7 +2592,7 @@ print("%s|%s" % (d["writers_lane"], d["pinned"]))')"
 # -- every routed type carries a key ----------------------------------------------
 #
 # Both twins render ten keys into [subagents.models]
-# (templates/workspace/grok-config.toml.tftpl:474-483), one per subagent type the
+# (templates/workspace/grok-config.toml.tftpl:697-706), one per subagent type the
 # stack routes, four --vars between them. A type the block never names is not
 # routed at all: it rides the parent's own session-pinned model, so one box's
 # PARALLEL is its width, and the lanes phase above cannot see it because a key that

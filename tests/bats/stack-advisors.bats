@@ -72,7 +72,8 @@ SKILL_SET=(bug-hunt debugger documenter ez-bazel-first ez-create-skill ez-learn
 # The advisor family routes over three of them; the roster is the served set, so a
 # lane the config gains joins it here too.
 LOCAL_ROSTER=(agent agent-explore agent-review agent-swarm agent-swarm-fast
-  agent-low agent-medium agent-xhigh agent-xhigh-fast)
+  agent-swarm-high agent-swarm-low agent-low agent-medium agent-xhigh
+  agent-xhigh-fast)
 
 # The id prefixes a cloud provider answers to. One of them anywhere in a payload
 # claims a box this stack cannot reach.

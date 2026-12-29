@@ -47,7 +47,7 @@ one_pair() {
 
 # The whole set the create form offers for grok_default_model, in the order main.tf lists
 # it: every served alias a person picks, each -fast alias directly after the lane it
-# copies. The two role lanes stay out because [subagents.models] pins them rather than a
+# copies. The four role lanes stay out because [subagents.models] pins them rather than a
 # person choosing them, and compaction-fast stays out because no client names it - see
 # docs/coder-templates.md and the "Where an alias edit lands" list in
 # docs/litellm-routing.md. The five turbo/bench entries (agent-turbo, deep-chat, bench,
