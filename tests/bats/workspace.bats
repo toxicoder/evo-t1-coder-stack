@@ -417,3 +417,68 @@ source_libs() {
     [ -z "${output}" ]
   done
 }
+
+@test "startup render: the boot advisory's lifted list is the CLI's UNPINNED_LANES" {
+  # One question is judged from three independent copies of the same answer: the CLI
+  # grades a writer pin against UNPINNED_LANES, and each startup twin's boot advisory
+  # grades it against its own lifted=" ... " list. A lane added to one copy and not the
+  # others leaves the CLI calling it pin-lifted while the boot calls it session-pinned,
+  # and nothing goes red. Both sides are read here as data, so no alias is retyped and
+  # the two copies cannot drift apart unnoticed. Comparing each twin against the CLI in
+  # both directions also proves the twins match each other.
+  local cli tpl cli_lanes lifted twin a drift
+  cli="${REPO_ROOT}/scripts/subagent-check.sh"
+  [[ -f ${cli} ]] || skip "scripts/subagent-check.sh is absent"
+  cli_lanes="$(sed -n 's/^UNPINNED_LANES="\([^"]*\)"$/\1/p' "${cli}")"
+  if [ -z "${cli_lanes}" ]; then
+    printf 'no UNPINNED_LANES="..." assignment in %s\n' "${cli}" >&2
+    return 1
+  fi
+  read -r -a cli_arr <<<"${cli_lanes}"
+  if [ "${#cli_arr[@]}" -eq 0 ]; then
+    printf '%s: UNPINNED_LANES names no lane\n' "${cli}" >&2
+    return 1
+  fi
+
+  drift=""
+  for twin in workspace devcontainer; do
+    tpl="${REPO_ROOT}/templates/${twin}/startup.sh.tftpl"
+    [[ -f ${tpl} ]] || skip "templates/${twin}/startup.sh.tftpl is absent"
+    lifted="$(sed -n 's/.*BEGIN{lifted="\([^"]*\)".*/\1/p' "${tpl}")"
+    if [ -z "${lifted}" ]; then
+      printf 'no BEGIN{lifted=" ... "} list in the boot advisory at %s\n' "${tpl}" >&2
+      return 1
+    fi
+    read -r -a twin_arr <<<"${lifted}"
+    if [ "${#twin_arr[@]}" -eq 0 ]; then
+      printf '%s: the boot advisory lifted list names no lane\n' "${tpl}" >&2
+      return 1
+    fi
+    # Both directions: the CLI's lanes the twin lost, and the twin's lanes the CLI
+    # never heard of. The padded forms make this a whole-alias match, so agent-swarm
+    # cannot satisfy the check for agent-swarm-fast.
+    for a in "${cli_arr[@]}"; do
+      case " ${lifted} " in
+        *" ${a} "*) ;;
+        *) drift="${drift}templates/${twin}/startup.sh.tftpl is missing ${a}, which scripts/subagent-check.sh lists
+" ;;
+      esac
+    done
+    for a in "${twin_arr[@]}"; do
+      case " ${cli_lanes} " in
+        *" ${a} "*) ;;
+        *) drift="${drift}templates/${twin}/startup.sh.tftpl lists ${a}, which scripts/subagent-check.sh does not
+" ;;
+      esac
+    done
+    [ "${#twin_arr[@]}" -eq "${#cli_arr[@]}" ] ||
+      drift="${drift}templates/${twin}/startup.sh.tftpl counts ${#twin_arr[@]} lanes against the CLI's ${#cli_arr[@]}
+"
+  done
+
+  if [ -n "${drift}" ]; then
+    printf 'the boot advisory and the CLI disagree about which lanes are pin-lifted:\n%s' "${drift}" >&2
+    printf 'fix both copies together: UNPINNED_LANES in scripts/subagent-check.sh and lifted=" ... " in templates/workspace/startup.sh.tftpl and templates/devcontainer/startup.sh.tftpl\n' >&2
+    return 1
+  fi
+}
