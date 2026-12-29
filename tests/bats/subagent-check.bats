@@ -1988,7 +1988,7 @@ enabled = true
 
 @test "subagent-check: every pin-lifted alias is an ok that names itself" {
   local cfg lane
-  for lane in agent-swarm agent-explore agent-review agent-swarm-fast; do
+  for lane in agent-swarm agent-explore agent-review agent-swarm-fast agent-swarm-high agent-swarm-low; do
     cfg="${BATS_TEST_TMPDIR}/lane-${lane}.toml"
     write_profile "${cfg}" 15 15 "${lane}" 1 2
 
@@ -3243,11 +3243,11 @@ print("%s|%s|%s|%d" % (d["marker"], d["verdict"], d["config"], d["failed"]))')"
     "$(printf 'agent\tplan,architect')" "${out}"
 }
 
-@test "subagent-check: is_unpinned_lane accepts exactly the four aliases the proxy lifts" {
+@test "subagent-check: is_unpinned_lane accepts exactly the six aliases the proxy lifts" {
   local lane
   load_cli_functions profile_table profile_has_table is_unpinned_lane
 
-  for lane in agent-swarm agent-explore agent-review agent-swarm-fast; do
+  for lane in agent-swarm agent-explore agent-review agent-swarm-fast agent-swarm-high agent-swarm-low; do
     is_unpinned_lane "${lane}"
     assert_eq "${lane} is pin-lifted" "0" "$?"
   done
