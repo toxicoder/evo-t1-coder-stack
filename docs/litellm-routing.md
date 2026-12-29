@@ -15,9 +15,9 @@ tags: [litellm, models, routing, spark]
 - The alias table, which backend each alias resolves to, and which aliases keep the session pin
 - Tool calls: the measured limitation and the path that supports them
 - Thinking levels: what `agent` bakes, and what the baked aliases change
-- Routing inside the `agent` group, the four unpinned lanes (`agent-swarm`,
-  `agent-explore`, `agent-review`, `agent-swarm-fast`), and the `agent` to `coder`
-  fallback
+- Routing inside the `agent` group, the six unpinned lanes (`agent-swarm`,
+  `agent-swarm-high`, `agent-swarm-low`, `agent-explore`, `agent-review`,
+  `agent-swarm-fast`), and the `agent` to `coder` fallback
 - What pulls a dead Spark box out of rotation, how it comes back on its own, and what
   the container's own healthcheck does not do
 - The four fast-compaction lanes, the one compaction alias per model family, and the
@@ -120,8 +120,8 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
   the retry chain's. `request_timeout: 1200` is now the tightest deadline on the chain -
   the CLI's streaming idle allowance (`inference_idle_timeout_secs`) sits at 1800 s - so
   the proxy is the end that gives up first, at a full twenty minutes per attempt.
-- `model_group_retry_policy:` gives the nine agent lanes and the five turbo and
-  bench groups their own `RetryPolicy`. The
+- `model_group_retry_policy:` gives the eleven Spark agent lanes, `agent-turbo`, and the
+  six non-agent groups their own `RetryPolicy`. The
   reason it exists is narrow enough to be worth its own section below.
 
 ### When a box answers `NoRoom`
@@ -152,9 +152,10 @@ Read these three facts before changing the block:
   workspace-wide `x-litellm-session-id` pin sends every subagent of a workspace to one
   box anyway. The block makes a refusal less likely to surface. Relocation comes from the
   box and the fan-out.
-  - The four unpinned lanes - `agent-swarm`, `agent-explore`, `agent-review` and
-    `agent-swarm-fast` - are the exception: with no pin to name a box, each of their
-    retries is re-placed by `least-busy` and can land on another one.
+  - The six unpinned lanes - `agent-swarm`, `agent-swarm-high`, `agent-swarm-low`,
+    `agent-explore`, `agent-review` and `agent-swarm-fast` - are the exception: with no
+    pin to name a box, each of their retries is re-placed by `least-busy` and can land
+    on another one.
 
 #### The two levers that move load
 
@@ -380,6 +381,8 @@ whole group instead of queueing behind one box.
 | `agent-review` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | the skeptic lane; `grok_review_lane`'s default, which `[subagents.models]` gives `reviewer` and `security-auditor` |
 | `agent-xhigh-fast` | `qwen4-35b-a3b-nvfp4` | Spark | kept | `agent-xhigh` with its summary call moved to `compaction-spark` |
 | `agent-swarm-fast` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | `agent-swarm` with the same summary hop |
+| `agent-swarm-high` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | `agent-swarm` with `high` baked: the child lane of an orchestrator split, reached by naming `grok_subagents_lane` |
+| `agent-swarm-low` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | `agent-swarm` with `low` baked, the same way; the lookup-shaped child fleet |
 | `compaction-spark` | `qwen4-35b-a3b-nvfp4` | Spark | lifted | the Spark family's compaction target |
 | `coder` | `qwen2.5-coder:32b` | Arc (IPEX-LLM Ollama) | kept, one deployment | the terminal fallback of every Spark lane |
 | `coder-fast` | `qwen2.5-coder:14b` | Arc | kept, one deployment | the small coder alias |
@@ -402,7 +405,7 @@ rests on is four sentences:
   exists ([the turbo tier](#the-turbo-tier-agent-turbo-deep-chat-and-compaction-turbo)).
 - Writer and fan-out roles must ride unpinned lanes: `agent-swarm` for the writers,
   `agent-explore` for the mappers and `agent-review` for the skeptics. Those three are
-  the lifted rows, so `least-busy` spreads a wave over every box the group places
+  lifted rows, so `least-busy` spreads a wave over every box the group places
   instead of queueing it behind one.
 - A session-pinned writer lane silently caps the useful width at that one box's
   `PARALLEL` streams: the wave goes out at full width and everything past that box
@@ -422,13 +425,15 @@ rests on is four sentences:
   counts; the roster is optional, and each box serves TensorFold on `:8888`.
 - The `agent` row is ONE model group with three deployments, one per Spark box,
   all equal.
-- The eight `agent-*` rows are that same lane with a thinking level baked into
+- The ten `agent-*` rows are that same lane with a thinking level baked into
   `litellm_params.reasoning_effort`. qwen4-35b-a3b-nvfp4 answers `low`, `medium`, `high`
-  and `xhigh`, but the baked aliases stay a trio - there is no `agent-high` group - so the
-  level is a name to pick rather than a knob to turn, and `agent-low` / `agent-medium` /
-  `agent-xhigh` are how the level reaches Coder Agents: its model dropdown chooses an
-  alias, not a request parameter, and a `high` conversation rides the `agent` group with
-  the level set per request.
+  and `xhigh`, but the baked aliases in that dropdown stay a trio - there is no `agent-high`
+  group - so the level is a name to pick rather than a knob to turn, and `agent-low` /
+  `agent-medium` / `agent-xhigh` are how the level reaches Coder Agents: its model dropdown
+  chooses an alias, not a request parameter, and a `high` conversation rides the `agent`
+  group with the level set per request. The one group that bakes `high` is the fan-out
+  `agent-swarm-high`, which no dropdown names and which a fleet reaches by naming
+  `grok_subagents_lane`; the per-request `high` conversation still rides `agent`.
 - The `agent-explore` and `agent-review` rows are the same idea aimed at a fleet role rather
   than at a person in that dropdown - see
   [the fan-out lanes](#the-fan-out-lanes-agent-explore-and-agent-review).
@@ -436,8 +441,8 @@ rests on is four sentences:
   Coder Agents chat on the default alias thinks hard, and `agent-xhigh` asks the
   box for the same level by name. A `reasoning_effort` the client sends in the
   request still wins over the baked one.
-- Those eight groups reuse the same `SPARK1/2/3_OPENAI_URL` / `SPARK_n_API_KEY` pairs as
-  `agent`. They are separate model groups on the same hardware, not eight more boxes:
+- Those ten groups reuse the same `SPARK1/2/3_OPENAI_URL` / `SPARK_n_API_KEY` pairs as
+  `agent`. They are separate model groups on the same hardware, not ten more boxes:
   routing state is per group, so least-busy's counters and the session pin are computed
   inside a group and two chats on different aliases can land on the same box at once.
 - What does not change is the box - one box's `PARALLEL` of full 262144-token streams in
@@ -456,8 +461,9 @@ rests on is four sentences:
   group at thinking `low`, and from `agent-low` when the summary is too big for that
   group's window. See
   [the fast-compaction lanes](#the-fast-compaction-lanes-agent-xhigh-fast-agent-swarm-fast-agent-turbo-and-deep-chat).
-- Read down that pin column and the ten Spark rows split five and five. `agent-swarm`,
-  `agent-explore`, `agent-review`, `agent-swarm-fast` and `compaction-spark` are the five
+- Read down that pin column and the twelve Spark rows split five and seven. `agent-swarm`,
+  `agent-swarm-high`, `agent-swarm-low`, `agent-explore`, `agent-review`,
+  `agent-swarm-fast` and `compaction-spark` are the seven
   that carry an empty
   entry in `model_group_affinity_config` in `router_settings` in `litellm/config.yaml`, which replaces the
   affinity flags for that group alone, so no pin resolves and `least-busy` places every
@@ -469,8 +475,8 @@ rests on is four sentences:
   really dispatches at is the `slot ceiling = <n>` line `bazelisk run //scripts:subagent-check`
   prints under `-> the ceiling`, and the ceiling that wave meets is the fleet's own stream
   count that same run prints under `-> the width` (swarm deployments x PARALLEL), so read both
-  figures there rather than remembering them here. On any of the five lifted aliases
-  `least-busy` spreads the wave across every `id: agent-swarm-spark-` deployment in
+  figures there rather than remembering them here. On any of the seven lifted aliases
+  `least-busy` spreads the wave across that alias's own three `-spark-` deployments in
   `litellm/config.yaml` - the box count `fleet_stream_count` multiplies by the per-box figure
   `recipe_parallel` reads (`scripts/lib/spark_recipe.sh`) off the recipe line
   `scripts/spark-configure.sh` writes - so each box is asked for its share of the wave and the
@@ -594,15 +600,18 @@ rests on is four sentences:
 - It decides only for unpinned traffic: the affinity pin below resolves first, and
   `least-busy` runs when nothing is pinned, when the pinned deployment is unhealthy or in
   cooldown, and for any request with no session id. Every `agent-swarm`,
-  `agent-explore`, `agent-review` and `agent-swarm-fast` request is unpinned traffic,
-  which is the whole of those four lanes.
+  `agent-swarm-high`, `agent-swarm-low`, `agent-explore`, `agent-review` and
+  `agent-swarm-fast` request is unpinned traffic,
+  which is the whole of those six lanes.
 - Health checks, cooldowns and those counters all attribute per deployment through
   `model_info.id`, which is why each box carries a unique id: `agent-spark-1`,
   `agent-spark-2`, `agent-spark-3`.
-- Each thinking group, the swarm group, the two fan-out groups, the two fast groups and
+- Each thinking group, the swarm group and its two level variants, the two fan-out
+  groups, the two fast groups and
   the Spark summary target carry
   their own triple - `agent-low-spark-1/2/3`, `agent-medium-spark-1/2/3`,
-  `agent-xhigh-spark-1/2/3`, `agent-swarm-spark-1/2/3`, `agent-explore-spark-1/2/3`,
+  `agent-xhigh-spark-1/2/3`, `agent-swarm-spark-1/2/3`, `agent-swarm-high-spark-1/2/3`,
+  `agent-swarm-low-spark-1/2/3`, `agent-explore-spark-1/2/3`,
   `agent-review-spark-1/2/3`, `agent-xhigh-fast-spark-1/2/3`, `agent-swarm-fast-spark-1/2/3`,
   `compaction-spark-spark-1/2/3`
   - so the same physical box is a separate deployment, with its own health state and its own
@@ -630,7 +639,7 @@ rests on is four sentences:
 
 #### Why this lane carries no pin
 
-The fifth Spark group, and the first of the four that carry no pin. Same
+The fifth Spark group, and the first of the six that carry no pin. Same
 `openai/qwen4-35b-a3b-nvfp4` on the same three boxes -- that count is one
 `agent-swarm-spark-<n>` deployment per box in `litellm/config.yaml`, which is what
 `fleet_stream_count` in `scripts/lib/spark_recipe.sh` counts and what
@@ -777,7 +786,7 @@ on purpose - the quote is the opt-in, not the source of the width.
 ### The fast-compaction lanes: `agent-xhigh-fast`, `agent-swarm-fast`, `agent-turbo` and `deep-chat`
 
 Four lanes, and the only four whose summary call the proxy moves by default: the
-eighth and ninth Spark groups `agent-xhigh-fast` and `agent-swarm-fast`, and the
+tenth and eleventh Spark groups `agent-xhigh-fast` and `agent-swarm-fast`, and the
 two turbo lanes `agent-turbo` and `deep-chat`.
 
 Everything else about the two Spark aliases is their parent: `agent-xhigh-fast` is
@@ -785,9 +794,10 @@ Everything else about the two Spark aliases is their parent: `agent-xhigh-fast` 
 session pin kept - and `agent-swarm-fast` is `agent-swarm`, the same boxes with the
 pin lifted for it alone among the new lanes.
 
-The ten Spark lane groups are now
+The twelve Spark lane groups are now
 `agent agent-low agent-medium agent-xhigh agent-swarm agent-explore agent-review
-agent-xhigh-fast agent-swarm-fast compaction-spark`, beside the three turbo groups
+agent-swarm-high agent-swarm-low agent-xhigh-fast agent-swarm-fast compaction-spark`,
+beside the three turbo groups
 `agent-turbo deep-chat compaction-turbo`, the Arc group `compaction-fast`, and the
 bench trio.
 
@@ -920,7 +930,7 @@ Every one of them errs toward the larger number, and the larger number means the
 #### Where the guard sits against the client
 
 Where the guard sits against the client: the shipped `[session]` block sets
-`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:623`),
+`auto_compact_threshold_percent = 70` (`templates/workspace/grok-config.toml.tftpl:651`),
 and all four default lanes share one window. The two Spark ones declare a
 `context_window` of 262144 (`:361` and `:378` for `agent-xhigh-fast` and
 `agent-swarm-fast`) and reach their auto-compaction at about 183,500 tokens; the two
@@ -1094,7 +1104,7 @@ Its `test:` is the JSON-array form invoking the image's own `/app/.venv/bin/pyth
 the image ships no `curl` and no `wget` - at a one-line `urllib` request to
 `http://127.0.0.1:4000/health/liveliness` with `timeout=5`, exiting 0 only on a 200,
 with `interval: 30s`, `timeout: 10s`, `retries: 3`, and `start_period: 60s` to cover the
-boot that imports the config and builds 41 deployments before uvicorn binds.
+boot that imports the config and builds 47 deployments before uvicorn binds.
 
 `/health/liveliness` is the endpoint because it is unprotected and answers `I'm alive!`,
 while `/health` sits behind `user_api_key_auth`
@@ -1232,7 +1242,7 @@ on whatever GGUF each was handed.
   `compaction-turbo`, `bench-1` and `bench-2` therefore carry `model_info.disable_background_health_check:
   true`, the mark the four Arc singletons already carry (`litellm/config.yaml:70`,
   `:79`, `:88`, `:672`).
-- Nine opt-outs out of 41 deployments is also what keeps the sweep off nine real
+- Nine opt-outs out of 47 deployments is also what keeps the sweep off nine real
   generations per cycle on boxes with no headroom to spare; the same reasoning as the
   Arc's `health_check_concurrency: 2`.
 
@@ -1578,7 +1588,8 @@ which is why each agent lane declares one:
 ```yaml
 model_group_retry_policy:
   # one block per Spark group: agent, agent-low, agent-medium, agent-xhigh,
-  # agent-swarm, agent-explore, agent-review, agent-xhigh-fast, agent-swarm-fast
+  # agent-swarm, agent-explore, agent-review, agent-swarm-high, agent-swarm-low,
+  # agent-xhigh-fast, agent-swarm-fast
   agent:
     DefaultRetries: 2
     ...
@@ -1658,10 +1669,10 @@ Detection is one sweep plus the interval, not the interval alone: the probe loop
 `health_check_interval` *after* a sweep finishes (`proxy_server.py:4234`) rather than
 firing on a clock.
 
-A sweep is the 32 deployments that did not opt out pushed through
+A sweep is the 38 deployments that did not opt out pushed through
 the `health_check_concurrency: 2` gate - the sweep drops every deployment carrying
 `model_info.disable_background_health_check` (`proxy_server.py:4116-4118`), which is
-nine of the 41 - so the wait before a box is re-probed is one full sweep plus 120 s.
+nine of the 47 - so the wait before a box is re-probed is one full sweep plus 120 s.
 
 Recovery needs no operator and no restart.
 

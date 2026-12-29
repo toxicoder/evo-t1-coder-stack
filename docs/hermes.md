@@ -593,6 +593,8 @@ check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
 | `agent` | the default, and the tool-capable Spark lane | the three Spark boxes | `xhigh` |
 | `agent-low`, `agent-medium`, `agent-xhigh` | the same Qwen4-35B-A3B-NVFP4 weights as `agent`, with real `tool_calls` | the three Spark boxes | `low`, `medium`, `xhigh` |
 | `agent-swarm` | pinless: each request goes to the least-busy healthy box | the same boxes as `agent` | `xhigh` |
+| `agent-swarm-high` | a wave of writers one level below the session's, so the children think less than the orchestrator | the same boxes as `agent` | `high` |
+| `agent-swarm-low` | the same wave at `low`, for a job that is a lookup rather than a judgement | the same boxes as `agent` | `low` |
 | `agent-explore` | a wave of read-only mappers | the same boxes as `agent` | `low` |
 | `agent-review` | the skeptics that check what that fleet wrote | the same boxes as `agent` | `xhigh` |
 | `agent-swarm-fast` | a wave of writers; the summary hops to `compaction-spark` | the same boxes as `agent` | `xhigh` |
@@ -621,8 +623,9 @@ check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
 
 - **`agent-swarm`** is one of the Spark aliases `litellm/config.yaml` defines - the
   deployment ids there are the roster, and `bazelisk run //scripts:subagent-check` prints
-  the verdict - and one of four - with **`agent-explore`**, **`agent-review`** and
-  **`agent-swarm-fast`** - that the LiteLLM session pin does not cover: same model, the
+  the verdict - and one of six - with **`agent-explore`**, **`agent-review`**,
+  **`agent-swarm-fast`**, **`agent-swarm-high`** and **`agent-swarm-low`** - that the
+  LiteLLM session pin does not cover: same model, the
   same boxes as `agent`, but each request is placed on the least-busy healthy box, and
   the table above carries the level each one bakes.
 
@@ -647,7 +650,7 @@ check failed, 2 on a bad invocation, 5 when it cannot find a checkout.
   fleet nor the Arc covers: **`agent-turbo`**, **`deep-chat`** and **`compaction-turbo`**
   on the vLLM turbo box, and **`bench`**, **`bench-1`**, **`bench-2`** on the pair of
   EVO-X2 boxes running llama.cpp. The `litellm` row declares all six
-  (`hermes/config.yaml:103-108`), so each is as pickable as a Spark alias:
+  (`hermes/config.yaml:106-111`), so each is as pickable as a Spark alias:
   `/model agent-turbo` inside a session,
   `bazelisk run //scripts:hermes-shell -- -m bench-1` from the host,
   `hermes config set model.default bench` to keep it. `deep-chat` is the dense

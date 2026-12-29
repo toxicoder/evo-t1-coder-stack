@@ -1069,7 +1069,7 @@ alias (`templates/workspace/coder.tf:37-40`).
   below. The new tier's five selectable entries - `agent-turbo`, `deep-chat`, `bench`,
   `bench-1`, `bench-2`, the turbo pair at the 262144 and the bench trio at the 131072
   those boxes answer with - are in the catalog
-  (`templates/workspace/grok-config.toml.tftpl:394`, `:437`, `:474`, `:491`, `:508`).
+  (`templates/workspace/grok-config.toml.tftpl:422`, `:465`, `:502`, `:519`, `:536`).
 - The roster the create form serves is `agent`, `agent-low`, `agent-medium`, `agent-xhigh`,
   `agent-xhigh-fast`, `agent-swarm`, `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`,
   `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`, `switchyard`. That list is a
@@ -1077,9 +1077,11 @@ alias (`templates/workspace/coder.tf:37-40`).
   reads it against both twins in each direction, and an entry that joins or leaves the form
   without moving this sentence fails there. Keep this bullet free of any other backticked
   token: the gate reads every backticked word in it as a served entry.
-- Five aliases the proxy declares are deliberately not options on that dropdown, so their
-  absence above is not a gap: `agent-explore` and `agent-review` are parent-selected role
-  lanes no one starts a workspace on, and `compaction-turbo`, `compaction-spark` and
+- Seven aliases the proxy declares are deliberately not options on that dropdown, so their
+  absence above is not a gap: `agent-explore`, `agent-review`, `agent-swarm-high` and
+  `agent-swarm-low` are parent-selected role lanes no one starts a workspace on - the last
+  two are the writer lane at `high` and at `low`, picked with `--var grok_subagents_lane`
+  rather than at the create form - and `compaction-turbo`, `compaction-spark` and
   `compaction-fast` are the router's compaction targets, chosen by
   `EVO_T1_FAST_COMPACTION_TARGET` rather than by a person.
 - The two `-fast` entries are the Spark lane each is named after, unchanged, with one call
@@ -1798,8 +1800,8 @@ workspace restart.
 
 - The allow half of the policy is one line: `"Bash(*)"` is the first entry
   of the `allow` list in both twins
-  (`templates/workspace/grok-config.toml.tftpl:968`, the devcontainer
-  twin's copy at `:970`), so ordinary shell work - builds, tests, the git
+  (`templates/workspace/grok-config.toml.tftpl:981`, the devcontainer
+  twin's copy at `:983`), so ordinary shell work - builds, tests, the git
   verbs, `cd` and `echo` chains - is approved by rule rather than by a
   mode. Permission rules are step 2 of the CLI's authorization pipeline and
   the permission mode is step 5
@@ -1824,12 +1826,12 @@ workspace restart.
   (`~/.grok/docs/user-guide/22-permissions-and-safety.md:408`), so a
   feature-branch push is approved by the rule in every mode. What the lists
   still gate is unchanged: the trunk push forms and `git push --delete` sit
-  in ask (`templates/workspace/grok-config.toml.tftpl:951-953`), the five
-  force forms in deny (`:941-945`), and `git reset --hard` and
-  `git branch -D` in ask (`:948`, `:950`). The same line is what approves
+  in ask (`templates/workspace/grok-config.toml.tftpl:964-966`), the five
+  force forms in deny (`:954-958`), and `git reset --hard` and
+  `git branch -D` in ask (`:961`, `:963`). The same line is what approves
   the other built-in dangerous verbs where no list names them - `chmod`,
   `chown`, an `rm` that is not the denied `-rf` form
-  (`templates/workspace/grok-config.toml.tftpl:879`) - so the lists are
+  (`templates/workspace/grok-config.toml.tftpl:892`) - so the lists are
   the whole of the gate that remains.
 - The lists gate the spelling they carry, and the spellings they do not
   carry now ride `Bash(*)` in the prompting modes: a trailing flag after
@@ -1889,6 +1891,50 @@ reasoning against code.
   [What a successful fetch writes](#what-a-successful-fetch-writes) and
   [Re-emitting the export](#re-emitting-the-export), the writer lane in
   [The startup lane advisories](#the-startup-lane-advisories) above.
+
+#### Rationale the grok-config twins no longer carry
+
+The two `grok-config.toml.tftpl` twins ride `startup_script`'s `templatefile()` block, so
+every comment line in them is a byte of the exec'd argument. [The one byte gate](#the-one-argument-ceiling)
+therefore holds prose that only explains a block, and this section is where it lands.
+
+- The `agent-swarm` block's comment used to restate the lane in full: three Spark boxes,
+  the same baked xhigh and tool calling as `agent`, the empty `model_group_affinity_config`
+  flag list that leaves the group unpinned, `least-busy` placing each request on the box
+  with the fewest in flight, one workspace-wide `x-litellm-session-id` collapsing a pinned
+  lane onto that one box's `PARALLEL` streams, the stickiness price that sends a long single
+  thread back to `agent`, and the warning that a blank `x-litellm-session-id` is not an
+  opt-out at the pinned tag - it would give every swarm request the same pin.
+  docs/litellm-routing.md, "The swarm lane: `agent-swarm`", carries all of it, including
+  "The one key that lifts the pin", so the twin keeps the mechanism and the warning and
+  drops the derivation.
+- The `agent-swarm-high` and `agent-swarm-low` comments each ran to four lines. Both are
+  `agent-swarm` with the thinking level baked in LiteLLM instead of carried per request,
+  the pin still lifted, on the same three boxes: `high` is the writer child lane, deep
+  enough for a child that has to reason and below the skeptic's extra high so a wide fleet
+  does not spend the review lane's budget, and `low` is the leaf lane for a micro task -
+  one file, one function, an edit stated in one sentence - which does not need the
+  orchestrator's depth and slows the whole wave down when it burns it. The alias table in
+  docs/litellm-routing.md names both rows; the twins now name each lane once.
+- The `[subagents.models]` placement comment ran to eighteen lines. Its facts are
+  docs/litellm-routing.md, "Where the lane variables live": the four writer keys
+  (`general-purpose`, `implementer`, `documenter`, `tester`) ride `grok_subagents_lane`,
+  whose shipped default is the unpinned `agent-swarm` lane, so a wave of writers is placed
+  over every reachable Spark box; rolling that `--var` back to a session-pinned alias caps
+  the useful width at that one box's streams and deepens its queue instead of buying
+  capacity; the fleet's width is the reachable box count times the `PARALLEL=` key of
+  `scripts/spark-configure.sh`, derived by `recipe_parallel` in
+  `scripts/lib/spark_recipe.sh`, and is never typed into the config - the `# fleet-width:`
+  echo renders it and `bazelisk run //scripts:subagent-check` recomputes it; and the
+  mapper, planner and skeptic pairs ride their own `--var`s, so no single knob moves the
+  whole fleet.
+
+  One fact of that comment lives in neither routing doc, so it is recorded here: the
+  fan-out obligation sits on top of the pins. A wave's width is `min(slots, ready tasks)`,
+  a narrower wave needs a written `narrow:` reason, and a writer left on a session-pinned
+  lane must ride the pin-lifted fan-out alias `agent-swarm` instead. The parent lane
+  `agent-turbo` is the single warm-prefix box and is not a child lane: no shipped default
+  places one on it.
 
 #### The startup lane advisories
 

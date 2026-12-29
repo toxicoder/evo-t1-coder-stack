@@ -113,6 +113,7 @@ boxes, the Arc, or the Turbo vLLM box:
 | `agent` | (xhigh, session-pinned) |
 | `agent-low` / `agent-medium` / `agent-xhigh` | (that group at a baked thinking level) |
 | `agent-swarm` | (xhigh, pin lifted: the fan-out lane) |
+| `agent-swarm-high` / `agent-swarm-low` | (the fan-out lane at a baked high / low thinking level, pin lifted: a subagent fleet that thinks below its orchestrator, picked with `--var grok_subagents_lane`) |
 
 plus the two role lanes:
 

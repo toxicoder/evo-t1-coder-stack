@@ -127,7 +127,7 @@ inference_idle_timeout_secs = 1800
 extra_headers = { "x-litellm-session-id" = "${workspace_affinity_key}" }
 
 # --- Spark output budget ---------------------------------------------------
-# The nine Spark lane blocks below this header carry
+# The eleven Spark lane blocks below this header carry
 # max_completion_tokens = 73728, as do the turbo blocks below them; the bench and Arc
 # blocks keep their own figures. The Spark backends serve with thinking on for every
 # call, and the engine spends the output budget on reasoning before the
@@ -270,22 +270,50 @@ stream_tool_calls = true
 max_retries = 1
 inference_idle_timeout_secs = 1800
 
-# The fan-out lane: the same three Spark boxes, the same baked xhigh, the same tool
-# calling as [model."agent"], and the one group the LiteLLM session pin does not
-# cover -- litellm/config.yaml gives it an empty flag list in
-# router_settings.model_group_affinity_config, so least-busy places each request on
-# whichever reachable box has the fewest in flight. This workspace's parent loop and
-# all its subagents share one x-litellm-session-id, which on a pinned lane puts the
-# whole fan-out on one box and that box's PARALLEL streams; here they spread over
-# every box. The price is stickiness, so a single long thread belongs on `agent` and
-# this lane is for independent parallel work. Never lift the pin with
-# extra_headers -- a blank x-litellm-session-id is not an opt-out at the pinned tag,
-# it would give every swarm request the same pin. Prose: docs/litellm-routing.md.
+# The unpinned fan-out lane: litellm/config.yaml empties this group's affinity flag
+# list, so the picker spreads a wave over every reachable box. Never lift the pin with
+# extra_headers. Prose: docs/litellm-routing.md, "The swarm lane".
 [model."agent-swarm"]
 model = "agent-swarm"
 base_url = "${litellm_url}"
 name = "Agent swarm (all DGX Sparks)"
 description = "Spark agent lane; every request placed on the least-busy Spark"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 262144
+max_completion_tokens = 73728
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+supports_reasoning_effort = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
+# The fan-out lane at baked high, pin lifted: the writer child lane.
+[model."agent-swarm-high"]
+model = "agent-swarm-high"
+base_url = "${litellm_url}"
+name = "Agent swarm high (all DGX Sparks, thinking high)"
+description = "Spark fan-out lane; thinking baked to high, placed on the least-busy Spark"
+api_backend = "chat_completions"
+env_key = "LITELLM_API_KEY"
+context_window = 262144
+max_completion_tokens = 73728
+temperature = 1.0
+top_p = 0.95
+supports_backend_search = false
+supports_reasoning_effort = false
+stream_tool_calls = true
+max_retries = 1
+inference_idle_timeout_secs = 1800
+
+# The fan-out lane at baked low, pin lifted: the leaf child lane.
+[model."agent-swarm-low"]
+model = "agent-swarm-low"
+base_url = "${litellm_url}"
+name = "Agent swarm low (all DGX Sparks, thinking low)"
+description = "Spark fan-out lane; thinking baked to low, placed on the least-busy Spark"
 api_backend = "chat_completions"
 env_key = "LITELLM_API_KEY"
 context_window = 262144
@@ -658,24 +686,9 @@ limit_behavior = "queue"
 # figure is typed here, because //scripts:subagent-check weighs the width above against
 # the fleet and docs/litellm-routing.md holds the prose.
 [subagents.models]
-# Placement, read here where the pins are rather than four lines above: the four writer
-# keys (general-purpose, implementer, documenter, tester) ride grok_subagents_lane, whose
-# shipped default is the unpinned `agent-swarm` lane, so a wave of writers is placed over
-# every reachable Spark box. Rolling that --var back to a session-pinned alias costs the
-# wave its spread: a pinned conversation carries one x-litellm-session-id, LiteLLM keeps
-# that conversation on the box it first landed on, and the useful width is that one box's
-# streams -- a wave wider than it deepens the box's queue instead of buying capacity. The
-# fleet's width is the reachable box count times the PARALLEL= key of
-# scripts/spark-configure.sh, derived by recipe_parallel in scripts/lib/spark_recipe.sh,
-# and is never a number typed here: the echo in [subagents] above renders it, and
-# //scripts:subagent-check and the boot advisory both recompute it. The mapper pair and
-# the skeptic pair ride separate --vars, so no single knob moves the whole fleet.
-#
-# The fan-out obligation rides on top of these pins: a wave's width is
-# min(slots, ready tasks), a narrower wave needs a written narrow: reason, and a
-# writer left on a session-pinned lane must ride the pin-lifted fan-out alias
-# agent-swarm instead. The parent lane agent-turbo is the single warm-prefix box
-# and is not a child lane: no shipped default places one on it.
+# Placement: the writer keys ride grok_subagents_lane, unpinned by default; a session-pinned
+# alias caps the wave at that one box's streams. The fleet's width is the box count times the
+# PARALLEL= key of scripts/spark-configure.sh, never typed here. Prose: docs/litellm-routing.md.
 general-purpose = "${grok_subagents_lane}"
 explore = "${grok_explore_lane}"
 plan = "${grok_plan_lane}"

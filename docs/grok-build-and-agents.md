@@ -712,27 +712,29 @@ while the managed block is intact.
 
 #### The alias set and the reasoning levels
 
-- The seventeen aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
-  `agent-explore`, `agent-review`, `agent-xhigh-fast`, `agent-swarm-fast`, `agent-turbo`,
-  `deep-chat`, `bench`, `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`) are defined with
-  `base_url` set to `litellm_url` and
+- The nineteen aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
+  `agent-swarm-high`, `agent-swarm-low`, `agent-explore`, `agent-review`, `agent-xhigh-fast`,
+  `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`, `bench-1`, `bench-2`, `coder`,
+  `coder-fast`, `chat`) are defined with `base_url` set to `litellm_url` and
   `env_key = "LITELLM_API_KEY"`. The key is injected as an environment variable, so
   it never appears in a file.
 
   `agent` carries four `[[model."agent".reasoning_efforts]]` tables (`xhigh` is
   the default), and `agent-turbo` and `deep-chat` carry three each below it. The
   `agent-low` / `agent-medium` / `agent-xhigh` / `agent-swarm` /
-  `agent-explore` / `agent-review` / `agent-xhigh-fast` / `agent-swarm-fast` aliases
-  set `supports_reasoning_effort = false` because LiteLLM bakes the level for
-  callers that have no reasoning-effort field.
+  `agent-swarm-high` / `agent-swarm-low` / `agent-explore` / `agent-review` /
+  `agent-xhigh-fast` / `agent-swarm-fast` aliases set
+  `supports_reasoning_effort = false` because LiteLLM bakes the level for callers that
+  have no reasoning-effort field.
 
-The seventeen at a glance:
+The nineteen at a glance:
 
 | Alias | Group | Notes |
 |---|---|---|
 | `agent` | Spark | Session-pinned; four reasoning-effort tables, `xhigh` default |
 | `agent-low`, `agent-medium`, `agent-xhigh` | Spark | Same lane at a baked level; no effort field |
 | `agent-swarm` | Spark | The writer lane: pin lifted, placed least-busy across boxes |
+| `agent-swarm-high`, `agent-swarm-low` | Spark | The child lanes below the orchestrator: the writer lane at a baked `high` and `low`, pin lifted; `--var grok_subagents_lane` names one of the two |
 | `agent-explore` | Spark | Reader lane: `low`, pin lifted |
 | `agent-review` | Spark | Skeptic lane: `xhigh`, pin lifted |
 | `agent-xhigh-fast`, `agent-swarm-fast` | Spark | The fast-compaction pair: the parent lane plus the summary hop |
@@ -746,7 +748,7 @@ The seventeen at a glance:
 - Five more `[model.*]` blocks join the twelve above, for the two machines outside the
   Spark fleet: `agent-turbo` and `deep-chat` on the vLLM turbo box, and `bench`,
   `bench-1`, `bench-2` on the pair of EVO-X2 boxes running llama.cpp
-  (`templates/workspace/grok-config.toml.tftpl:394`, `:437`, `:474`, `:491`, `:508`).
+  (`templates/workspace/grok-config.toml.tftpl:422`, `:465`, `:502`, `:519`, `:536`).
   Each is a selectable session model like any other key - nameable with `-m` and
   `/model`. `agent-turbo` and `deep-chat` carry `context_window = 262144`, the window
   the box must run with, and `max_completion_tokens = 73728`, the output budget the
@@ -1010,7 +1012,7 @@ The four pins at a glance:
   the sensitive ones - trunk pushes, hard resets, branch and remote-ref deletion,
   merges, sudo, volume destruction - for the operator. The other half of the relaxation
   is not in this key and does not move with it: `Bash(*)` opens the rendered allow list
-  (`templates/workspace/grok-config.toml.tftpl:968`), so ordinary shell work is approved
+  (`templates/workspace/grok-config.toml.tftpl:981`), so ordinary shell work is approved
   by rule in whichever mode the form names, and switching modes does not bring the
   ordinary prompts back.
 
@@ -1045,8 +1047,8 @@ The four pins at a glance:
 
 #### The dotenv deny and the template allow list
 
-- The allow list opens with `Bash(*)` (`templates/workspace/grok-config.toml.tftpl:968`,
-  and the devcontainer twin at `templates/devcontainer/grok-config.toml.tftpl:970`), so
+- The allow list opens with `Bash(*)` (`templates/workspace/grok-config.toml.tftpl:981`,
+  and the devcontainer twin at `templates/devcontainer/grok-config.toml.tftpl:983`), so
   ordinary shell work is approved by rule in every permission mode. Rules are evaluated by
   severity rather than by order, and an `allow` match approves before the request reaches a
   mode's prompt policy at all
@@ -1055,8 +1057,8 @@ The four pins at a glance:
   session, and an unattended `grok -p` run that has nobody to ask. The dangerous set did
   not move and still outranks the new line in every mode - deny over ask over allow - so
   the destructive forms and the self-teardown family stay in `deny` (workspace twin
-  `:879-945`) and the trunk push, `--delete`, hard reset, branch deletion, merges, sudo
-  and volume destruction stay in `ask` (`:948-959`). The hook guards carry the same
+  `:892-958`) and the trunk push, `--delete`, hard reset, branch deletion, merges, sudo
+  and volume destruction stay in `ask` (`:961-972`). The hook guards carry the same
   dangerous shapes a second time, in `templates/common/hooks.deny-patterns.txt`.
 
 - `Bash(rm -rf *)` blocks the destructive
@@ -1094,8 +1096,8 @@ The four pins at a glance:
   but answers to an explicit allow rule
   (`~/.grok/docs/user-guide/22-permissions-and-safety.md:408`) - so the gates that remain
   are the lists themselves: in the workspace twin the force forms stay in `deny`
-  (`:941-945`), the trunk push and `--delete` stay in `ask` (`:951-953`), and so do
-  `git branch -D` and `git reset --hard` (`:950`, `:948`), the last of them refused
+  (`:954-958`), the trunk push and `--delete` stay in `ask` (`:964-966`), and so do
+  `git branch -D` and `git reset --hard` (`:963`, `:961`), the last of them refused
   outright by the hook guard (`templates/common/hooks.deny-patterns.txt:96`). A
   single-file `git restore` is no longer prompt-gated; the hook guard still refuses the
   whole-tree form (`:103`). The deny side closes the two ways a commit could land with no
@@ -1329,8 +1331,9 @@ its render, so `## Dispatch` records the alias the pins name beside the lane the
 assumes, and the fix for a fan-out that cannot fill its slots there is `grok_subagents_lane`
 rather than a smaller wave.
 
-`agent-swarm` is one of four Spark groups with no session pin -
-`agent-explore`, `agent-review` and `agent-swarm-fast` lift it the same way, and
+`agent-swarm` is one of six Spark groups with no session pin -
+`agent-explore`, `agent-review`, `agent-swarm-fast`, `agent-swarm-high` and
+`agent-swarm-low` lift it the same way, and
 [litellm-routing.md](litellm-routing.md#the-fan-out-lanes-agent-explore-and-agent-review)
 is where what each lane buys is worked out - so each child lands on whichever reachable
 box has the fewest requests in flight and the ceiling

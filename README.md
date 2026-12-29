@@ -1001,6 +1001,8 @@ picks it per workspace.
 | `agent-review` | `qwen4-35b-a3b-nvfp4` | the same Spark boxes, `xhigh`, no session pin like `agent-explore`; the default `grok_review_lane`; not a Coder Agents chat model | yes (same as `agent`) |
 | `agent-xhigh-fast` | `qwen4-35b-a3b-nvfp4` | `agent-xhigh` with the session pin kept; the conversation-summary call hops to `compaction-spark` | yes (same as `agent`) |
 | `agent-swarm-fast` | `qwen4-35b-a3b-nvfp4` | `agent-swarm` with the pin lifted; the same summary hop | yes (same as `agent`) |
+| `agent-swarm-high` | `qwen4-35b-a3b-nvfp4` | `agent-swarm` at `high` baked, no session pin: the child side of an orchestrator split, a writer fleet one level below the `agent-turbo` (`xhigh`) session; `grok_subagents_lane` names it and no default does, and its fallback hops to `agent`, which carries `xhigh` | yes (same as `agent`) |
+| `agent-swarm-low` | `qwen4-35b-a3b-nvfp4` | the same lane at `low` baked, no session pin: the lookup-shaped child fleet, selected the same way and falling back to `agent-low`, the lane that bakes its level | yes (same as `agent`) |
 | `agent-turbo` | `Qwen4-35B-A3B-NVFP4` | vLLM on the turbo box, `xhigh`; the box validates the requested id and answers only the served `/models/Qwen4-35B-A3B-NVFP4` verbatim (`github.com/toxicoder/proxmox-lxc-qwen-rtx5090`), and publishes a 262144-token window with 2 concurrent streams by default (`--max-num-seqs 2`), so one deep conversation and not a fan-out lane; the default `grok_default_model` session lane | yes (measured before this checkpoint swap) |
 | `deep-chat` | `Qwen4-35B-A3B-NVFP4` | the same turbo box at `medium` baked, the dense conversational alias; registered as a Coder Agents chat model; the summary hops to `compaction-turbo` | yes (same box and weights as `agent-turbo`) |
 | `coder` | `qwen2.5-coder:32b` | local IPEX-LLM Ollama (Arc 140T) | no (measured) |
@@ -1036,7 +1038,8 @@ routing, the `agent` -> `coder` fallback, the burst that produced it, and the tw
 `agent` (default), the three thinking aliases, `agent-swarm`, `agent-turbo`,
 `deep-chat`, the three bench aliases, and `chat` as the Coder Agents chat models, so an
 alias edited here moves in the Agents dropdowns too. The Spark lane answers `low` /
-`medium` / `high` / `xhigh` per request, and `high` has no baked alias of its own.
+`medium` / `high` / `xhigh` per request, and `high` has no baked alias in that roster:
+the one group that bakes it is the fan-out `agent-swarm-high`, which no dropdown names.
 
 ### Fan-out sizing and the fast lanes
 

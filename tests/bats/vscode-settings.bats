@@ -176,8 +176,11 @@ lift_python_merge() {
   # local.model_choices; the form's sixteenth entry, `switchyard`, is the
   # plugin-proxy door's public group name, so it stays out of the picker with
   # `agent-explore`, `agent-review`, `compaction-turbo` and `compaction-spark`,
-  # being door- or router-selected.
-  # `high` stays out of every spelling: TensorFold answers it, but no alias bakes it.
+  # being door- or router-selected, and with `agent-swarm-high` and
+  # `agent-swarm-low`, being subagent lanes the push picks with
+  # `--var grok_subagents_lane` rather than a session choosing.
+  # `high` is baked now, but only by `agent-swarm-high`: the picker still
+  # omits it, because the two child lanes are not session choices.
   local a b f need unfolded models
   a="${REPO_ROOT}/templates/workspace/settings.json.tftpl"
   b="${REPO_ROOT}/templates/devcontainer/settings.json.tftpl"
@@ -203,7 +206,7 @@ lift_python_merge() {
   unfolded="$(sed 's/\$\${/${/g' "${a}")"
   models="$(printf '%s' "${unfolded}" | python3 -c \
     'import json,sys; print(" ".join(json.load(sys.stdin)["__evoT1StackModels"]))')"
-  assert_eq "the seed lists every stack alias" \
+  assert_eq "the seed's picker lists the fifteen session aliases, in order" \
     "agent agent-low agent-medium agent-xhigh agent-xhigh-fast agent-swarm agent-swarm-fast agent-turbo deep-chat bench bench-1 bench-2 coder coder-fast chat" "${models}"
   cmp -s "${a}" "${b}"
   # The keys that make the editor open on the folder the script pins: no

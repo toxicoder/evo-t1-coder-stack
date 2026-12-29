@@ -107,8 +107,8 @@ PATTERN_SKILLS=(builder-verifier parallel-lanes best-of-n council-of-models
 # either a typo or a regression to a provider the routing arithmetic has no box
 # for (docs/litellm-routing.md).
 LOCAL_ROSTER=(agent agent-low agent-medium agent-xhigh agent-xhigh-fast
-  agent-swarm agent-swarm-fast agent-explore agent-review coder coder-fast
-  chat compaction-spark deep-chat)
+  agent-swarm agent-swarm-fast agent-swarm-high agent-swarm-low agent-explore
+  agent-review coder coder-fast chat compaction-spark deep-chat)
 
 # The four families the rendered [subagents.models] block is built from, each with
 # the one --var its lane comes from and the profile keys that ride it. Every family

@@ -15,14 +15,16 @@
 # group of three Spark deployments carrying that one effort, the same tool-calling
 # flags, and their own hop to coder. qwen4-35b-a3b-nvfp4 answers high per request.
 #
-# And it pins the fan-out lanes: `agent-swarm` is one of ten Spark groups whose three
-# deployments are the same three boxes, and one of the FIVE groups the session pin
-# does not cover -- `agent-explore` (baked low, the child that digs for evidence),
-# `agent-review` (baked xhigh, the child that checks what landed),
-# `agent-swarm-fast` (the swarm lane carrying the compaction hop) and
-# `compaction-spark` (the Spark summary target, which has no warm prefix to keep)
-# join it, each its own group of three deployments over hardware the pinned lanes
-# already use. model_group_affinity_config names all five with an empty flag list,
+# And it pins the fan-out lanes: `agent-swarm` is one of twelve Spark groups whose
+# three deployments are the same three boxes, and one of the SEVEN groups the
+# session pin does not cover -- `agent-explore` (baked low, the child that digs for
+# evidence), `agent-review` (baked xhigh, the child that checks what landed),
+# `agent-swarm-fast` (the swarm lane carrying the compaction hop),
+# `agent-swarm-high` and `agent-swarm-low` (the child side of the orchestrator
+# split, baked high and low), and `compaction-spark` (the Spark summary target,
+# which has no warm prefix to keep) join it, each its own group of three
+# deployments over hardware the pinned lanes already use.
+# model_group_affinity_config names all seven with an empty flag list,
 # which at this tag replaces the global flags for those groups alone and leaves
 # least-busy to place every request on the box with the fewest in flight. The Spark
 # conversation lanes stay absent from that map so they keep their pin, no twin tries
@@ -39,7 +41,7 @@
 # coder, and the hook is registered under litellm_settings.callbacks and bind-mounted
 # read-only beside the config it gates.
 #
-# And it pins the NoRoom retry contract: each of the ten Spark lanes declares the
+# And it pins the NoRoom retry contract: each of the twelve Spark lanes declares the
 # six-field model_group_retry_policy whose DefaultRetries is the only field that
 # can catch TensorFold's status-less refusal at this LiteLLM tag, the policy names
 # the Spark lanes only, and no key the pinned tag lacks was pasted in.
@@ -178,9 +180,9 @@ model_aliases() {
 }
 
 @test "routing: every Spark deployment names the served model and its window" {
-  # 30 deployments over ten groups, and every one of them addresses the same served id
+  # 36 deployments over twelve groups, and every one of them addresses the same served id
   # and asks the same window: a group that drifted to another model or another max_tokens
-  # would answer from different weights while the roster still read as ten groups. The
+  # would answer from different weights while the roster still read as twelve groups. The
   # turbo family now shares the 73728 budget, so the window count walks the file entry
   # by entry and only counts it where the entry serves the Spark model.
   local served window
@@ -192,8 +194,8 @@ model_aliases() {
     /^[[:space:]]+max_tokens: 73728$/ && spark { c++ }
     END { print c + 0 }
   ' "${CONFIG}")"
-  [[ "${served}" -eq 30 && "${window}" -eq 30 ]] || {
-    echo "30 Spark deployments owed, got ${served} model lines and ${window} max_tokens" >&2
+  [[ "${served}" -eq 36 && "${window}" -eq 36 ]] || {
+    echo "36 Spark deployments owed, got ${served} model lines and ${window} max_tokens" >&2
     return 1
   }
 }
@@ -246,16 +248,19 @@ assert_spark_group_shape() {
 }
 
 @test "thinking: each baked alias is three boxes with its own effort and unique ids" {
-  # The two fan-out lanes and the two fast-compaction twins bake a level too, so they
+  # The fan-out lanes and the two fast-compaction twins bake a level too, so they
   # ride this loop instead of owning a copy of it: the level is all that separates
   # explore from review, the pin lift (asserted in the swarm section below) is all
   # that separates a spread lane from the pinned one beside it, and the compaction hop
   # (asserted in the compaction section below) is all that separates a fast twin from
-  # the lane it is named after.
+  # the lane it is named after. The two child lanes ride it for the same reason: the
+  # orchestrator split varies the baked level and nothing else, so `high` and `low`
+  # over `agent-swarm`'s own three boxes is the whole difference.
   local spec group effort
   for spec in "agent-low low" "agent-medium medium" "agent-xhigh xhigh" \
     "agent-explore low" "agent-review xhigh" \
-    "agent-xhigh-fast xhigh" "agent-swarm-fast xhigh"; do
+    "agent-xhigh-fast xhigh" "agent-swarm-fast xhigh" \
+    "agent-swarm-high high" "agent-swarm-low low"; do
     group="${spec%% *}"
     effort="${spec##* }"
     assert_spark_group_shape "${group}" "${effort}" || return 1
@@ -264,9 +269,12 @@ assert_spark_group_shape() {
 
 @test "thinking: every baked alias keeps its own hop to coder" {
   # Separate groups go down with the same Sparks but get no hop from `agent`. The
-  # two fan-out lanes take the extra hop the swarm lane takes, through the pinned
+  # fan-out lanes take the extra hop the swarm lane takes, through the pinned
   # lane that bakes their own level, so a parent gets the level it dispatched for
-  # even when the fan-out group is fully cooling. Each fast lane hops to the lane it
+  # even when the fan-out group is fully cooling. The two child lanes hop through
+  # the lane whose level they want rather than through their own parent: no group
+  # bakes `high` but the writer side itself, so its hop is the lane one level up
+  # rather than a sibling at the level it asked for. Each fast lane hops to the lane it
   # is the twin of -- same boxes, same level, same pin behaviour -- and the summary
   # lane hops to a Spark rather than to another Arc alias, because coder, coder-fast
   # and chat are the same box it is; the Spark summary lane hops to the level a
@@ -276,6 +284,8 @@ assert_spark_group_shape() {
     'agent-explore ["agent-low", "coder"]' 'agent-review ["agent-xhigh", "coder"]' \
     'agent-xhigh-fast ["agent-xhigh", "coder"]' \
     'agent-swarm-fast ["agent-swarm", "coder"]' \
+    'agent-swarm-high ["agent", "coder"]' \
+    'agent-swarm-low ["agent-low", "coder"]' \
     'compaction-fast ["agent-low", "coder"]' \
     'compaction-spark ["agent-low", "coder"]'; do
     group="${spec%% *}"
@@ -286,10 +296,32 @@ assert_spark_group_shape() {
 }
 
 @test "thinking: no deployment asks for an effort the model does not take" {
-  # The baked aliases stay a trio -- low / medium / xhigh -- and a per-request `high`
-  # rides the agent group, so no deployment here bakes `high`, `none` or `minimal`.
-  run grep -Eq '^[[:space:]]*reasoning_effort:[[:space:]]*(high|none|minimal)[[:space:]]*$' "${CONFIG}"
+  # `none` and `minimal` stay banned outright: the model has no such level and a
+  # deployment asking for one is a request the box answers with something else.
+  # `high` was banned outright too, while the baked trio -- low / medium / xhigh --
+  # was every level this file offered and a per-request `high` rode the agent group.
+  # The orchestrator split adds one group that bakes it, so the wall becomes a
+  # scoping rule rather than a weaker wall: `high` is baked on `agent-swarm-high`
+  # and nowhere else. Two readings rather than one, because neither covers the
+  # other -- the file-wide count catches a `high` outside model_list entirely, and
+  # the loop over the derived alias list catches one moved from the child lane to
+  # any other group, which a bare count of 3 would not see.
+  run grep -Eq '^[[:space:]]*reasoning_effort:[[:space:]]*(none|minimal)[[:space:]]*$' "${CONFIG}"
   [ "${status}" -ne 0 ]
+  local total group body high
+  total="$(grep -Ec '^[[:space:]]*reasoning_effort:[[:space:]]*high$' "${CONFIG}" || true)"
+  assert_eq "high is baked on exactly the three child deployments" "3" "${total}"
+  while read -r group; do
+    [[ -n "${group}" ]] || continue
+    body="$(entries_for "${group}")"
+    high="$(printf '%s\n' "${body}" |
+      grep -Ec '^[[:space:]]+reasoning_effort:[[:space:]]*high$' || true)"
+    if [[ "${group}" == "agent-swarm-high" ]]; then
+      assert_eq "the child writer side is the group that bakes high" "3" "${high}"
+    else
+      assert_eq "${group} bakes no high" "0" "${high}"
+    fi
+  done <<<"$(model_aliases)"
 }
 
 # affinity_config_block — the model_group_affinity_config mapping, its own line plus
@@ -338,7 +370,7 @@ affinity_config_block() {
   [[ "${ids}" == "${expected}" ]] || { echo "agent-swarm: ids are ${ids}" >&2; return 1; }
 }
 
-# unpinned_lanes - the groups the session pin does not cover, one per line: the four
+# unpinned_lanes - the groups the session pin does not cover, one per line: the six
 # Spark fan-out lanes, `compaction-spark` the Spark summary target, plus `bench`, the
 # one group outside the Spark fleet that asks for the same lift. Both affinity
 # assertions read this list, so a lane that opts out of the pin is named once and
@@ -346,7 +378,7 @@ affinity_config_block() {
 # the map holds only agent-swarm.
 unpinned_lanes() {
   printf '%s\n' agent-explore agent-review agent-swarm agent-swarm-fast \
-    compaction-spark bench
+    agent-swarm-high agent-swarm-low compaction-spark bench
 }
 
 @test "swarm: the session pin is lifted for the fan-out lanes and for no other group" {
@@ -408,7 +440,8 @@ router_settings_block() {
   local block group hits
   block="$(router_settings_block)"
   [ -n "${block}" ] || { echo "router_settings is missing" >&2; return 1; }
-  for group in agent-explore agent-review agent-swarm-fast compaction-spark bench; do
+  for group in agent-explore agent-review agent-swarm-fast agent-swarm-high \
+    agent-swarm-low compaction-spark bench; do
     assert_match "${group} opts out of the pin with an empty flag list" \
       "^[[:space:]]+${group}:[[:space:]]*\\[\\][[:space:]]*$" "${block}"
     # Exactly one such line: a second key for the same group would carry a flag list
@@ -500,13 +533,14 @@ toml_model_keys() {
   # a per-model override that blanked the header would hand every swarm request the
   # SAME pin instead of none. The lane inherits the [models] header verbatim and the
   # proxy's group config does the work. Every lane that lifts the pin server-side rides
-  # the same rule -- agent-explore, agent-review and the fast twin of the swarm lane --
-  # so a guard that read the swarm table alone would let one of them quietly re-stick
-  # its own wave.
+  # the same rule -- agent-explore, agent-review, the fast twin of the swarm lane and
+  # the two child lanes of the orchestrator split -- so a guard that read the swarm
+  # table alone would let one of them quietly re-stick its own wave.
   local tpl keys lane
   for tpl in "${REPO_ROOT}"/templates/*/grok-config.toml.tftpl; do
     [[ -f "${tpl}" ]] || continue
-    for lane in agent-swarm agent-explore agent-review agent-swarm-fast; do
+    for lane in agent-swarm agent-explore agent-review agent-swarm-fast \
+      agent-swarm-high agent-swarm-low; do
       run grep -Fx -- "[model.\"${lane}\"]" "${tpl}"
       [ "${status}" -eq 0 ] || { echo "the ${lane} lane is not declared in ${tpl}" >&2; return 1; }
       keys="$(toml_model_keys "${tpl}" "${lane}")"
@@ -924,7 +958,8 @@ policy_fields_for() {
 # nor lose one and leave it without the policy that reaches NoRoom.
 spark_lane_groups() {
   printf '%s\n' agent agent-low agent-medium agent-xhigh agent-swarm \
-    agent-explore agent-review agent-xhigh-fast agent-swarm-fast compaction-spark
+    agent-explore agent-review agent-xhigh-fast agent-swarm-fast \
+    agent-swarm-high agent-swarm-low compaction-spark
 }
 
 # new_tier_groups - the six groups outside the Spark fleet, one per line, in the order
@@ -1206,7 +1241,7 @@ require_compose() {
   # Every key in the two sections above is dead weight without this one:
   # _async_filter_health_check_unhealthy_deployments returns the candidate list
   # untouched unless enable_health_check_routing is true (router.py:14153). A config
-  # that kept the cadence but lost this flag would still probe all 41 deployments,
+  # that kept the cadence but lost this flag would still probe all 47 deployments,
   # still log every dead box, and still route to it -- the failure is invisible
   # because the probes look like they are working.
   local block hits
@@ -1221,7 +1256,7 @@ require_compose() {
   # wide enough to admit 300 s cannot tell this config from the one before it, and
   # the interval is the dial the whole section argues about. Floor 120: the period is
   # one sweep plus the interval, because the loop sleeps health_check_interval AFTER a
-  # sweep finishes (proxy_server.py:4234), and a sweep is the 32 deployments that did
+  # sweep finishes (proxy_server.py:4234), and a sweep is the 38 deployments that did
   # not opt out through the concurrency-2 gate -- below this the fleet spends more on
   # probing than on serving. Ceiling 180: each probe is a real completion
   # (ahealth_check into acompletion with the default 16 health_check_max_tokens) on a
@@ -1332,7 +1367,7 @@ require_compose() {
   # (interval 30 s, timeout 30 s, retries 3) and the timeout can end up LONGER than the
   # interval, so probes stack on a stalled proxy instead of waiting it out. start_period
   # is the one that keeps a boot from reading as an outage: the proxy imports the config,
-  # builds 41 deployments and mounts the two custom callbacks before uvicorn binds.
+  # builds 47 deployments and mounts the two custom callbacks before uvicorn binds.
   local hc interval timeout retries start_period
   require_compose || return 1
   hc="$(litellm_healthcheck_block)"

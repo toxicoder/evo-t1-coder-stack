@@ -90,6 +90,8 @@ SPARK_FAMILY: Final = (
     "agent-swarm",
     "agent-explore",
     "agent-review",
+    "agent-swarm-high",
+    "agent-swarm-low",
 )
 TURBO_FAMILY: Final = ("agent-turbo", DEEP_CHAT)
 # The lanes the family map holds no entry for. An operator can arm one in the lane list,

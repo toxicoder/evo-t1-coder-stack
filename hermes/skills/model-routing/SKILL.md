@@ -32,6 +32,8 @@ behind that one base URL — never bypass it.
 | `agent-medium` | same Spark boxes, own group, effort baked to `medium` | real `tool_calls` | an explicit medium thinking level |
 | `agent-xhigh` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | an explicit xhigh level -- what `agent` already bakes |
 | `agent-swarm` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | a fan-out that should spread over all three boxes at once |
+| `agent-swarm-high` | same Spark boxes, own group, effort baked to `high`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out one step below `agent-swarm`, for writers that have to reason but need not reach the review lane's depth |
+| `agent-swarm-low` | same Spark boxes, own group, effort baked to `low`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out of micro tasks -- one file, one function -- under an orchestrator deep enough to catch what a shallow child slips |
 | `agent-xhigh-fast` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | not this session: a Grok Build thread on xhigh whose summary the proxy answers on `compaction-spark` |
 | `agent-swarm-fast` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out whose summary the proxy answers on `compaction-spark` |
 | `agent-explore` | same Spark boxes, own group, effort baked to `low`, no session pin | real `tool_calls` | not this session: the read-only mapper lane of a Grok Build fleet |
@@ -83,9 +85,11 @@ Notes that matter:
 - `agent-swarm` is the same model on the same three boxes, `xhigh` baked: only its
   routing state differs.
 
-  It is one of the four groups the session pin does not cover (the other three are its
-  fast twin below and the two fleet lanes), so every request goes to least-busy and
-  lands on whichever healthy box has the fewest requests in flight.
+  It is one of the six groups the session pin does not cover (the other five are its
+  fast twin below, the two fleet lanes, and `agent-swarm-high` and `agent-swarm-low`,
+  the child side of the same split with only the baked level differing), so every
+  request goes to least-busy and lands on whichever healthy box has the fewest
+  requests in flight.
 - That is why a fan-out uses it and a long thread does not: independent parallel
   work reaches every stream the fleet holds, where a pinned session only ever
   reaches the streams of the single box its conversation was pinned to. Neither

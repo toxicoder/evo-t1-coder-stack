@@ -589,7 +589,7 @@ box:
     (`proxy_server.py:3971-3974`, `:4002-4006`), but the probes still cost a
     prompt-cache state each, so nothing goes lower.
   - Read the period as one sweep *plus* the interval, not as the interval: the loop sleeps
-    after a sweep finishes, and a sweep is the 32 deployments that did not opt out through
+    after a sweep finishes, and a sweep is the 38 deployments that did not opt out through
     the concurrency-2 gate. If the warnings come back every few seconds, that interval is
     the first key to look at.
   - What the filter those probes feed actually excludes, and what to check when it stops
@@ -726,7 +726,7 @@ curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
     `health_check_interval` -- it appeared in a measurement run with the interval at 15
     s.
   - Nothing in this repo measures the sweep at the shipped 120 s, so read the line as
-    arithmetic rather than a settled all-clear: the sweep covers the 32 deployments that
+    arithmetic rather than a settled all-clear: the sweep covers the 38 deployments that
     did not opt out, pushed through the concurrency-2 gate, so roughly 16 sequential
     rounds, and a mean probe over about 8 s crosses the interval.
   - Treat it as a reason to raise the interval, not to chase the box. What 120 s does buy
@@ -760,7 +760,7 @@ Then separate a sick proxy from a sick box, because each has its own fix.
 The `litellm` service carries a compose `healthcheck:` that dials the proxy's own
 unprotected `/health/liveliness` with the image's interpreter -- the image ships no
 `curl` and no `wget` -- every 30 s, with `retries: 3` and a `start_period: 60s` that
-covers the config import and the 41 deployments built before uvicorn binds:
+covers the config import and the 47 deployments built before uvicorn binds:
 
 ```sh
 bazelisk run //scripts:prod-stack -- status
@@ -900,9 +900,10 @@ What the fix changed, and how to land it:
 grep -n 'ServiceUnavailableErrorRetries\|DefaultRetries' litellm/config.yaml
 ```
 
-- `ServiceUnavailableErrorRetries` is 0, not 2, on each of the nine Spark lanes
-  (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`, `agent-explore`,
-  `agent-review`, `agent-xhigh-fast`, `agent-swarm-fast`): one attempt for a dead stream,
+- `ServiceUnavailableErrorRetries` is 0, not 2, on each of the eleven Spark lanes
+  (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
+  `agent-swarm-high`, `agent-swarm-low`, `agent-explore`, `agent-review`,
+  `agent-xhigh-fast`, `agent-swarm-fast`): one attempt for a dead stream,
   so a hung request is bounded at 1200 s instead of up to 3465 s.
 
   `DefaultRetries: 2` is untouched on purpose - TensorFold's `NoRoom` refusal arrives as
@@ -4710,8 +4711,8 @@ upstream: "http://172.18.0.23:9119/", host: "hermes-<box>.<zone>"
 
 Read the upstream port; it is what tells the two causes apart. `:9119` is the
 deprecated standalone dashboard's (`HERMES_DASHBOARD`), which is no longer started
-(`hermes/config.yaml:243`); the browser door is the Webapp's, on `:9120`
-(`hermes/config.yaml:248`, and `proxy/router.conf.template:214`, which sets
+(`hermes/config.yaml:245-246`); the browser door is the Webapp's, on `:9120`
+(`hermes/config.yaml:250`, and `proxy/router.conf.template:214`, which sets
 `$hermes_upstream` to `http://hermes:9120`). A router still dialling the old port
 is that migration not applied to the conf compose mounted - not a dead Hermes
 container.
@@ -4758,7 +4759,7 @@ still mounted. `STACK_ROUTER_CONF` in `.env` names it, as the `421` entry reads.
   `scripts/hermes-bootstrap.sh --in-container` and writes `config.yaml` and
   `SOUL.md` only where they are missing, so a pull that changed
   `hermes/config.yaml` (`webapp.enabled` to `true`, `host: 0.0.0.0`, `port: 9120`,
-  `hermes/config.yaml:239-249`) reaches a fresh volume and no existing one.
+  `hermes/config.yaml:241-251`) reaches a fresh volume and no existing one.
 - A stale container IP is not a cause either: the vhost carries
   `resolver 127.0.0.11 valid=10s ipv6=off` beside the variable `proxy_pass`
   (`proxy/router.conf.template:213` and `:215`), so nginx re-resolves `hermes`
