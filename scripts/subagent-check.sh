@@ -339,7 +339,7 @@ derive_default_parallel
 # of this list: its boxes are 15-24 tok/s llama.cpp servers serving whichever
 # GGUF someone left loaded, one model at a time and sometimes down - an
 # evaluation lane, not a lane to place a writer fan-out on.
-UNPINNED_LANES="agent-swarm agent-explore agent-review agent-swarm-fast"
+UNPINNED_LANES="agent-swarm agent-explore agent-review agent-swarm-fast agent-swarm-high agent-swarm-low"
 # The writer roles: every key var.grok_subagents_lane drives inside
 # [subagents.models]. Read off the two twins it renders into
 # (templates/workspace/grok-config.toml.tftpl and its devcontainer twin) and the

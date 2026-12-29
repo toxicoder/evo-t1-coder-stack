@@ -291,7 +291,7 @@ GROK_CONFIG_EOF
   # just wrote (docs/coder-templates.md#the-startup-lane-advisories).
   sub_lanes="$(awk -v want='subagents.models' "$sub_prog" "$HOME/.grok/config.toml" 2>/dev/null |
     sed -nE 's/^[[:space:]]*"?(general-purpose|implementer|documenter|tester)"?[[:space:]]*=[[:space:]]*"([^"]*)".*/\2/p')"
-  sub_pinned="$(awk -v lanes="$sub_lanes" 'BEGIN{lifted=" agent-swarm agent-explore agent-review agent-swarm-fast ";for(i=1;i<=split(lanes,a);i++){n++;if(index(lifted," "a[i]" ")>0)unpinned++;else if(!seen)seen=a[i]}if(n&&unpinned==0)print seen}')"
+  sub_pinned="$(awk -v lanes="$sub_lanes" 'BEGIN{lifted=" agent-swarm agent-explore agent-review agent-swarm-fast agent-swarm-high agent-swarm-low ";for(i=1;i<=split(lanes,a);i++){n++;if(index(lifted," "a[i]" ")>0)unpinned++;else if(!seen)seen=a[i]}if(n&&unpinned==0)print seen}')"
   if [ -n "$sub_pinned" ]; then
     boot_note "subagent writers ride $sub_pinned (session-pinned: one box's streams are the useful width) -- --var grok_subagents_lane=agent-swarm puts a fan-out on every box (docs/troubleshooting.md#the-writer-roles-ride-a-session-pinned-lane)"
   fi
