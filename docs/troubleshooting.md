@@ -4710,8 +4710,8 @@ upstream: "http://172.18.0.23:9119/", host: "hermes-<box>.<zone>"
 
 Read the upstream port; it is what tells the two causes apart. `:9119` is the
 deprecated standalone dashboard's (`HERMES_DASHBOARD`), which is no longer started
-(`hermes/config.yaml:243`); the browser door is the Webapp's, on `:9120`
-(`hermes/config.yaml:248`, and `proxy/router.conf.template:214`, which sets
+(`hermes/config.yaml:245-246`); the browser door is the Webapp's, on `:9120`
+(`hermes/config.yaml:250`, and `proxy/router.conf.template:214`, which sets
 `$hermes_upstream` to `http://hermes:9120`). A router still dialling the old port
 is that migration not applied to the conf compose mounted - not a dead Hermes
 container.
@@ -4758,7 +4758,7 @@ still mounted. `STACK_ROUTER_CONF` in `.env` names it, as the `421` entry reads.
   `scripts/hermes-bootstrap.sh --in-container` and writes `config.yaml` and
   `SOUL.md` only where they are missing, so a pull that changed
   `hermes/config.yaml` (`webapp.enabled` to `true`, `host: 0.0.0.0`, `port: 9120`,
-  `hermes/config.yaml:239-249`) reaches a fresh volume and no existing one.
+  `hermes/config.yaml:241-251`) reaches a fresh volume and no existing one.
 - A stale container IP is not a cause either: the vhost carries
   `resolver 127.0.0.11 valid=10s ipv6=off` beside the variable `proxy_pass`
   (`proxy/router.conf.template:213` and `:215`), so nginx re-resolves `hermes`

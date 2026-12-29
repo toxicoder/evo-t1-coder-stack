@@ -1257,7 +1257,7 @@ router_settings:
   # setting it also self-arms the affinity callback. The valid flag names are
   # deployment_affinity, responses_api_deployment_check, session_affinity and
   # encrypted_content_affinity; an entry here REPLACES the global flag list for the
-  # group it names instead of adding to it. So the six `[]` entries below mean
+  # group it names instead of adding to it. So the eight `[]` entries below mean
   # "no affinity check of any kind for these groups": no session pin resolves, and
   # every request is placed by the least-busy picker above. Every group absent from
   # this map keeps falling back to the global ["session_affinity"], which is why the
@@ -1354,9 +1354,9 @@ router_settings:
   # is the only field that can reach this error, which is why it is set here; do
   # not "clean it up" into a status-coded field.
   #
-  # Scoped to the ten Spark lanes plus the six turbo and bench groups below, so
+  # Scoped to the twelve Spark lanes plus the six turbo and bench groups below, so
   # coder (Arc) and chat keep the plain num_retries path. No group inherits another's
-  # entry here, so each of the sixteen needs its own six keys. The five unpinned
+  # entry here, so each of the eighteen needs its own six keys. The seven unpinned
   # lanes need their own
   # for the same reason the five pinned ones do - their NoRoom refusals arrive
   # status-less too, and an unpinned group relocates better than a pinned one only

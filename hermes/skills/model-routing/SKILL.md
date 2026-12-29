@@ -83,9 +83,11 @@ Notes that matter:
 - `agent-swarm` is the same model on the same three boxes, `xhigh` baked: only its
   routing state differs.
 
-  It is one of the four groups the session pin does not cover (the other three are its
-  fast twin below and the two fleet lanes), so every request goes to least-busy and
-  lands on whichever healthy box has the fewest requests in flight.
+  It is one of the six groups the session pin does not cover (the other five are its
+  fast twin below, the two fleet lanes, and `agent-swarm-high` and `agent-swarm-low`,
+  the child side of the same split with only the baked level differing), so every
+  request goes to least-busy and lands on whichever healthy box has the fewest
+  requests in flight.
 - That is why a fan-out uses it and a long thread does not: independent parallel
   work reaches every stream the fleet holds, where a pinned session only ever
   reaches the streams of the single box its conversation was pinned to. Neither
