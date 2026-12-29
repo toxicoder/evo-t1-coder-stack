@@ -1892,6 +1892,50 @@ reasoning against code.
   [Re-emitting the export](#re-emitting-the-export), the writer lane in
   [The startup lane advisories](#the-startup-lane-advisories) above.
 
+#### Rationale the grok-config twins no longer carry
+
+The two `grok-config.toml.tftpl` twins ride `startup_script`'s `templatefile()` block, so
+every comment line in them is a byte of the exec'd argument. [The one byte gate](#the-one-argument-ceiling)
+therefore holds prose that only explains a block, and this section is where it lands.
+
+- The `agent-swarm` block's comment used to restate the lane in full: three Spark boxes,
+  the same baked xhigh and tool calling as `agent`, the empty `model_group_affinity_config`
+  flag list that leaves the group unpinned, `least-busy` placing each request on the box
+  with the fewest in flight, one workspace-wide `x-litellm-session-id` collapsing a pinned
+  lane onto that one box's `PARALLEL` streams, the stickiness price that sends a long single
+  thread back to `agent`, and the warning that a blank `x-litellm-session-id` is not an
+  opt-out at the pinned tag - it would give every swarm request the same pin.
+  docs/litellm-routing.md, "The swarm lane: `agent-swarm`", carries all of it, including
+  "The one key that lifts the pin", so the twin keeps the mechanism and the warning and
+  drops the derivation.
+- The `agent-swarm-high` and `agent-swarm-low` comments each ran to four lines. Both are
+  `agent-swarm` with the thinking level baked in LiteLLM instead of carried per request,
+  the pin still lifted, on the same three boxes: `high` is the writer child lane, deep
+  enough for a child that has to reason and below the skeptic's extra high so a wide fleet
+  does not spend the review lane's budget, and `low` is the leaf lane for a micro task -
+  one file, one function, an edit stated in one sentence - which does not need the
+  orchestrator's depth and slows the whole wave down when it burns it. The alias table in
+  docs/litellm-routing.md names both rows; the twins now name each lane once.
+- The `[subagents.models]` placement comment ran to eighteen lines. Its facts are
+  docs/litellm-routing.md, "Where the lane variables live": the four writer keys
+  (`general-purpose`, `implementer`, `documenter`, `tester`) ride `grok_subagents_lane`,
+  whose shipped default is the unpinned `agent-swarm` lane, so a wave of writers is placed
+  over every reachable Spark box; rolling that `--var` back to a session-pinned alias caps
+  the useful width at that one box's streams and deepens its queue instead of buying
+  capacity; the fleet's width is the reachable box count times the `PARALLEL=` key of
+  `scripts/spark-configure.sh`, derived by `recipe_parallel` in
+  `scripts/lib/spark_recipe.sh`, and is never typed into the config - the `# fleet-width:`
+  echo renders it and `bazelisk run //scripts:subagent-check` recomputes it; and the
+  mapper, planner and skeptic pairs ride their own `--var`s, so no single knob moves the
+  whole fleet.
+
+  One fact of that comment lives in neither routing doc, so it is recorded here: the
+  fan-out obligation sits on top of the pins. A wave's width is `min(slots, ready tasks)`,
+  a narrower wave needs a written `narrow:` reason, and a writer left on a session-pinned
+  lane must ride the pin-lifted fan-out alias `agent-swarm` instead. The parent lane
+  `agent-turbo` is the single warm-prefix box and is not a child lane: no shipped default
+  places one on it.
+
 #### The startup lane advisories
 
 The two `note:` lines stage 6 prints about the fan-out width and the writer lane are
