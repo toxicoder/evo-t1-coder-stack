@@ -722,9 +722,10 @@ while the managed block is intact.
   `agent` carries four `[[model."agent".reasoning_efforts]]` tables (`xhigh` is
   the default), and `agent-turbo` and `deep-chat` carry three each below it. The
   `agent-low` / `agent-medium` / `agent-xhigh` / `agent-swarm` /
-  `agent-explore` / `agent-review` / `agent-xhigh-fast` / `agent-swarm-fast` aliases
-  set `supports_reasoning_effort = false` because LiteLLM bakes the level for
-  callers that have no reasoning-effort field.
+  `agent-swarm-high` / `agent-swarm-low` / `agent-explore` / `agent-review` /
+  `agent-xhigh-fast` / `agent-swarm-fast` aliases set
+  `supports_reasoning_effort = false` because LiteLLM bakes the level for callers that
+  have no reasoning-effort field.
 
 The nineteen at a glance:
 

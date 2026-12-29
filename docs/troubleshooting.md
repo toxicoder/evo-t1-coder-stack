@@ -589,7 +589,7 @@ box:
     (`proxy_server.py:3971-3974`, `:4002-4006`), but the probes still cost a
     prompt-cache state each, so nothing goes lower.
   - Read the period as one sweep *plus* the interval, not as the interval: the loop sleeps
-    after a sweep finishes, and a sweep is the 32 deployments that did not opt out through
+    after a sweep finishes, and a sweep is the 38 deployments that did not opt out through
     the concurrency-2 gate. If the warnings come back every few seconds, that interval is
     the first key to look at.
   - What the filter those probes feed actually excludes, and what to check when it stops
@@ -726,7 +726,7 @@ curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
     `health_check_interval` -- it appeared in a measurement run with the interval at 15
     s.
   - Nothing in this repo measures the sweep at the shipped 120 s, so read the line as
-    arithmetic rather than a settled all-clear: the sweep covers the 32 deployments that
+    arithmetic rather than a settled all-clear: the sweep covers the 38 deployments that
     did not opt out, pushed through the concurrency-2 gate, so roughly 16 sequential
     rounds, and a mean probe over about 8 s crosses the interval.
   - Treat it as a reason to raise the interval, not to chase the box. What 120 s does buy
@@ -900,9 +900,10 @@ What the fix changed, and how to land it:
 grep -n 'ServiceUnavailableErrorRetries\|DefaultRetries' litellm/config.yaml
 ```
 
-- `ServiceUnavailableErrorRetries` is 0, not 2, on each of the nine Spark lanes
-  (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`, `agent-explore`,
-  `agent-review`, `agent-xhigh-fast`, `agent-swarm-fast`): one attempt for a dead stream,
+- `ServiceUnavailableErrorRetries` is 0, not 2, on each of the eleven Spark lanes
+  (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
+  `agent-swarm-high`, `agent-swarm-low`, `agent-explore`, `agent-review`,
+  `agent-xhigh-fast`, `agent-swarm-fast`): one attempt for a dead stream,
   so a hung request is bounded at 1200 s instead of up to 3465 s.
 
   `DefaultRetries: 2` is untouched on purpose - TensorFold's `NoRoom` refusal arrives as

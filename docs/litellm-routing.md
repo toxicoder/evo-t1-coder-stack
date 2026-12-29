@@ -120,8 +120,8 @@ the control-plane chat), [project-conventions.md](project-conventions.md).
   the retry chain's. `request_timeout: 1200` is now the tightest deadline on the chain -
   the CLI's streaming idle allowance (`inference_idle_timeout_secs`) sits at 1800 s - so
   the proxy is the end that gives up first, at a full twenty minutes per attempt.
-- `model_group_retry_policy:` gives the nine agent lanes and the five turbo and
-  bench groups their own `RetryPolicy`. The
+- `model_group_retry_policy:` gives the eleven Spark agent lanes, `agent-turbo`, and the
+  six non-agent groups their own `RetryPolicy`. The
   reason it exists is narrow enough to be worth its own section below.
 
 ### When a box answers `NoRoom`
@@ -476,7 +476,7 @@ rests on is four sentences:
   prints under `-> the ceiling`, and the ceiling that wave meets is the fleet's own stream
   count that same run prints under `-> the width` (swarm deployments x PARALLEL), so read both
   figures there rather than remembering them here. On any of the seven lifted aliases
-  `least-busy` spreads the wave across every `id: agent-swarm-spark-` deployment in
+  `least-busy` spreads the wave across that alias's own three `-spark-` deployments in
   `litellm/config.yaml` - the box count `fleet_stream_count` multiplies by the per-box figure
   `recipe_parallel` reads (`scripts/lib/spark_recipe.sh`) off the recipe line
   `scripts/spark-configure.sh` writes - so each box is asked for its share of the wave and the
@@ -1669,7 +1669,7 @@ Detection is one sweep plus the interval, not the interval alone: the probe loop
 `health_check_interval` *after* a sweep finishes (`proxy_server.py:4234`) rather than
 firing on a clock.
 
-A sweep is the 32 deployments that did not opt out pushed through
+A sweep is the 38 deployments that did not opt out pushed through
 the `health_check_concurrency: 2` gate - the sweep drops every deployment carrying
 `model_info.disable_background_health_check` (`proxy_server.py:4116-4118`), which is
 nine of the 41 - so the wait before a box is re-probed is one full sweep plus 120 s.
