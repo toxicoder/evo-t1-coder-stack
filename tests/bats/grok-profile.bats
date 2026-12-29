@@ -582,26 +582,26 @@ dropdown_fields() {
   done
 }
 
-@test "grok_profile: the config templates pin the 73728 output budget on the nine Spark lanes and the switchyard door entry" {
-  # 73728 is the output budget the nine Spark lanes carry, and the two turbo
+@test "grok_profile: the config templates pin the 73728 output budget on the eleven Spark lanes and the switchyard door entry" {
+  # 73728 is the output budget the eleven Spark lanes carry, and the two turbo
   # lanes also declare the box's 262144-token window (its measured
-  # max_model_len) with the same 73728 output budget. Each of the nine Spark
-  # blocks is read per-block, and the figure's count is exactly twelve: the
-  # nine Spark blocks plus the switchyard door entry, whose winner is one of
+  # max_model_len) with the same 73728 output budget. Each of the eleven Spark
+  # blocks is read per-block, and the figure's count is exactly fourteen: the
+  # eleven Spark blocks plus the switchyard door entry, whose winner is one of
   # the two Spark candidates and so rides the same budget, plus the two turbo
   # lanes. A twin that leaves any one lane at the old 65536, parks the figure
-  # in a bench or Arc block, or adds a thirteenth, goes red on its own.
+  # in a bench or Arc block, or adds a fifteenth, goes red on its own.
   local twin tf block lane hdr
   for twin in workspace devcontainer; do
     tf="$(twin_file "${twin}" grok-config.toml.tftpl)"
-    for lane in agent agent-low agent-medium agent-xhigh agent-swarm agent-explore \
-      agent-review agent-xhigh-fast agent-swarm-fast; do
+    for lane in agent agent-low agent-medium agent-xhigh agent-swarm agent-swarm-high \
+      agent-swarm-low agent-explore agent-review agent-xhigh-fast agent-swarm-fast; do
       hdr="[model.\"${lane}\"]"
       block="$(awk -v hdr="${hdr}" 'index($0, hdr) == 1 {inlane=1; next} /^\[model\./{inlane=0} inlane' "${tf}")"
       require_in "lane ${lane} carries the 73728 output budget" \
         '^max_completion_tokens = 73728$' "${block}" || return 1
     done
-    require_count "the 73728 figure lands in the nine Spark blocks, the switchyard door entry, and the two turbo lanes" 12 \
+    require_count "the 73728 figure lands in the eleven Spark blocks, the switchyard door entry, and the two turbo lanes" 14 \
       '^max_completion_tokens = 73728$' "${tf}" || return 1
     for lane in agent-turbo deep-chat; do
       block="$(awk -v hdr="[model.\"${lane}\"]" 'index($0, hdr) == 1 {inturbo=1; next} /^\[model\./{inturbo=0} inturbo' "${tf}")"
