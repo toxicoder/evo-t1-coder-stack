@@ -32,6 +32,8 @@ behind that one base URL — never bypass it.
 | `agent-medium` | same Spark boxes, own group, effort baked to `medium` | real `tool_calls` | an explicit medium thinking level |
 | `agent-xhigh` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | an explicit xhigh level -- what `agent` already bakes |
 | `agent-swarm` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | a fan-out that should spread over all three boxes at once |
+| `agent-swarm-high` | same Spark boxes, own group, effort baked to `high`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out one step below `agent-swarm`, for writers that have to reason but need not reach the review lane's depth |
+| `agent-swarm-low` | same Spark boxes, own group, effort baked to `low`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out of micro tasks -- one file, one function -- under an orchestrator deep enough to catch what a shallow child slips |
 | `agent-xhigh-fast` | same Spark boxes, own group, effort baked to `xhigh` | real `tool_calls` | not this session: a Grok Build thread on xhigh whose summary the proxy answers on `compaction-spark` |
 | `agent-swarm-fast` | same Spark boxes, own group, effort baked to `xhigh`, no session pin | real `tool_calls` | not this session: a Grok Build fan-out whose summary the proxy answers on `compaction-spark` |
 | `agent-explore` | same Spark boxes, own group, effort baked to `low`, no session pin | real `tool_calls` | not this session: the read-only mapper lane of a Grok Build fleet |
