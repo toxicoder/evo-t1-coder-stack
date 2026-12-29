@@ -712,10 +712,10 @@ while the managed block is intact.
 
 #### The alias set and the reasoning levels
 
-- The seventeen aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
-  `agent-explore`, `agent-review`, `agent-xhigh-fast`, `agent-swarm-fast`, `agent-turbo`,
-  `deep-chat`, `bench`, `bench-1`, `bench-2`, `coder`, `coder-fast`, `chat`) are defined with
-  `base_url` set to `litellm_url` and
+- The nineteen aliases (`agent`, `agent-low`, `agent-medium`, `agent-xhigh`, `agent-swarm`,
+  `agent-swarm-high`, `agent-swarm-low`, `agent-explore`, `agent-review`, `agent-xhigh-fast`,
+  `agent-swarm-fast`, `agent-turbo`, `deep-chat`, `bench`, `bench-1`, `bench-2`, `coder`,
+  `coder-fast`, `chat`) are defined with `base_url` set to `litellm_url` and
   `env_key = "LITELLM_API_KEY"`. The key is injected as an environment variable, so
   it never appears in a file.
 
@@ -726,13 +726,14 @@ while the managed block is intact.
   set `supports_reasoning_effort = false` because LiteLLM bakes the level for
   callers that have no reasoning-effort field.
 
-The seventeen at a glance:
+The nineteen at a glance:
 
 | Alias | Group | Notes |
 |---|---|---|
 | `agent` | Spark | Session-pinned; four reasoning-effort tables, `xhigh` default |
 | `agent-low`, `agent-medium`, `agent-xhigh` | Spark | Same lane at a baked level; no effort field |
 | `agent-swarm` | Spark | The writer lane: pin lifted, placed least-busy across boxes |
+| `agent-swarm-high`, `agent-swarm-low` | Spark | The child lanes below the orchestrator: the writer lane at a baked `high` and `low`, pin lifted; `--var grok_subagents_lane` names one of the two |
 | `agent-explore` | Spark | Reader lane: `low`, pin lifted |
 | `agent-review` | Spark | Skeptic lane: `xhigh`, pin lifted |
 | `agent-xhigh-fast`, `agent-swarm-fast` | Spark | The fast-compaction pair: the parent lane plus the summary hop |
@@ -1329,8 +1330,9 @@ its render, so `## Dispatch` records the alias the pins name beside the lane the
 assumes, and the fix for a fan-out that cannot fill its slots there is `grok_subagents_lane`
 rather than a smaller wave.
 
-`agent-swarm` is one of four Spark groups with no session pin -
-`agent-explore`, `agent-review` and `agent-swarm-fast` lift it the same way, and
+`agent-swarm` is one of six Spark groups with no session pin -
+`agent-explore`, `agent-review`, `agent-swarm-fast`, `agent-swarm-high` and
+`agent-swarm-low` lift it the same way, and
 [litellm-routing.md](litellm-routing.md#the-fan-out-lanes-agent-explore-and-agent-review)
 is where what each lane buys is worked out - so each child lands on whichever reachable
 box has the fewest requests in flight and the ceiling

@@ -1077,9 +1077,11 @@ alias (`templates/workspace/coder.tf:37-40`).
   reads it against both twins in each direction, and an entry that joins or leaves the form
   without moving this sentence fails there. Keep this bullet free of any other backticked
   token: the gate reads every backticked word in it as a served entry.
-- Five aliases the proxy declares are deliberately not options on that dropdown, so their
-  absence above is not a gap: `agent-explore` and `agent-review` are parent-selected role
-  lanes no one starts a workspace on, and `compaction-turbo`, `compaction-spark` and
+- Seven aliases the proxy declares are deliberately not options on that dropdown, so their
+  absence above is not a gap: `agent-explore`, `agent-review`, `agent-swarm-high` and
+  `agent-swarm-low` are parent-selected role lanes no one starts a workspace on - the last
+  two are the writer lane at `high` and at `low`, picked with `--var grok_subagents_lane`
+  rather than at the create form - and `compaction-turbo`, `compaction-spark` and
   `compaction-fast` are the router's compaction targets, chosen by
   `EVO_T1_FAST_COMPACTION_TARGET` rather than by a person.
 - The two `-fast` entries are the Spark lane each is named after, unchanged, with one call
