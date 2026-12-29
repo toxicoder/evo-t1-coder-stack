@@ -56,6 +56,7 @@ STACK_DATA_LABELS = [
     "//searxng:settings",
     "//switchyard:payload",
     "//switchyard-api:payload",
+    "//voice:payload",
 ]
 
 

@@ -244,6 +244,7 @@ filegroup(
         "//searxng:settings",
         "//switchyard:payload",
         "//switchyard-api:payload",
+        "//voice:payload",
     ],
     visibility = ["//visibility:public"],
 )

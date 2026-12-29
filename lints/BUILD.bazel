@@ -32,8 +32,8 @@ filegroup(
 # :shfmt, whose contents equal the scan set rather than a subset of it.
 #
 # It mirrors, entry for entry, the scan_dirs line in each runner —
-#   run_shellcheck.sh:18  scan_dirs=(scripts lints tests .github templates/common docs .devcontainer pair)
-#   run_shfmt.sh:17       scan_dirs=(scripts lints tests .github templates/common docs .devcontainer pair)
+#   run_shellcheck.sh:18  scan_dirs=(scripts lints tests .github templates/common docs .devcontainer pair voice)
+#   run_shfmt.sh:17       scan_dirs=(scripts lints tests .github templates/common docs .devcontainer pair voice)
 # — plus the fix.sh each appends after the find (run_shellcheck.sh:22, run_shfmt.sh:21),
 # minus tests/bats/tool_stubs/, which both find calls exclude. Edit one side and edit the
 # other: a runner that gains a scan_dir without this list keeps linting files a sandboxed
@@ -64,6 +64,8 @@ _LINT_SHELL_SOURCES = [
     # pair/: the entrypoint is the only shell there; the group ships the Dockerfile
     # beside it, which the finds simply do not match.
     "//pair:payload",
+    # voice/: the same shape as pair/ -- one entrypoint, one Dockerfile in the group.
+    "//voice:payload",
 ]
 
 exec_shell(

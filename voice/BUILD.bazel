@@ -1,0 +1,17 @@
+"""Package purpose: voice speech-to-speech service payload.
+
+`Dockerfile` and `entrypoint.sh` are the contract the opt-in Compose `voice`
+profile builds from `./voice`. The group is named `payload` because
+`//:stack_data` and `tests/bazel_deps.py` address this directory as
+`//voice:payload`.
+"""
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "payload",
+    srcs = [
+        "Dockerfile",
+        "entrypoint.sh",
+    ],
+)

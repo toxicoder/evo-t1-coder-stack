@@ -495,6 +495,29 @@ compose_pair_args() {
   return 0
 }
 
+# @function compose_voice_args
+# Print the compose argv words that select the `voice` profile, or nothing when
+# the option is off. Same off-by-default contract as compose_switchyard_args,
+# keyed on VOICE_ENABLED: the speech-to-speech cascade is an opt-in service and
+# its flag is its own key beside the routing ones, so a core stack that never
+# opted in starts clean.
+# Globals:
+#   VOICE_ENABLED (when set, it wins), ENV_FILE, COMPOSE_FILE, all read by routing_flag_on
+# Arguments:
+#   $1 - env file that carries the key; defaults to $ENV_FILE, then the .env
+#     beside COMPOSE_FILE, which is the file compose itself will read
+# Outputs:
+#   "--profile voice" on one line when enabled; nothing otherwise
+# Returns:
+#   0, always: callers expand this inside a command substitution under
+#   `set -e`, where a non-zero answer would abort the argv build
+compose_voice_args() {
+  if [ -n "$(routing_flag_on VOICE_ENABLED "${1:-}")" ]; then
+    printf '%s\n' '--profile voice'
+  fi
+  return 0
+}
+
 # ── URLs and JSON ────────────────────────────────────────────────────────────
 
 # @function canonical_url

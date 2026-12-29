@@ -317,6 +317,7 @@ TOKEN_GROUPS: Final[LabelMap] = {
         "//images/dev:context",
         "//:stack_data",
     ],
+    "voice/": ["//voice:payload", "//:stack_data"],
 }
 
 # The payload groups //:stack_data is supposed to aggregate. A payload group left out of the
@@ -343,6 +344,7 @@ STACK_DATA_GROUPS: Final[list[str]] = [
     "//searxng:settings",
     "//switchyard:payload",
     "//switchyard-api:payload",
+    "//voice:payload",
 ]
 
 # Any path that reaches into scripts/lib, however the caller spells it: `source`, `.`,

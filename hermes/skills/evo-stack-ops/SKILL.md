@@ -101,6 +101,8 @@ Services:
   `router`, `hermes`, `hermes-init`, `notediscovery`, `anchor`, `drawio`
 - `switchyard`, `switchyard-api`, `pair` (the profile-gated routing options beside the
   LiteLLM front door, on only while their env flags are set, off by default)
+- `voice` (the profile-gated speech-to-speech door, on only while `VOICE_ENABLED` is
+  set, off by default; the live-voice skill and docs/voice.md carry its detail)
 - `prometheus`, `mimir`, `loki`, `tempo`, `grafana`, `alloy`
 - `node_exporter` (host CPU, memory, disk and process metrics)
 - `cadvisor` (per-container CPU, memory and the process table; the one privileged

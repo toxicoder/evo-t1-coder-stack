@@ -389,6 +389,20 @@
           terminal with approval prompts (public name when configured, otherwise LAN)
         siteMonitor: http://hermes:9120/api/status
 
+    # Voice is the one card here with no badge and no stat band, and both omissions are
+    # a fact about the server rather than an oversight: `speech-to-speech serve` exposes
+    # no HTTP health path. Its documented surface is the /v1/realtime WebSocket plus two
+    # POST endpoints that answer 501 without an extra, so any probe asking for a 200
+    # reads a healthy cascade as dead. docker-compose.yml gives the same reasoning above
+    # the service's own healthcheck, which asks only whether the port accepts a socket.
+    # The liveness read is //scripts:voice-check, which performs the WebSocket handshake
+    # and waits for the session.created event; a dashboard card cannot do that, and a
+    # permanently red badge would be worse than no badge at all.
+    - Voice:
+        icon: mdi-microphone
+        href: "{{HOMEPAGE_VAR_VOICE_URL}}"
+        description: Voice in and out - the speech-to-speech cascade that lets an operator talk to Hermes
+
     # The stack's own meta-search: the lane the workspace agents and Hermes dial
     # (SEARXNG_URL, default http://host.docker.internal:8181). It was the one
     # published service with no card, so an operator could not see the search

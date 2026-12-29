@@ -376,6 +376,10 @@ _SCRIPT_LIBS = {
         "lib/parse_yaml.py",
         "lib/tf_types.awk",
     ],
+    "voice-check": [
+        "lib/common.sh",
+        "lib/voice_check.sh",
+    ],
     # The lifecycle CLI sources the Coder docker seams (psql_sql, coder_exec)
     # out of coder_api.sh, its own lib beside them, and the report vocabulary
     # from common.sh; the mint and the verbs live in the lib twin.
@@ -662,6 +666,13 @@ _SCRIPT_PAYLOAD = {
         "//litellm:config",
         "//observability:payload",
         "//searxng:settings",
+    ],
+    # It roots itself on the compose file (resolve_checkout's marker) and audits the
+    # two env twins beside it; no voice payload file is opened by name.
+    "voice-check": [
+        "//:compose_file",
+        "//:env_example",
+        "//:env_sample",
     ],
     # The compose file is the resolve_checkout marker; the Coder state comes
     # from the docker seams and the CLI inside the coder container, and no

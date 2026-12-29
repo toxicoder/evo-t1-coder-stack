@@ -123,6 +123,7 @@ describe("buildPageTree", () => {
     expect(loop.children.map((child) => child.name)).toEqual([
       "Dashboard",
       "Observability bundle",
+      "Live voice",
       "Config updates",
       "New projects from the template"
     ]);
@@ -218,12 +219,13 @@ describe("NAVIGATED_PATHS", () => {
   it("lists every declared page in menu order, folders traversed in place", () => {
     expect(NAVIGATED_PATHS.slice(0, 3)).toEqual(["index.mdx", "getting-started.mdx", "learn/index.md"]);
     // Conventions holds three pages (conventions, branching, the trunk refactor workflow), and
-    // Learn's agent-and-host folder now also holds noca.md, so the Operate run starts at 11
-    // rather than 10.
-    expect(NAVIGATED_PATHS.slice(11, 16)).toEqual([
+    // Learn's agent-and-host folder holds noca.md, so the Operate run starts at 11; the voice
+    // page inside Everyday loop then widens that run by one.
+    expect(NAVIGATED_PATHS.slice(11, 17)).toEqual([
       "operate/index.md",
       "dashboard.md",
       "observability.md",
+      "voice.md",
       "config-updates.md",
       "new-repo.md"
     ]);
@@ -283,7 +285,7 @@ describe("neighborsOf", () => {
       url: "/page-13"
     });
     expect(neighborsOf(completeSource(), "observability").next).toEqual({
-      name: "Config updates",
+      name: "Live voice",
       url: "/page-14"
     });
   });

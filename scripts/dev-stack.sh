@@ -389,6 +389,9 @@ compose_prefix() {
   argv+=("${syapi[@]}")
   read -r -a pair <<<"$(compose_pair_args)"
   argv+=("${pair[@]}")
+  # The voice profile rides the same off-by-default gate, keyed on VOICE_ENABLED.
+  read -r -a voice <<<"$(compose_voice_args)"
+  argv+=("${voice[@]}")
   argv+=("-f" "${COMPOSE_FILE}")
   printf '%s\n' "${argv[*]}"
 }
@@ -583,6 +586,10 @@ run_compose() {
   argv+=("${syapi[@]}")
   read -r -a pair <<<"$(compose_pair_args)"
   argv+=("${pair[@]}")
+  # The voice profile is one word on the same gate, so `up` and `down` address
+  # the service on the words `status` prints.
+  read -r -a voice <<<"$(compose_voice_args)"
+  argv+=("${voice[@]}")
   argv+=("-f" "${COMPOSE_FILE}")
   argv+=("$@")
   if [ "${JSON_MODE:-}" = "1" ]; then

@@ -653,6 +653,100 @@ services:
       - pair-data:/var/lib/pair
     restart: unless-stopped
 
+  # Voice: the opt-in speech-to-speech cascade (Silero VAD -> Parakeet STT ->
+  # an OpenAI-compatible LLM -> Kokoro TTS), served as an OpenAI-Realtime
+  # WebSocket on :8765. Off until the voice profile is added by dev-stack from
+  # VOICE_ENABLED, which scripts/lib/common.sh's compose_voice_args turns into
+  # the profile word, the same shape as the three front doors above. The image
+  # is built from ./voice, so the entrypoint that renders the serve argv from
+  # env alone travels inside the context. No weights are baked in: the first
+  # start downloads the stage models into the named volume below, and a rebuild
+  # does not re-pull them.
+  #
+  # Not a front door: nothing routes to it and domain.sh composes no public name
+  # for it, so the published port below is the whole host surface and the
+  # dashboard card links the LAN face. Its one dependency is the LLM stage's
+  # backend, litellm by default.
+  voice:
+    profiles: ["voice"]
+    image: ${VOICE_IMAGE:-evo-t1-voice}
+    build:
+      # The self-contained context switchyard uses above: the Dockerfile COPYs
+      # entrypoint.sh by its path inside ./voice.
+      context: ./voice
+      dockerfile: Dockerfile
+    environment:
+      # The twelve keys voice/entrypoint.sh reads, each default the pinned one,
+      # so an empty .env still boots the shipped cascade.
+      VOICE_DEVICE: ${VOICE_DEVICE:-cpu}
+      # Full Hugging Face repo ids, org included. The bare names 401 on download:
+      # the repos are nvidia/parakeet-tdt-0.6b-v3 and hexgrad/Kokoro-82M, and an
+      # unprefixed path is not either of them.
+      VOICE_STT_MODEL: ${VOICE_STT_MODEL:-nvidia/parakeet-tdt-0.6b-v3}
+      VOICE_TTS_MODEL: ${VOICE_TTS_MODEL:-hexgrad/Kokoro-82M}
+      VOICE_VAD_THRESHOLD: ${VOICE_VAD_THRESHOLD:-0.5}
+      # The three the entrypoint validates and reports but the serve argv does
+      # not carry: upstream makes them settings of the `talk` and `local`
+      # clients, so nothing here mutes a microphone. The entrypoint says so on
+      # stderr, and warns only when echo cancellation and block-mic are both
+      # true, which the client cannot combine.
+      VOICE_INTERRUPT_RESPONSE: ${VOICE_INTERRUPT_RESPONSE:-true}
+      VOICE_ECHO_CANCELLATION: ${VOICE_ECHO_CANCELLATION:-false}
+      VOICE_BLOCK_MIC_DURING_PLAYBACK: ${VOICE_BLOCK_MIC_DURING_PLAYBACK:-false}
+      # The LLM stage. Both backends are OpenAI-compatible chat-completions
+      # endpoints; the hermes one carries HERMES_API_SERVER_KEY as its bearer,
+      # the key the hermes service below already publishes as API_SERVER_KEY,
+      # so the voice path adds no secret of its own.
+      VOICE_LLM_BACKEND: ${VOICE_LLM_BACKEND:-litellm}
+      VOICE_LITELLM_URL: ${VOICE_LITELLM_URL:-http://litellm:4000/v1}
+      VOICE_LLM_MODEL: ${VOICE_LLM_MODEL:-agent}
+      VOICE_HERMES_URL: ${VOICE_HERMES_URL:-http://hermes:8642/v1}
+      VOICE_HERMES_MODEL: ${VOICE_HERMES_MODEL:-hermes}
+      HERMES_API_SERVER_KEY: ${HERMES_API_SERVER_KEY:-}
+      # The LiteLLM proxy sets a master_key, so every consumer of that front
+      # door carries this: litellm, switchyard and the two others above do the
+      # same with the same interpolation. Without it the voice LLM stage is
+      # refused on every turn while the speech half still looks healthy.
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-change-me-litellm}
+    ports:
+      # Host-side knob only: the entrypoint passes --port 8765 unconditionally,
+      # so the container end never moves with VOICE_PORT.
+      - "${VOICE_PORT:-8765}:8765"
+    volumes:
+      # Where the stage weights land. The image sets HOME=/home/s2s and runs as
+      # that user (voice/Dockerfile), which is where huggingface_hub's default
+      # cache resolves, so the volume sits on the path the download actually
+      # takes rather than on the container's writable layer.
+      - voice-model-cache:/home/s2s/.cache/huggingface
+    # No HTTP probe here, and that is a fact about the server, not an omission:
+    # it exposes no HTTP health path. Its documented surface is the /v1/realtime
+    # WebSocket plus two POST endpoints that answer 501 without an extra, and
+    # the documented smoke check is a WebSocket connect waiting for a
+    # `session.created` event. A probe asking for 200 would report a healthy
+    # cascade as dead, so this asks only whether the port accepts a socket,
+    # which is the most a compose `test:` can prove without a WS client in the
+    # image. start_period is long because the first start downloads the stage
+    # weights before anything listens.
+    healthcheck:
+      # bash and not sh: /dev/tcp is a bash feature and CMD-SHELL runs under
+      # /bin/sh. The image carries bash, as its bash entrypoint requires.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8765'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 900s
+    # Named log stream: Alloy ships this container to Loki under `container=voice`
+    # (observability/alloy/config.alloy reads the tag out of each json-file line),
+    # which is how a Loki query says `voice` without anyone mounting the daemon
+    # socket. max-size/max-file are the caps the daemon default leaves unset,
+    # and this box's disk also holds model weights.
+    logging:
+      driver: json-file
+      options: { tag: voice, max-size: "10m", max-file: "3" }
+    restart: unless-stopped
+    depends_on:
+      - litellm
+
   # Self-hosted metasearch: the fallback search lane. grok-config.toml keeps
   # supports_backend_search = false on every local model alias, so none of them
   # serves the CLI's built-in search tool; the hosted grok-web-search model (the
@@ -957,6 +1051,12 @@ services:
       HOMEPAGE_VAR_SWITCHYARD_API_URL: ${SWITCHYARD_API_URL:-http://${STACK_LAN_HOST:-localhost}:${SWITCHYARD_API_PORT:-4002}}
       HOMEPAGE_VAR_PAIR_URL: ${PAIR_URL:-http://${STACK_LAN_HOST:-localhost}:${PAIR_PORT:-1234}}
       HOMEPAGE_VAR_DECISION_URL: ${DECISION_URL:-http://${DECISION_HOST:-}:${DECISION_PORT:-8889}}
+      # The voice profile's card, in the same opt-in shape as the four above:
+      # filled whether or not the profile is up, because an off option showing a
+      # dead card is the honest state. Composed and not overridden like theirs,
+      # because domain.sh composes no public name for voice: the token is always
+      # the LAN face on the port the service publishes.
+      HOMEPAGE_VAR_VOICE_URL: http://${STACK_LAN_HOST:-localhost}:${VOICE_PORT:-8765}
     volumes:
       # Each config file mounted read-only individually, which keeps /app/config
       # itself writable. Mounting the directory with :ro breaks startup: the
@@ -1971,6 +2071,9 @@ volumes:
   # none; the upstream wiki says an instance stores no diagrams.
   notediscovery-data:
   anchor-data:
+  # The voice profile's model cache: the stage weights the server downloads on
+  # first start, on a named volume so an image rebuild does not re-pull them.
+  voice-model-cache:
 
 # ---------------------------------------------------------------------------
 # configs: file payloads compose materialises for a container, from the
