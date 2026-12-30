@@ -77,6 +77,7 @@ One row per entry, in page order; the **Entry** column jumps to the heading that
 | A pattern skill's `SKILL.md` is absent or stale after a workspace start | the reseed contract, or a push older than the family | [the entry](#a-pattern-skills-skillmd-is-absent-or-stale-after-a-workspace-start---the-reseed-contract-or-a-push-older-than-the-family) |
 | `grok doctor` flags `voice.no-input-device` or `terminal.limited-color` | a headless container, and where you ran the command | [the entry](#grok-doctor-flags-voiceno-input-device-or-terminallimited-color---a-headless-container-and-where-you-ran-the-command) |
 | `The terminal process "/bin/bash '-lc', 'exec "$HOME/.grok/bin/grok-build-terminal"'" terminated with exit code: 1` | something closed the tmux session under the tab | [the entry](#the-terminal-process-binbash--lc-exec-homegrokbingrok-build-terminal-terminated-with-exit-code-1---something-closed-the-tmux-session-under-the-tab) |
+| `dangerous-command-guard` refuses a scratch cleanup | the recursive-delete family, and the two shapes that pass | [the entry](#dangerous-command-guard-refuses-a-scratch-cleanup---the-recursive-delete-family-and-the-two-shapes-that-pass) |
 | `The terminal process "/bin/bash '-lc', 'exec "$HOME/.grok/bin/vscode-terminal-tmux"'" terminated with exit code: 127` | the launcher was never written | [the entry](#the-terminal-process-binbash--lc-exec-homegrokbinvscode-terminal-tmux-terminated-with-exit-code-127---the-launcher-was-never-written) |
 | `docker` -> `command not found` inside a workspace | an older image, or the wrong preset | [the entry](#docker---command-not-found-inside-a-workspace---an-older-image-or-the-wrong-preset) |
 | `Permission denied` / `jq: error: Could not open file` on `~/.shared/vscode/settings.json` | empty named volume is root-owned | [the entry](#permission-denied--jq-error-could-not-open-file-on-sharedvscodesettingsjson---empty-named-volume-is-root-owned) |
@@ -1890,6 +1891,56 @@ tmux new-session -d -s probe && tmux attach -t probe; echo "exit=$?"   # replay 
   **bash** profile in the terminal dropdown remains the route that no helper mediates.
   Then reseed from a host shell (`bazelisk run //scripts:update-configs -- workspace`)
   and restart the workspace, which is what re-renders its `~/.grok/config.toml`.
+
+### `dangerous-command-guard` refuses a scratch cleanup -> the recursive-delete family, and the two shapes that pass
+
+- Cause: the shell tools are watched by a PreToolUse guard, named on the
+  `Bash|run_terminal_command` matcher in `templates/common/hooks.evo-t1-hooks.json:12`, and
+  it refuses a command its list names. The reason quotes the file and the line of the rule
+  that matched, and the delete family names the shape to use instead:
+
+```text
+dangerous-command-guard: command matched /home/coder/.grok/hooks/bin/deny-patterns.txt line 35: rm -rf[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*[^[:space:]]*\*. Remedy: clean scratch with find <dir> -type f -delete or a per-path rm -f
+```
+
+  The list is the rule, not the script. `templates/common/hooks.deny-patterns.txt` is the
+  payload `coder_script "stack_hooks"` (`templates/workspace/main.tf:1348`) writes to
+  `~/.grok/hooks/bin/deny-patterns.txt` on every start
+  (`templates/common/stack-hooks.sh.tftpl:169`), and a guard that cannot read its list
+  allows the call rather than wedging the session
+  (`templates/common/hooks.dangerous-command-guard.sh:63-64`).
+- The boundary, measured against the list as it ships: a recursive flag on `rm` is refused
+  whichever way it is written - globbed (`rm -rf <dir>/*`, line 35), bare (`rm -rf <dir>`,
+  line 44), split or reversed (`rm -r -f`, `rm -fr`, line 44), or long (`--recursive`, line
+  45; `--no-preserve-root`, line 46) - and a `-delete` sweep is refused when it is rooted at
+  `/` (line 47), at `$HOME` or `~` (line 48), or at `.` (line 55). The remedy travels with
+  its section, so a rule outside the delete family prints the reason alone.
+- The two shapes that pass, and the only two the remedy names:
+
+```sh
+find /tmp/scratch -type f -delete                  # name the scratch directory, never `.`
+rm -f /tmp/scratch/run.log /tmp/scratch/out.json   # per-path rm -f, no -r anywhere
+```
+
+- Reading the list without tripping it: the guard matches the whole command string, quotes
+  included (`templates/common/hooks.deny-patterns.txt:20-23`), so a probe that spells a rule
+  out loud is itself a denied call - four such calls landed while this entry was written,
+  and one was caught by a rule that had nothing to do with the rule being read, the
+  `.grok/` removal rule rather than the delete family. Bracket the pattern so the text the
+  rule sees is not the text you meant:
+
+```sh
+grep -n '[r]m -rf' ~/.grok/hooks/bin/deny-patterns.txt   # the rule text, and no denial
+```
+
+- Two edges before you trust a clean run. The match is case-sensitive and byte-wise
+  (`LC_ALL=C`, `templates/common/hooks.deny-patterns.txt:19-20`), so a lower-case rule does
+  not see an upper-case command. And the home rule reads the variable, not the quote in
+  front of it: `find "$HOME" -type f -delete` matched nothing and was allowed, while
+  `find $HOME -type f -delete` and `find ~/scratch -type f -delete` were both refused at
+  line 48. The allowed shape is a hole in the list, not a sanctioned cleanup.
+- Why the deny is this wide, and what an agent reaches for instead:
+  [grok-build-and-agents.md](grok-build-and-agents.md#why-the-recursive-delete-deny-catches-benign-cleanups).
 
 ### `The terminal process "/bin/bash '-lc', 'exec "$HOME/.grok/bin/vscode-terminal-tmux"'" terminated with exit code: 127` -> the launcher was never written
 
