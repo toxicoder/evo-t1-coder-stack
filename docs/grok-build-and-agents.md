@@ -2522,12 +2522,19 @@ workspace on that daemon mounts the same volume, each writing under its own
   form's **Grok config extras** field appends free-form TOML verbatim to
   that workspace's file. Either way start a new session.
 
-### The three declared MCP servers
+### The four declared MCP servers
 
-- **MCP servers: the default render declares three - `github`, `context7` and the
-  gated `searxng` server, which is the self-hosted search fallback.** Each is a boolean gate in
+- **MCP servers: the default render declares four - `github`, `context7`, the
+  gated `searxng` server, which is the self-hosted search fallback, and the gated
+  `drawio` server, which draws diagrams against the LAN instance compose already
+  runs.** Each is a boolean gate in
   the template, so one env flag parks exactly one block and a template re-push applies
-  it fleet-wide: `GITHUB_MCP=false`, `CONTEXT7_MCP=false`, `SEARCH_MCP=false`.
+  it fleet-wide: `GITHUB_MCP=false`, `CONTEXT7_MCP=false`, `SEARCH_MCP=false`,
+  `DRAWIO_MCP=false`.
+
+  The `drawio` block names the pre-installed `drawio-mcp` binary (pinned in
+  `images/dev/tool-versions.env` and baked into the golden image), is gated on
+  `drawio_mcp` (default true) and dials the service above through `DRAWIO_BASE_URL`.
 
   The `searxng` block names the pre-installed `searxng-mcp-server` binary (pinned in
   `images/dev/tool-versions.env` and baked into the golden image), is gated on

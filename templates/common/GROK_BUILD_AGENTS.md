@@ -217,7 +217,7 @@ An issue is the contract the change has to satisfy, and the pull request is wher
 # Tools
 
 - Follow the Tool Call Discipline on every tool invocation.
-- MCP servers (searxng, context7, github) are declared in ~/.grok/config.toml when the stack left them on. Never invent their tool names or argument shapes: call search_tool with the server name and action, then use_tool with exactly the schema it returns.
+- MCP servers (searxng, context7, github, drawio) are declared in ~/.grok/config.toml when the stack left them on. Never invent their tool names or argument shapes: call search_tool with the server name and action, then use_tool with exactly the schema it returns.
 
 # Hooks
 
