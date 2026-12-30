@@ -31,6 +31,7 @@
 # -rf at all. A scratch cleanup is `find <dir> -type f -delete` or a per-path `rm -f`.
 # The root and home rules mean exactly that root and that home: `find /tmp/scratch
 # -type f -delete`, the sanctioned form, matches neither of them and passes untouched.
+# remedy: clean scratch with find <dir> -type f -delete or a per-path rm -f
 rm -rf[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*[^[:space:]]*\*
 rm -rf[[:space:]]+/([[:space:]]|$)
 rm -rf[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*(~|\$\{?HOME\}?)([[:space:]]|/|$)

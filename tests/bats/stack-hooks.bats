@@ -438,6 +438,25 @@ assert_quiet() {
   printf '%s' "${hook_out}" | grep -q 'line [0-9]' || { printf 'a deny should point at the rule: %s\n' "${hook_out}" >&2; return 1; }
 }
 
+@test "dangerous-command-guard: names the sanctioned form in a delete denial's reason" {
+  # Naming the matched rule and nothing else leaves the reader to find the legal shape
+  # themselves. The remedy rides the list as a `# remedy:` comment inside the section it
+  # belongs to, and is appended to the reason rather than put in its place.
+  run_hook dangerous-command-guard.sh "$(event_json run_terminal_command command "${RMR} ${RFOPT} build/*")"
+  assert_decision deny || return 1
+  printf '%s' "${hook_out}" | grep -Fq '. Remedy: clean scratch with find <dir> -type f -delete or a per-path rm -f' || {
+    printf 'a delete denial has to carry the sanctioned form: %s\n' "${hook_out}" >&2
+    return 1
+  }
+  printf '%s' "${hook_out}" | grep -Fq 'find <dir> -type f -delete' || { printf 'the reason names no find -delete form: %s\n' "${hook_out}" >&2; return 1; }
+  printf '%s' "${hook_out}" | grep -Fq 'rm -f' || { printf 'the reason names no per-path rm -f form: %s\n' "${hook_out}" >&2; return 1; }
+  # The pointer to the rule that fired is what a reader edits, so it stays.
+  printf '%s' "${hook_out}" | grep -q 'line [0-9]' || { printf 'the remedy replaced the rule pointer: %s\n' "${hook_out}" >&2; return 1; }
+  # The remedy changes what a denial says, and nothing about which commands are denied.
+  run_hook dangerous-command-guard.sh "$(event_json run_terminal_command command "find /tmp/x -type f -delete")"
+  assert_decision || { printf 'the sanctioned form was blocked: %s\n' "${hook_out}" >&2; return 1; }
+}
+
 @test "dangerous-command-guard: leaves the sanctioned forms alone" {
   local cmd
   for cmd in "ls -1" \
