@@ -43,7 +43,7 @@ Related: [coder-templates.md](coder-templates.md) (the template files themselves
 | Check terminal, clipboard, and microphone support | `grok doctor` | From a plain terminal; an agent turn reads color as off |
 | Add the checks that need a live session | `/doctor` | Inside a session |
 | Apply one Doctor finding's fix | `grok doctor fix dcs-passthrough` | When the finding names it |
-| Prove the three declared MCP servers | `bazelisk run //scripts:mcp-check` | After a render change or an image change |
+| Prove the declared MCP servers | `bazelisk run //scripts:mcp-check` | After a render change or an image change |
 | Measure the self-hosted search lane | `bazelisk run //scripts:search-check` | When the lane answers empty or parks engines |
 | Gate a dispatch plan before wave 1 | `python3 templates/common/ez-micro-plan.plan_check.py .grok/plans/<slug>/plan.md --ready` | From the checkout, before dispatching |
 | Plan the Coder Agents registration | `bazelisk run //scripts:coder-agents -- --dry-run` | First, to see what it would write |
@@ -2607,7 +2607,7 @@ workspace on that daemon mounts the same volume, each writing under its own
 
 ### Proving the lanes with mcp-check
 
-- Prove all three at once with `bazelisk run //scripts:mcp-check`: it reads the
+- Prove the lanes at once with `bazelisk run //scripts:mcp-check`: it reads the
   rendered `~/.grok/config.toml`, reports whether each lane is declared, whether its
   `command=` binary is present, whether the lane's credential and cache config are
   there, and what each server's handshake says. A binary the box cannot find is image

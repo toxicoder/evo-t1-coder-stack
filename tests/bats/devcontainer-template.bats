@@ -974,7 +974,7 @@ setup() {
 }
 
 @test "mcp gates: github, searxng and context7 default on in both twins" {
-  # All three MCP blocks ship unless a push passes --var <name>=false. The
+  # Each lane this test names ships unless a push passes --var <name>=false. The
   # coder.tf defaults are the contract push-template.sh relies on (it only
   # forwards an explicit false). A twin that flipped one default back to
   # false would drop that server from every workspace that did not also set
