@@ -64,6 +64,7 @@ ARG NODE_VERSION_DEFAULT=24 \
     SEARXNG_MCP_SERVER_VERSION=2.0.0 \
     CONTEXT7_MCP_VERSION=4.9.15 \
     MCP_CACHE_PROXY_VERSION=0.5.0 \
+    DRAWIO_MCP_VERSION=1.15.5 \
     GO_VERSION=1.27.5 \
     PROTOBUF_GO_MODULE=google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12 \
     PROTOC_GEN_GO_GRPC_MODULE=google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2 \
@@ -404,6 +405,7 @@ RUN case "${TARGETARCH}" in \
     && ln -sf /opt/npm-global/bin/mcp-server-sequential-thinking /usr/local/bin/mcp-server-sequential-thinking \
     && ln -sf /opt/npm-global/bin/context7-mcp /usr/local/bin/context7-mcp \
     && ln -sf /opt/npm-global/bin/mcp-cache-proxy /usr/local/bin/mcp-cache-proxy \
+    && ln -sf /opt/npm-global/bin/drawio-mcp /usr/local/bin/drawio-mcp \
     && ln -sf /usr/local/go/bin/stringer /usr/local/bin/stringer \
     # The protoc release zip ships bin/protoc alone — the Go plugins come from
     # `go install` below, which writes them to GOBIN (/usr/local/go/bin). They are
@@ -594,6 +596,10 @@ RUN for pair in "22:${NODE_22_VERSION}" "24:${NODE_24_VERSION}"; do \
     # optional context7 lane: that server is launched by absolute path from
     # /opt/npm-global/bin too, so an `npx -y` launch would re-download both from
     # the registry on every boot.
+    # @drawio/mcp is baked the same way for the optional drawio lane: its
+    # drawio-mcp binary is launched by absolute path from /opt/npm-global/bin,
+    # so an `npx -y` launch would re-download it from the registry on every
+    # boot.
     && npm install -g --no-audit --no-fund \
          "prettier@${PRETTIER_VERSION}" \
          "@modelcontextprotocol/server-filesystem@${MCP_NODE_FILESYSTEM_VERSION}" \
@@ -602,12 +608,14 @@ RUN for pair in "22:${NODE_22_VERSION}" "24:${NODE_24_VERSION}"; do \
          "searxng-mcp-server@${SEARXNG_MCP_SERVER_VERSION}" \
          "@upstash/context7-mcp@${CONTEXT7_MCP_VERSION}" \
          "mcp-cache-proxy@${MCP_CACHE_PROXY_VERSION}" \
+         "@drawio/mcp@${DRAWIO_MCP_VERSION}" \
     && npm cache clean --force \
     && chmod -R a+rX /opt/node /opt/npm-global \
     && prettier --version \
     && test -x /opt/npm-global/bin/searxng-mcp-server \
     && test -x /opt/npm-global/bin/context7-mcp \
     && test -x /opt/npm-global/bin/mcp-cache-proxy \
+    && test -x /opt/npm-global/bin/drawio-mcp \
     && ls /opt/npm-global/bin
 
 # ── uv + Python tool envs (ruff, mypy, offline MCP servers) ─────────────────

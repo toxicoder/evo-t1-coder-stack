@@ -468,6 +468,78 @@ strip_gates_fixture() {
   done
 }
 
+@test "tftpl_strip_gates: keep_drawio=1 keeps that body the way search_mcp is kept" {
+  local src="${BATS_TEST_TMPDIR}/keepdrawio.tftpl"
+  printf '%s\n' \
+    'top = true' \
+    '%{if github_mcp~}' \
+    '[mcp_servers.github]' \
+    '%{endif~}' \
+    '%{if context7_mcp~}' \
+    '[mcp_servers.context7]' \
+    '%{endif~}' \
+    '%{if drawio_mcp~}' \
+    '[mcp_servers.drawio]' \
+    'command = "/opt/npm-global/bin/drawio-mcp"' \
+    'enabled = true' \
+    '' \
+    '[mcp_servers.drawio.env]' \
+    'DRAWIO_BASE_URL = "${drawio_url}"' \
+    '%{endif~}' \
+    '%{if search_mcp~}' \
+    '[mcp_servers.searxng]' \
+    '%{endif~}' >"${src}"
+
+  # The drawio verdict is its own flag: with only keep_drawio set the context7
+  # block still goes, so neither lane keeps itself on the other lane's answer.
+  run awk -v keep_drawio=1 -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'top = true\n[mcp_servers.drawio]\ncommand = "/opt/npm-global/bin/drawio-mcp"\nenabled = true\n\n[mcp_servers.drawio.env]\nDRAWIO_BASE_URL = "${drawio_url}"\n[mcp_servers.searxng]' ]
+  # Kept block, and still no directive anywhere.
+  [[ "${output}" != *'%{'* ]]
+  [[ "${output}" != *'mcp_servers.github'* ]]
+  [[ "${output}" != *'mcp_servers.context7'* ]]
+}
+
+@test "tftpl_strip_gates: a drawio gate with no keep_drawio drops the block whole" {
+  local src="${BATS_TEST_TMPDIR}/drawioleak.tftpl"
+  printf '%s\n' \
+    'top = true' \
+    '%{if drawio_mcp~}' \
+    '[mcp_servers.drawio]' \
+    'command = "/opt/npm-global/bin/drawio-mcp"' \
+    '%{endif~}' \
+    'footer = 1' >"${src}"
+
+  # The leak a known gate closes: an unrecognised %{if~} line falls through to
+  # the final print while its %{endif~} is still consumed, so the seeded config
+  # carries the directive and the body it opened with nothing to close it.
+  run awk -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'top = true\nfooter = 1' ]
+  [[ "${output}" != *'%{'* ]]
+  [[ "${output}" != *'mcp_servers.drawio'* ]]
+}
+
+@test "tftpl_strip_gates: keep_drawio only keeps the block for the literal 1" {
+  local src="${BATS_TEST_TMPDIR}/keepdrawioff.tftpl"
+  printf '%s\n' \
+    'top = true' \
+    '%{if drawio_mcp~}' \
+    '[mcp_servers.drawio]' \
+    '%{endif~}' \
+    'footer = 1' >"${src}"
+
+  # Only "1" keeps the lane, so a home that never asked for it cannot keep it by
+  # accident: every other spelling drops the block and leaves no directive.
+  local value
+  for value in 0 00 1.0 1x yes true ''; do
+    run awk -v keep_drawio="${value}" -f "${AWK_LIB}/tftpl_strip_gates.awk" "${src}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = $'top = true\nfooter = 1' ]
+  done
+}
+
 @test "tftpl_strip_gates: a directive that is not the shipped spelling is content" {
   local src="${BATS_TEST_TMPDIR}/nearmiss.tftpl"
   printf '%s\n' \

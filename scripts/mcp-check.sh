@@ -2,8 +2,8 @@
 #
 # ## mcp-check.sh - prove the Grok Build MCP lanes a session actually gets
 #
-# The stack declares three MCP servers in every workspace's ~/.grok/config.toml
-# (searxng for search, context7 for library docs, github for the repository),
+# The stack declares four MCP servers in every workspace's ~/.grok/config.toml
+# (searxng search, context7 library docs, drawio diagrams, github repository),
 # each behind a template boolean that defaults to true. Declaring a lane is not
 # the same as having it: the binary can be absent from an image older than the
 # templates, the credential can be empty, a hand-edited config can lose the
@@ -21,7 +21,8 @@
 #
 # Options (accepted anywhere in argv):
 #   --config <path>       the Grok config to read (default $HOME/.grok/config.toml)
-#   --lanes <list>        comma-separated lanes to require (default searxng,context7)
+#   --lanes <list>        comma-separated lanes to require (default
+#                         searxng,context7,drawio)
 #   --url <url>           SearXNG base URL for the search lane (default
 #                         $SEARXNG_URL, then http://host.docker.internal:8181)
 #   --no-handshake        skip `grok mcp doctor --json` and judge files only
@@ -122,7 +123,7 @@ REPORT_PY="$(find_lib mcp_lane_report.py "${REPO_ROOT_RESOLVED}")" || {
 # shellcheck source=/dev/null
 source "${COMMON_LIB}"
 
-DEFAULT_LANES="searxng,context7"
+DEFAULT_LANES="searxng,context7,drawio"
 DEFAULT_SEARCH_URL="http://host.docker.internal:8181"
 # The two spellings of stack ownership, kept in step with STACK_MARKER_TEXT and
 # STACK_MARKER_TOML in scripts/lib/config_seed.sh. The comment form is what the
@@ -183,7 +184,7 @@ its credential, its backend, and its handshake. Runs on the stack host or inside
 a workspace; needs no docker.
 
 Options: --config (default $HOME/.grok/config.toml), --lanes (default
-searxng,context7), --url (SearXNG base for the search lane; default
+searxng,context7,drawio), --url (SearXNG base for the search lane; default
 $SEARXNG_URL then http://host.docker.internal:8181), --no-handshake (skip
 `grok mcp doctor --json`), --strict (a warning fails the run), --json (one
 object on stdout, prose on stderr), -h/--help.
@@ -243,7 +244,7 @@ tool_pin() {
 #   /opt/npm-global, where the golden image bakes the lane binaries; tests
 #   point it at a scratch dir)
 # Arguments:
-#   $1 - lane name (searxng or context7)
+#   $1 - lane name (searxng, context7 or drawio)
 #   $2 - command (default) | declared
 # Outputs:
 #   The remedy text on stdout, empty for a lane with no map entry or a
@@ -263,6 +264,11 @@ lane_remedy() {
       packages="mcp-cache-proxy:MCP_CACHE_PROXY_VERSION @upstash/context7-mcp:CONTEXT7_MCP_VERSION"
       gate="CONTEXT7_MCP"
       bins="mcp-cache-proxy context7-mcp"
+      ;;
+    drawio)
+      packages="@drawio/mcp:DRAWIO_MCP_VERSION"
+      gate="DRAWIO_MCP"
+      bins="drawio-mcp"
       ;;
     *) return 0 ;;
   esac

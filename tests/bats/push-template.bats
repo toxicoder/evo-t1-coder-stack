@@ -819,6 +819,80 @@ logs_absent() {
   grep -Fq -- '--var searxng_url=http://host.docker.internal:8181' "${STUB_LOG}/docker.log"
 }
 
+@test "push-template: DRAWIO_MCP=false passes --var drawio_mcp=false for both templates" {
+  root="$(fake_root push-template.sh 'DRAWIO_MCP=false')"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"drawio_mcp=false passed from DRAWIO_MCP"* ]]
+  grep -Fq -- '--var drawio_mcp=false' "${STUB_LOG}/docker.log"
+  # One vars array serves both pushes, so the off switch cannot reach one template
+  # only; the URL still rides with it because drawio_url is always passed.
+  [ "$(grep -cF -- '--var drawio_mcp=false' "${STUB_LOG}/docker.log")" -eq 2 ]
+  grep -Fq -- '--var drawio_url=http://host.docker.internal:8185' "${STUB_LOG}/docker.log"
+}
+
+@test "push-template: DRAWIO_MCP=true, empty or absent passes no drawio_mcp var" {
+  # Default-ON polarity, the one github_mcp, context7_mcp and search_mcp already
+  # ride: both coder.tf twins declare drawio_mcp = true, so anything short of an
+  # explicit false has to push nothing and leave the template default standing.
+  local flag
+  for flag in 'DRAWIO_MCP=true' 'DRAWIO_MCP=' 'ABSENT'; do
+    if [ "${flag}" = 'ABSENT' ]; then
+      root="$(fake_root push-template.sh)"
+    else
+      root="$(fake_root push-template.sh "${flag}")"
+    fi
+    running_stack
+    psql_token_variant
+    versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+    run --separate-stderr bash "${root}/scripts/push-template.sh"
+    [ "${status}" -eq 0 ] || fail "DRAWIO_MCP case '${flag}': push failed: ${output}"
+    [[ ${output} != *"drawio_mcp"* ]] ||
+      fail "DRAWIO_MCP case '${flag}': the CLI reported a drawio_mcp var: ${output}"
+    # A push did happen, so the absence below proves the script passed nothing.
+    grep -Fq -- 'coder templates push workspace --directory - --yes' "${STUB_LOG}/docker.log"
+    logs_absent 'drawio_mcp' "${STUB_LOG}/docker.log" "${STUB_LOG}/coder.log"
+    rm -rf "${BATS_TEST_TMPDIR}/root"
+  done
+}
+
+@test "push-template: DRAWIO_PORT=18185 pushes the remapped drawio port" {
+  # compose publishes the drawio service on ${DRAWIO_PORT:-8185}:8080, and the
+  # package concatenates DRAWIO_BASE_URL into the link it hands to a browser, so
+  # a workspace handed the default port opens a port nothing listens on.
+  root="$(fake_root push-template.sh 'DRAWIO_PORT=18185')"
+  running_stack
+  psql_token_variant
+  versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+  run --separate-stderr bash "${root}/scripts/push-template.sh"
+  [ "${status}" -eq 0 ]
+  [[ ${output} == *"drawio_url=http://host.docker.internal:18185 passed from DRAWIO_PORT in .env"* ]]
+  grep -Fq -- '--var drawio_url=http://host.docker.internal:18185' "${STUB_LOG}/docker.log"
+  logs_absent 'host.docker.internal:8185' "${STUB_LOG}/docker.log"
+}
+
+@test "push-template: a blank or non-numeric DRAWIO_PORT falls back to 8185" {
+  # The same degradation the search port takes: a typo in .env falls back to the
+  # port the stack actually publishes rather than pushing the typo into every
+  # workspace's link. The lane is declared either way, so the URL is always passed.
+  local port
+  for port in '' 'abc'; do
+    root="$(fake_root push-template.sh "DRAWIO_PORT=${port}")"
+    running_stack
+    psql_token_variant
+    versions_answer "${BATS_TEST_TMPDIR}/versions.txt"
+    run --separate-stderr bash "${root}/scripts/push-template.sh"
+    [ "${status}" -eq 0 ] || fail "DRAWIO_PORT='${port}': push failed: ${output}"
+    [[ ${output} == *"drawio_url=http://host.docker.internal:8185 passed from the default"* ]] ||
+      fail "DRAWIO_PORT='${port}': the port did not fall back: ${output}"
+    grep -Fq -- '--var drawio_url=http://host.docker.internal:8185' "${STUB_LOG}/docker.log"
+    rm -rf "${BATS_TEST_TMPDIR}/root"
+  done
+}
+
 @test "push-template: TZ=America/New_York passes --var tz=... on both templates" {
   # The twins resolve the agent zone as coalesce(var.tz, host /etc/timezone, Etc/UTC),
   # so an operator who pins a zone in .env only gets it once push-template forwards
@@ -1488,9 +1562,9 @@ VAULT_PLACEHOLDER_ENV=(
     esac
     pairs=$((pairs + 1))
   done
-  # image, github_auth_id and searxng_url are always passed; the seven vault vars
-  # joined them in the one array, so the bundle is exactly ten pairs.
-  [ "${pairs}" -eq 10 ] || fail "expected 10 --var pairs in one bundle, saw ${pairs}"
+  # image, github_auth_id, searxng_url and drawio_url are always passed; the seven
+  # vault vars joined them in the one array, so the bundle is exactly eleven pairs.
+  [ "${pairs}" -eq 11 ] || fail "expected 11 --var pairs in one bundle, saw ${pairs}"
   [ "${saw_vault}" -eq 1 ] || fail "no infisical_* pair rode the bundle"
   # Contiguous from --yes onward: nothing but --var pairs follows it.
   [[ ${argv[*]} == *'--yes --var image=evo-t1-dev:latest'* ]]

@@ -705,12 +705,13 @@ tester = "${grok_subagents_lane}"
 reviewer = "${grok_review_lane}"
 security-auditor = "${grok_review_lane}"
 
-# MCP servers: three gated entries ship by default, each behind its own boolean
+# MCP servers: four gated entries ship by default, each behind its own boolean
 # that defaults to true. search_mcp renders the searxng stdio server, the
 # self-hosted fallback lane; native web_search is on and dials the hosted
 # [model."grok-web-search"] block, which is the primary web lane;
 # context7_mcp renders the cached context7 stdio server, which answers library
-# and API questions; github_mcp renders the hosted GitHub HTTP server. An agent
+# and API questions; github_mcp renders the hosted GitHub HTTP server;
+# drawio_mcp renders the drawio stdio server, the diagram lane. An agent
 # that needs the web or a docs page reaches these, and the "# Research lanes"
 # section of ~/.grok/AGENTS.md sends it there by default.
 #
@@ -727,8 +728,9 @@ security-auditor = "${grok_review_lane}"
 # mcp.sentry.dev, a live DSN, a PySocks/egress proxy).
 #
 # Each gate ships unless a push passes --var <name>=false. Park one by setting
-# its .env key (SEARCH_MCP, CONTEXT7_MCP, GITHUB_MCP) to false and re-pushing:
-# push-template.sh relays it to both template pushes. context7 is the lane with
+# its .env key (SEARCH_MCP, CONTEXT7_MCP, GITHUB_MCP, DRAWIO_MCP) to false and
+# re-pushing: push-template.sh relays it to both template pushes. context7 is
+# the lane with
 # the outside dependency: it wants outbound network on the first fetch (its
 # CONTEXT7_API_KEY is optional and only buys higher rate limits and access to
 # private libraries), and later identical lookups inside the TTL come from its
@@ -852,6 +854,48 @@ SEARXNG_DEFAULT_SAFESEARCH = "0"
 # geo-filtering every agent search; a per-call `language` argument still wins.
 SEARXNG_DEFAULT_LANGUAGE = "all"
 
+%{endif~}
+
+# The drawio lane: @drawio/mcp, a stdio server whose tools read, write and lay
+# out .drawio XML, Mermaid and CSV, and hand back a URL for the diagram
+# instance. Its gate sits below and ships with the block; parking it (see the
+# .env key list above) drops the block and leaves this note behind.
+#
+# The binary is baked into the golden image, where images/dev/tool-versions.env
+# pins @drawio/mcp (currently 1.15.5), and it is launched by absolute path for
+# the reason the searxng lane above gives: the image build clears the npx
+# cache, so an `npx -y` launch is a fresh registry download before the lane
+# answers at all.
+#
+# The package never requests DRAWIO_BASE_URL. It concatenates the value into a
+# URL and hands that to a browser, so the key steers where a diagram opens and
+# stops no egress; the compiled-in default (https://app.diagrams.net/) is off
+# the stack, so the LAN instance is always rendered. 8185 is the host port the
+# compose file publishes from DRAWIO_PORT, and push-template.sh derives the
+# value from it, so a dev stack that remapped the port opens the port it has.
+#
+# DRAWIO_ICON_SERVICE_URL = "off" resolves to null, which makes search_shapes
+# skip the icons.diagrams.net call: the one outbound request this package makes
+# that carries content, the query text itself. DRAWIO_BROWSER = "off"
+# suppresses the xdg-open spawn, so a headless workspace forks no browser it
+# has no display for; open_drawio_xml still returns the full URL as its first
+# line, so the agent keeps an address it can hand an operator.
+#
+# Two calls stay open on purpose and are not overridden. The libavoid and ELK
+# bundles and the shape index search_shapes downloads have no off sentinel, and
+# a non-http value is read as a local file path the package does not ship, so
+# overriding them breaks a tool instead of closing a call. search_shapes is
+# also the only tool that can bake https://app.diagrams.net/ into an image=
+# style, with no env override.
+%{if drawio_mcp~}
+[mcp_servers.drawio]
+command = "/opt/npm-global/bin/drawio-mcp"
+enabled = true
+
+[mcp_servers.drawio.env]
+DRAWIO_BASE_URL = "${drawio_url}"
+DRAWIO_ICON_SERVICE_URL = "off"
+DRAWIO_BROWSER = "off"
 %{endif~}
 
 # No [mcp] table here: the pinned CLI reports the documented
@@ -993,17 +1037,18 @@ allow = [
   "Edit(**/.env.*.example)",
   "Read(**/.env.*.sample)",
   "Edit(**/.env.*.sample)",
-  # The two read-only research lanes, pre-allowed. A declared MCP server still
-  # needs a grant per tool call, and an unattended run (`grok -p`, which is how
-  # the delegation skill launches its children) has nobody to ask, so without
-  # these the agent gets "headless run cannot ask for approval" and loses the
-  # web and the docs lanes outright. Search and fetch dial this stack's own
-  # SearXNG and context7 reads the public Context7 docs API, so neither can
-  # mutate anything. The github server stays out on purpose: its tools write
-  # with the owner's minted token, so those keep prompting. A lane parked by its
-  # gate leaves its rule matching nothing, which is harmless.
+  # The three pre-allowed MCP lanes. A declared server still needs a grant per
+  # tool call, and an unattended run (`grok -p`, how the delegation skill
+  # launches its children) has nobody to ask, so without these the agent gets
+  # "headless run cannot ask for approval" and loses the web, docs and diagram
+  # lanes. Search dials this stack's own SearXNG, context7 reads the public
+  # Context7 API, and drawio writes a diagram to a path the caller names, so
+  # none of the three mutates the stack. github stays out on purpose: its tools
+  # write with the owner's minted token. A lane parked by its gate leaves its
+  # rule matching nothing, which is harmless.
   "MCPTool(searxng__*)",
   "MCPTool(context7__*)",
+  "MCPTool(drawio__*)",
   # The verbs the branch-first, commit-per-unit policy needs. A grant is still
   # a grant, and an unattended run (`grok -p`, which is how the delegation skill
   # launches its children) has nobody to ask, so one required here would come

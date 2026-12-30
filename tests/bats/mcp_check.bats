@@ -67,11 +67,12 @@ stub_curl() {
   printf '%s' "${dir}"
 }
 
-# write_config <path> [marker] - a three-lane config whose binaries exist, plus the
-# stack marker unless a caller asks for the unmanaged shape. github is declared
-# but never required, which is what makes it exercise the "extra" path. marker
-# takes 1 (the comment the render writes), key (only the plain TOML key, which is
-# what survives the CLI rewriting this file) or 0 (no ownership marker at all).
+# write_config <path> [marker] - a four-lane config whose binaries exist, plus the
+# stack marker unless a caller asks for the unmanaged shape. drawio sits with
+# searxng and context7 in the required set; github is declared but never required,
+# which is what makes it exercise the "extra" path. marker takes 1 (the comment
+# the render writes), key (only the plain TOML key, which is what survives the CLI
+# rewriting this file) or 0 (no ownership marker at all).
 write_config() {
   local path="$1" marker="${2:-1}"
   {
@@ -89,20 +90,25 @@ write_config() {
     printf 'args = ["--config", "%s/.grok/mcp-cache-proxy/config.json"]\n' "${HOME}"
     printf 'enabled = true\n'
     printf 'env = { CONTEXT7_API_KEY = "$CONTEXT7_API_KEY" }\n\n'
+    printf '[mcp_servers.drawio]\n'
+    printf 'command = "/opt/npm-global/bin/drawio-mcp"\n'
+    printf 'enabled = true\n'
+    printf 'env = { DRAWIO_BASE_URL = "http://drawio.test:8185" }\n\n'
     printf '[mcp_servers.github]\n'
     printf 'url = "https://api.githubcopilot.com/mcp/"\n'
     printf 'enabled = true\n'
   } >"${path}"
 }
 
-# stub_ok_binaries - put the two stdio binaries the fixture names where they can
+# stub_ok_binaries - put the three stdio binaries the fixture names where they can
 # be found, so a test that is not about drift starts from a healthy box.
 stub_ok_binaries() {
   local dir="${BATS_TEST_TMPDIR}/optbin"
   mkdir -p "${dir}"
   : >"${dir}/searxng-mcp-server"
   : >"${dir}/mcp-cache-proxy"
-  chmod 755 "${dir}/searxng-mcp-server" "${dir}/mcp-cache-proxy"
+  : >"${dir}/drawio-mcp"
+  chmod 755 "${dir}/searxng-mcp-server" "${dir}/mcp-cache-proxy" "${dir}/drawio-mcp"
   printf '%s' "${dir}"
 }
 
@@ -121,6 +127,7 @@ run_check() {
   [ "${status}" -eq 0 ]
   assert_match "usage line" 'usage: bazelisk run //scripts:mcp-check' "${output}"
   assert_match "names the lanes flag" '--lanes' "${output}"
+  assert_match "names the lanes the default run requires" 'searxng,context7,drawio' "${output}"
   assert_match "names the exit codes" '2 on a usage error' "${output}"
 }
 
@@ -160,8 +167,8 @@ run_check() {
 }
 
 @test "mcp-check: a missing block with its binaries baked names the re-materialize route" {
-  # The context7 block is absent from a stack-managed render while the image
-  # carries all three lane binaries: a lost block, not drift. The error must
+  # The context7 block is absent from a stack-managed render while this fixture
+  # bakes the lane binaries it names: a lost block, not drift. The error must
   # name the re-materialize route and the deliberate-park gate, and stay
   # distinct from the missing-binary remedy (the pinned npm install).
   local cfg="${BATS_TEST_TMPDIR}/no-ctx.toml" bins curl_dir empty
@@ -217,6 +224,25 @@ run_check() {
   assert_not_match "the unrequired lane was not judged" 'context7: declared not declared' "${output}"
 }
 
+@test "mcp-check: drawio is one of the lanes a default run requires" {
+  # drawio joined the default lane list, so a config without its block is a lost
+  # block exactly like context7's. The two halves of this test are what pin the
+  # default: the prose in --help can drift from it freely, this cannot.
+  local cfg="${BATS_TEST_TMPDIR}/no-drawio.toml"
+  printf '# managed-by: evo-t1-coder-stack\n[mcp_servers.searxng]\ncommand = "/bin/sh"\nenabled = true\n' >"${cfg}"
+
+  run_check "${cfg}"
+  [ "${status}" -eq 1 ]
+  assert_match "drawio is required by default" 'drawio: declared not declared' "${output}"
+  assert_match "and it is blamed on the render like every other required lane" \
+    'the default render declares it' "${output}"
+
+  run_check "${cfg}" --lanes searxng
+  [ "${status}" -eq 0 ]
+  assert_not_match "naming the lanes is the only way to drop one" 'checking drawio' "${output}"
+  assert_match "the lane that stayed is still checked" 'searxng: declared block present' "${output}"
+}
+
 @test "mcp-check: a missing binary is a warning that names the pinned install" {
   local cfg="${BATS_TEST_TMPDIR}/drift.toml" pin
   pin="$(sed -n 's|^SEARXNG_MCP_SERVER_VERSION=||p' "${REPO_ROOT}/images/dev/tool-versions.env" | tail -n 1)"
@@ -239,6 +265,10 @@ run_check() {
 @test "mcp-check: an unmanaged config warns with both ways back" {
   local cfg="${BATS_TEST_TMPDIR}/foreign.toml"
   printf '[mcp_servers.searxng]\ncommand = "/bin/sh"\nenabled = true\n\n[mcp_servers.context7]\ncommand = "/bin/sh"\nargs = ["--config", "/etc/hostname"]\n' >"${cfg}"
+  # drawio is in the default lane list, so the fixture declares it too: this test
+  # is about the marker warning, and a required lane missing here would flip the
+  # exit code it asserts.
+  printf '\n[mcp_servers.drawio]\ncommand = "/bin/sh"\nenabled = true\n' >>"${cfg}"
   run_check "${cfg}"
   [ "${status}" -eq 0 ]
   assert_match "names the marker" 'managed-by: evo-t1-coder-stack marker' "${output}"
@@ -482,10 +512,11 @@ load_common() {
   load_shell_function "${SCRIPT}" lane_remedy
   REPO_ROOT_RESOLVED="${REPO_ROOT}"
 
-  local searxng_pin context7_pin proxy_pin text
+  local searxng_pin context7_pin proxy_pin drawio_pin text
   searxng_pin="$(tool_pin SEARXNG_MCP_SERVER_VERSION)"
   context7_pin="$(tool_pin CONTEXT7_MCP_VERSION)"
   proxy_pin="$(tool_pin MCP_CACHE_PROXY_VERSION)"
+  drawio_pin="$(tool_pin DRAWIO_MCP_VERSION)"
 
   text="$(lane_remedy searxng)"
   assert_match "searxng advice is a runnable global install" \
@@ -496,6 +527,36 @@ load_common() {
     "mcp-cache-proxy@${proxy_pin} @upstash/context7-mcp@${context7_pin}$" "${text}"
 
   assert_eq "an http lane has nothing to install" "" "$(lane_remedy github)"
+
+  # drawio carries one package, pinned out of the same file the image bakes.
+  text="$(lane_remedy drawio)"
+  [ -n "${drawio_pin}" ] || fail "the repo should pin DRAWIO_MCP_VERSION"
+  assert_match "drawio advice is a runnable global install at the pin" \
+    "^npm i -g --prefix /opt/npm-global @drawio/mcp@${drawio_pin}$" "${text}"
+  assert_eq "and the image bakes that one version" "1" \
+    "$(grep -c "DRAWIO_MCP_VERSION=${drawio_pin}" "${REPO_ROOT}/images/dev/Dockerfile" || true)"
+
+  # A checkout whose pin file names no drawio version has to say the package bare
+  # rather than invent one, which is the other half of what tool_pin promises.
+  local nopin="${BATS_TEST_TMPDIR}/nopin"
+  mkdir -p "${nopin}/images/dev"
+  printf 'SEARXNG_MCP_SERVER_VERSION=1.0.0\n' >"${nopin}/images/dev/tool-versions.env"
+  REPO_ROOT_RESOLVED="${nopin}"
+  assert_match "no pin means an unpinned install, never an invented version" \
+    "^npm i -g --prefix /opt/npm-global @drawio/mcp$" "$(lane_remedy drawio)"
+  REPO_ROOT_RESOLVED="${REPO_ROOT}"
+
+  # The lost-block route: it names the gate that parks the lane, and only while
+  # the binary the block points at is baked into that prefix.
+  local bins="${BATS_TEST_TMPDIR}/drawiobins"
+  mkdir -p "${bins}/bin"
+  NPM_GLOBAL_PREFIX="${bins}"
+  assert_eq "no re-materialize advice while the binary is absent" "" \
+    "$(lane_remedy drawio declared)"
+  : >"${bins}/bin/drawio-mcp"
+  chmod 755 "${bins}/bin/drawio-mcp"
+  assert_match "the lost-block route names the park gate" 'DRAWIO_MCP=false in .env' \
+    "$(lane_remedy drawio declared)"
 }
 
 @test "mcp-check: config_search_url reads the searxng block only" {

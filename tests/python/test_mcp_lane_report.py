@@ -363,6 +363,20 @@ class CheckEnvironmentTest(unittest.TestCase):
                        {"CONTEXT7_API_KEY": "ctx7sk-real"})
         self.assertEqual([("context7", "api_key", "ok", "CONTEXT7_API_KEY")], lines(text))
 
+    def test_a_drawio_base_url_is_an_address_not_a_credential(self) -> None:
+        server = {"env": {"DRAWIO_BASE_URL": "http://host.docker.internal:8185"}}
+        text = capture(MODULE.check_environment, "drawio", server, {})
+        self.assertEqual([("drawio", "url_env", "ok", "DRAWIO_BASE_URL")], lines(text))
+
+    def test_an_unsettled_drawio_base_url_warns_about_reachability(self) -> None:
+        # The lane reads a base URL, so an empty one is the address warning and
+        # not the optional-credential one the context7 key carries.
+        text = capture(MODULE.check_environment, "drawio", {}, {})
+        self.assertEqual(
+            [("drawio", "url_env", "warn",
+              "DRAWIO_BASE_URL is empty; this lane cannot reach its backend")],
+            lines(text))
+
 
 class CheckDoctorTest(unittest.TestCase):
     """check_doctor() folds one server's handshake into that lane's findings."""
@@ -539,6 +553,30 @@ class MainTest(TempFileMixin, unittest.TestCase):
         # No --doctor means no handshake was taken, so the lane reports nothing
         # about one rather than a note that pretends a probe ran.
         self.assertNotIn("doctor", [line[1] for line in found])
+
+    def test_a_drawio_lane_reports_its_address_and_needs_no_cache_file(self) -> None:
+        cfg = self.make_file(
+            "c.toml",
+            "[mcp_servers.drawio]\n"
+            'command = "%s"\n'
+            'env = { DRAWIO_BASE_URL = "http://host.docker.internal:8185" }\n'
+            % executable_path(),
+        )
+        found = self.run_main(["--config", cfg, "--lanes", "drawio"])
+        # A stdio lane with no cache_config: the command and the address are the
+        # whole report, with no proxy args_config line between them.
+        self.assertEqual(
+            [("drawio", "declared", "ok", "block present"),
+             ("drawio", "command", "ok", executable_path()),
+             ("drawio", "url_env", "ok", "DRAWIO_BASE_URL")],
+            found)
+
+    def test_the_default_lane_list_is_the_three_lanes_the_stack_ships(self) -> None:
+        cfg = self.make_file("c.toml", '[mcp_servers.drawio]\ncommand = "%s"\n'
+                             % executable_path())
+        found = self.run_main(["--config", cfg])
+        self.assertEqual(["searxng", "context7", "drawio"],
+                         [line[0] for line in found if line[1] == "declared"])
 
 
 class MainGuardTest(TempFileMixin, unittest.TestCase):

@@ -246,9 +246,31 @@ variable "searxng_url" {
   default     = "http://host.docker.internal:8181"
 }
 
+# The drawio lane rides the same two-knob shape as the search lane: a boolean
+# that defaults on and parks with DRAWIO_MCP=false, plus the address its
+# rendered block dials. push-template.sh relays the flag and draws the port from
+# DRAWIO_PORT, so a dev stack that remapped it pushes a config that opens the
+# port it actually has.
+variable "drawio_mcp" {
+  type        = bool
+  description = "When true (the default), the rendered ~/.grok/config.toml declares the drawio MCP stdio server (@drawio/mcp), which is how Grok Build gets its diagram lane. Set DRAWIO_MCP=false in the stack's env file and re-push to drop the block everywhere."
+  default     = true
+}
+
+# The drawio base URL, on the same route searxng_url takes: through the host
+# gateway, at the port the compose file publishes (8185 by default). The package
+# never fetches this address - it concatenates it into a URL and hands that to a
+# browser - but its compiled-in default (https://app.diagrams.net/) is off the
+# stack, so the LAN address is always supplied.
+variable "drawio_url" {
+  type        = string
+  description = "Base URL of the self-hosted drawio instance the rendered diagram lane opens, e.g. http://host.docker.internal:8185."
+  default     = "http://host.docker.internal:8185"
+}
+
 # Cached Context7 MCP is network-dependent and wants a CONTEXT7_API_KEY, so this
 # switch decides on its own whether the [mcp_servers.context7] block is rendered.
-# It is on by default like the other two: the key is optional, and a true value
+# It is on by default like the other three: the key is optional, and a true value
 # with an empty key still renders the block and pays one failed handshake per
 # session, which is the cheaper failure next to a workspace with no docs lane.
 variable "context7_mcp" {
