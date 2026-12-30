@@ -527,8 +527,9 @@ PY
   }
   # %7 is review-2's pane. Reaching it is the wrong-agent keystroke this whole seam
   # exists to prevent, and a bare name is how it happens. Both halves are an if with an
-  # explicit return rather than `! grep`, because bats decides a test on its last
-  # command alone: a bare negation anywhere but at the end passes whatever it found.
+  # explicit return rather than `! grep`, because bash exempts a command inverted with `!`
+  # from set -e: measured on bats 1.10.0, a mid-test `! true` is ok while the same line as
+  # the test's last command is not ok. A negation there would pass whatever it found.
   if grep -q -- "send-keys${TAB}-t${TAB}%7" "${STUB_LOG}/tmux"; then
     printf 'the keystroke reached the sibling pane:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
     return 1
