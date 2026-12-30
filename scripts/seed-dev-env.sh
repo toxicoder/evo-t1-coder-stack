@@ -383,6 +383,12 @@ seed_render_grok_config() {
   # block would carry the twin's ${drawio_url} interpolation into a laptop home,
   # where no Coder variable ever resolves it.
   drawio_url="${DRAWIO_URL:-http://host.docker.internal:8185}"
+  # A sed replacement reads & as the matched text and | ends the expression, so an
+  # operator URL carrying either would re-inject the placeholder into the rendered
+  # home or fail the whole render. The guards below see only a surviving terraform
+  # directive, so the escape has to happen here rather than in a check afterwards.
+  search="$(printf '%s' "${search}" | sed -E 's/[\\&|]/\\&/g')"
+  drawio_url="$(printf '%s' "${drawio_url}" | sed -E 's/[\\&|]/\\&/g')"
   if [[ -n ${CONTEXT7_API_KEY:-} || ${keep_ctx7} == "1" ]]; then
     keep7="1"
   fi
@@ -417,24 +423,24 @@ seed_render_grok_config() {
   if ! awk -v keep_context7="${keep7}" -v keep_drawio="${keep_drawio}" \
     -v drop_notifications=1 \
     -f "${SELF_DIR:-${REPO_ROOT}/scripts}/lib/tftpl_strip_gates.awk" "${src}" | sed \
-      -e "s|\\\$\\\$${lbrace}|${dollar}${lbrace}|g" \
-      -e "s|\${litellm_url}|${STACK_LITELLM_URL}|g" \
-      -e 's|\${grok_default_model}|agent-turbo|g' \
-      -e 's|\${workspace_affinity_key}|contributor|g' \
-      -e "s|\${grok_subagents_lane}|${lane}|g" \
-      -e "s|\${grok_explore_lane}|${explore_lane}|g" \
-      -e "s|\${grok_plan_lane}|${plan_lane}|g" \
-      -e "s|\${grok_review_lane}|${review_lane}|g" \
-      -e "s|\${grok_subagent_max_concurrent}|${slots}|g" \
-      -e "s|\${grok_subagent_fleet_width}|${fleet_width}|g" \
-      -e "s|\${grok_subagent_max_depth}|${depth}|g" \
-      -e "s|\${grok_theme}|${theme}|g" \
-      "${theme_sed[@]}" \
-      -e "s|\${grok_permission_mode}|${mode}|g" \
-      -e "s|\${search_url}|${search}|g" \
-      -e "s|\${drawio_url}|${drawio_url}|g" \
-      -e "s|${proxy_lit}|${proxy_path}|g" \
-      >"${rendered}"; then
+    -e "s|\\\$\\\$${lbrace}|${dollar}${lbrace}|g" \
+    -e "s|\${litellm_url}|${STACK_LITELLM_URL}|g" \
+    -e 's|\${grok_default_model}|agent-turbo|g' \
+    -e 's|\${workspace_affinity_key}|contributor|g' \
+    -e "s|\${grok_subagents_lane}|${lane}|g" \
+    -e "s|\${grok_explore_lane}|${explore_lane}|g" \
+    -e "s|\${grok_plan_lane}|${plan_lane}|g" \
+    -e "s|\${grok_review_lane}|${review_lane}|g" \
+    -e "s|\${grok_subagent_max_concurrent}|${slots}|g" \
+    -e "s|\${grok_subagent_fleet_width}|${fleet_width}|g" \
+    -e "s|\${grok_subagent_max_depth}|${depth}|g" \
+    -e "s|\${grok_theme}|${theme}|g" \
+    "${theme_sed[@]}" \
+    -e "s|\${grok_permission_mode}|${mode}|g" \
+    -e "s|\${search_url}|${search}|g" \
+    -e "s|\${drawio_url}|${drawio_url}|g" \
+    -e "s|${proxy_lit}|${proxy_path}|g" \
+    >"${rendered}"; then
     rm -f "${rendered}"
     note "${src}: rendering the grok config failed - skipped"
     return 1

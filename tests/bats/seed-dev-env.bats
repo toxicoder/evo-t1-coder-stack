@@ -1108,6 +1108,16 @@ EVO_RENDER_REPO_BODY
   assert_fixed "DRAWIO_URL env wins" "${out}" \
     'DRAWIO_BASE_URL = "http://host.docker.internal:18185"'
 
+  # An ampersand is an ordinary URL character, and inside a sed replacement it means
+  # the text the expression matched. Unescaped, it hands ${drawio_url} straight back
+  # into the rendered home - the one thing the substitution exists to prevent - and
+  # neither guard below can see a surviving ${.
+  DRAWIO_URL='http://host.docker.internal:18185/?a=1&b=2' \
+    seed_render_grok_config "${tpl}" "${out}" "${home}" 0 1
+  assert_fixed "an ampersand in the url survives substitution" "${out}" \
+    'DRAWIO_BASE_URL = "http://host.docker.internal:18185/?a=1&b=2"'
+  assert_not_fixed "and no placeholder rides back in with it" "${out}" '${drawio_url'
+
   # The two lanes are separate predicates: a context7 verdict keeps no drawio.
   seed_render_grok_config "${tpl}" "${out}" "${home}" 1 0
   assert_not_fixed "a context7 verdict keeps no drawio" "${out}" '[mcp_servers.drawio]'
