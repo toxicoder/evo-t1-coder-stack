@@ -41,10 +41,15 @@
 # ${TMUX_TMPDIR:-/tmp}/tmux-* finds every server the workspace actually has and reads
 # each one.
 #
-# Why every target carries tmux's "=" prefix. A bare target name is tried as an exact
-# match and then as a name prefix, so once "review" is gone "review-2" answers for it
-# and a keystroke meant for one agent lands in another's prompt. vscode-terminal-tmux.sh
-# records the same lesson for the same reason.
+# Why a pane target carries a pane id while a session target carries "=". tmux's "=" is an
+# exact-match marker, and tmux only honours it where a session is what gets resolved:
+# has-session and kill-session want it, and a pane target handed "=name" is refused
+# outright with "can't find pane". A pane target handed a bare name is worse than refused,
+# because a bare name is tried as a prefix, so once "review" is gone "review-2" answers for
+# it and a keystroke meant for one agent lands in another's prompt. The two verbs that aim
+# at a pane therefore resolve the session name to its pane id through pane_rows first and
+# target that id, which is unique by construction. vscode-terminal-tmux.sh records the same
+# lesson for the same reason.
 #
 # Why launch names a session the way it does. With no --name it reproduces the rule in
 # templates/common/grok-build-terminal.sh - grok-build-<folder>-<first six of cksum>
@@ -291,6 +296,30 @@ pane_rows() {
     </dev/null 2>/dev/null || true
 }
 
+# @function pane_of
+# Print the pane id of one named session on one tmux server, and nothing when that server
+# holds no such session. This is the seam every pane command in this CLI goes through: the
+# session name is matched whole-field against the first field of pane_rows and the second
+# field is the id, so a keystroke can only ever reach the pane of the session the operator
+# named. Neither shortcut works. tmux's "=" exact-match prefix is refused on a pane target
+# ("can't find pane"), and a bare name falls through to a prefix match, so the moment
+# "review" is gone "review-2" answers for it and the text lands in the wrong agent.
+# Globals:
+#   None
+# Arguments:
+#   $1 - container name; $2 - socket path; $3 - session name
+# Outputs:
+#   The pane id on stdout, or nothing when the session has no pane on that server
+# Returns:
+#   0 whether or not a pane matched, so a caller tests the output rather than the status
+#   under this script's `set -e`; 1 only when an argument is missing
+pane_of() {
+  local container="${1:-}" socket="${2:-}" want="${3:-}"
+  [ -n "${socket}" ] && [ -n "${want}" ] || return 1
+  pane_rows "${container}" "${socket}" |
+    awk -F'\t' -v want="${want}" '$1 == want {print $2; exit}'
+}
+
 # @function state_word
 # Turn idle seconds, attached-ness and the pane's foreground command into one word an
 # operator can read on a phone. The rule is stated rather than implied, because it is
@@ -533,7 +562,7 @@ verb_show() {
 # Returns:
 #   0 on success; 1 when the workspace is unknown; 2 on a missing session argument
 verb_tail() {
-  local want="${1:-}" sess="${2:-}" lines="${3:-24}" container="" rc=0 body=""
+  local want="${1:-}" sess="${2:-}" lines="${3:-24}" container="" rc=0 body="" pane=""
   [ -n "${sess}" ] || {
     err "tail needs a session name (see 'show ${want}')"
     return 2
@@ -549,10 +578,14 @@ verb_tail() {
   section "pane ${sess} (${container})"
   while IFS= read -r socket; do
     [ -n "${socket}" ] || continue
+    # The pane id, not the session name: capture-pane resolves a pane, and tmux refuses
+    # the "=" exact-match prefix on a pane target.
+    pane="$(pane_of "${container}" "${socket}" "${sess}")"
+    [ -n "${pane}" ] || continue
     # shellcheck disable=SC2086 # DOCKER_BIN may legitimately hold "sudo docker"
     body="$(stack_timeout "${TIMEOUT_SECS}" ${DOCKER_BIN} exec "${container}" \
-      sh -c 'tmux -S "$1" capture-pane -p -t "=$2" -S -"$3" 2>/dev/null' \
-      sh "${socket}" "${sess}" "${lines}" </dev/null 2>/dev/null)" || rc=$?
+      sh -c 'tmux -S "$1" capture-pane -p -t "$2" -S -"$3" 2>/dev/null' \
+      sh "${socket}" "${pane}" "${lines}" </dev/null 2>/dev/null)" || rc=$?
     [ -n "${body}" ] || continue
     printf '%s\n' "${body}"
     ok "pane tail"
@@ -578,7 +611,7 @@ verb_tail() {
 #   0 on success; 1 when the workspace is unknown or the session is absent; 2 on
 #   missing arguments
 verb_send() {
-  local want="${1:-}" sess="${2:-}" text="${3:-}" container="" socket sent=0
+  local want="${1:-}" sess="${2:-}" text="${3:-}" container="" socket sent=0 pane=""
   [ -n "${sess}" ] && [ -n "${text}" ] || {
     err "send needs a session and the text to type"
     return 2
@@ -589,27 +622,34 @@ verb_send() {
   }
   section "send to ${sess} (${container})"
   if [ "${DRY_RUN}" = 1 ]; then
-    printf 'dry run: %s exec %s sh -c '\''tmux -S "$1" send-keys -t =%s -l "$2"'\'' <socket> <text>\n' \
+    printf 'dry run: %s exec %s sh -c tmux -S <socket> list-panes -a   # resolve %s to its pane id\n' \
       "${DOCKER_BIN}" "${container}" "${sess}"
+    printf 'dry run: %s exec %s sh -c tmux -S <socket> send-keys -t <pane-id> -l <text>\n' \
+      "${DOCKER_BIN}" "${container}"
     ok "dry run: nothing sent"
     summary
     return 0
   fi
   while IFS= read -r socket; do
     [ -n "${socket}" ] || continue
+    # The pane id first: has-session is a session target and keeps the "=" exact-match
+    # prefix, while the send-keys behind it aims at the pane id resolved here, because tmux
+    # refuses "=" on a pane target and a bare name would prefix-match into another agent.
+    pane="$(pane_of "${container}" "${socket}" "${sess}")"
+    [ -n "${pane}" ] || continue
     # shellcheck disable=SC2086 # DOCKER_BIN may legitimately hold "sudo docker"
     # Two calls, and the first one carries the verdict: has-session failing has to
     # reach the caller as a failure, which an `|| true` at the end of that chain would
     # have hidden by reporting success for a session that does not exist.
     if stack_timeout "${MUTATE_TIMEOUT_SECS}" ${DOCKER_BIN} exec "${container}" \
       sh -c 'tmux -S "$1" has-session -t "=$2" 2>/dev/null || exit 1
-             tmux -S "$1" send-keys -t "=$2" -l "$3" 2>/dev/null || exit 1' \
-      sh "${socket}" "${sess}" "${text}" </dev/null 2>/dev/null; then
+             tmux -S "$1" send-keys -t "$3" -l "$4" 2>/dev/null || exit 1' \
+      sh "${socket}" "${sess}" "${pane}" "${text}" </dev/null 2>/dev/null; then
       if [ "${NO_ENTER}" != "1" ]; then
         # shellcheck disable=SC2086
         stack_timeout "${MUTATE_TIMEOUT_SECS}" ${DOCKER_BIN} exec "${container}" \
-          sh -c 'tmux -S "$1" send-keys -t "=$2" Enter 2>/dev/null' \
-          sh "${socket}" "${sess}" </dev/null 2>/dev/null || true
+          sh -c 'tmux -S "$1" send-keys -t "$2" Enter 2>/dev/null' \
+          sh "${socket}" "${pane}" </dev/null 2>/dev/null || true
       fi
       sent=1
       break

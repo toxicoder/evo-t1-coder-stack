@@ -11,8 +11,11 @@
 #     and the workspace container carry coder.workspace_id and a sidecar would report
 #     zero sessions for a box running three;
 #   - the tmux sockets come from ${TMUX_TMPDIR:-/tmp}/tmux-*, which is tmux's own rule,
-#     and every target is matched with tmux's "=" exact prefix so a keystroke cannot
-#     land in "review-2" when "review" was meant;
+#     and a target carries the form tmux honours where it is aimed: the "=" exact-match
+#     prefix on a session target (has-session, kill-session), the pane id resolved from
+#     the session name on a pane target (capture-pane, send-keys), because tmux refuses
+#     "=" on a pane, and a bare name falls through to a prefix match once the named
+#     session is gone, which is how "review-2" answers for "review";
 #   - launch reproduces the shipped grok-build-<folder>-<cksum> name and reuses the
 #     operator's live server, so a session started from a phone is the one the editor
 #     rejoins;
@@ -347,10 +350,13 @@ PY
 
 @test "coder-sessions: tail prints the pane so a phone can read the agent" {
   STUB_PS_OUT="$(ps_row myrepo coder-alice-myrepo running)"
+  # capture-pane resolves a pane, so the session has to be in the rows for a pane id to
+  # be resolved for it.
+  STUB_PANES="grok-build-myrepo-abc${TAB}%0${TAB}1${TAB}5${TAB}grok${TAB}/home/coder/myrepo"
   STUB_PANE_TEXT="thinking about the failing test$'
 '$'
 'Build failed on tests/test_x.py"
-  export STUB_PS_OUT STUB_PANE_TEXT
+  export STUB_PS_OUT STUB_PANES STUB_PANE_TEXT
   run bash "${SCRIPT}" tail myrepo grok-build-myrepo-abc 40
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"thinking about the failing test"* ]]
@@ -358,6 +364,11 @@ PY
   # The line count has to reach tmux, or 'tail' silently always shows 24 lines.
   grep -q -- '-S	-40' "${STUB_LOG}/tmux" || {
     printf 'the requested line count never reached tmux:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  }
+  # And it has to be aimed at the resolved pane id, not at the session name.
+  grep -q -- "capture-pane${TAB}-p${TAB}-t${TAB}%0${TAB}-S${TAB}-40" "${STUB_LOG}/tmux" || {
+    printf 'capture-pane never carried the resolved pane id:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
     return 1
   }
 }
@@ -393,11 +404,11 @@ PY
   run bash "${SCRIPT}" send myrepo review 'yes, run the tests'
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"typed into review"* ]]
-  grep -q -- 'send-keys	-t	=review	-l	yes, run the tests' "${STUB_LOG}/tmux" || {
+  grep -q -- "send-keys${TAB}-t${TAB}%0${TAB}-l${TAB}yes, run the tests" "${STUB_LOG}/tmux" || {
     printf 'send-keys never carried the literal text:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
     return 1
   }
-  grep -q -- 'send-keys	-t	=review	Enter' "${STUB_LOG}/tmux" || {
+  grep -q -- "send-keys${TAB}-t${TAB}%0${TAB}Enter" "${STUB_LOG}/tmux" || {
     printf 'Enter was never sent:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
     return 1
   }
@@ -410,8 +421,8 @@ PY
   export STUB_PS_OUT STUB_PANES STUB_PANE_TEXT
   run bash "${SCRIPT}" --no-enter send myrepo review 'draft reply'
   [ "${status}" -eq 0 ]
-  grep -q -- 'send-keys	-t	=review	-l	draft reply' "${STUB_LOG}/tmux"
-  ! grep -q -- '	send-keys	-t	=review	Enter' "${STUB_LOG}/tmux"
+  grep -q -- "send-keys${TAB}-t${TAB}%0${TAB}-l${TAB}draft reply" "${STUB_LOG}/tmux"
+  ! grep -q -- "	send-keys${TAB}-t${TAB}%0${TAB}Enter" "${STUB_LOG}/tmux"
 }
 
 @test "coder-sessions: send to an absent session reports failure and types nothing" {
@@ -441,6 +452,94 @@ PY
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"dry run"* ]]
   [ ! -f "${STUB_LOG}/tmux" ] || ! grep -q 'send-keys' "${STUB_LOG}/tmux"
+  # The preview has to show the form the CLI would really send. Printing the "=SESSION"
+  # target it used to send is a preview of a command tmux refuses on a pane.
+  [[ "${output}" != *"-t ="* ]]
+  [[ "${output}" == *"send-keys -t <pane-id> -l <text>"* ]]
+}
+
+# --- the pane-target seam ---------------------------------------------------
+#
+# tmux honours "=" only where a session is what gets resolved. On a pane target it
+# refuses it outright with "can't find pane", and a bare session name is worse than
+# refused: tmux tries it as a prefix, so once the named session is gone "review-2"
+# answers for "review" and a keystroke lands in another agent's prompt. Both halves are
+# pinned here.
+
+@test "coder-sessions: pane_of resolves the whole session name to its pane id" {
+  source_cli
+  STUB_PANES="review${TAB}%0${TAB}1${TAB}5${TAB}grok${TAB}/home/coder/myrepo"$'\n'"review-2${TAB}%7${TAB}1${TAB}5${TAB}grok${TAB}/home/coder/other"
+  export STUB_PANES
+  local socket="${WS_ROOT}/tmux-1000/default"
+  [ "$(pane_of some-container "${socket}" review)" = "%0" ]
+  [ "$(pane_of some-container "${socket}" review-2)" = "%7" ]
+  # A prefix is not a name: tmux would prefix-match "revie" onto "review", and this
+  # CLI has to resolve nothing instead of typing into the wrong agent.
+  [ -z "$(pane_of some-container "${socket}" revie)" ]
+  # A missing argument is refused rather than answered with the first row.
+  if pane_of some-container "" review; then
+    printf 'a missing socket must not resolve a pane\n' >&2
+    return 1
+  fi
+}
+
+@test "coder-sessions: capture-pane and send-keys are aimed at the resolved pane id" {
+  STUB_PS_OUT="$(ps_row myrepo coder-alice-myrepo running)"
+  STUB_PANES="review${TAB}%0${TAB}1${TAB}5${TAB}grok${TAB}/home/coder/myrepo"
+  STUB_PANE_TEXT="yes, run the tests"
+  export STUB_PS_OUT STUB_PANES STUB_PANE_TEXT
+  run bash "${SCRIPT}" send myrepo review 'yes, run the tests'
+  [ "${status}" -eq 0 ]
+  grep -q -- "send-keys${TAB}-t${TAB}%0${TAB}-l${TAB}yes, run the tests" "${STUB_LOG}/tmux" || {
+    printf 'send-keys never carried the resolved pane id:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  }
+  run bash "${SCRIPT}" tail myrepo review 40
+  [ "${status}" -eq 0 ]
+  grep -q -- "capture-pane${TAB}-p${TAB}-t${TAB}%0${TAB}-S${TAB}-40" "${STUB_LOG}/tmux" || {
+    printf 'capture-pane never carried the resolved pane id:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  }
+  # The negative half is the part that pins the hazard.
+  if grep -E '(capture-pane|send-keys)' "${STUB_LOG}/tmux" | grep -q -- "-t${TAB}="; then
+    printf 'a pane command was aimed with the "=" session prefix:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  fi
+  # The other direction is a defect too: has-session resolves a session, where "=" is
+  # correct and exact, so moving it off the session name would break the guard that
+  # reports a send to a session that does not exist.
+  grep -q -- "has-session${TAB}-t${TAB}=review" "${STUB_LOG}/tmux" || {
+    printf 'has-session lost the "=" prefix a session target is correct on:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  }
+}
+
+@test "coder-sessions: a session another name only prefix-matches never takes the keystroke" {
+  STUB_PS_OUT="$(ps_row myrepo coder-alice-myrepo running)"
+  STUB_PANES="review${TAB}%0${TAB}1${TAB}5${TAB}grok${TAB}/home/coder/myrepo"$'\n'"review-2${TAB}%7${TAB}1${TAB}5${TAB}grok${TAB}/home/coder/other"
+  STUB_PANE_TEXT="hi"
+  export STUB_PS_OUT STUB_PANES STUB_PANE_TEXT
+  run bash "${SCRIPT}" send myrepo review 'hello'
+  [ "${status}" -eq 0 ]
+  grep -q -- "send-keys${TAB}-t${TAB}%0${TAB}-l${TAB}hello" "${STUB_LOG}/tmux" || {
+    printf 'the exact session did not receive the text:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  }
+  # %7 is review-2's pane. Reaching it is the wrong-agent keystroke this whole seam
+  # exists to prevent, and a bare name is how it happens. Both halves are an if with an
+  # explicit return rather than `! grep`, because bash exempts a command inverted with `!`
+  # from set -e: measured on bats 1.10.0, a mid-test `! true` is ok while the same line as
+  # the test's last command is not ok. A negation there would pass whatever it found.
+  if grep -q -- "send-keys${TAB}-t${TAB}%7" "${STUB_LOG}/tmux"; then
+    printf 'the keystroke reached the sibling pane:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  fi
+  run bash "${SCRIPT}" tail myrepo review 12
+  [ "${status}" -eq 0 ]
+  if grep -q -- "capture-pane${TAB}-p${TAB}-t${TAB}%7" "${STUB_LOG}/tmux"; then
+    printf 'the capture reached the sibling pane:\n%s\n' "$(cat "${STUB_LOG}/tmux")" >&2
+    return 1
+  fi
 }
 
 # --- launch -----------------------------------------------------------------
