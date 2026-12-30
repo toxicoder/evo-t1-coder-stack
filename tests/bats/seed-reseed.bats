@@ -826,12 +826,44 @@ seed_body_pairs() {
   awk -v mapf="${mapf}" -v fnf="${fnf}" -v body="${body}" "${PAIRS_AWK}" "${body}"
 }
 
+# @function manifest_pair_rows
+# Print one row per payload the config_seed manifest fronts, in the shape
+# marker_pair_rows uses. The manifest is a second seeding channel and the bodies cannot
+# stand in for it: it stages its source verbatim and asks seed_target_owner() whether the
+# target is already the operator's, and that probe reads all three marker spellings, so
+# the guard column is PJT for every row. A payload only the manifest names would
+# otherwise appear in no row at all, and the scan below would call it unfronted.
+# Globals:
+#   REPO_ROOT
+# Arguments:
+#   None
+# Outputs:
+#   One row per manifest source, on stdout
+# Returns:
+#   0 always
+manifest_pair_rows() {
+  local target rest kind source carried rows
+  rows="$(cd "${REPO_ROOT}" && bash -c \
+    'source scripts/lib/config_seed.sh >/dev/null 2>&1; seed_seed_targets')" || return 0
+  while IFS=$'\t' read -r target rest; do
+    [[ -n "${target}" ]] || continue
+    kind="${rest%%:*}"
+    source="${rest#*:}"
+    [[ "${kind}" == "file" || "${kind}" == "exec" ]] || continue
+    carried="$(payload_marker_letters "${REPO_ROOT}/${source}")" || carried=""
+    printf '%s|%s|%s|%s|%s\n' \
+      "scripts/lib/config_seed.sh" "manifest" "PJT" "${source}" "${carried}"
+  done <<<"${rows}"
+  return 0
+}
+
 # @function marker_pair_rows
 # Print every guard/payload pair the seeding bodies front, as
 # "body|guard-label|guard-letters|payloads|carried-letters". payloads is the comma-joined
 # repo-relative payload path or paths, and carried is what those bytes actually hold: an
 # empty carried column is a payload that carries no marker at all, which the scan
-# convicts rather than skips.
+# convicts rather than skips. The manifest channel's rows ride the same list, since a
+# payload it names alone is still fronted by something.
 # Globals:
 #   REPO_ROOT
 # Arguments:
@@ -861,6 +893,7 @@ marker_pair_rows() {
       printf '%s|%s|%s|%s|%s\n' "${body#"${REPO_ROOT}"/}" "${glabel}" "${guard}" "${payloads}" "${carried}"
     done < <(seed_body_pairs "${body}")
   done < <(seed_body_paths)
+  manifest_pair_rows
 }
 
 # @function marker_pair_finding

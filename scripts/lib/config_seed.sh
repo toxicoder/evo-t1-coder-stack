@@ -140,6 +140,12 @@ seed_seed_targets() {
   # skills, because the chat reads ~/.coder and the CLI reads ~/.agents. The
   # coder_script seeds them on a workspace start; this list is what brings a host
   # tree, or a workspace that missed a boot, to the same bytes.
+  #
+  # The drawio lane's skill is seeded by this manifest alone, the way
+  # grok-build-delegation is: the lane is declared in the rendered
+  # ~/.grok/config.toml rather than laid by a coder_script body, so there is no
+  # boot body whose payload list would have to carry the same two rows, and a
+  # workspace that missed a boot is repaired from here only.
   # shellcheck disable=SC2088
   printf '%s\n' \
     '~/.tmux.conf	file:templates/common/tmux.conf' \
@@ -220,6 +226,8 @@ seed_seed_targets() {
     '~/.agents/skills/council-of-models/SKILL.md	file:templates/common/council-of-models.SKILL.md' \
     '~/.coder/skills/team-of-reviewers/SKILL.md	file:templates/common/team-of-reviewers.SKILL.md' \
     '~/.agents/skills/team-of-reviewers/SKILL.md	file:templates/common/team-of-reviewers.SKILL.md' \
+    '~/.coder/skills/drawio-diagrams/SKILL.md	file:templates/common/drawio-diagrams.SKILL.md' \
+    '~/.agents/skills/drawio-diagrams/SKILL.md	file:templates/common/drawio-diagrams.SKILL.md' \
     '~/.grok/mcp-cache-proxy/config.json	file:templates/common/mcp-cache-proxy.json' \
     '~/.grok/notes-setup.sh	file:templates/common/notes-setup.sh' \
     '~/.grok/bin/grok-build-terminal	exec:templates/common/grok-build-terminal.sh' \

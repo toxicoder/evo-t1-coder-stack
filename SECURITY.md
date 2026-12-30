@@ -538,6 +538,50 @@ credential chain):
   the flag on and a key present, the trust boundary widens outbound to Context7's
   API.
 
+### The drawio MCP server
+
+- **The `drawio` MCP server is default-on and carries no credential at all.**
+  The gate is the template variable `drawio_mcp`, `true` by default in both
+  templates, and `scripts/push-template.sh` relays `DRAWIO_MCP=false` from the
+  stack env file as `--var drawio_mcp=false`, dropping the block everywhere on
+  the next push. The `@drawio/mcp` package has no credential and no auth
+  concept - there is no `AUTH_TOKEN` anywhere in it - and the stack's draw.io
+  instance has no login of its own and speaks plain HTTP on the LAN
+  (`docker-compose.yml` publishes `${DRAWIO_PORT:-8185}:8080`), so this lane
+  adds no row to the credential table above: there is no secret for it to
+  carry.
+- **The base URL steers where a diagram opens; it gates nothing.** The package
+  never requests `DRAWIO_BASE_URL`: it concatenates the value into a diagram
+  URL and hands that URL to a browser, so the whole diagram rides in the URL
+  fragment and no persistent instance is needed. `scripts/push-template.sh`
+  composes the value from `DRAWIO_PORT` as `http://host.docker.internal:<port>`
+  (8185 by default) - the host gateway on purpose, because the compose-internal
+  `drawio:8080` does not resolve inside a workspace. Diagram XML leaves the
+  machine only inside that URL, and the instance stores no diagrams (the
+  compose service carries no volume), so a link is not a copy: an agent that
+  wants the diagram keeps the XML itself.
+- **The one content-carrying call is off.** `DRAWIO_ICON_SERVICE_URL = "off"`
+  resolves to null (`off`, `none`, `0` and `false` all do), so `search_shapes`
+  skips the `icons.diagrams.net` icon lookup - the one outbound request the
+  package makes that would carry the agent's own query text off the machine,
+  and it is off. `DRAWIO_BROWSER = "off"` suppresses the `xdg-open` spawn; the
+  tools still return the full URL, so an operator can open a diagram by hand.
+- **What remains is documented, not suppressed.** There is no telemetry,
+  analytics, update check or phone-home anywhere in the package, but four
+  egress paths stay open: `viewer.diagrams.net` serves the libavoid routing
+  bundle at install time and revalidates it lazily; `viewer.diagrams.net`
+  serves `drawio-elk.min.js` on the first `postLayout: "elk"`;
+  `cdn.jsdelivr.net/gh/jgraph/drawio-mcp@main/shape-search/search-index.json`
+  (about 4.8 MB) is fetched on the first `search_shapes` and tracks a
+  third-party `main` branch; and `search_shapes` can bake an `image=` style
+  pointing at a hardcoded `https://app.diagrams.net/`. The ELK and shape-index
+  URLs have no `off` sentinel, and a non-HTTP value is read as a local file
+  path the package does not ship, so pointing them at local files would break
+  those two tools instead of closing the calls - that trade is why they remain.
+- The lane's detail - the ten tools, the XML rules, what leaves the box - lives
+  in the `drawio-diagrams` skill and in
+  [docs/grok-build-and-agents.md](docs/grok-build-and-agents.md).
+
 ### The hosted grok-web-search model
 
 - **The native `web_search` tool dials a hosted endpoint, and the key travels by
