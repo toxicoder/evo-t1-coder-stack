@@ -309,9 +309,10 @@ pane_rows() {
 # Arguments:
 #   $1 - container name; $2 - socket path; $3 - session name
 # Outputs:
-#   The pane id on stdout, or nothing
+#   The pane id on stdout, or nothing when the session has no pane on that server
 # Returns:
-#   0 when a pane id was printed; 1 when an argument is missing or nothing matched
+#   0 whether or not a pane matched, so a caller tests the output rather than the status
+#   under this script's `set -e`; 1 only when an argument is missing
 pane_of() {
   local container="${1:-}" socket="${2:-}" want="${3:-}"
   [ -n "${socket}" ] && [ -n "${want}" ] || return 1
