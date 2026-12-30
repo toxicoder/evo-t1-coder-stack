@@ -1386,9 +1386,12 @@ session has no search tool.
 
 ### Context7 or GitHub tools missing in Grok Build -> parked MCP block, or a handshake with nothing to authenticate
 
-The three MCP servers (`github`, `context7`, `searxng`) ship by default, so a lane
-missing from a session has one of three shapes: the block absent from the rendered
+The four MCP servers (`github`, `context7`, `searxng`, `drawio`) ship by default, so a
+lane missing from a session has one of three shapes: the block absent from the rendered
 config, the `command=` binary absent from the golden image, or the credential absent.
+The drawio lane never reaches the third shape: it has no credential and no auth
+concept, and the only thing the check asks of it beyond the block is its `command=`
+(`scripts/lib/mcp_lane_report.py:78`).
 
 #### Start with mcp-check
 
@@ -1401,9 +1404,12 @@ you are in (an undeclared lane is a failure, a missing binary a warning).
 #### A park is not a defect
 
 A *park* is deliberate and looks like this: `GITHUB_MCP=false` / `CONTEXT7_MCP=false` /
-`SEARCH_MCP=false` in `.env` (relayed by `push-template.sh`) or
-`--var github_mcp=false` / `--var context7_mcp=false` / `--var search_mcp=false` on a
-template push. With none of those set, a missing block is a defect, not a park.
+`SEARCH_MCP=false` / `DRAWIO_MCP=false` in `.env` (relayed by `push-template.sh`) or
+`--var github_mcp=false` / `--var context7_mcp=false` / `--var search_mcp=false` /
+`--var drawio_mcp=false` on a template push. With none of those set, a missing block
+is a defect, not a park. `.env.example` ships `DRAWIO_MCP=` empty, and empty is on:
+the push only says anything when the value is exactly `false`
+(`scripts/push-template.sh:749-752`).
 
 #### The shapes, one by one
 
@@ -1427,6 +1433,46 @@ template push. With none of those set, a missing block is a defect, not a park.
   workspace, or install the pinned package into the running box (`npm i -g --prefix
   /opt/npm-global searxng-mcp-server@<pin>`, the pins live in
   `images/dev/tool-versions.env`).
+- The drawio lane carries one more cause of a lost block, and it is the one a workspace
+  hits first: `bazelisk run //scripts:mcp-check` requires the lane by default now
+  (`DEFAULT_LANES="searxng,context7,drawio"`, `scripts/mcp-check.sh:126`), so a
+  workspace whose profile was rendered before the lane landed reports the block as
+  missing. Measured 2026-12-30 on a workspace that predates the bake, where the run
+  reported `error: drawio: declared not declared in <profile> - the default render
+  declares it, so a push passed its gate false or the template is old`, with no remedy
+  after it.
+  - The remedy is a workspace restart, not `refresh-configs`. That CLI re-materializes
+    the stack's managed files - `~/.grok/AGENTS.md` and the rest of the reseed set -
+    and `~/.grok/config.toml` is absent from that set by design, because it renders
+    per workspace (`scripts/lib/config_seed.sh:85-88`,
+    `scripts/refresh-configs.sh:6-8`). The startup script is the only thing that
+    re-renders it, so stop and start the workspace on a template version that carries
+    the lane.
+  - A restart alone is not enough on an image that predates the bake: the rendered
+    block names `/opt/npm-global/bin/drawio-mcp`, and the check prints no remedy for
+    a missing drawio block while that binary is absent (`scripts/mcp-check.sh:275-280`),
+    which makes it the image drift above rather than a lost block.
+  - On a host home - a laptop, CI, or the contributor container - the re-materialize
+    route is `bazelisk run //scripts:seed-dev-env`, and that render drops
+    `[mcp_servers.drawio]` unless the run carries `--drawio-mcp`: the lane has no key
+    of its own the way context7 has `CONTEXT7_API_KEY`, so the flag is the whole
+    verdict (`scripts/seed-dev-env.sh:111-113`, `:217`).
+- A declared drawio server whose `command=` the box cannot find is the same image
+  drift one package later: the block names `/opt/npm-global/bin/drawio-mcp`, and an
+  image built before `DRAWIO_MCP_VERSION` was pinned never got it
+  (`images/dev/tool-versions.env:102`, pin `1.15.5`).
+  - Rebuild `evo-t1-dev` and recreate the workspace, or install the pinned package
+    into the running box (`npm i -g --prefix /opt/npm-global @drawio/mcp@<pin>`). The
+    check prints that exact command when the binary is the thing missing.
+- A drawio lane parked on purpose is indistinguishable from a lost block from inside
+  the workspace: read `.env` on the stack host for `DRAWIO_MCP=false`, or the last
+  push's `--var drawio_mcp=false`.
+- A drawio lane that answers but opens no browser is not broken. The rendered block
+  sets `DRAWIO_BROWSER = "off"`, which suppresses the `xdg-open` spawn, and
+  `open_drawio_xml` still returns the full URL as the first line of its result, so
+  hand that URL to the operator. `DRAWIO_ICON_SERVICE_URL = "off"` is the other
+  sentinel and it only drops the icon call inside `search_shapes`
+  (`templates/workspace/grok-config.toml.tftpl:896-898`).
 - A `~/.grok/config.toml` carrying neither the `managed-by: evo-t1-coder-stack` line
   nor the `__evoT1Stack = true` key is a file the stack stopped managing, so neither
   the startup script nor the seed writes it again and its default lanes never arrive.

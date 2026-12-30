@@ -46,8 +46,8 @@
 # allowed, the two tables byte-identical between the twins, and the .gitignore
 # side that keeps a populated variant out of a commit while the key list a repo
 # ships stays addable. It also pins the research half of the same tables: both
-# twins pre-allow the two read-only lane tools, byte-identically, inside the
-# [permission] table, with the write-capable github server left out.
+# twins pre-allow the three lane tools (searxng, context7, drawio), byte-identically,
+# inside the [permission] table, with the write-capable github server left out.
 # It also pins the GitHub issue etiquette the seed teaches and docs/branching.md
 # restates: read the report before planning, search the tracker before filing,
 # one closing keyword in the pull request body, a keyword that matches what that
@@ -815,14 +815,80 @@ setup() {
   done
 }
 
+@test "drawio lane: both config twins carry the gated drawio block, whole inside its gate" {
+  # drawio_mcp (template default: true) gates the [mcp_servers.drawio] block, and
+  # push-template.sh passes one --var array to BOTH pushes, so the gate and the
+  # block have to exist in each twin; a twin that lost the gate would render the
+  # server unconditionally or never, depending on the pushed default. The body is
+  # sliced out between its own %{if drawio_mcp~} and %{endif~} rather than merely
+  # grepped, because that pair is the whole drop mechanism: DRAWIO_MCP=false
+  # reaches the render as --var drawio_mcp=false (pinned in push-template.bats),
+  # so a lane line that sat outside the pair would survive the switch the
+  # template's own comment tells the operator to use.
+  local tpl line block ctf tf vblock
+  for tpl in "${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/grok-config.toml.tftpl"; do
+    [[ -f "${tpl}" ]] || skip "config template not reachable from ${REPO_ROOT}"
+    run grep -F '%{if drawio_mcp~}' "${tpl}"
+    [ "${status}" -eq 0 ]
+    block="$(sed -n '/^%{if drawio_mcp~}$/,/^%{endif~}$/p' "${tpl}")"
+    [ -n "${block}" ]
+    # The pinned body: the binary the golden image bakes, both sub-tables, and the
+    # three env keys the package reads. DRAWIO_BASE_URL is the one interpolated
+    # value, and its source is pinned below with the render map.
+    for line in '[mcp_servers.drawio]' \
+      'command = "/opt/npm-global/bin/drawio-mcp"' \
+      'enabled = true' \
+      '[mcp_servers.drawio.env]' \
+      'DRAWIO_BASE_URL = "${drawio_url}"' \
+      'DRAWIO_ICON_SERVICE_URL = "off"' \
+      'DRAWIO_BROWSER = "off"'; do
+      [[ "${block}" == *"${line}"* ]] || {
+        printf 'FAIL: %s: the drawio gate does not render %s\n' "${tpl}" "${line}" >&2
+        return 1
+      }
+    done
+    # Both of the lane's tables sit inside the slice, so the switch drops the lane
+    # whole: a third [mcp_servers.drawio...] line anywhere in the twin is a table
+    # rendered ungated, which is the half-lane failure this counts for.
+    [ "$(grep -cF '[mcp_servers.drawio' "${tpl}")" -eq 2 ]
+    [ "$(printf '%s\n' "${block}" | grep -cF '[mcp_servers.drawio')" -eq 2 ]
+    # One gate, spelled the way the render reads it: a second %{if drawio_mcp~}
+    # would be a second copy of the lane, and a stray space is not that gate.
+    [ "$(grep -cF '%{if drawio_mcp~}' "${tpl}")" -eq 1 ]
+  done
+  # Both coder.tf twins declare the pair, both defaulting on, and both main.tf
+  # twins feed the render map and the agent environment. A ${drawio_url} with no
+  # map entry renders empty, which is the compiled-in app.diagrams.net default the
+  # lane exists to override.
+  for ctf in "${REPO_ROOT}/templates/workspace/coder.tf" "${REPO_ROOT}/templates/devcontainer/coder.tf"; do
+    run grep -F 'variable "drawio_mcp"' "${ctf}"
+    [ "${status}" -eq 0 ]
+    vblock="$(sed -n '/variable "drawio_mcp"/,/^}/p' "${ctf}")"
+    [[ "${vblock}" == *"default     = true"* ]]
+    run grep -F 'variable "drawio_url"' "${ctf}"
+    [ "${status}" -eq 0 ]
+    vblock="$(sed -n '/variable "drawio_url"/,/^}/p' "${ctf}")"
+    [[ "${vblock}" == *"default     = \"http://host.docker.internal:8185\""* ]]
+  done
+  for tf in "${REPO_ROOT}/templates/workspace/main.tf" "${REPO_ROOT}/templates/devcontainer/main.tf"; do
+    run grep -Eq 'drawio_mcp[[:space:]]+=[[:space:]]+var\.drawio_mcp' "${tf}"
+    [ "${status}" -eq 0 ]
+    run grep -Eq 'drawio_url[[:space:]]+=[[:space:]]+var\.drawio_url' "${tf}"
+    [ "${status}" -eq 0 ]
+    run grep -Eq 'DRAWIO_BASE_URL[[:space:]]+=[[:space:]]+var\.drawio_url' "${tf}"
+    [ "${status}" -eq 0 ]
+  done
+}
+
 @test "research lanes: both config twins pre-allow the read-only lane tools" {
   # A declared MCP server still needs a grant per tool call, and a headless run
   # (`grok -p`, which is how the delegation skill launches its children) has
   # nobody to ask: the call comes back "headless run cannot ask for approval"
-  # and the session loses the web and the docs lane outright. Both twins
-  # therefore ship one identical allow list for the two read-only lanes. The
-  # github server is deliberately absent: its tools write with the owner's
-  # minted token, so those keep prompting for a human.
+  # and the session loses the web, the docs and the diagram lanes outright. Both
+  # twins therefore ship one identical allow list for the three pre-allowed lanes
+  # (searxng, context7 and drawio). The github server is deliberately absent: its
+  # tools write with the owner's minted token, so those keep prompting for a human.
   local tpl allow_block="" seen=""
   for tpl in "${REPO_ROOT}/templates/workspace/grok-config.toml.tftpl" \
     "${REPO_ROOT}/templates/devcontainer/grok-config.toml.tftpl"; do
@@ -831,6 +897,7 @@ setup() {
     [ "${status}" -eq 0 ]
     [[ "${output}" == *'"MCPTool(searxng__*)"'* ]]
     [[ "${output}" == *'"MCPTool(context7__*)"'* ]]
+    [[ "${output}" == *'"MCPTool(drawio__*)"'* ]]
     if [[ -z "${seen}" ]]; then
       seen="1"
       allow_block="${output}"
@@ -844,6 +911,7 @@ setup() {
     [ "${status}" -eq 0 ]
     [[ "${output}" == *'"MCPTool(searxng__*)"'* ]]
     [[ "${output}" == *'"MCPTool(context7__*)"'* ]]
+    [[ "${output}" == *'"MCPTool(drawio__*)"'* ]]
     [ "$(printf '%s\n' "${output}" | grep -c '^allow = \[')" -eq 1 ]
   done
   # A write-capable server pre-allowed would be a quiet privilege grant.

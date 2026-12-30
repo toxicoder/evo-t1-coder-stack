@@ -2934,7 +2934,7 @@ decisions stop at the top-level chat.
 
 ### What seeds the agent's context
 
-Twenty-six files seed into every new workspace, each on the reseed contract in
+Twenty-eight files seed into every new workspace, each on the reseed contract in
 [How a seeded file becomes yours](#how-a-seeded-file-becomes-yours) - absent gets this
 boot's bytes, a copy still carrying the stack marker gets them again, a marker-free copy is
 left alone. The fleet family adds seventeen more paths under `~/.grok/agents`,
@@ -2967,6 +2967,8 @@ left alone. The fleet family adds seventeen more paths under `~/.grok/agents`,
 24. `~/.agents/skills/ez-micro-plan/scripts/plan_check.py`
 25. `~/.coder/skills/trunk-refactor/SKILL.md`
 26. `~/.agents/skills/trunk-refactor/SKILL.md`
+27. `~/.coder/skills/drawio-diagrams/SKILL.md`
+28. `~/.agents/skills/drawio-diagrams/SKILL.md`
 
 #### What each numbered path is for
 
@@ -3028,6 +3030,13 @@ left alone. The fleet family adds seventeen more paths under `~/.grok/agents`,
   `coder_script.trunk_refactor_command` off `templates/common/trunk-refactor-seed.sh.tftpl` -
   the first command of that family to buy a body of its own, and that body carries that one
   runbook and nothing else. Same reseed contract and the same `cp` twin rule.
+- 27-28 are `/drawio-diagrams`, and they have no body: the `config_seed` manifest in
+  `scripts/lib/config_seed.sh` writes both copies, the way it writes
+  `grok-build-delegation`. A seed body would have been the usual route, and the devcontainer
+  twin is the reason it is not - it carries within a couple of hundred bytes of the 126976
+  byte budget `//tests:bats_startup_script_size_test` weighs every body against, so the
+  manifest is the channel that still has room. Same reseed contract and the same `cp` twin
+  rule.
 
 #### The memory and skill trio
 

@@ -736,6 +736,8 @@ Nothing else about GitHub travels in a `--var`.
 | `CONTEXT7_API_KEY` | `--var context7_api_key=...` | only when non-empty; the value is never logged |
 | `SEARCH_MCP` | `--var search_mcp=false` | only when the value is `false` (the SearXNG MCP server is on by default and is the stack's search lane; any other value pushes nothing and the template default stands) |
 | `STACK_SEARCH_PORT` | `--var searxng_url=http://host.docker.internal:<port>` | always; a blank or non-numeric value falls back to `8181` |
+| `DRAWIO_MCP` | `--var drawio_mcp=false` | only when the value is `false` (the drawio MCP server is on by default and is the stack's diagram lane; any other value pushes nothing and the template default stands) |
+| `DRAWIO_PORT` | `--var drawio_url=http://host.docker.internal:<port>` | always; a blank or non-numeric value falls back to `8185` |
 | `INFISICAL_ENABLED` | `--var infisical_enabled=true` | only when truthy (`on`/`1`/`true`/`yes`); absent, blank or any other value passes nothing and each template's own `default = false` stands |
 | `INFISICAL_PULL_ON_START` | `--var infisical_pull_on_start=true` | only when truthy **and** `INFISICAL_ENABLED` is truthy, because it is read inside that branch |
 | `INFISICAL_PORT` | `--var infisical_url=http://host.docker.internal:<port>` | read inside the `INFISICAL_ENABLED` branch, so a vault-off push passes no URL at all; the value is composed rather than forwarded, and an unset, blank or non-numeric port falls back to the published `8182` |
@@ -745,11 +747,11 @@ Nothing else about GitHub travels in a `--var`.
 | `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET` | `--var infisical_client_secret=...` | same; handled exactly as `context7_api_key` is, so the value reaches the CLI as an argument and appears in no log line, including the line that says it was passed |
 | `INFISICAL_ENVIRONMENT` | `--var infisical_environment=...` | same reader and same condition |
 
-#### The three MCP switches and the search port
+#### The four MCP switches and their ports
 
-- `GITHUB_MCP`, `CONTEXT7_MCP` and `SEARCH_MCP` share one polarity: all three MCP blocks
-  ship from the template default (`true`), so the only value worth setting is `false`,
-  and `true`/unset/empty pushes nothing at all.
+- `GITHUB_MCP`, `CONTEXT7_MCP`, `SEARCH_MCP` and `DRAWIO_MCP` share one polarity: all four
+  MCP blocks ship from the template default (`true`), so the only value worth setting is
+  `false`, and `true`/unset/empty pushes nothing at all.
 - The research lanes split by question type: a library, framework, CLI or
   setup question goes to `context7` (resolve the library id first, then query
   docs on that id), anything else on the web goes to the native `web_search`
@@ -763,6 +765,32 @@ Nothing else about GitHub travels in a `--var`.
   `dev-stack.env` carries `18181` still names `8181` unless the key is set in `.env`
   too. A workspace dials the host gateway, where the compose network does not help,
   so the port in the rendered `SEARXNG_URL` has to be the one actually published.
+- The drawio port travels the same route: `drawio_url` is composed from `DRAWIO_PORT`
+  (`scripts/push-template.sh:763-772`), the compose service publishes
+  `"${DRAWIO_PORT:-8185}:8080"` (`docker-compose.yml:908-909`), and a blank or
+  non-numeric value falls back to `8185` rather than being pushed verbatim. The
+  host-gateway spelling is deliberate on both lanes: compose-internal `drawio:8080`
+  does not resolve inside a workspace, so the rendered address has to name the port
+  the host publishes.
+- The drawio block carries no credential and no auth concept, and it sets two
+  sentinels the other three lanes do not (`templates/workspace/grok-config.toml.tftpl:890-898`,
+  byte-identical in the devcontainer twin): `DRAWIO_ICON_SERVICE_URL = "off"` resolves
+  to null, which makes `search_shapes` skip the `icons.diagrams.net` call - the one
+  outbound request the package makes that carries content, the query text itself -
+  and `DRAWIO_BROWSER = "off"` suppresses the `xdg-open` spawn while
+  `open_drawio_xml` still returns the full URL as its first line. The package never
+  asks the instance for anything: it concatenates `DRAWIO_BASE_URL` into a link and
+  hands that link to a browser, so the key steers where a diagram opens and stops no
+  egress. The compiled-in default (`https://app.diagrams.net/`) is off the stack, which
+  is why the LAN address is always supplied.
+- Three destinations stay open on purpose and are not overridden: `viewer.diagrams.net`
+  (the libavoid routing bundle, and `drawio-elk.min.js` on the first `postLayout: "elk"`),
+  `cdn.jsdelivr.net` (the shape index `search_shapes` fetches on its first call), and the
+  hardcoded `https://app.diagrams.net/` a `search_shapes` `image=` style can carry. The
+  first two have no `off` sentinel, and a non-http value is read as a local file path the
+  package does not ship, so pointing them at local files breaks those tools instead of
+  closing the calls. There is no telemetry, no analytics, no update check and no
+  phone-home anywhere in the package.
 
 #### The clone and the agent URL
 
@@ -1047,6 +1075,8 @@ alias (`templates/workspace/coder.tf:37-40`).
 | `github_mcp` | `true` | Wires the `github` MCP HTTP server into Grok's rendered `config.toml`. Its `Authorization` header names `$GH_TOKEN` and nothing else, so no token value is ever part of a template variable. Set `GITHUB_MCP=false` and re-push to drop the block. |
 | `context7_mcp` | `true` | Wires the cached `context7` MCP stdio server into Grok's rendered `config.toml`. The key is optional, so it ships without one. Set `CONTEXT7_MCP=false` and re-push to drop the block. |
 | `context7_api_key` | `""`, `sensitive` | Handed to the workspace as `CONTEXT7_API_KEY`. The rendered file names the variable. |
+| `drawio_mcp` | `true` | Wires the `drawio` MCP stdio server (`@drawio/mcp`) into Grok's rendered `config.toml`: the diagram lane, whose tools read, write and lay out `.drawio` XML, Mermaid and CSV. It carries no credential and no auth concept, so the gate decides the block and nothing else (`templates/workspace/coder.tf:273-277`, `templates/devcontainer/coder.tf:254-258`). Set `DRAWIO_MCP=false` and re-push to drop the block. |
+| `drawio_url` | `http://host.docker.internal:8185` | The base URL the rendered block hands the lane as `DRAWIO_BASE_URL`. The package never fetches that address - it concatenates it into a link and hands the link to a browser - so the value steers where a diagram opens and stops no egress, and the compiled-in default (`https://app.diagrams.net/`) is off the stack (`templates/workspace/coder.tf:284-287`). `//scripts:push-template` composes it as `http://host.docker.internal:<DRAWIO_PORT>` rather than forwarding a key, the same route `searxng_url` takes (`scripts/push-template.sh:763-772`, `templates/workspace/main.tf:718-719`). |
 | `grok_config_extra` | `""` | The **Grok config extras** textarea: free-form TOML appended verbatim, under a comment header, to that workspace's rendered `~/.grok/config.toml`. |
 | `infisical_enabled` | `false` | The vault's switch, and the first of two gates. Off means the workspace cannot tell Infisical exists: no `INFISICAL_*` key in the agent env, no `coder_script.infisical_secrets` at all (`templates/workspace/main.tf:965-966`), no boot log line. Forwarded only as `--var infisical_enabled=true` for a truthy `.env` `INFISICAL_ENABLED` (`scripts/push-template.sh:802-804`), which is the deliberate inverse of `OBSERVABILITY_ENABLED` - that bundle ships on, so here an absent key is off (`scripts/push-template.sh:789-796`). All eight `infisical_*` variables exist in both twins (`templates/workspace/coder.tf:291-358`, `templates/devcontainer/coder.tf:273-340`). |
 | `infisical_url` | `""` | Handed to the boot fetch as `INFISICAL_DOMAIN`: the base URL of the self-hosted instance, e.g. `http://host.docker.internal:8182`. The CLI dials Infisical Cloud when handed no domain, so an empty value disables the fetch rather than guessing one, and a self-hosted vault nobody names is a wrong-server bug (`templates/workspace/coder.tf:299-303`). `//scripts:push-template` composes the value as `http://host.docker.internal:<INFISICAL_PORT>` rather than forwarding `.env`'s `INFISICAL_URL`, because that key is the address the stack host dials and a workspace has to reach the host gateway instead (`scripts/push-template.sh:806-827`). |
@@ -1100,8 +1130,9 @@ alias (`templates/workspace/coder.tf:37-40`).
   public rate limit and private libraries are the only thing out of reach.
 - That keyless block is the pushed default and what a fresh deploy gets, since nothing in git
   carries a key, and `bazelisk run //scripts:mcp-check` only warns about it.
-- Park a lane deliberately with `GITHUB_MCP=false` / `CONTEXT7_MCP=false` in `.env` (relayed
-  by `push-template.sh`) or `--var github_mcp=false` / `--var context7_mcp=false` on
+- Park a lane deliberately with `GITHUB_MCP=false` / `CONTEXT7_MCP=false` /
+  `DRAWIO_MCP=false` in `.env` (relayed by `push-template.sh`) or
+  `--var github_mcp=false` / `--var context7_mcp=false` / `--var drawio_mcp=false` on
   the push; a block missing from a render that got neither of those is a defect, not a
   park.
 - Fill the context7 key with `CONTEXT7_API_KEY` in `.env` plus a re-push when a
@@ -1537,7 +1568,7 @@ log. The probe reads its three paths from the environment, which is how
    otherwise opens a numbered sibling.
 5. Seeds the Coder Agents context files, then the shared code-server User settings, only
    for files that are absent.
-6. Renders `~/.grok/config.toml` (the three gated MCP servers ship by default; the five
+6. Renders `~/.grok/config.toml` (the four gated MCP servers ship by default; the five
    offline stdio ones are not declared).
 7. **Clones a non-empty Git repository field** into `/home/coder/workspace/<repo-name>`
    (in `devcontainer`, onto the `/srv/coder-devcontainers/<workspace-id>` bind).
@@ -2399,10 +2430,11 @@ summary: N ok, W warnings, F failed (+Ns, <body>)   boot_summary
   instead of being expanded there, and the CLI expands it from the agent environment. The
   same holds for the `CONTEXT7_API_KEY` reference.
 - `grok_config` arrives already rendered from `grok-config.toml.tftpl`. Its boolean keys
-  `github_mcp`, `search_mcp` and `context7_mcp` only decide whether their
+  `github_mcp`, `search_mcp`, `context7_mcp` and `drawio_mcp` only decide whether their
   `[mcp_servers.*]` block appears, and no credential byte is part of that decision;
-  `search_url` supplies the URL the searxng block dials, and the workspace affinity key is
-  a per-workspace routing hint (a workspace UUID, not a secret).
+  `search_url` and `drawio_url` supply the URLs the searxng and drawio blocks carry, and
+  the workspace affinity key is a per-workspace routing hint (a workspace UUID, not a
+  secret).
 
 ### Cloning as the workspace user
 

@@ -75,6 +75,7 @@ LANE_REQUIREMENTS: dict[str, LaneRequirement] = {
         "env_key": "CONTEXT7_API_KEY",
         "cache_config": True,
     },
+    "drawio": {"transport": "stdio", "env_key": "DRAWIO_BASE_URL"},
     "github": {"transport": "http"},
 }
 
@@ -254,7 +255,7 @@ def check_doctor(lane: str, report: JsonDict | None) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", required=True, help="path to ~/.grok/config.toml")
-    parser.add_argument("--lanes", default="searxng,context7",
+    parser.add_argument("--lanes", default="searxng,context7,drawio",
                         help="comma-separated lanes to require")
     parser.add_argument("--doctor", default="",
                         help="a `grok mcp doctor --json` capture to fold in")

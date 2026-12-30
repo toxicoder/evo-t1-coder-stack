@@ -1046,6 +1046,103 @@ EVO_RENDER_REPO_BODY
     '[mcp_servers.github]'
 }
 
+@test "seed-dev-env: the drawio lane is kept only when --drawio-mcp says so" {
+  load_seed_api
+  local scratch home out root tpl fresh
+  scratch="$(make_scratch)"
+  home="${scratch}/home"
+  out="${scratch}/config.toml"
+
+  # A fixture root rather than this checkout's twin: what this pins is the
+  # caller's half of the lane, the verdict the CLI hands the stripper. The body
+  # is the pinned block verbatim, gate lines included, so the assertion is about
+  # the flag and not about the twin's prose.
+  root="${scratch}/repo"
+  mkdir -p "${root}/templates/workspace"
+  tpl="${root}/templates/workspace/grok-config.toml.tftpl"
+  printf '%s\n' \
+    '[subagents]' \
+    '# fleet-width: ${grok_subagent_fleet_width}' \
+    'max_concurrent = ${grok_subagent_max_concurrent}' \
+    '%{if drawio_mcp~}' \
+    '[mcp_servers.drawio]' \
+    'command = "/opt/npm-global/bin/drawio-mcp"' \
+    'enabled = true' \
+    '' \
+    '[mcp_servers.drawio.env]' \
+    'DRAWIO_BASE_URL = "${drawio_url}"' \
+    'DRAWIO_ICON_SERVICE_URL = "off"' \
+    'DRAWIO_BROWSER = "off"' \
+    '%{endif~}' >"${tpl}"
+
+  # No verdict: the block goes whole, gate lines and body alike, so a home that
+  # never asked for the lane keeps the file it shipped with before the lane.
+  seed_render_grok_config "${tpl}" "${out}" "${home}" 0
+  assert_not_fixed "no verdict drops the lane" "${out}" '[mcp_servers.drawio]'
+  assert_not_fixed "and its env table" "${out}" 'DRAWIO_BASE_URL'
+  assert_not_fixed "no if directive" "${out}" '%{if'
+  assert_not_fixed "no endif directive" "${out}" '%{endif'
+
+  # The verdict keeps the body and loses only the gate lines.
+  seed_render_grok_config "${tpl}" "${out}" "${home}" 0 1
+  assert_fixed "the verdict keeps the lane" "${out}" '[mcp_servers.drawio]'
+  assert_fixed "the binary launches by absolute path" "${out}" \
+    'command = "/opt/npm-global/bin/drawio-mcp"'
+  assert_fixed "the icon supplement is off" "${out}" 'DRAWIO_ICON_SERVICE_URL = "off"'
+  assert_fixed "the browser spawn is off" "${out}" 'DRAWIO_BROWSER = "off"'
+  assert_not_fixed "no if directive survives" "${out}" '%{if'
+  assert_not_fixed "no endif directive survives" "${out}" '%{endif'
+  # A kept block is still a parser's input, not a grep's: the rendered file has
+  # to load, or the CLI reads none of it.
+  python3 -c 'import tomllib,sys; tomllib.load(open(sys.argv[1],"rb"))' "${out}"
+  # The kept block is the one place a terraform interpolation could survive into
+  # a laptop home, where no Coder variable resolves it. The sed fills it on the
+  # search lane's shape, so what lands is an address and not ${drawio_url}.
+  assert_fixed "the drawio url is substituted" "${out}" \
+    'DRAWIO_BASE_URL = "http://host.docker.internal:8185"'
+  assert_not_fixed "no interpolation left in the render" "${out}" '${'
+
+  # The operator's knob wins over the twin's default, the way SEARXNG_URL does.
+  DRAWIO_URL='http://host.docker.internal:18185' \
+    seed_render_grok_config "${tpl}" "${out}" "${home}" 0 1
+  assert_fixed "DRAWIO_URL env wins" "${out}" \
+    'DRAWIO_BASE_URL = "http://host.docker.internal:18185"'
+
+  # An ampersand is an ordinary URL character, and inside a sed replacement it means
+  # the text the expression matched. Unescaped, it hands ${drawio_url} straight back
+  # into the rendered home - the one thing the substitution exists to prevent - and
+  # neither guard below can see a surviving ${.
+  DRAWIO_URL='http://host.docker.internal:18185/?a=1&b=2' \
+    seed_render_grok_config "${tpl}" "${out}" "${home}" 0 1
+  assert_fixed "an ampersand in the url survives substitution" "${out}" \
+    'DRAWIO_BASE_URL = "http://host.docker.internal:18185/?a=1&b=2"'
+  assert_not_fixed "and no placeholder rides back in with it" "${out}" '${drawio_url'
+
+  # The two lanes are separate predicates: a context7 verdict keeps no drawio.
+  seed_render_grok_config "${tpl}" "${out}" "${home}" 1 0
+  assert_not_fixed "a context7 verdict keeps no drawio" "${out}" '[mcp_servers.drawio]'
+
+  # The verdict reaches the writer through its own parameter, which is the seam
+  # seed_dev_env feeds and the CLI reaches through main.
+  seed_write_grok_config "${home}" "${root}" 0 0 0 1
+  assert_fixed "the writer carries the verdict" "${home}/.grok/config.toml" \
+    '[mcp_servers.drawio]'
+  assert_not_fixed "the written block carries no interpolation" \
+    "${home}/.grok/config.toml" '${'
+
+  # End to end through the CLI on a fresh home: the flag has to parse and the
+  # render has to survive it. The block is not asserted here, because this
+  # checkout's twin does not carry it yet; the two assertions above are what the
+  # flag decides.
+  fresh="${scratch}/fresh"
+  run_seed "${fresh}" --drawio-mcp
+  [ "${status}" -eq 0 ]
+  assert_file_exists "the flag did not break the render" "${fresh}/.grok/config.toml"
+  assert_not_fixed "no directive left behind" "${fresh}/.grok/config.toml" '%{'
+  assert_not_fixed "no drawio interpolation reached the home" \
+    "${fresh}/.grok/config.toml" '${drawio_url'
+}
+
 @test "seed-dev-env: seed_write_helpers unfolds terraform dollars and dry-run writes nothing" {
   load_seed_api
   local scratch home

@@ -133,9 +133,12 @@ scratch_home() {
   # publish at ~/.grok/notes-setup.sh (1), and the two terminal launchers the shared
   # body writes under ~/.grok/bin and chmods +x (2) -- exec: rows, because a terminal
   # profile that execs a 644 launcher exits 127 on every tab.
+  # Then the drawio skill the manifest seeds on its own, one row per skill home
+  # (2): templates/common/drawio-diagrams.SKILL.md has no seed body, so the
+  # manifest is the only thing that writes it.
   # The count is a claim about the manifest, so a target that quietly
   # disappears from config_seed.sh fails here before anything else notices.
-  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 92 ]
+  [ "$(printf '%s\n' "${lines}" | grep -c .)" -eq 94 ]
   # ~/.grok is per workspace now, so config.toml (the model list, the
   # session-affinity key, the Grok theme) is rendered by the workspace itself and
   # has no row here: a shared reseed of it is precisely what the per-workspace
@@ -589,14 +592,14 @@ coder-ws2-dind-sidecar'
 import json, sys
 d = json.load(sys.stdin)
 assert d["dry_run"] is False and d["force"] is False, d
-# The ninety-two reseed targets, plus the seven stale stack-owned copies this
+# The ninety-four reseed targets, plus the seven stale stack-owned copies this
 # home was planted with and the reseed retired: the /learn copy (its ~/.agents
 # twin is user-owned, so it earns no entry) and the six global ez-bazel-first
 # files the earlier boot left behind. Every target earns exactly one entry, the
 # user-owned tmux.conf included, so this count is the size of the manifest read
 # back through the JSON channel: a target dropped from config_seed.sh drops an
 # entry and fails here, and so does a retire list row that stops reporting.
-assert len(d["entries"]) == 99, [e["target"] for e in d["entries"]]
+assert len(d["entries"]) == 101, [e["target"] for e in d["entries"]]
 # A seeded entry names its target home-relative but already stripped the tilde
 # (the seeder prints the path it rooted at the home), while a retired entry
 # keeps the ~/ spelling it is listed under. Check the nested helpers and the

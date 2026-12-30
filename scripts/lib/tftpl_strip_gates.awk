@@ -14,6 +14,11 @@
 # for). Any other value, and no -v at all, drops the block whole, so a keyless
 # laptop keeps the pre-flag behaviour.
 #
+# keep_drawio carries the same verdict for the [mcp_servers.drawio] block: only
+# the literal 1 keeps it, and the seed passes that when --drawio-mcp was asked
+# for. Any other value, and no -v at all, drops the block whole, so a home that
+# never asked for the lane keeps the pre-flag behaviour.
+#
 # drop_notifications is the contributor seed's flag. Only the literal 1 acts,
 # and then the [ui.notifications] table is skipped whole, along with any
 # [ui.notifications.sub] sub-table under it, up to but not including the next
@@ -33,7 +38,7 @@
 #     and the else drop, and the bare line under the else is what the caller's
 #     sed then substitutes the derived width into.
 #   - The search_mcp block loses its own if/endif lines but keeps its body; a
-#     kept context7_mcp block is handled exactly the same way.
+#     kept context7_mcp or drawio_mcp block is handled exactly the same way.
 #   - Every %{endif~} is consumed, so a kept block never leaves a directive
 #     behind.
 #   - The notification skip rides its own flag, not the gate skip: a line is
@@ -52,6 +57,13 @@ BEGIN { skip = 0; drop_ns = 0 }
 /%\{if context7_mcp~\}/ {
   # Kept blocks behave like search_mcp: the gate line goes, the body stays.
   if (keep_context7 == "1") { next }
+  skip = 1
+  next
+}
+/%\{if drawio_mcp~\}/ {
+  # Same verdict rule as context7_mcp above: the caller's flag is the whole
+  # question, and a kept block is search_mcp's shape.
+  if (keep_drawio == "1") { next }
   skip = 1
   next
 }

@@ -712,8 +712,8 @@ if [ -n "${xai_api_key}" ]; then
   log "xai_api_key passed from XAI_API_KEY (value not shown)"
 fi
 
-# search_mcp is the SearXNG lane's toggle, with the same polarity as github_mcp and
-# context7_mcp: both templates declare all three with a "true" default, so only an
+# search_mcp is the SearXNG lane's toggle, with the same polarity as github_mcp,
+# context7_mcp and drawio_mcp: both templates declare all four with a "true" default, so only an
 # explicit SEARCH_MCP=false has to say anything. Unset, empty or "true" passes nothing and the
 # template default stands. Neither name carries a credential: the SearXNG this lane
 # dials is an unauthenticated LAN service.
@@ -740,6 +740,36 @@ case "${search_port}" in
 esac
 vars+=(--var "searxng_url=http://host.docker.internal:${search_port}")
 log "searxng_url=http://host.docker.internal:${search_port} passed from ${search_port_from} (the search lane dials the host gateway, so the port must match the one the stack publishes)"
+
+# drawio_mcp is the drawio lane's toggle, with the same polarity as github_mcp,
+# context7_mcp and search_mcp: both templates declare it "true" by default, so only
+# an explicit DRAWIO_MCP=false has to say anything. Unset, empty or "true" passes
+# nothing and the template default stands. The name carries no credential: the
+# drawio service compose runs is unauthenticated and plain HTTP.
+if [ "$(env_get DRAWIO_MCP)" = "false" ]; then
+  vars+=(--var "drawio_mcp=false")
+  log "drawio_mcp=false passed from DRAWIO_MCP (drawio MCP server off for every workspace)"
+fi
+
+# drawio_url is always passed, composed the same way searxng_url is above. The
+# drawio package never asks its server for a base URL: it concatenates
+# DRAWIO_BASE_URL into a link and hands that link to a browser, so the compiled-in
+# default is app.diagrams.net and a workspace handed nothing would open its
+# diagrams off the stack. docker-compose.yml maps "${DRAWIO_PORT:-8185}:8080" for
+# the drawio service, so this URL has to name the port the stack actually
+# publishes. A blank or non-numeric value falls back to 8185 instead of being
+# pushed verbatim, so a typo in .env degrades to the default port rather than to a
+# link nothing answers.
+drawio_port="$(env_get DRAWIO_PORT)"
+drawio_port_from="DRAWIO_PORT in .env"
+case "${drawio_port}" in
+  '' | *[!0-9]*)
+    drawio_port=8185
+    drawio_port_from="the default (DRAWIO_PORT in .env is unset, empty or not a port)"
+    ;;
+esac
+vars+=(--var "drawio_url=http://host.docker.internal:${drawio_port}")
+log "drawio_url=http://host.docker.internal:${drawio_port} passed from ${drawio_port_from} (the drawio lane builds its links from this URL, so the port must match the one the stack publishes)"
 
 # repo_url is passed only when .env carries a NON-EMPTY REPO_URL, gated the same
 # way as coder_agent_url above: both templates' create forms now carry an

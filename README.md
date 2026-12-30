@@ -230,8 +230,8 @@ LAN clients (laptops, phones, the EVO-T1 itself)
   |                  start on that clone
   |                * ~/.grok/config.toml rendered by the template: model aliases
   |                  (default + role fallbacks), native web_search on the hosted
-  |                  grok-web-search model, and the github, context7 and searxng MCP
-  |                  servers on by default
+  |                  grok-web-search model, and the github, context7, searxng and
+  |                  drawio MCP servers on by default
   |                * Cline / Kilo Code ---> host.docker.internal:4000
   |
   +-- :4000 ----> LiteLLM proxy (master key, model aliases)
@@ -1228,8 +1228,8 @@ The list format, the two clone paths, and what `--dry-run` prints:
   costs on a rebuild)
 - the host-wide `grok-session-archive` volume the boot mirrors sessions into for later
   out-of-band inspection (read by nothing inside the workspace)
-- the pre-installed MCP servers and the `search_mcp` / `GITHUB_MCP` / `CONTEXT7_MCP`
-  toggles
+- the pre-installed MCP servers and the `search_mcp` / `GITHUB_MCP` / `CONTEXT7_MCP` /
+  `DRAWIO_MCP` toggles; the `drawio-diagrams` skill documents the diagram lane
 - the control-plane Coder Agents chat that needs nothing enabled
 
 #### The five stack-seeded skill commands

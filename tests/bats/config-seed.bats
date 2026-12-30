@@ -12,6 +12,9 @@
 # The three rows this change adds name the remaining boot-written home files: the notes
 # library both startup twins publish at ~/.grok/notes-setup.sh, and the two terminal
 # launchers the shared launcher body writes under ~/.grok/bin and chmods +x.
+# The drawio-diagrams pair is the one family here with no boot body behind it:
+# the MCP lane is declared in the rendered profile, so the manifest alone seeds
+# the skill, and both skill homes are pinned for that reason.
 #
 # Usage: bazelisk test //tests:bats_config_seed_test   (from any cwd)
 # Safety: reads the seed lib, both startup twins, the repo-skills body, the launcher
@@ -211,4 +214,65 @@ setup() {
       "$(printf '%s\n' "$(cat "${REPO_ROOT}/${payload}")")" \
       "$(cat "${launcher}")"
   done
+}
+
+@test "config_seed: the drawio skill has a row in both skill homes naming a payload that exists" {
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local targets coder_row agents_row
+  targets="$(seed_seed_targets)"
+
+  # This skill has no seed body behind it: the drawio MCP lane is declared in the
+  # rendered ~/.grok/config.toml, not laid by a coder_script, so these two rows
+  # are the only thing that puts the skill into either home. Both homes are
+  # pinned because the two readers never dedupe each other - the Coder Agents
+  # chat reads ~/.coder/skills and the Grok Build CLI reads ~/.agents/skills -
+  # and a row dropped from one side leaves that reader without the skill while
+  # the other keeps working, which is the failure a single row would hide.
+  coder_row=$'~/.coder/skills/drawio-diagrams/SKILL.md	file:templates/common/drawio-diagrams.SKILL.md'
+  agents_row=$'~/.agents/skills/drawio-diagrams/SKILL.md	file:templates/common/drawio-diagrams.SKILL.md'
+  printf '%s\n' "${targets}" | grep -Fxq -- "${coder_row}" ||
+    fail "the Coder home has no exact row for the drawio skill: ${coder_row}"
+  printf '%s\n' "${targets}" | grep -Fxq -- "${agents_row}" ||
+    fail "the CLI home has no exact row for the drawio skill: ${agents_row}"
+
+  # The payload the rows name has to be a file this checkout carries, and it has
+  # to carry the marker: seed_target_owner reads a marker-free target as
+  # user-owned, so a row aimed at an unmarked payload repairs nothing.
+  assert_file_exists "the drawio skill payload exists" \
+    "${REPO_ROOT}/templates/common/drawio-diagrams.SKILL.md"
+  assert_contains_file "the drawio skill payload carries the marker" \
+    "${REPO_ROOT}/templates/common/drawio-diagrams.SKILL.md" \
+    'managed-by: evo-t1-coder-stack'
+}
+
+@test "config_seed: reseeding a host tree lands the drawio skill in both skill homes" {
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local scratch home stage log skill pair
+  scratch="$(make_scratch)"
+  home="${scratch}/home"
+  stage="${scratch}/stage"
+  log="${scratch}/reseed.log"
+  mkdir -p "${home}" "${stage}"
+  seed_container_seed "" "${home}" "${REPO_ROOT}" "${stage}" >/dev/null
+
+  # Absent is all it takes for a file: row, and the seeder makes the parent
+  # directory, so a home that never ran a boot still gets both copies.
+  for pair in \
+    ".coder/skills/drawio-diagrams/SKILL.md" \
+    ".agents/skills/drawio-diagrams/SKILL.md"; do
+    skill="${home}/${pair}"
+    assert_file_exists "the drawio skill landed in ${pair}" "${skill}"
+    assert_eq "the copy in ${pair} is its payload's own bytes" \
+      "$(printf '%s\n' "$(cat "${REPO_ROOT}/templates/common/drawio-diagrams.SKILL.md")")" \
+      "$(cat "${skill}")"
+  done
+
+  # A second pass is the idempotence the reseed contract rests on: the copies now
+  # carry the marker and match the checkout, so the run reports them as matching
+  # rather than rewriting them.
+  seed_container_seed "" "${home}" "${REPO_ROOT}" "${stage}" >"${log}"
+  assert_contains_file "the second pass reports the copies as already matching" \
+    "${log}" 'drawio-diagrams/SKILL.md: already matches this checkout'
 }

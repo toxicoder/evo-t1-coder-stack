@@ -715,6 +715,8 @@ resource "coder_agent" "main" {
       search_mcp             = var.search_mcp
       search_url             = var.searxng_url
       context7_mcp           = var.context7_mcp
+      drawio_mcp             = var.drawio_mcp
+      drawio_url             = var.drawio_url
 
       # The fan-out knobs: --var only, no coder_parameter, so a workspace
       # opts into the swarm lane without the form's option-membership rule. The
@@ -819,6 +821,11 @@ resource "coder_agent" "main" {
     # gated [mcp_servers.searxng] block dials; one variable feeds both, so the
     # probe and the lane can never disagree about the address.
     SEARXNG_URL = var.searxng_url
+    # The stack's self-hosted drawio instance, in the shape the gated
+    # [mcp_servers.drawio.env] block renders (DRAWIO_BASE_URL) and the shape the
+    # MCP lane report reads; one variable feeds both, so the rendered block and
+    # the report can never disagree about the port.
+    DRAWIO_BASE_URL = var.drawio_url
     # The MCP tool-result cap. The CLI documents [mcp] max_output_bytes in
     # config.toml but the pinned build reports that table as an unrecognized
     # config key and applies nothing, so the cap rides the env var the CLI does

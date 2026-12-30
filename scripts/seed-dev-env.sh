@@ -17,7 +17,7 @@
 #   - install the Grok CLI (the golden image already has /usr/local/bin/grok).
 #
 # Usage (Bazel is the entry point; every example is the whole command):
-#   bazelisk run //scripts:seed-dev-env -- [--home DIR] [--litellm-url URL] [--context7-mcp] [--devcontainer] [--force] [--dry-run] [-h|--help]
+#   bazelisk run //scripts:seed-dev-env -- [--home DIR] [--litellm-url URL] [--context7-mcp] [--drawio-mcp] [--devcontainer] [--force] [--dry-run] [-h|--help]
 #
 # Options (accepted anywhere in argv):
 #   --home <dir>         host directory shaped like a HOME tree (default $HOME).
@@ -32,6 +32,11 @@
 #                        (the lane handshakes and answers keyless at the public
 #                        rate limits, so this is a policy choice, not a broken
 #                        lane -- that is what --context7-mcp is for).
+#   --drawio-mcp         keep the [mcp_servers.drawio] diagram lane in
+#                        ~/.grok/config.toml. That lane has no key of its own
+#                        the way context7 has CONTEXT7_API_KEY, so the flag is
+#                        its whole verdict: without it the block is dropped,
+#                        which is the same default a keyless home takes.
 #   --devcontainer       after a successful write, if GH_TOKEN or GITHUB_TOKEN
 #                        is set and gh is on PATH, run `gh auth setup-git`
 #                        (best effort). Does not write EVO_T1_DEVCONTAINER.
@@ -89,7 +94,7 @@ DEFAULT_TEMPLATE_WIDTH_BOUND=64
 #   0
 usage() {
   cat <<'USAGE'
-usage: bazelisk run //scripts:seed-dev-env -- [--home DIR] [--litellm-url URL] [--context7-mcp] [--devcontainer] [--force] [--dry-run] [-h|--help]
+usage: bazelisk run //scripts:seed-dev-env -- [--home DIR] [--litellm-url URL] [--context7-mcp] [--drawio-mcp] [--devcontainer] [--force] [--dry-run] [-h|--help]
 
 Seeds a contributor HOME (laptop, CI, or a devcontainer postCreate) from the
 same templates Coder workspace startup uses: tmux, editor settings, Grok
@@ -103,6 +108,9 @@ Options: --home <dir> (default $HOME; created when absent), --litellm-url
 --context7-mcp (keep the [mcp_servers.context7] cached docs lane in
 ~/.grok/config.toml; a non-empty CONTEXT7_API_KEY keeps it on its own, and
 with neither the lane is dropped, which is the keyless-laptop default),
+--drawio-mcp (keep the [mcp_servers.drawio] diagram lane in
+~/.grok/config.toml; that lane has no key of its own, so the flag is the whole
+verdict and without it the block is dropped),
 --devcontainer (best-effort `gh auth setup-git` when a token is in the
 environment and gh is on PATH; never writes the token), --force (overwrite
 user-owned files too), --dry-run (report only; do not call gh), -h/--help.
@@ -206,28 +214,28 @@ seed_read_template_number() {
 # Render grok-config.toml.tftpl for a contributor home with the contributor
 # defaults fixed here (no Coder Terraform variables): github,
 # grok_config_extra and [ui.notifications] dropped, search kept, context7 kept
-# only with CONTEXT7_API_KEY set or the --context7-mcp verdict.
+# only with CONTEXT7_API_KEY or --context7-mcp, drawio only with --drawio-mcp.
 # ${litellm_url} becomes STACK_LITELLM_URL, the affinity key is contributor, the
 # cache-proxy path re-roots under the seed home, and each fan-out role ships on
 # the alias its template variable defaults to: writers on agent-swarm, the
 # planner on agent, readers on agent-explore, the skeptic on agent-review.
 # Globals:
-#   STACK_LITELLM_URL, SEARXNG_URL (default http://host.docker.internal:8181, a
-#   concrete TOML string), CONTEXT7_API_KEY (non-empty keeps the context7 block), HOME
-#   (the home default when $3 is not given), GROK_THEME (the [ui] theme name, default
-#   grokbuild; the literal auto also emits the auto_dark_theme/auto_light_theme pair, as
-#   the template's gate does), GROK_PERMISSION_MODE (the [ui] approval mode, default
-#   always-approve), and the seven fan-out knobs GROK_SUBAGENTS_LANE, GROK_EXPLORE_LANE,
-#   GROK_PLAN_LANE, GROK_REVIEW_LANE, GROK_SUBAGENT_MAX_CONCURRENT, GROK_SWARM_WIDTH and
-#   GROK_SUBAGENT_MAX_DEPTH (1 off, 2 the default, 3 the ceiling). An unusable value
-#   falls back to its default and is noted on stderr; the DEFAULT_* constants answer
-#   only a run that reaches no checkout or no template, naming their owner instead.
+#   STACK_LITELLM_URL, SEARXNG_URL (default http://host.docker.internal:8181),
+#   DRAWIO_URL (default http://host.docker.internal:8185), CONTEXT7_API_KEY (non-empty
+#   keeps the context7 block), HOME (default $HOME), GROK_THEME (the [ui] theme name,
+#   default grokbuild; the literal auto also emits the auto_dark_theme/auto_light_theme
+#   pair, as the template's gate does), GROK_PERMISSION_MODE (the [ui] approval mode,
+#   default always-approve), and the seven fan-out knobs GROK_SUBAGENTS_LANE,
+#   GROK_EXPLORE_LANE, GROK_PLAN_LANE, GROK_REVIEW_LANE, GROK_SUBAGENT_MAX_CONCURRENT,
+#   GROK_SWARM_WIDTH and GROK_SUBAGENT_MAX_DEPTH (1 off, 2 the default, 3 the ceiling).
+#   An unusable value falls back, noted on stderr; the DEFAULT_* constants answer only
+#   a run that reaches no checkout or no template, naming their owner instead.
 # Arguments:
 #   $1 - the grok-config.toml.tftpl source
 #   $2 - the destination file to write
 #   $3 - seed home; replaces the cache-proxy config path the template hardcodes
 #        (default $HOME, then /home/coder, which is that literal)
-#   $4 - 1 to keep the context7 block with no CONTEXT7_API_KEY set (default 0)
+#   $4, $5 - 1 each to keep the context7 and drawio blocks (default 0 each)
 # Outputs:
 #   The rendered file at $2; one note per refusal
 # Returns:
@@ -235,6 +243,7 @@ seed_read_template_number() {
 seed_render_grok_config() {
   local src="${1:-}" dest="${2:-}" rendered="" lbrace="" dollar='$' search=""
   local home="${3:-${HOME:-/home/coder}}" keep_ctx7="${4:-0}" keep7="0"
+  local keep_drawio="${5:-0}"
   local proxy_lit="" proxy_path="" lane="" slots="" depth="" fleet_width=""
   local explore_lane="" plan_lane="" review_lane="" theme="" mode=""
   local -a theme_sed=()
@@ -369,6 +378,17 @@ seed_render_grok_config() {
   # stays balanced. The sed below unfolds a doubled dollar into one.
   lbrace="$(printf '\173')"
   search="${SEARXNG_URL:-http://host.docker.internal:8181}"
+  # The drawio lane's address, on the search lane's shape: the operator's knob
+  # first, then the twin's own default. Without a substitution here the kept
+  # block would carry the twin's ${drawio_url} interpolation into a laptop home,
+  # where no Coder variable ever resolves it.
+  drawio_url="${DRAWIO_URL:-http://host.docker.internal:8185}"
+  # A sed replacement reads & as the matched text and | ends the expression, so an
+  # operator URL carrying either would re-inject the placeholder into the rendered
+  # home or fail the whole render. The guards below see only a surviving terraform
+  # directive, so the escape has to happen here rather than in a check afterwards.
+  search="$(printf '%s' "${search}" | sed -E 's/[\\&|]/\\&/g')"
+  drawio_url="$(printf '%s' "${drawio_url}" | sed -E 's/[\\&|]/\\&/g')"
   if [[ -n ${CONTEXT7_API_KEY:-} || ${keep_ctx7} == "1" ]]; then
     keep7="1"
   fi
@@ -387,9 +407,11 @@ seed_render_grok_config() {
     return 1
   }
   # Drop the gated blocks a contributor seed does not turn on. A kept block
-  # (always search, and context7 when keep7 is 1) loses its own if/endif lines
-  # but keeps its body. Every endif is consumed so a kept block does not leave
-  # a directive behind. drop_notifications also drops the [ui.notifications]
+  # (always search, and context7 when keep7 is 1, and drawio when keep_drawio
+  # is 1) loses its own if/endif lines but keeps its body. The drawio lane has
+  # no key of its own the way context7 has CONTEXT7_API_KEY, so the flag is its
+  # whole predicate. Every endif is consumed so a kept block does not leave a
+  # directive behind. drop_notifications also drops the [ui.notifications]
   # table the workspace twin carries: this render lands in a laptop home, where
   # the human sits in a native terminal that answers the protocol query and
   # reports focus, so the pin a Coder workspace needs there is a downgrade here
@@ -398,7 +420,8 @@ seed_render_grok_config() {
   # kept context7 env line carries, and resolves the theme if/else to the branch
   # GROK_THEME names.
   # SELF_DIR is the entry's scripts/ dir; extracted-function tests set it too.
-  if ! awk -v keep_context7="${keep7}" -v drop_notifications=1 \
+  if ! awk -v keep_context7="${keep7}" -v keep_drawio="${keep_drawio}" \
+    -v drop_notifications=1 \
     -f "${SELF_DIR:-${REPO_ROOT}/scripts}/lib/tftpl_strip_gates.awk" "${src}" | sed \
       -e "s|\\\$\\\$${lbrace}|${dollar}${lbrace}|g" \
       -e "s|\${litellm_url}|${STACK_LITELLM_URL}|g" \
@@ -415,6 +438,7 @@ seed_render_grok_config() {
       "${theme_sed[@]}" \
       -e "s|\${grok_permission_mode}|${mode}|g" \
       -e "s|\${search_url}|${search}|g" \
+      -e "s|\${drawio_url}|${drawio_url}|g" \
       -e "s|${proxy_lit}|${proxy_path}|g" \
       >"${rendered}"; then
     rm -f "${rendered}"
@@ -586,13 +610,14 @@ seed_link_vscode_settings() {
 #   $4 - 1 to overwrite a user-owned file (default 0)
 #   $5 - 1 to keep the context7 lane even with no CONTEXT7_API_KEY set
 #        (default 0)
+#   $6 - 1 to keep the drawio lane (default 0)
 # Outputs:
 #   One decision line; one note when the render fails
 # Returns:
 #   0, always
 seed_write_grok_config() {
   local home="${1:-}" root="${2:-}" preview="${3:-0}" force="${4:-0}"
-  local context7="${5:-0}"
+  local context7="${5:-0}" drawio="${6:-0}"
   local src="" dest="" state="absent" staged="" cli_block="" forced=""
   src="${root}/templates/workspace/grok-config.toml.tftpl"
   dest="${home}/.grok/config.toml"
@@ -616,7 +641,7 @@ seed_write_grok_config() {
   fi
   staged="$(mktemp "${TMPDIR:-/tmp}/evoT1Grok.XXXXXX")"
   cli_block="$(mktemp "${TMPDIR:-/tmp}/evoT1Cli.XXXXXX")"
-  if ! seed_render_grok_config "${src}" "${staged}" "${home}" "${context7}"; then
+  if ! seed_render_grok_config "${src}" "${staged}" "${home}" "${context7}" "${drawio}"; then
     rm -f "${staged}" "${cli_block}"
     return 0
   fi
@@ -788,13 +813,14 @@ seed_install_git_hooks() {
 #   $3 - 1 to report without writing (default 0)
 #   $4 - 1 to overwrite user-owned files (default 0)
 #   $5 - 1 to keep the context7 lane with no CONTEXT7_API_KEY set (default 0)
+#   $6 - 1 to keep the drawio lane (default 0)
 # Outputs:
 #   The reseed report on stdout
 # Returns:
 #   0 when the home was seeded or reported; 1 when home or root is unusable
 seed_dev_env() {
   local home="${1:-}" root="${2:-}" preview="${3:-0}" force="${4:-0}"
-  local context7="${5:-0}"
+  local context7="${5:-0}" drawio="${6:-0}"
   local stage=""
   if [[ -z ${home} || -z ${root} ]]; then
     err "seed_dev_env needs a home directory and a repo root"
@@ -819,7 +845,7 @@ seed_dev_env() {
   seed_write_notes_lib "${home}" "${root}" "${preview}"
   seed_link_vscode_settings "${home}" "${preview}"
   phase "rendering grok config"
-  seed_write_grok_config "${home}" "${root}" "${preview}" "${force}" "${context7}"
+  seed_write_grok_config "${home}" "${root}" "${preview}" "${force}" "${context7}" "${drawio}"
   phase "writing bashrc PATH"
   seed_write_bashrc_path "${home}" "${preview}"
   rm -rf "${stage}"
@@ -848,7 +874,7 @@ main() {
   local devcontainer=0
   local preview=0
   local force=0
-  local context7=0
+  local context7=0 drawio=0
   local root=""
 
   while [[ $# -gt 0 ]]; do
@@ -857,6 +883,7 @@ main() {
       --force) force=1 ;;
       --devcontainer) devcontainer=1 ;;
       --context7-mcp) context7=1 ;;
+      --drawio-mcp) drawio=1 ;;
       --home)
         if [[ $# -lt 2 ]]; then
           err "--home needs a directory"
@@ -905,7 +932,7 @@ main() {
     die "--home ${home} exists and is not a directory"
   fi
 
-  seed_dev_env "${home}" "${root}" "${preview}" "${force}" "${context7}" || exit 1
+  seed_dev_env "${home}" "${root}" "${preview}" "${force}" "${context7}" "${drawio}" || exit 1
   seed_setup_git_credential "${home}" "${devcontainer}" "${preview}"
   seed_install_git_hooks "${root}" "${devcontainer}" "${preview}"
   summary
