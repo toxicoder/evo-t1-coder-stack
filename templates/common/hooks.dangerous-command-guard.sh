@@ -66,12 +66,25 @@ patterns_file=$(dirname "$0")/deny-patterns.txt
 # Read by redirect, not through a pipe, so the loop body is this shell and
 # deny's exit 2 leaves the script the way the PreToolUse shape needs it.
 lineno=0
+current_remedy=""
 while IFS= read -r pattern || [ -n "$pattern" ]; do
   lineno=$((lineno + 1))
   # Blank, whitespace-only, and comment lines carry no rule. The leading-blank
-  # arm lets an indented comment and an indented rule read the same way.
+  # arm lets an indented comment and an indented rule read the same way. Two
+  # comment forms carry state: `# remedy: <text>` attaches <text> to every rule
+  # below it, and a `# ---` section header resets the tracked remedy to empty.
   case "$pattern" in
-    '' | [[:space:]]* | '#'*) continue ;;
+    '' | [[:space:]]*) continue ;;
+    '# ---'*)
+      current_remedy=""
+      continue
+      ;;
+    '# remedy:'*)
+      current_remedy="${pattern#\# remedy:}"
+      current_remedy="${current_remedy#"${current_remedy%%[![:space:]]*}"}"
+      continue
+      ;;
+    '#'*) continue ;;
   esac
   # LC_ALL=C matches byte-wise, so a command holding bytes the container locale
   # cannot decode reads as data rather than as a regex that failed to compile.
@@ -83,7 +96,11 @@ while IFS= read -r pattern || [ -n "$pattern" ]; do
     continue
   fi
   if [ "$status" -eq 0 ]; then
-    deny "dangerous-command-guard: command matched $patterns_file line $lineno: $pattern"
+    if [ -n "$current_remedy" ]; then
+      deny "dangerous-command-guard: command matched $patterns_file line $lineno: $pattern. Remedy: $current_remedy"
+    else
+      deny "dangerous-command-guard: command matched $patterns_file line $lineno: $pattern"
+    fi
   fi
 done <"$patterns_file"
 
