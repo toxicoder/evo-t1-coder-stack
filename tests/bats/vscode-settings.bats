@@ -232,8 +232,20 @@ lift_python_merge() {
     # do not run jq/python against a file the cat never created.
     run grep -F '$SUDO chown -R "$home_owner" "$HOME/.shared" "$HOME/.grok"' "${startup}"
     [ "${status}" -eq 0 ]
-    run grep -F 'if cat >"$shared_settings"' "${startup}"
+    # The payload is inlined once into the per-workspace temp and cat'd to the shared
+    # volume, so jq and python never run against a file the cat failed to create.
+    run grep -F 'cat "$user_settings_new" >"$shared_settings"' "${startup}"
     [ "${status}" -eq 0 ]
+    # Exactly one inline of that payload. This body is one execve argument, so a second
+    # heredoc of the same payload is duplicate bytes against its ceiling, and the closing
+    # marker line is what counts the inlines: one here, two if a copy comes back. A live
+    # workspace died with E2BIG on the two-copy shape.
+    run grep -cxF 'VSCODE_SETTINGS_EOF' "${startup}"
+    [ "${output}" = "1" ] || {
+      echo "${startup} inlines the settings payload ${output} times; the body is one" >&2
+      echo "execve argument, and a second copy is the bytes that broke a live boot" >&2
+      return 1
+    }
     run grep -F 'the vscode-settings volume is not writable' "${startup}"
     [ "${status}" -eq 0 ]
     # The stack creates no symlink any more: settings.json is a real per-workspace
