@@ -1231,6 +1231,14 @@ startup_size_records() {
     '  })' \
     '}' >"${dir}/main.tf"
 
+  # A keyed payload bills once per ${key} the body's own template interpolates, so the
+  # fixture tree is real: with no startup.sh.tftpl on disk there is nothing to count
+  # against, and both payloads bill nothing.
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'cat "${rationale}"' \
+    '. "${helper}"' >"${dir}/startup.sh.tftpl"
+
   # The template leads its own list on purpose: the bytes of startup.sh.tftpl sit
   # in the execve argument beside every payload it renders, so the budget has to
   # pay for them as well. A map entry with no path (the agent_label lines the
@@ -1255,6 +1263,11 @@ startup_size_records() {
     '  })' \
     '}' >"${dir}/main.tf"
 
+  # Each body is billed against its own template, so each carries the one key its map
+  # stages: a template that never interpolates a key bills that payload nothing.
+  printf '%s\n' 'cat "${one}"' >"${dir}/alpha.sh.tftpl"
+  printf '%s\n' 'cat "${two}"' >"${dir}/beta.sh.tftpl"
+
   # This per-body split is the reason the program exists at all: the agent execs
   # each body as its own bash -c argument, so each has its own ceiling. One fat
   # body must not soak up the budget of the thin one listed after it, and no
@@ -1278,6 +1291,12 @@ startup_size_records() {
     '  })' \
     '}' >"${dir}/main.tf"
 
+  # The nested file is a payload of the outer map, never a body of its own, so the one
+  # template that decides the count is the outer one: it interpolates both keys.
+  printf '%s\n' \
+    'cat "${grok_config}"' \
+    'cat "${late_payload}"' >"${dir}/startup.sh.tftpl"
+
   # The map's own two-space closer is the only thing allowed to end the block. A
   # nested templatefile() inside the startup map closes at four spaces, so that
   # line is just another entry of the outer map. Were it honoured, the payload
@@ -1298,6 +1317,13 @@ startup_size_records() {
     '    agents_copy = chomp(file("${path.module}/GROK_BUILD_AGENTS.md"))' \
     '  })' \
     '}' >"${dir}/main.tf"
+
+  # The two entries interpolate on two separate lines, which is the shape the reader
+  # bills per use: the template names both keys, so GROK_BUILD_AGENTS.md is printed
+  # twice, once for each line that renders it.
+  printf '%s\n' \
+    'cat "${agents_md}"' \
+    'cat "${agents_copy}"' >"${dir}/startup.sh.tftpl"
 
   # Deduplicating here would understate the argument: the same bytes are rendered
   # into two map entries, so they cross execve(2) twice and the guard sums what it
@@ -1368,6 +1394,10 @@ startup_size_records() {
     '  no_path_local = "just a string"' \
     '}' >"${dir}/main.tf"
 
+  # The credit is billed under the map's own key, so the key the template interpolates
+  # is the map's, not the local's: startup.sh.tftpl asks for ${vscode_settings}.
+  printf '%s\n' 'cat "${vscode_settings}"' >"${dir}/startup.sh.tftpl"
+
   # The map entry says the body carries whatever that local holds, so the file the
   # local reads is charged to the body even though the map names no path itself.
   # The search stops at the first assignment and does not recurse into the local's
@@ -1418,6 +1448,12 @@ startup_size_records() {
     '    b = file("${path.module}/b.md")' \
     '  })' \
     '}' >"${dir}/main.tf"
+
+  # Both keys are counted against the broken body's own template, since that is the one
+  # body the neighbour's records were charged to: ${a} and ${b} each render once there.
+  printf '%s\n' \
+    'cat "${a}"' \
+    'cat "${b}"' >"${dir}/broken.sh.tftpl"
 
   # Pin the two-space boundary from the other side: this first block mis-indents its
   # closer to four spaces, so nothing ends it until the neighbour's own two-space
