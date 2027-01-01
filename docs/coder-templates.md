@@ -517,7 +517,9 @@ Three things follow from the mechanism:
   few milliseconds in. Both parsers now bill a keyed payload once per occurrence of its key
   in that body's own `.tftpl`, where an occurrence preceded by another `$` is `$${key}`,
   shell text inside the template rather than a terraform reference, so it bills nothing.
-  Stage 5 inlines the payload once into a staged file and every destination cats that file.
+  Stage 5 inlines the payload once into a staged file: the shared destination cats that
+  file, and the per-workspace destination merges the overlay into it and moves it into
+  place.
   `//tests:bats_startup_script_size_test` refuses any exec'd body that inlines one payload
   twice, so the shape is red in review rather than dead on a live recreate.
 
