@@ -1344,8 +1344,7 @@ startup_size_records() {
     '}' >"${dir}/main.tf"
 
   # The argument map names this key once, so the template is the only record that the
-  # bytes travel twice: both shipped twins interpolate ${user_settings_new} five times
-  # over, which is the shape this fixture is cut from.
+  # bytes travel twice: main.tf bills one entry while execve(2) carries the file twice.
   printf '%s\n' \
     '#!/usr/bin/env bash' \
     'cat "${user_settings_new}"' \
@@ -1357,6 +1356,33 @@ startup_size_records() {
   run startup_size_records "${dir}/main.tf"
   [ "${status}" -eq 0 ]
   [ "${output}" = $'settings.sh.tftpl:settings.sh.tftpl\nsettings.sh.tftpl:user-settings.json\nsettings.sh.tftpl:user-settings.json' ]
+}
+
+@test "startup_size: an escaped occurrence is shell text and bills nothing" {
+  local dir="${BATS_TEST_TMPDIR}/escaped-key"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'resource "coder_script" "settings" {' \
+    '  script = templatefile("${path.module}/settings.sh.tftpl", {' \
+    '    user_settings_new = file("${path.module}/user-settings.json")' \
+    '  })' \
+    '}' >"${dir}/main.tf"
+
+  # The shape both shipped twins actually hold: the merge temp is written $${key}, which
+  # terraform leaves as shell text instead of interpolating, so the payload never
+  # reaches the argument. Both templates carry that form five times apiece and no bare
+  # ${user_settings_new} at all.
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'out="$${user_settings_new}.m"' \
+    'mv -f "$${user_settings_new}.m" "$${user_settings_new}"' \
+    'rm -f "$${user_settings_new}.m"' >"${dir}/settings.sh.tftpl"
+
+  # The body travels; the keyed payload does not. A parser that billed the map entry
+  # instead of the occurrences would charge a file the render never carries.
+  run startup_size_records "${dir}/main.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "settings.sh.tftpl:settings.sh.tftpl" ]
 }
 
 @test "startup_size: a heredoc body reports HEREDOC under its resource label" {
