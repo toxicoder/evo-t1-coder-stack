@@ -1333,6 +1333,32 @@ startup_size_records() {
   [ "${output}" = $'startup.sh.tftpl:startup.sh.tftpl\nstartup.sh.tftpl:GROK_BUILD_AGENTS.md\nstartup.sh.tftpl:GROK_BUILD_AGENTS.md' ]
 }
 
+@test "startup_size: a key the template interpolates twice bills its payload twice" {
+  local dir="${BATS_TEST_TMPDIR}/one-key-twice"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'resource "coder_script" "settings" {' \
+    '  script = templatefile("${path.module}/settings.sh.tftpl", {' \
+    '    user_settings_new = file("${path.module}/user-settings.json")' \
+    '  })' \
+    '}' >"${dir}/main.tf"
+
+  # The argument map names this key once, so the template is the only record that the
+  # bytes travel twice: both shipped twins interpolate ${user_settings_new} five times
+  # over, which is the shape this fixture is cut from.
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'cat "${user_settings_new}"' \
+    '. "${user_settings_new}"' >"${dir}/settings.sh.tftpl"
+
+  # Unlike the fixture above, one map entry renders one file twice, so a count taken
+  # off main.tf charges those bytes once while execve(2) carries them twice, and the
+  # guard waves a body that is over the cap by the difference.
+  run startup_size_records "${dir}/main.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'settings.sh.tftpl:settings.sh.tftpl\nsettings.sh.tftpl:user-settings.json\nsettings.sh.tftpl:user-settings.json' ]
+}
+
 @test "startup_size: a heredoc body reports HEREDOC under its resource label" {
   local dir="${BATS_TEST_TMPDIR}/heredoc"
   mkdir -p "${dir}"
