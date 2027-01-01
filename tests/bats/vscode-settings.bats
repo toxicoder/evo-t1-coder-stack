@@ -12,6 +12,8 @@
 # implementations of the precedence are held to the same result. The stage-5
 # block that stages that payload is lifted out of both twins and run too, since
 # counting the inlines says nothing about whether either destination is written.
+# Running it with one destination blocked proves the two writes stay independent:
+# the payload is staged with mktemp, outside both directories.
 #
 # Usage: bazelisk test //tests:bats_vscode_settings_test   (from any cwd)
 # Safety: reads the two template dirs; writes only inside the per-test scratch
@@ -284,8 +286,8 @@ VSCODE_STAGE5_STUBS
     # do not run jq/python against a file the cat never created.
     run grep -F '$SUDO chown -R "$home_owner" "$HOME/.shared" "$HOME/.grok"' "${startup}"
     [ "${status}" -eq 0 ]
-    # The payload is inlined once into the per-workspace temp and cat'd to the shared
-    # volume, so jq and python never run against a file the cat failed to create.
+    # The payload is inlined once into the staged temp and cat'd to the shared volume,
+    # so jq and python never run against a file the cat failed to create.
     run grep -F 'cat "$user_settings_new" >"$shared_settings"' "${startup}"
     [ "${status}" -eq 0 ]
     # Exactly one inline of that payload. This body is one execve argument, so a second
@@ -301,7 +303,7 @@ VSCODE_STAGE5_STUBS
     run grep -F 'the vscode-settings volume is not writable' "${startup}"
     [ "${status}" -eq 0 ]
     # The stack creates no symlink any more: settings.json is a real per-workspace
-    # file written to a .tmp and moved, and a symlink the operator made is left be.
+    # file staged in a temp and moved into place, and an operator symlink is left be.
     run grep -F 'ln -sfn "$shared_settings" "$user_settings"' "${startup}"
     [ "${status}" -ne 0 ] || { echo "${startup} still symlinks settings.json onto the shared volume" >&2; return 1; }
     run grep -F '$${user_settings}.pre-shared' "${startup}"
@@ -310,8 +312,17 @@ VSCODE_STAGE5_STUBS
     [ "${status}" -eq 0 ]
     run grep -F 'the stack leaves it alone' "${startup}"
     [ "${status}" -eq 0 ]
+    # Staged with mktemp, so outside both destinations. A staged name derived from
+    # $user_settings would put the temp inside the User directory, and an unwritable
+    # directory there would then block the shared write that mktemp would have allowed.
+    run grep -F 'user_settings_new="$(mktemp)"' "${startup}"
+    [ "${status}" -eq 0 ] || {
+      echo "${startup} does not stage the payload with mktemp" >&2; return 1
+    }
     run grep -F 'user_settings_new="$${user_settings}.tmp"' "${startup}"
-    [ "${status}" -eq 0 ]
+    [ "${status}" -ne 0 ] || {
+      echo "${startup} stages inside the User settings directory again" >&2; return 1
+    }
     run grep -F 'mv -f "$user_settings_new" "$user_settings"' "${startup}"
     [ "${status}" -eq 0 ]
     # The python3 fallback is reached only when jq is absent, so its seam is
@@ -458,6 +469,49 @@ VSCODE_STAGE5_FIXTURE
     [ "$(cat "${user}")" = "$(cat "${outside}")" ] || { echo "${startup}: the symlink no longer resolves to the operator's file" >&2; return 1; }
     [ -z "$(find "${home}" -name '*.tmp' -print -quit)" ] || {
       echo "${startup}: the symlink run left a .tmp behind" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: an unwritable User directory does not block the shared seed" {
+  # The two destinations are independent. A staged file named after the user settings
+  # path would sit inside the User directory, so an unwritable directory there would
+  # fail the staging and take the shared write down with it. This blocks exactly that
+  # directory and holds the shared seed to landing anyway.
+  local probe startup home run_dir payload shared
+  probe="$(make_scratch)"
+  chmod a-w "${probe}"
+  if : >"${probe}/probe" 2>/dev/null; then
+    chmod u+w "${probe}"
+    skip "this sandbox writes into an a-w directory, so the block would prove nothing"
+  fi
+  chmod u+w "${probe}"
+
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    run_dir="$(make_scratch)"
+    payload="${run_dir}/payload.json"
+    printf '{"operator.seeded": true}\n' >"${payload}"
+    if ! stage5_harness "${run_dir}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    # Pre-created and blocked, so the block's own mkdir -p finds it already there.
+    mkdir -p "${home}/.local/share/code-server/User"
+    chmod a-w "${home}/.local/share/code-server/User"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${run_dir}/stage5.sh"
+    chmod u+w "${home}/.local/share/code-server/User"
+
+    shared="${home}/.shared/vscode/settings.json"
+    [ -f "${shared}" ] || {
+      echo "${startup}: an unwritable User directory blocked the shared seed (${output})" >&2
+      return 1
+    }
+    [ "$(jq -e '."operator.seeded"' "${shared}")" = "true" ] || {
+      echo "${startup}: the shared seed is not the inlined payload" >&2
       return 1
     }
   done

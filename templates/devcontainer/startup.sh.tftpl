@@ -155,8 +155,9 @@ boot_stage 5 "editor settings"
 mkdir -p "$HOME/.shared/vscode" "$HOME/.local/share/code-server/User"
 shared_settings="$HOME/.shared/vscode/settings.json"
 user_settings="$HOME/.local/share/code-server/User/settings.json"
-# Inlined once and cat'd to each destination: docs/coder-templates.md#the-one-argument-ceiling
-user_settings_new="$${user_settings}.tmp"
+# Staged outside both destinations, so neither one's writability gates the other:
+# docs/coder-templates.md#the-one-argument-ceiling
+user_settings_new="$(mktemp)"
 settings_staged=0
 if cat >"$user_settings_new" <<'VSCODE_SETTINGS_EOF'
 ${vscode_settings}
