@@ -9,7 +9,9 @@
 # merges it into the dev container's private copy only while the toggle is on.
 # The startup script's two merge branches (jq, then the python3 fallback) are
 # lifted out of the shipped twin and executed over one fixture, so the two
-# implementations of the precedence are held to the same result.
+# implementations of the precedence are held to the same result. The stage-5
+# block that stages that payload is lifted out of both twins and run too, since
+# counting the inlines says nothing about whether either destination is written.
 #
 # Usage: bazelisk test //tests:bats_vscode_settings_test   (from any cwd)
 # Safety: reads the two template dirs; writes only inside the per-test scratch
@@ -54,6 +56,56 @@ lift_python_merge() {
   line="${line%%"$q"*}"
   [ -n "${line}" ] || return 1
   printf '%s' "${line}"
+}
+
+# lift_editor_stage <startup> - print the whole shipped stage-5 block, from its
+# boot_stage line up to the line before the Grok Build config stage. The two
+# destinations, the single inlined payload and the symlink refusal all live inside
+# that range, and only running it proves the staged shape writes them.
+lift_editor_stage() {
+  local block
+  block="$(awk '/^boot_stage 5 "editor settings"$/{f=1} /^# --- Grok Build config/{f=0} f' "$1")"
+  [ -n "${block}" ] || return 1
+  printf '%s' "${block}"
+}
+
+# stage5_harness <dest> <payload> <startup> - write that block into <dest> as a script
+# that runs on its own: the boot logger's narration and the shipped reseed predicate
+# (templates/workspace/startup.sh.tftpl:83, mirrored rather than approximated) in
+# front of it, the render's $${ escape unfolded back into a shell expansion, and the
+# body's one ${vscode_settings} interpolation replaced by the bytes of <payload>.
+# The block itself is lifted and never rewritten.
+stage5_harness() {
+  local dest="${1:-}" payload="${2:-}" startup="${3:-}" body
+  [ -n "${dest}" ] && [ -f "${payload}" ] && [ -f "${startup}" ] || return 1
+  body="$(lift_editor_stage "${startup}")" || return 1
+  cat >"${dest}" <<'VSCODE_STAGE5_STUBS'
+boot_stage() { :; }
+boot_ok() { printf 'ok: %s\n' "$*"; }
+boot_warn() { printf 'warning: %s\n' "$*"; }
+boot_note() { printf 'note: %s\n' "$*"; }
+boot_err() { printf 'error: %s\n' "$*"; }
+stack_seed_wanted() {
+  if [ -L "$1" ]; then
+    boot_warn "refusing to write: $1 is a symlink"
+  elif [ -f "$1" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$1" \
+    && ! grep -qs '"__evoT1Stack": true' "$1"; then
+    boot_note "$1 carries no evo-t1-coder-stack marker"
+  else
+    return 0
+  fi
+  return 1
+}
+VSCODE_STAGE5_STUBS
+  sed 's/\$\${/${/g' <<<"${body}" \
+    | awk -v marker='${vscode_settings}' -v f="${payload}" '
+        $0 == marker { while ((getline line < f) > 0) print line; close(f); next }
+        { print }' >>"${dest}"
+  # A marker left standing means the splice missed and the body would heredoc
+  # literal Terraform text into the fixture.
+  if grep -qxF '${vscode_settings}' "${dest}"; then
+    return 1
+  fi
 }
 
 @test "settings: the two settings.json.tftpl copies are byte-identical" {
@@ -349,6 +401,63 @@ SETTINGS_OVERLAY_JSON
     }
     [ "$(jq -r '."operator.kept"' "${f}")" = "1" ] || {
       echo "${f}: a render-only key was dropped" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: stage 5 executes out of both twins and lands the payload twice" {
+  # The pins above count the inlines and the merge test below runs the two programs.
+  # This runs the block's own control flow out of BOTH twins: the staged file is what
+  # reaches each destination, so a body that dropped the cat to one of them is red.
+  local startup home outside_dir script payload shared user outside f mode
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    outside_dir="$(make_scratch)"
+    payload="${home}/payload.json"
+    cat >"${payload}" <<'VSCODE_STAGE5_FIXTURE'
+{"workbench.colorTheme": "Grokked", "workbench.editor.limit.value": 20, "operator.seeded": true}
+VSCODE_STAGE5_FIXTURE
+    if ! stage5_harness "${home}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    script="${home}/stage5.sh"
+    shared="${home}/.shared/vscode/settings.json"
+    user="${home}/.local/share/code-server/User/settings.json"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${script}"
+    [ "${status}" -eq 0 ] || { echo "stage 5 of ${startup} exited ${status}: ${output}" >&2; return 1; }
+    for f in "${shared}" "${user}"; do
+      [ -f "${f}" ] || { echo "${startup}: ${f} was never written" >&2; return 1; }
+      mode="$(stat -c %a "${f}")"
+      jq -e . "${f}" >/dev/null 2>&1 || { echo "${startup}: ${f} is not JSON" >&2; return 1; }
+      [ "${mode}" = "600" ] || { echo "${startup}: ${f} is ${mode}, not 600" >&2; return 1; }
+    done
+    # The user file is the payload folded with the shared overlay, and jq rewrites the
+    # formatting on the way through, so it is held to the fixture as one JSON object.
+    [ "$(jq -S -c . "${user}")" = "$(jq -S -c . "${payload}")" ] || {
+      echo "${startup}: the user settings are not the inlined payload" >&2
+      return 1
+    }
+    # The staged file is moved, never left: no scratch beside either destination.
+    [ -z "$(find "${home}" -name '*.tmp' -print -quit)" ] || {
+      echo "${startup}: a .tmp file was left behind" >&2
+      return 1
+    }
+    # Second run: a symlink where the user settings belong is the operator's own, and
+    # the block has to leave it pointing at the file outside this tree.
+    outside="${outside_dir}/outside.json"
+    printf '{"operator.outside": true}\n' >"${outside}"
+    rm -f "${user}"
+    ln -s "${outside}" "${user}"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${script}"
+    [ "${status}" -eq 0 ] || { echo "the symlink run of ${startup} exited ${status}: ${output}" >&2; return 1; }
+    [ "$(readlink "${user}")" = "${outside}" ] || { echo "${startup}: the stack replaced the operator's symlink" >&2; return 1; }
+    [ "$(cat "${user}")" = "$(cat "${outside}")" ] || { echo "${startup}: the symlink no longer resolves to the operator's file" >&2; return 1; }
+    [ -z "$(find "${home}" -name '*.tmp' -print -quit)" ] || {
+      echo "${startup}: the symlink run left a .tmp behind" >&2
       return 1
     }
   done
