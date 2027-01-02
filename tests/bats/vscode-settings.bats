@@ -312,16 +312,23 @@ VSCODE_STAGE5_STUBS
     [ "${status}" -eq 0 ]
     run grep -F 'the stack leaves it alone' "${startup}"
     [ "${status}" -eq 0 ]
-    # Staged with mktemp, so outside both destinations. A staged name derived from
-    # $user_settings would put the temp inside the User directory, and an unwritable
-    # directory there would then block the shared write that mktemp would have allowed.
-    run grep -F 'user_settings_new="$(mktemp)"' "${startup}"
+    # Staged in the home, beside neither destination. A name derived from $user_settings
+    # would put the temp inside the User directory, where an unwritable directory blocks
+    # the shared write beside it; a bare mktemp would put it in TMPDIR, on another
+    # filesystem, where the publish stops being a rename and a TMPDIR this boot cannot
+    # write seeds nothing. Both shapes are refused below.
+    run grep -F 'user_settings_new="$HOME/.staged-editor-settings.$$.tmp"' "${startup}"
     [ "${status}" -eq 0 ] || {
-      echo "${startup} does not stage the payload with mktemp" >&2; return 1
+      echo "${startup} does not stage the payload in the home" >&2; return 1
     }
     run grep -F 'user_settings_new="$${user_settings}.tmp"' "${startup}"
     [ "${status}" -ne 0 ] || {
       echo "${startup} stages inside the User settings directory again" >&2; return 1
+    }
+    run grep -F 'user_settings_new="$(mktemp)"' "${startup}"
+    [ "${status}" -ne 0 ] || {
+      echo "${startup} stages through mktemp again, off the destination filesystem" >&2
+      return 1
     }
     run grep -F 'mv -f "$user_settings_new" "$user_settings"' "${startup}"
     [ "${status}" -eq 0 ]
@@ -494,7 +501,11 @@ VSCODE_STAGE5_FIXTURE
     home="$(make_scratch)"
     run_dir="$(make_scratch)"
     payload="${run_dir}/payload.json"
-    printf '{"operator.seeded": true}\n' >"${payload}"
+    # The theme key is what keeps the merge program from emitting nothing: its final
+    # term is `// empty`, and X + empty produces no output at all, so a payload
+    # without it would leave the user settings at zero bytes while the block reported
+    # success. The shipped seed carries the key; the fixture has to as well.
+    printf '{"workbench.colorTheme": "Grokked", "operator.seeded": true}\n' >"${payload}"
     if ! stage5_harness "${run_dir}/stage5.sh" "${payload}" "${startup}"; then
       echo "no runnable stage-5 block to build out of ${startup}" >&2
       return 1
@@ -512,6 +523,43 @@ VSCODE_STAGE5_FIXTURE
     }
     [ "$(jq -e '."operator.seeded"' "${shared}")" = "true" ] || {
       echo "${startup}: the shared seed is not the inlined payload" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: a TMPDIR this boot cannot write costs neither destination" {
+  # The staged file is staged in the home, so the block never consults TMPDIR. A bare
+  # mktemp would have: an assignment from a failing mktemp yields an empty name under
+  # this file's set -u, the heredoc then writes to an empty path, and both destinations
+  # go unseeded while the block blames the vscode-settings volume for it.
+  local startup home run_dir payload shared user
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    run_dir="$(make_scratch)"
+    payload="${run_dir}/payload.json"
+    printf '{"workbench.colorTheme": "Grokked", "operator.seeded": true}\n' >"${payload}"
+    if ! stage5_harness "${run_dir}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    run env -u LITELLM_API_KEY HOME="${home}" TMPDIR="${run_dir}/no-such-tmpdir" \
+      bash -u "${run_dir}/stage5.sh"
+
+    shared="${home}/.shared/vscode/settings.json"
+    user="${home}/.local/share/code-server/User/settings.json"
+    [ -s "${shared}" ] || {
+      echo "${startup}: a broken TMPDIR blocked the shared seed (${output})" >&2
+      return 1
+    }
+    [ -s "${user}" ] || {
+      echo "${startup}: a broken TMPDIR blocked the user settings (${output})" >&2
+      return 1
+    }
+    [ "$(jq -e '."operator.seeded"' "${user}")" = "true" ] || {
+      echo "${startup}: the user settings are not the inlined payload" >&2
       return 1
     }
   done
