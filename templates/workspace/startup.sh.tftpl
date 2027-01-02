@@ -78,11 +78,8 @@ fi
 %{ endif }
 
 # --- stack-owned payload writes -----------------------------------------------
-# The reseed contract scripts/lib/config_seed.sh states, in the one-predicate-called-six-
-# times shape stack-skills.sh.tftpl settled on for this same byte bound: absent seeds, a
-# marker copy gets this build's bytes again, a marker a person deleted makes the file
-# theirs. The link test runs first, because grep reads a marker straight through a link.
-# Two marker spellings, as in stack-hooks.sh.tftpl: prose carries managed-by, JSON its key.
+# The reseed contract scripts/lib/config_seed.sh states: absent seed, a marker copy gets
+# this build's bytes, a marker-free copy stays the operator's. Link test before the grep.
 stack_seed_wanted() {
   if [ -L "$1" ]; then
     boot_warn "refusing to write: $1 is a symlink"
@@ -132,10 +129,8 @@ if stack_seed_wanted "$HOME/.agents/INSTRUCTIONS.md"; then
   cp "$HOME/.coder/AGENTS.md" "$HOME/.agents/INSTRUCTIONS.md" 2>/dev/null
 fi
 
-# The Grok Build rulebook (~/.grok/AGENTS.md) is seeded by coder_script.agents_seed,
-# which carries the GROK_BUILD_AGENTS.md payload in its own execve argument: this body is
-# one argument with one kernel ceiling, and that payload is the largest the template
-# inlines. docs/coder-templates.md#the-one-argument-ceiling.
+# The rulebook (~/.grok/AGENTS.md) rides coder_script.agents_seed's own argument, because
+# this body is one argument with one ceiling. docs/coder-templates.md#the-one-argument-ceiling
 
 # --- Private per-repo notes ---------------------------------------------------
 # docs/coder-templates.md#marker-ownership-of-the-seeded-files
@@ -160,11 +155,17 @@ boot_stage 5 "editor settings"
 mkdir -p "$HOME/.shared/vscode" "$HOME/.local/share/code-server/User"
 shared_settings="$HOME/.shared/vscode/settings.json"
 user_settings="$HOME/.local/share/code-server/User/settings.json"
-if stack_seed_wanted "$shared_settings"; then
-  if cat >"$shared_settings" <<'VSCODE_SETTINGS_EOF'
+# Staged in the home, off both destinations. docs/coder-templates.md#the-one-argument-ceiling
+user_settings_new="$HOME/.staged-editor-settings.$$.tmp"
+settings_staged=0
+if cat >"$user_settings_new" <<'VSCODE_SETTINGS_EOF'
 ${vscode_settings}
 VSCODE_SETTINGS_EOF
-  then
+then
+  settings_staged=1
+fi
+if stack_seed_wanted "$shared_settings"; then
+  if [ "$settings_staged" = "1" ] && cat "$user_settings_new" >"$shared_settings"; then
     if [ -n "$${LITELLM_API_KEY:-}" ]; then
       tmp_settings="$(mktemp)"
       if command -v jq >/dev/null 2>&1 && jq --arg k "$LITELLM_API_KEY" \
@@ -188,12 +189,9 @@ fi
 # theme, so the overlay cannot veto it. Your own symlink here is left alone.
 if [ -L "$user_settings" ]; then
   boot_note "$user_settings is your own symlink - the stack leaves it alone."
+  rm -f "$user_settings_new" 2>/dev/null || true
 else
-  user_settings_new="$${user_settings}.tmp"
-  if cat >"$user_settings_new" <<'VSCODE_USER_SETTINGS_EOF'
-${vscode_settings}
-VSCODE_USER_SETTINGS_EOF
-  then
+  if [ "$settings_staged" = "1" ]; then
     if [ -f "$shared_settings" ]; then
       if command -v jq >/dev/null 2>&1 && jq -s \
         '(.[0] * .[1]) + {"workbench.colorTheme": (.[0]["workbench.colorTheme"] // .[1]["workbench.colorTheme"] // empty)}' \
@@ -206,9 +204,13 @@ VSCODE_USER_SETTINGS_EOF
       fi
       rm -f "$${user_settings_new}.m" 2>/dev/null || true
     fi
-    mv -f "$user_settings_new" "$user_settings"
-    chmod 600 "$user_settings" 2>/dev/null || true
-    boot_ok "the code-server user settings refreshed"
+    if mv -f "$user_settings_new" "$user_settings"; then
+      chmod 600 "$user_settings" 2>/dev/null || true
+      boot_ok "the code-server user settings refreshed"
+    else
+      rm -f "$user_settings_new" 2>/dev/null || true
+      boot_err "could not publish $user_settings - the editor settings were not refreshed."
+    fi
   else
     boot_err "could not write $user_settings_new - the editor settings were not refreshed."
     rm -f "$user_settings_new" 2>/dev/null || true

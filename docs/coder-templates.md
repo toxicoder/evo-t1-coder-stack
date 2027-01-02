@@ -480,7 +480,7 @@ the skills, the notes seeder, or the Grok config moves the number.
 That is how six commits crept from 104 KB to 130 KB and one documentation commit crossed
 the wall at 135 KB.
 
-Two things follow from the mechanism:
+Three things follow from the mechanism:
 
 - **Each body is its own `execve`, so each gets its own ceiling.** Splitting a body into
   two `coder_script` resources relocates the wall; it does not raise it. On this server
@@ -509,6 +509,19 @@ Two things follow from the mechanism:
 - **A `#!` line does not help.** The body still becomes
   `execve(env, [env, bash, -c, body])`; the interpreter line is content inside the
   argument.
+- **A payload interpolated twice travels twice.** `main.tf` names each key once, so a body
+  whose `.tftpl` interpolates `${key}` on two lines carries those bytes twice while the
+  argument map still shows a single entry, and a total read off the map alone under-counts
+  by a whole payload. Stage 5 of the startup body did exactly that with the editor
+  settings, and the workspace died with `fork/exec /bin/bash: argument list too long` a
+  few milliseconds in. Both parsers now bill a keyed payload once per occurrence of its key
+  in that body's own `.tftpl`, where an occurrence preceded by another `$` is `$${key}`,
+  shell text inside the template rather than a terraform reference, so it bills nothing.
+  Stage 5 inlines the payload once into a staged file: the shared destination cats that
+  file, and the per-workspace destination merges the overlay into it and moves it into
+  place.
+  `//tests:bats_startup_script_size_test` refuses any exec'd body that inlines one payload
+  twice, so the shape is red in review rather than dead on a live recreate.
 
 #### How the push enforces the bound
 
@@ -2765,7 +2778,9 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   2. every key from that shared overlay on top so an API key entered once stays
   3. the theme re-asserted last so the overlay can never veto this workspace's own theme
 
-  The write is atomic (`<path>.tmp` then `mv`).
+  The write is atomic: the render lands in a staged file in the home
+  (`.staged-editor-settings.<pid>.tmp`), the overlay is merged into it there, and the
+  result is `mv`'d into place.
 - A symlink you made yourself at that path is left alone and named on stdout: the stack
   creates no symlink, and it never replaces one.
 - A built dev container sees neither the volume nor that overlay, so it is the one place

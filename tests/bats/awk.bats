@@ -1231,6 +1231,14 @@ startup_size_records() {
     '  })' \
     '}' >"${dir}/main.tf"
 
+  # A keyed payload bills once per ${key} the body's own template interpolates, so the
+  # fixture tree is real: with no startup.sh.tftpl on disk there is nothing to count
+  # against, and both payloads bill nothing.
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'cat "${rationale}"' \
+    '. "${helper}"' >"${dir}/startup.sh.tftpl"
+
   # The template leads its own list on purpose: the bytes of startup.sh.tftpl sit
   # in the execve argument beside every payload it renders, so the budget has to
   # pay for them as well. A map entry with no path (the agent_label lines the
@@ -1255,6 +1263,11 @@ startup_size_records() {
     '  })' \
     '}' >"${dir}/main.tf"
 
+  # Each body is billed against its own template, so each carries the one key its map
+  # stages: a template that never interpolates a key bills that payload nothing.
+  printf '%s\n' 'cat "${one}"' >"${dir}/alpha.sh.tftpl"
+  printf '%s\n' 'cat "${two}"' >"${dir}/beta.sh.tftpl"
+
   # This per-body split is the reason the program exists at all: the agent execs
   # each body as its own bash -c argument, so each has its own ceiling. One fat
   # body must not soak up the budget of the thin one listed after it, and no
@@ -1278,6 +1291,12 @@ startup_size_records() {
     '  })' \
     '}' >"${dir}/main.tf"
 
+  # The nested file is a payload of the outer map, never a body of its own, so the one
+  # template that decides the count is the outer one: it interpolates both keys.
+  printf '%s\n' \
+    'cat "${grok_config}"' \
+    'cat "${late_payload}"' >"${dir}/startup.sh.tftpl"
+
   # The map's own two-space closer is the only thing allowed to end the block. A
   # nested templatefile() inside the startup map closes at four spaces, so that
   # line is just another entry of the outer map. Were it honoured, the payload
@@ -1299,12 +1318,71 @@ startup_size_records() {
     '  })' \
     '}' >"${dir}/main.tf"
 
+  # The two entries interpolate on two separate lines, which is the shape the reader
+  # bills per use: the template names both keys, so GROK_BUILD_AGENTS.md is printed
+  # twice, once for each line that renders it.
+  printf '%s\n' \
+    'cat "${agents_md}"' \
+    'cat "${agents_copy}"' >"${dir}/startup.sh.tftpl"
+
   # Deduplicating here would understate the argument: the same bytes are rendered
   # into two map entries, so they cross execve(2) twice and the guard sums what it
   # is handed, once per record.
   run startup_size_records "${dir}/main.tf"
   [ "${status}" -eq 0 ]
   [ "${output}" = $'startup.sh.tftpl:startup.sh.tftpl\nstartup.sh.tftpl:GROK_BUILD_AGENTS.md\nstartup.sh.tftpl:GROK_BUILD_AGENTS.md' ]
+}
+
+@test "startup_size: a key the template interpolates twice bills its payload twice" {
+  local dir="${BATS_TEST_TMPDIR}/one-key-twice"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'resource "coder_script" "settings" {' \
+    '  script = templatefile("${path.module}/settings.sh.tftpl", {' \
+    '    user_settings_new = file("${path.module}/user-settings.json")' \
+    '  })' \
+    '}' >"${dir}/main.tf"
+
+  # The argument map names this key once, so the template is the only record that the
+  # bytes travel twice: main.tf bills one entry while execve(2) carries the file twice.
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'cat "${user_settings_new}"' \
+    '. "${user_settings_new}"' >"${dir}/settings.sh.tftpl"
+
+  # Unlike the fixture above, one map entry renders one file twice, so a count taken
+  # off main.tf charges those bytes once while execve(2) carries them twice, and the
+  # guard waves a body that is over the cap by the difference.
+  run startup_size_records "${dir}/main.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'settings.sh.tftpl:settings.sh.tftpl\nsettings.sh.tftpl:user-settings.json\nsettings.sh.tftpl:user-settings.json' ]
+}
+
+@test "startup_size: an escaped occurrence is shell text and bills nothing" {
+  local dir="${BATS_TEST_TMPDIR}/escaped-key"
+  mkdir -p "${dir}"
+  printf '%s\n' \
+    'resource "coder_script" "settings" {' \
+    '  script = templatefile("${path.module}/settings.sh.tftpl", {' \
+    '    user_settings_new = file("${path.module}/user-settings.json")' \
+    '  })' \
+    '}' >"${dir}/main.tf"
+
+  # The shape both shipped twins actually hold: the merge temp is written $${key}, which
+  # terraform leaves as shell text instead of interpolating, so the payload never
+  # reaches the argument. Both templates carry that form five times apiece and no bare
+  # ${user_settings_new} at all.
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'out="$${user_settings_new}.m"' \
+    'mv -f "$${user_settings_new}.m" "$${user_settings_new}"' \
+    'rm -f "$${user_settings_new}.m"' >"${dir}/settings.sh.tftpl"
+
+  # The body travels; the keyed payload does not. A parser that billed the map entry
+  # instead of the occurrences would charge a file the render never carries.
+  run startup_size_records "${dir}/main.tf"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "settings.sh.tftpl:settings.sh.tftpl" ]
 }
 
 @test "startup_size: a heredoc body reports HEREDOC under its resource label" {
@@ -1368,6 +1446,10 @@ startup_size_records() {
     '  no_path_local = "just a string"' \
     '}' >"${dir}/main.tf"
 
+  # The credit is billed under the map's own key, so the key the template interpolates
+  # is the map's, not the local's: startup.sh.tftpl asks for ${vscode_settings}.
+  printf '%s\n' 'cat "${vscode_settings}"' >"${dir}/startup.sh.tftpl"
+
   # The map entry says the body carries whatever that local holds, so the file the
   # local reads is charged to the body even though the map names no path itself.
   # The search stops at the first assignment and does not recurse into the local's
@@ -1418,6 +1500,12 @@ startup_size_records() {
     '    b = file("${path.module}/b.md")' \
     '  })' \
     '}' >"${dir}/main.tf"
+
+  # Both keys are counted against the broken body's own template, since that is the one
+  # body the neighbour's records were charged to: ${a} and ${b} each render once there.
+  printf '%s\n' \
+    'cat "${a}"' \
+    'cat "${b}"' >"${dir}/broken.sh.tftpl"
 
   # Pin the two-space boundary from the other side: this first block mis-indents its
   # closer to four spaces, so nothing ends it until the neighbour's own two-space

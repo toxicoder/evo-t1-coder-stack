@@ -67,21 +67,38 @@ setup() {
   }
 }
 
-# The payload files main.tf inlines into one exec'd body, one path per line, resolved
-# the way push-template resolves them: a name the template reads through ${path.module}
-# is the twin's own file if it keeps one, and the templates/common/ canonical copy
-# otherwise. A local passed into the block is followed to the file it renders, which is
-# how the rendered VS Code settings join the total.
+# Resolve one name main.tf stages under ${path.module}: the twin's own file when it
+# keeps one, and the templates/common/ canonical copy otherwise.
+resolve_payload() {
+  local dir="$1" name="$2" resolved=""
+  [ -f "${MEASURE_ROOT}/templates/${dir}/${name}" ] && resolved="${MEASURE_ROOT}/templates/${dir}/${name}"
+  [ -n "${resolved}" ] || [ ! -f "${MEASURE_ROOT}/templates/common/${name}" ] || resolved="${MEASURE_ROOT}/templates/common/${name}"
+  if [ -z "${resolved}" ]; then
+    echo "${dir}: ${name} is inlined by main.tf and exists in neither the twin nor templates/common/" >&2
+    return 1
+  fi
+  printf '%s\n' "${resolved}"
+}
+
+# The terraform keys one exec'd body interpolates, and the payload file each of them
+# stages, as `key<TAB>name`, in the order main.tf writes them.
 #
 # The block is located by the attribute line the agent execs, the same two attributes
 # scripts/lib/startup_size.awk reads, with the body's own name as the render target.
 # Every exec'd body needs this, not just the startup script: the guard weighs each body
 # against one bound, so a bound proved only against startup.sh.tftpl proves nothing
 # about a coder_script body that grew past it.
-body_sources() {
+#
+# A name the block reads through ${path.module} is staged by that key, and a
+# `key = local.NAME` entry is followed to the one file that local's own assignment
+# renders, which is how the rendered VS Code settings join the total. The attribute line
+# itself is skipped: `startup_script` and `script` name the argument the agent execs,
+# they are not keys the template interpolates, and body_sources bills the render target
+# beside them rather than counting it as a reference.
+body_payload_keys() {
   local dir="$1" body="$2"
   local main="${MEASURE_ROOT}/templates/${dir}/main.tf"
-  local block names f resolved
+  local block line key local_name name
 
   [ -f "${main}" ] || {
     echo "templates/${dir}/main.tf is gone" >&2
@@ -94,30 +111,85 @@ body_sources() {
     return 1
   }
 
-  names="$(printf '%s\n' "${block}" | grep -oE 'path\.module\}/[A-Za-z0-9._-]+"' |
-    sed -e 's|path\.module}/||' -e 's|"||' | sort -u)"
-
-  # Names the block takes from a local, and the file that local renders.
-  local key target
-  while read -r key; do
+  printf '%s\n' "${block}" | tail -n +2 | while IFS= read -r line; do
+    key="$(printf '%s\n' "${line}" | sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*=.*/\1/p')"
     [ -n "${key}" ] || continue
-    target="$(grep -oE "${key} = (template|)file\(\"\\\$\{path\.module\}/[A-Za-z0-9._-]+\"" "${main}" |
-      grep -oE 'path\.module\}/[A-Za-z0-9._-]+"' | sed -e 's|path\.module}/||' -e 's|"||' | head -1)"
-    [ -n "${target}" ] && names="$(printf '%s\n%s\n' "${names}" "${target}")"
-  done < <(printf '%s\n' "${block}" | grep -oE '[a-z_]+ = local\.[a-z_]+' |
-    sed -e 's|.*local\.||' | sort -u)
-
-  while read -r f; do
-    [ -n "${f}" ] || continue
-    resolved=""
-    [ -f "${MEASURE_ROOT}/templates/${dir}/${f}" ] && resolved="${MEASURE_ROOT}/templates/${dir}/${f}"
-    [ -n "${resolved}" ] || [ ! -f "${MEASURE_ROOT}/templates/common/${f}" ] || resolved="${MEASURE_ROOT}/templates/common/${f}"
-    if [ -z "${resolved}" ]; then
-      echo "${dir}: ${f} is inlined by main.tf and exists in neither the twin nor templates/common/" >&2
-      return 1
+    local_name="$(printf '%s\n' "${line}" | sed -n 's/^[^=]*=[[:space:]]*local\.\([A-Za-z0-9_]*\).*/\1/p')"
+    if [ -n "${local_name}" ]; then
+      name="$(grep -oE "${local_name} = (template|)file\(\"\\\$\{path\.module\}/[A-Za-z0-9._-]+\"" "${main}" |
+        grep -oE 'path\.module\}/[A-Za-z0-9._-]+' | sed -e 's|path\.module}/||' -e 's|"||' | head -1)"
+    else
+      name="$(printf '%s\n' "${line}" | grep -oE 'path\.module\}/[A-Za-z0-9._-]+' |
+        sed -e 's|path\.module}/||' | head -1)"
     fi
-    printf '%s\n' "${resolved}"
-  done < <(printf '%s\n' "${names}" | sort -u)
+    [ -n "${name}" ] || continue
+    printf '%s\t%s\n' "${key}" "${name}"
+  done
+}
+
+# How many times one key is interpolated in the .tftpl the body renders from. An
+# occurrence counts only when no other `$` precedes it: `$${key}` is shell text the
+# template renders literally, so those bytes are part of the argument rather than a
+# reference to the payload, and they bill nothing.
+ref_count() {
+  local dir="$1" body="$2" key="$3"
+  local tmpl all esc
+  tmpl="$(resolve_payload "${dir}" "${body}")" || return 1
+  all="$(grep -oF -- "\${${key}}" "${tmpl}" | wc -l)"
+  esc="$(grep -oF -- "\$\${${key}}" "${tmpl}" | wc -l)"
+  printf '%s\n' "$((all - esc))"
+}
+
+# The line numbers those references sit on, comma separated: a payload carried twice has
+# to be named by where, or the failure leaves an author to hunt for the second copy.
+ref_lines() {
+  local dir="$1" body="$2" key="$3"
+  local tmpl ln text all esc out=""
+  tmpl="$(resolve_payload "${dir}" "${body}")" || return 1
+  while read -r ln; do
+    text="$(sed -n "${ln}p" "${tmpl}")"
+    all="$(printf '%s\n' "${text}" | grep -oF -- "\${${key}}" | wc -l)"
+    esc="$(printf '%s\n' "${text}" | grep -oF -- "\$\${${key}}" | wc -l)"
+    [ $((all - esc)) -gt 0 ] || continue
+    out="${out:+${out},}${ln}"
+  done < <(grep -nF -- "\${${key}}" "${tmpl}" | cut -d: -f1)
+  printf '%s\n' "${out}"
+}
+
+# One `<payload><TAB><key><TAB><occurrences><TAB><line numbers>` row per payload the body
+# interpolates. Zero occurrences bills nothing: a key main.tf stages that the template
+# never asks for is not in the argument.
+body_ref_rows() {
+  local dir="$1" body="$2"
+  local keys key name n lines
+  keys="$(body_payload_keys "${dir}" "${body}")" || return 1
+  while IFS=$'\t' read -r key name; do
+    [ -n "${key}" ] && [ -n "${name}" ] || continue
+    n="$(ref_count "${dir}" "${body}" "${key}")" || return 1
+    [ "${n}" -gt 0 ] || continue
+    lines="$(ref_lines "${dir}" "${body}" "${key}")" || return 1
+    printf '%s\t%s\t%s\t%s\n' "${name}" "${key}" "${n}" "${lines}"
+  done <<<"${keys}"
+}
+
+# The payload files main.tf hands to bash for one exec'd body, one path per line and one
+# line per BILLING: a payload the body interpolates twice travels twice in the argument,
+# so it is listed twice, and a payload the body never asks for is not listed at all.
+body_sources() {
+  local dir="$1" body="${2:-startup.sh.tftpl}"
+  local rows name n i
+  # The render target is billed once and is never counted as a reference: the .tftpl's
+  # own bytes are the argument whatever it interpolates.
+  resolve_payload "${dir}" "${body}" || return 1
+  rows="$(body_ref_rows "${dir}" "${body}")" || return 1
+  while IFS=$'\t' read -r name _ n _; do
+    [ -n "${name}" ] || continue
+    i=0
+    while [ "${i}" -lt "${n}" ]; do
+      resolve_payload "${dir}" "${name}" || return 1
+      i=$((i + 1))
+    done
+  done <<<"${rows}"
 }
 
 # Every body the agent execs for one twin, one name per line, derived by this suite
@@ -195,6 +267,52 @@ composed_bytes() {
     return 1
   fi
   [ "${total}" -lt "${ARG_LIMIT}" ]
+}
+
+@test "startup budget: no exec'd body inlines one payload twice" {
+  # A body that interpolates one payload twice carries those bytes twice in the same
+  # argument, and the two size tests above only catch it when the duplicate happens to
+  # be large enough to cross the bound. That is not hypothetical: both twins referenced
+  # vscode_settings twice, so the workspace argument measured 133825 bytes, 2753 past the
+  # 131072-byte wall, while this suite's own table - which collected the payload names
+  # through `sort -u` - billed that file once and reported 126725 against a 126976
+  # budget. Green suite, dead workspace: the agent logged `fork/exec /bin/bash: argument
+  # list too long` and the lifecycle went to start_error. So the references are counted
+  # here rather than the names - every exec'd body of every twin, no payload interpolated
+  # more than once, and the failure names the body, the key, the payload and the lines
+  # the copies are read from.
+  local dir body rows dupes name n rname rkey rcount rlines p
+  for dir in workspace devcontainer; do
+    while read -r body; do
+      [ -n "${body}" ] || continue
+      rows="$(body_ref_rows "${dir}" "${body}")" || return 1
+      dupes=""
+      # Counted per payload, and in occurrences rather than in rows: two keys staging the
+      # same file break the argument exactly the way one key read twice does, and a row
+      # carries the count of its own key rather than one row per copy of it.
+      while read -r name; do
+        n=0
+        while IFS=$'\t' read -r rname rkey rcount rlines; do
+          [ "${rname}" = "${name}" ] || continue
+          n=$((n + rcount))
+        done <<<"${rows}"
+        [ "${n}" -gt 1 ] || continue
+        while IFS=$'\t' read -r rname rkey rcount rlines; do
+          [ "${rname}" = "${name}" ] || continue
+          p="$(resolve_payload "${dir}" "${rname}")" || return 1
+          dupes="${dupes}  ${body} inlines ${p#"${MEASURE_ROOT}/"} ${n} times, ${rkey} at lines ${rlines}"$'\n'
+        done <<<"${rows}"
+      done < <(printf '%s\n' "${rows}" | cut -f1 | sort -u)
+      [ -z "${dupes}" ] || {
+        echo "${dir}: one exec'd body interpolates a payload more than once, so its bytes" >&2
+        echo "travel twice in the single argument the agent execs:" >&2
+        printf '%s' "${dupes}" >&2
+        echo "bash dies with E2BIG past ${ARG_LIMIT} the moment the duplicate is large enough;" >&2
+        echo "give the second copy a coder_script body of its own (docs/coder-templates.md)." >&2
+        return 1
+      }
+    done < <(exec_bodies "${dir}")
+  done
 }
 
 @test "startup budget: the fleet probe rides the startup body it was measured in" {
@@ -504,7 +622,13 @@ load_production_guard() {
   base="$(make_scratch)"
   mkdir -p "${base}/templates/workspace"
   planted="${base}/templates/workspace/planted.sh.tftpl"
-  head -c 123000 /dev/zero | tr '\0' 'x' >"${planted}"
+  # The plant interpolates the payload it stages: a body is billed one copy of each
+  # payload per occurrence of its key in this file, so a plant that named no key would
+  # bill only its own bytes and sit under the bound it is here to cross.
+  {
+    printf '${boot_log_lib}'
+    head -c 123000 /dev/zero | tr '\0' 'x'
+  } >"${planted}"
   # The shipped bodies as the twins compose them, plant excepted; their payloads resolve
   # through the shipping tree the guard is pointed at, so only the plant differs.
   cat >"${base}/templates/workspace/main.tf" <<'TF'
@@ -633,6 +757,12 @@ TF
   # which is the failure that ships a workspace that dies with E2BIG at boot. Driven on
   # a fixture rather than the twins, so the contract is on the record even while the
   # real main.tf happens to hold no call of this shape.
+  # Both templates are planted beside the main.tf, because the reader counts a payload's
+  # occurrences in the .tftpl the body renders from and a body whose template it cannot
+  # find has nothing to count against: without these two files the follower's payload
+  # would bill nothing and this fixture would prove the reader bills nothing at all.
+  printf 'echo one-line\n' >"${BATS_TEST_TMPDIR}/one-liner.sh.tftpl"
+  printf 'book="${book}"\n' >"${BATS_TEST_TMPDIR}/follower.sh.tftpl"
   local fixture out tab
   tab="$(printf '\t')"
   fixture="${BATS_TEST_TMPDIR}/main.tf"
@@ -740,7 +870,10 @@ EOF
     head -c 4096 /dev/zero | tr '\0' 'x'
     printf '\n}\nseed() {\n  : done\n}\n'
   } >"${repo}/templates/common/notes.sh"
-  printf 'echo startup\n' >"${repo}/templates/workspace/startup.sh.tftpl"
+  # The body interpolates the payload it stages, so the comparison below is between the
+  # two copies of an argument that really carries notes.sh rather than of one that does
+  # not: a key the template never names bills nothing.
+  printf 'notes="${notes_setup}"\n' >"${repo}/templates/workspace/startup.sh.tftpl"
   cat >"${repo}/templates/workspace/main.tf" <<'TF'
 resource "coder_agent" "main" {
   startup_script = templatefile("${path.module}/startup.sh.tftpl", {

@@ -306,8 +306,12 @@ group_lane() {
     sf="$(twin_file "${twin}" startup.sh.tftpl)"
     require_absent "symlink onto the shared settings" 'ln -sfn[[:space:]]+"\$shared_settings"' "${sf}" || return 1
     require_absent "any symlink onto user settings" 'ln -s[[:space:]].*user_settings' "${sf}" || return 1
-    require_fixed "per-workspace settings heredoc" \
-      'cat >"$user_settings_new" <<'"'"'VSCODE_USER_SETTINGS_EOF'"'"'' "${sf}" || return 1
+    # The payload is inlined once into the per-workspace temp, so the per-workspace
+    # write is gated on that staging rather than carrying a heredoc of its own. The
+    # argument is one execve, and a second inline copy of the same payload is the bytes
+    # that pushed a live workspace past the kernel's ceiling.
+    require_fixed "per-workspace settings written from the staged payload" \
+      '[ "$settings_staged" = "1" ]' "${sf}" || return 1
     require_fixed "atomic real-file publish" 'mv -f "$user_settings_new" "$user_settings"' "${sf}" || return 1
     require_fixed "an operator symlink is left alone" '[ -L "$user_settings" ]' "${sf}" || return 1
   done

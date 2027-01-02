@@ -522,11 +522,17 @@ size_payload() {
   head -c "${2}" /dev/zero | tr '\0' 'x' >"${1}/${3}"
 }
 
-# size_template <dir> <name> - the .tftpl a body renders from, empty so it adds no
-# bytes. main.tf names it in its own templatefile() call and the guard weighs it like
-# any other inlined file, so a fixture has to provide it.
+# size_template <dir> <name> [key...] - the .tftpl a body renders from, one line per
+# key so the template interpolates each one it stages. A keyed payload bills once per
+# ${key} the body's own template interpolates, so an empty template bills its payloads
+# nothing and the fixture has to write the references main.tf hands it.
 size_template() {
-  : >"${1}/${2}"
+  local dir="$1" name="$2" key
+  shift 2
+  : >"${dir}/${name}"
+  for key in "$@"; do
+    printf 'cat "${%s}"\n' "${key}" >>"${dir}/${name}"
+  done
 }
 
 @test "push-template: startup_size_guard rejects a body that composes past the budget" {
@@ -534,7 +540,7 @@ size_template() {
   local dir="${BATS_TEST_TMPDIR}/size-over"
   mkdir -p "${dir}"
   size_payload "${dir}" 200 big.sh
-  size_template "${dir}" startup.sh.tftpl
+  size_template "${dir}" startup.sh.tftpl big
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
@@ -560,13 +566,14 @@ size_template() {
   load_guard startup_size_guard
   local dir="${BATS_TEST_TMPDIR}/size-per-body"
   mkdir -p "${dir}"
-  size_payload "${dir}" 90 a.sh
-  size_payload "${dir}" 90 b.sh
-  size_template "${dir}" one.sh.tftpl
-  size_template "${dir}" two.sh.tftpl
-  # Two bodies of 90 bytes each. A guard that summed them together would see 180 and
-  # refuse a template that boots fine: every coder_script body is its own execve, so
-  # each gets its own ceiling and a 100-byte budget must pass both.
+  size_payload "${dir}" 80 a.sh
+  size_payload "${dir}" 80 b.sh
+  size_template "${dir}" one.sh.tftpl a
+  size_template "${dir}" two.sh.tftpl b
+  # Two bodies of 80 bytes each, plus the 11-byte template each renders from: 91 apiece.
+  # A guard that summed them together would see 182 and refuse a template that boots
+  # fine: every coder_script body is its own execve, so each gets its own ceiling and a
+  # 100-byte budget must pass both.
   printf '%s\n' \
     'resource "coder_script" "one" {' \
     '  script = templatefile("${path.module}/one.sh.tftpl", {' \
@@ -597,7 +604,7 @@ size_template() {
   local dir="${BATS_TEST_TMPDIR}/size-twice"
   mkdir -p "${dir}"
   size_payload "${dir}" 60 shared.sh
-  size_template "${dir}" startup.sh.tftpl
+  size_template "${dir}" startup.sh.tftpl first second
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
@@ -606,7 +613,8 @@ size_template() {
     '  })' \
     '}' >"${dir}/main.tf"
 
-  # 60 bytes inlined twice is 120 bytes of argument. A parser that deduped by name
+  # 60 bytes inlined twice is 120 bytes of argument, and the 31 bytes of the template
+  # the two keys interpolate sit in the same argument. A parser that deduped by name
   # would measure 60 and wave through a body the kernel refuses.
   export STARTUP_SIZE_BOUND=100
   run startup_size_guard "${dir}"
@@ -618,7 +626,7 @@ size_template() {
   load_guard startup_size_guard
   local dir="${BATS_TEST_TMPDIR}/size-missing"
   mkdir -p "${dir}"
-  size_template "${dir}" startup.sh.tftpl
+  size_template "${dir}" startup.sh.tftpl gone
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
@@ -662,13 +670,13 @@ size_template() {
   load_guard startup_size_guard
   local dir="${BATS_TEST_TMPDIR}/size-twin-copy"
   mkdir -p "${dir}"
-  # templates/common/tmux.conf is thousands of bytes; a 90-byte twin copy beside main.tf
-  # is what gets pushed, so a 100-byte budget only passes if the guard weighed that copy
-  # rather than the canonical one.
+  # templates/common/tmux.conf is thousands of bytes; a 70-byte twin copy beside main.tf
+  # plus the 19 bytes of the template that interpolates it is 89, so a 100-byte budget
+  # only passes if the guard weighed that copy rather than the canonical one.
   [ "$(wc -c <"${REPO_ROOT}/templates/common/tmux.conf")" -gt 100 ] ||
     skip "templates/common/tmux.conf is no longer larger than the probe budget"
-  size_payload "${dir}" 90 tmux.conf
-  size_template "${dir}" startup.sh.tftpl
+  size_payload "${dir}" 70 tmux.conf
+  size_template "${dir}" startup.sh.tftpl tmux_conf
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
@@ -690,13 +698,18 @@ size_template() {
   bytes="${bytes//[!0-9]/}"
   [ "${bytes}" -gt 100 ] ||
     skip "templates/common/tmux.conf is no longer larger than the probe budget"
-  size_template "${dir}" startup.sh.tftpl
+  size_template "${dir}" startup.sh.tftpl tmux_conf
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
     '    tmux_conf = chomp(file("${path.module}/tmux.conf"))' \
     '  })' \
     '}' >"${dir}/main.tf"
+  # The composed total is the canonical payload plus the 19 bytes of the template that
+  # interpolates it, and both travel in the one argument.
+  local tmpl
+  tmpl="$(wc -c <"${dir}/startup.sh.tftpl")"
+  tmpl="${tmpl//[!0-9]/}"
 
   # The state that aborted a real `bazelisk run //scripts:push-template` before the
   # guard said a word: nounset on, REPO_ROOT nowhere in the environment (nothing in
@@ -709,7 +722,8 @@ size_template() {
   run run_strict startup_size_guard "${dir}"
   [ "${status}" -eq 1 ] ||
     fail "a body composed from templates/common/ went unweighed: ${output}"
-  assert_match "reports the bytes it read from templates/common" "${bytes} bytes" "${output}"
+  assert_match "reports the bytes it read from templates/common" \
+    "$((bytes + tmpl)) bytes" "${output}"
 
   export STARTUP_SIZE_BOUND=1000000
   run --separate-stderr run_strict startup_size_guard "${dir}"
@@ -723,8 +737,10 @@ size_template() {
   local work="${BATS_TEST_TMPDIR}/size-cwd-root"
   local from="${PWD}"
   mkdir -p "${work}/templates/common" "${work}/twin"
-  size_payload "${work}/templates/common" 200 tmux.conf
-  size_template "${work}/twin" startup.sh.tftpl
+  # 181 bytes of payload plus the 19 bytes of the template that interpolates its key
+  # compose to the 200 the assertion quotes: the guard reports a composed total.
+  size_payload "${work}/templates/common" 181 tmux.conf
+  size_template "${work}/twin" startup.sh.tftpl tmux_conf
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
@@ -749,7 +765,7 @@ size_template() {
   local dir="${BATS_TEST_TMPDIR}/size-no-parser"
   mkdir -p "${dir}"
   size_payload "${dir}" 10 a.sh
-  size_template "${dir}" startup.sh.tftpl
+  size_template "${dir}" startup.sh.tftpl a
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
@@ -773,8 +789,8 @@ size_template() {
   load_guard startup_size_guard
   local dir="${BATS_TEST_TMPDIR}/size-near-bound"
   mkdir -p "${dir}"
-  size_payload "${dir}" 200 big.sh
-  size_template "${dir}" startup.sh.tftpl
+  size_payload "${dir}" 187 big.sh
+  size_template "${dir}" startup.sh.tftpl big
   printf '%s\n' \
     'resource "coder_agent" "main" {' \
     '  startup_script = templatefile("${path.module}/startup.sh.tftpl", {' \
@@ -783,8 +799,9 @@ size_template() {
     '}' >"${dir}/main.tf"
 
   # The distance to the bound is the number that decides whether the next commit boots,
-  # and a hard failure only ever reports the crossing. 200 bytes against a 210-byte
-  # budget is one comment away from a workspace that cannot fork its startup script.
+  # and a hard failure only ever reports the crossing. The 187-byte payload plus the
+  # 13 bytes of the template that interpolates its key compose to 200, one comment away
+  # from a workspace that cannot fork its startup script against a 210-byte budget.
   export STARTUP_SIZE_BOUND=210 STARTUP_SIZE_WARN=4096
   run run_strict startup_size_guard "${dir}"
   [ "${status}" -eq 0 ] || fail "a body inside the budget was refused: ${output}"
@@ -808,7 +825,7 @@ size_template() {
   load_guard startup_size_guard
   local dir="${BATS_TEST_TMPDIR}/size-clash"
   mkdir -p "${dir}"
-  size_template "${dir}" same.sh.tftpl
+  size_template "${dir}" same.sh.tftpl a b
   size_payload "${dir}" 10 a.sh
   size_payload "${dir}" 10 b.sh
   printf '%s\n' \

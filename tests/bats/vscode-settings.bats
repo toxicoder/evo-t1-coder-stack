@@ -9,7 +9,11 @@
 # merges it into the dev container's private copy only while the toggle is on.
 # The startup script's two merge branches (jq, then the python3 fallback) are
 # lifted out of the shipped twin and executed over one fixture, so the two
-# implementations of the precedence are held to the same result.
+# implementations of the precedence are held to the same result. The stage-5
+# block that stages that payload is lifted out of both twins and run too, since
+# counting the inlines says nothing about whether either destination is written.
+# Running it with one destination blocked proves the two writes stay independent:
+# the payload is staged in the home, outside both directories.
 #
 # Usage: bazelisk test //tests:bats_vscode_settings_test   (from any cwd)
 # Safety: reads the two template dirs; writes only inside the per-test scratch
@@ -54,6 +58,56 @@ lift_python_merge() {
   line="${line%%"$q"*}"
   [ -n "${line}" ] || return 1
   printf '%s' "${line}"
+}
+
+# lift_editor_stage <startup> - print the whole shipped stage-5 block, from its
+# boot_stage line up to the line before the Grok Build config stage. The two
+# destinations, the single inlined payload and the symlink refusal all live inside
+# that range, and only running it proves the staged shape writes them.
+lift_editor_stage() {
+  local block
+  block="$(awk '/^boot_stage 5 "editor settings"$/{f=1} /^# --- Grok Build config/{f=0} f' "$1")"
+  [ -n "${block}" ] || return 1
+  printf '%s' "${block}"
+}
+
+# stage5_harness <dest> <payload> <startup> - write that block into <dest> as a script
+# that runs on its own: the boot logger's narration and the shipped reseed predicate
+# (templates/workspace/startup.sh.tftpl:83, mirrored rather than approximated) in
+# front of it, the render's $${ escape unfolded back into a shell expansion, and the
+# body's one ${vscode_settings} interpolation replaced by the bytes of <payload>.
+# The block itself is lifted and never rewritten.
+stage5_harness() {
+  local dest="${1:-}" payload="${2:-}" startup="${3:-}" body
+  [ -n "${dest}" ] && [ -f "${payload}" ] && [ -f "${startup}" ] || return 1
+  body="$(lift_editor_stage "${startup}")" || return 1
+  cat >"${dest}" <<'VSCODE_STAGE5_STUBS'
+boot_stage() { :; }
+boot_ok() { printf 'ok: %s\n' "$*"; }
+boot_warn() { printf 'warning: %s\n' "$*"; }
+boot_note() { printf 'note: %s\n' "$*"; }
+boot_err() { printf 'error: %s\n' "$*"; }
+stack_seed_wanted() {
+  if [ -L "$1" ]; then
+    boot_warn "refusing to write: $1 is a symlink"
+  elif [ -f "$1" ] && ! grep -qs 'managed-by: evo-t1-coder-stack' "$1" \
+    && ! grep -qs '"__evoT1Stack": true' "$1"; then
+    boot_note "$1 carries no evo-t1-coder-stack marker"
+  else
+    return 0
+  fi
+  return 1
+}
+VSCODE_STAGE5_STUBS
+  sed 's/\$\${/${/g' <<<"${body}" \
+    | awk -v marker='${vscode_settings}' -v f="${payload}" '
+        $0 == marker { while ((getline line < f) > 0) print line; close(f); next }
+        { print }' >>"${dest}"
+  # A marker left standing means the splice missed and the body would heredoc
+  # literal Terraform text into the fixture.
+  if grep -qxF '${vscode_settings}' "${dest}"; then
+    return 1
+  fi
 }
 
 @test "settings: the two settings.json.tftpl copies are byte-identical" {
@@ -232,12 +286,24 @@ lift_python_merge() {
     # do not run jq/python against a file the cat never created.
     run grep -F '$SUDO chown -R "$home_owner" "$HOME/.shared" "$HOME/.grok"' "${startup}"
     [ "${status}" -eq 0 ]
-    run grep -F 'if cat >"$shared_settings"' "${startup}"
+    # The payload is inlined once into the staged temp and cat'd to the shared volume,
+    # so jq and python never run against a file the cat failed to create.
+    run grep -F 'cat "$user_settings_new" >"$shared_settings"' "${startup}"
     [ "${status}" -eq 0 ]
+    # Exactly one inline of that payload. This body is one execve argument, so a second
+    # heredoc of the same payload is duplicate bytes against its ceiling, and the closing
+    # marker line is what counts the inlines: one here, two if a copy comes back. A live
+    # workspace died with E2BIG on the two-copy shape.
+    run grep -cxF 'VSCODE_SETTINGS_EOF' "${startup}"
+    [ "${output}" = "1" ] || {
+      echo "${startup} inlines the settings payload ${output} times; the body is one" >&2
+      echo "execve argument, and a second copy is the bytes that broke a live boot" >&2
+      return 1
+    }
     run grep -F 'the vscode-settings volume is not writable' "${startup}"
     [ "${status}" -eq 0 ]
     # The stack creates no symlink any more: settings.json is a real per-workspace
-    # file written to a .tmp and moved, and a symlink the operator made is left be.
+    # file staged in a temp and moved into place, and an operator symlink is left be.
     run grep -F 'ln -sfn "$shared_settings" "$user_settings"' "${startup}"
     [ "${status}" -ne 0 ] || { echo "${startup} still symlinks settings.json onto the shared volume" >&2; return 1; }
     run grep -F '$${user_settings}.pre-shared' "${startup}"
@@ -246,8 +312,24 @@ lift_python_merge() {
     [ "${status}" -eq 0 ]
     run grep -F 'the stack leaves it alone' "${startup}"
     [ "${status}" -eq 0 ]
+    # Staged in the home, beside neither destination. A name derived from $user_settings
+    # would put the temp inside the User directory, where an unwritable directory blocks
+    # the shared write beside it; a bare mktemp would put it in TMPDIR, on another
+    # filesystem, where the publish stops being a rename and a TMPDIR this boot cannot
+    # write seeds nothing. Both shapes are refused below.
+    run grep -F 'user_settings_new="$HOME/.staged-editor-settings.$$.tmp"' "${startup}"
+    [ "${status}" -eq 0 ] || {
+      echo "${startup} does not stage the payload in the home" >&2; return 1
+    }
     run grep -F 'user_settings_new="$${user_settings}.tmp"' "${startup}"
-    [ "${status}" -eq 0 ]
+    [ "${status}" -ne 0 ] || {
+      echo "${startup} stages inside the User settings directory again" >&2; return 1
+    }
+    run grep -F 'user_settings_new="$(mktemp)"' "${startup}"
+    [ "${status}" -ne 0 ] || {
+      echo "${startup} stages through mktemp again, off the destination filesystem" >&2
+      return 1
+    }
     run grep -F 'mv -f "$user_settings_new" "$user_settings"' "${startup}"
     [ "${status}" -eq 0 ]
     # The python3 fallback is reached only when jq is absent, so its seam is
@@ -337,6 +419,212 @@ SETTINGS_OVERLAY_JSON
     }
     [ "$(jq -r '."operator.kept"' "${f}")" = "1" ] || {
       echo "${f}: a render-only key was dropped" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: stage 5 executes out of both twins and lands the payload twice" {
+  # The pins above count the inlines and the merge test below runs the two programs.
+  # This runs the block's own control flow out of BOTH twins: the staged file is what
+  # reaches each destination, so a body that dropped the cat to one of them is red.
+  local startup home outside_dir script payload shared user outside f mode
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    outside_dir="$(make_scratch)"
+    payload="${home}/payload.json"
+    cat >"${payload}" <<'VSCODE_STAGE5_FIXTURE'
+{"workbench.colorTheme": "Grokked", "workbench.editor.limit.value": 20, "operator.seeded": true}
+VSCODE_STAGE5_FIXTURE
+    if ! stage5_harness "${home}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    script="${home}/stage5.sh"
+    shared="${home}/.shared/vscode/settings.json"
+    user="${home}/.local/share/code-server/User/settings.json"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${script}"
+    [ "${status}" -eq 0 ] || { echo "stage 5 of ${startup} exited ${status}: ${output}" >&2; return 1; }
+    # The publish's success line has to appear on a healthy home. Without this the suite
+    # stays green with the guard's condition deleted: every other assertion here reads
+    # the destinations, and only the failure test below reads the words.
+    printf '%s' "${output}" | grep -q 'the code-server user settings refreshed' || {
+      echo "${startup}: a healthy publish reported nothing (${output})" >&2
+      return 1
+    }
+    for f in "${shared}" "${user}"; do
+      [ -f "${f}" ] || { echo "${startup}: ${f} was never written" >&2; return 1; }
+      mode="$(stat -c %a "${f}")"
+      jq -e . "${f}" >/dev/null 2>&1 || { echo "${startup}: ${f} is not JSON" >&2; return 1; }
+      [ "${mode}" = "600" ] || { echo "${startup}: ${f} is ${mode}, not 600" >&2; return 1; }
+    done
+    # The user file is the payload folded with the shared overlay, and jq rewrites the
+    # formatting on the way through, so it is held to the fixture as one JSON object.
+    [ "$(jq -S -c . "${user}")" = "$(jq -S -c . "${payload}")" ] || {
+      echo "${startup}: the user settings are not the inlined payload" >&2
+      return 1
+    }
+    # The staged file is moved, never left: no scratch beside either destination.
+    [ -z "$(find "${home}" -name '*.tmp' -print -quit)" ] || {
+      echo "${startup}: a .tmp file was left behind" >&2
+      return 1
+    }
+    # Second run: a symlink where the user settings belong is the operator's own, and
+    # the block has to leave it pointing at the file outside this tree.
+    outside="${outside_dir}/outside.json"
+    printf '{"operator.outside": true}\n' >"${outside}"
+    rm -f "${user}"
+    ln -s "${outside}" "${user}"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${script}"
+    [ "${status}" -eq 0 ] || { echo "the symlink run of ${startup} exited ${status}: ${output}" >&2; return 1; }
+    [ "$(readlink "${user}")" = "${outside}" ] || { echo "${startup}: the stack replaced the operator's symlink" >&2; return 1; }
+    [ "$(cat "${user}")" = "$(cat "${outside}")" ] || { echo "${startup}: the symlink no longer resolves to the operator's file" >&2; return 1; }
+    [ -z "$(find "${home}" -name '*.tmp' -print -quit)" ] || {
+      echo "${startup}: the symlink run left a .tmp behind" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: an unwritable User directory does not block the shared seed" {
+  # The two destinations are independent. A staged file named after the user settings
+  # path would sit inside the User directory, so an unwritable directory there would
+  # fail the staging and take the shared write down with it. This blocks exactly that
+  # directory and holds the shared seed to landing anyway.
+  local probe startup home run_dir payload shared
+  probe="$(make_scratch)"
+  chmod a-w "${probe}"
+  if : >"${probe}/probe" 2>/dev/null; then
+    chmod u+w "${probe}"
+    skip "this sandbox writes into an a-w directory, so the block would prove nothing"
+  fi
+  chmod u+w "${probe}"
+
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    run_dir="$(make_scratch)"
+    payload="${run_dir}/payload.json"
+    # The theme key is what keeps the merge program from emitting nothing: its final
+    # term is `// empty`, and X + empty produces no output at all, so a payload
+    # without it would leave the user settings at zero bytes while the block reported
+    # success. The shipped seed carries the key; the fixture has to as well.
+    printf '{"workbench.colorTheme": "Grokked", "operator.seeded": true}\n' >"${payload}"
+    if ! stage5_harness "${run_dir}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    # Pre-created and blocked, so the block's own mkdir -p finds it already there.
+    mkdir -p "${home}/.local/share/code-server/User"
+    chmod a-w "${home}/.local/share/code-server/User"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${run_dir}/stage5.sh"
+    chmod u+w "${home}/.local/share/code-server/User"
+
+    shared="${home}/.shared/vscode/settings.json"
+    [ -f "${shared}" ] || {
+      echo "${startup}: an unwritable User directory blocked the shared seed (${output})" >&2
+      return 1
+    }
+    [ "$(jq -e '."operator.seeded"' "${shared}")" = "true" ] || {
+      echo "${startup}: the shared seed is not the inlined payload" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: a TMPDIR this boot cannot write costs neither destination" {
+  # The staged file is staged in the home, so the block never consults TMPDIR. A bare
+  # mktemp would have: an assignment from a failing mktemp yields an empty name under
+  # this file's set -u, the heredoc then writes to an empty path, and both destinations
+  # go unseeded while the block blames the vscode-settings volume for it.
+  local startup home run_dir payload shared user
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    run_dir="$(make_scratch)"
+    payload="${run_dir}/payload.json"
+    printf '{"workbench.colorTheme": "Grokked", "operator.seeded": true}\n' >"${payload}"
+    if ! stage5_harness "${run_dir}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    run env -u LITELLM_API_KEY HOME="${home}" TMPDIR="${run_dir}/no-such-tmpdir" \
+      bash -u "${run_dir}/stage5.sh"
+
+    shared="${home}/.shared/vscode/settings.json"
+    user="${home}/.local/share/code-server/User/settings.json"
+    [ -s "${shared}" ] || {
+      echo "${startup}: a broken TMPDIR blocked the shared seed (${output})" >&2
+      return 1
+    }
+    [ -s "${user}" ] || {
+      echo "${startup}: a broken TMPDIR blocked the user settings (${output})" >&2
+      return 1
+    }
+    [ "$(jq -e '."operator.seeded"' "${user}")" = "true" ] || {
+      echo "${startup}: the user settings are not the inlined payload" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: a failed publish reports the failure and leaves no staged file" {
+  # The publish is the last write and the only one that can fail on a directory this
+  # block has already written through. While it went unchecked a failed mv still
+  # printed the success line and left the staged file behind, and the merge above it
+  # has already pulled the shared overlay's keys into that file, so what survived was
+  # the overlay's content at the umask mode rather than a copy of an inert payload.
+  # Staging inside the User directory failed the staging instead and left nothing, so
+  # this blocks the directory and holds the block to reporting and cleaning up.
+  local probe startup home run_dir payload staged
+  probe="$(make_scratch)"
+  chmod a-w "${probe}"
+  if : >"${probe}/probe" 2>/dev/null; then
+    chmod u+w "${probe}"
+    skip "this sandbox writes into an a-w directory, so the block would prove nothing"
+  fi
+  chmod u+w "${probe}"
+
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    run_dir="$(make_scratch)"
+    payload="${run_dir}/payload.json"
+    printf '{"workbench.colorTheme": "Grokked", "operator.seeded": true}\n' >"${payload}"
+    if ! stage5_harness "${run_dir}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    # Pre-created and blocked, so the staging lands in the home and only the publish
+    # into this directory can fail.
+    mkdir -p "${home}/.local/share/code-server/User"
+    chmod a-w "${home}/.local/share/code-server/User"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${run_dir}/stage5.sh"
+    chmod u+w "${home}/.local/share/code-server/User"
+
+    if printf '%s' "${output}" | grep -q 'the code-server user settings refreshed'; then
+      echo "${startup}: a failed publish still reported success (${output})" >&2
+      return 1
+    fi
+    printf '%s' "${output}" | grep -q 'could not publish' || {
+      echo "${startup}: a failed publish reported nothing (${output})" >&2
+      return 1
+    }
+    # The shared seed is the one write that must still have landed: the failure is
+    # scoped to the publish, and a block that took the shared write down with it would
+    # pass the two checks above while seeding nothing.
+    [ -f "${home}/.shared/vscode/settings.json" ] || {
+      echo "${startup}: the failed publish took the shared seed down with it" >&2
+      return 1
+    }
+    staged="$(find "${home}" -maxdepth 1 -name '.staged-editor-settings.*' -print -quit)"
+    [ -z "${staged}" ] || {
+      echo "${startup}: the failed publish left ${staged} behind" >&2
       return 1
     }
   done
