@@ -447,6 +447,13 @@ VSCODE_STAGE5_FIXTURE
     user="${home}/.local/share/code-server/User/settings.json"
     run env -u LITELLM_API_KEY HOME="${home}" bash -u "${script}"
     [ "${status}" -eq 0 ] || { echo "stage 5 of ${startup} exited ${status}: ${output}" >&2; return 1; }
+    # The publish's success line has to appear on a healthy home. Without this the suite
+    # stays green with the guard's condition deleted: every other assertion here reads
+    # the destinations, and only the failure test below reads the words.
+    printf '%s' "${output}" | grep -q 'the code-server user settings refreshed' || {
+      echo "${startup}: a healthy publish reported nothing (${output})" >&2
+      return 1
+    }
     for f in "${shared}" "${user}"; do
       [ -f "${f}" ] || { echo "${startup}: ${f} was never written" >&2; return 1; }
       mode="$(stat -c %a "${f}")"
