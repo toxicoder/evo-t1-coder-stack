@@ -155,9 +155,7 @@ boot_stage 5 "editor settings"
 mkdir -p "$HOME/.shared/vscode" "$HOME/.local/share/code-server/User"
 shared_settings="$HOME/.shared/vscode/settings.json"
 user_settings="$HOME/.local/share/code-server/User/settings.json"
-# Staged in the home, beside neither destination: so neither directory's writability
-# gates the other, the publish stays a same-filesystem rename, and a TMPDIR this boot
-# cannot write costs nothing. docs/coder-templates.md#the-one-argument-ceiling
+# Staged in the home, off both destinations. docs/coder-templates.md#the-one-argument-ceiling
 user_settings_new="$HOME/.staged-editor-settings.$$.tmp"
 settings_staged=0
 if cat >"$user_settings_new" <<'VSCODE_SETTINGS_EOF'
@@ -206,9 +204,13 @@ else
       fi
       rm -f "$${user_settings_new}.m" 2>/dev/null || true
     fi
-    mv -f "$user_settings_new" "$user_settings"
-    chmod 600 "$user_settings" 2>/dev/null || true
-    boot_ok "the code-server user settings refreshed"
+    if mv -f "$user_settings_new" "$user_settings"; then
+      chmod 600 "$user_settings" 2>/dev/null || true
+      boot_ok "the code-server user settings refreshed"
+    else
+      rm -f "$user_settings_new" 2>/dev/null || true
+      boot_err "could not publish $user_settings - the editor settings were not refreshed."
+    fi
   else
     boot_err "could not write $user_settings_new - the editor settings were not refreshed."
     rm -f "$user_settings_new" 2>/dev/null || true

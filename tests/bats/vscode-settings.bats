@@ -13,7 +13,7 @@
 # block that stages that payload is lifted out of both twins and run too, since
 # counting the inlines says nothing about whether either destination is written.
 # Running it with one destination blocked proves the two writes stay independent:
-# the payload is staged with mktemp, outside both directories.
+# the payload is staged in the home, outside both directories.
 #
 # Usage: bazelisk test //tests:bats_vscode_settings_test   (from any cwd)
 # Safety: reads the two template dirs; writes only inside the per-test scratch
@@ -560,6 +560,64 @@ VSCODE_STAGE5_FIXTURE
     }
     [ "$(jq -e '."operator.seeded"' "${user}")" = "true" ] || {
       echo "${startup}: the user settings are not the inlined payload" >&2
+      return 1
+    }
+  done
+}
+
+@test "settings: a failed publish reports the failure and leaves no staged file" {
+  # The publish is the last write and the only one that can fail on a directory this
+  # block has already written through. While it went unchecked a failed mv still
+  # printed the success line and left the staged file behind, and the merge above it
+  # has already pulled the shared overlay's keys into that file, so what survived was
+  # the overlay's content at the umask mode rather than a copy of an inert payload.
+  # Staging inside the User directory failed the staging instead and left nothing, so
+  # this blocks the directory and holds the block to reporting and cleaning up.
+  local probe startup home run_dir payload staged
+  probe="$(make_scratch)"
+  chmod a-w "${probe}"
+  if : >"${probe}/probe" 2>/dev/null; then
+    chmod u+w "${probe}"
+    skip "this sandbox writes into an a-w directory, so the block would prove nothing"
+  fi
+  chmod u+w "${probe}"
+
+  for startup in \
+    "${REPO_ROOT}/templates/workspace/startup.sh.tftpl" \
+    "${REPO_ROOT}/templates/devcontainer/startup.sh.tftpl"; do
+    home="$(make_scratch)"
+    run_dir="$(make_scratch)"
+    payload="${run_dir}/payload.json"
+    printf '{"workbench.colorTheme": "Grokked", "operator.seeded": true}\n' >"${payload}"
+    if ! stage5_harness "${run_dir}/stage5.sh" "${payload}" "${startup}"; then
+      echo "no runnable stage-5 block to build out of ${startup}" >&2
+      return 1
+    fi
+    # Pre-created and blocked, so the staging lands in the home and only the publish
+    # into this directory can fail.
+    mkdir -p "${home}/.local/share/code-server/User"
+    chmod a-w "${home}/.local/share/code-server/User"
+    run env -u LITELLM_API_KEY HOME="${home}" bash -u "${run_dir}/stage5.sh"
+    chmod u+w "${home}/.local/share/code-server/User"
+
+    if printf '%s' "${output}" | grep -q 'the code-server user settings refreshed'; then
+      echo "${startup}: a failed publish still reported success (${output})" >&2
+      return 1
+    fi
+    printf '%s' "${output}" | grep -q 'could not publish' || {
+      echo "${startup}: a failed publish reported nothing (${output})" >&2
+      return 1
+    }
+    # The shared seed is the one write that must still have landed: the failure is
+    # scoped to the publish, and a block that took the shared write down with it would
+    # pass the two checks above while seeding nothing.
+    [ -f "${home}/.shared/vscode/settings.json" ] || {
+      echo "${startup}: the failed publish took the shared seed down with it" >&2
+      return 1
+    }
+    staged="$(find "${home}" -maxdepth 1 -name '.staged-editor-settings.*' -print -quit)"
+    [ -z "${staged}" ] || {
+      echo "${startup}: the failed publish left ${staged} behind" >&2
       return 1
     }
   done
