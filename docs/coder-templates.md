@@ -2778,7 +2778,9 @@ What the vault is, how to adopt it, and how to rotate a key in it is
   2. every key from that shared overlay on top so an API key entered once stays
   3. the theme re-asserted last so the overlay can never veto this workspace's own theme
 
-  The write is atomic (`<path>.tmp` then `mv`).
+  The write is atomic: the render lands in a staged file in the home
+  (`.staged-editor-settings.<pid>.tmp`), the overlay is merged into it there, and the
+  result is `mv`'d into place.
 - A symlink you made yourself at that path is left alone and named on stdout: the stack
   creates no symlink, and it never replaces one.
 - A built dev container sees neither the volume nor that overlay, so it is the one place
